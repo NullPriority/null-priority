@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1b/113.7a/400.7/608.2b,h: optional targets precede dependent queries."""
 from dataclasses import replace
@@ -137,7 +138,7 @@ class OptionalTargetResultCompilerTests(unittest.TestCase):
         for missing in (CAPABILITY, 'permanent.exile.effect', 'life.change.effect',
                         'resolution.target_controller_information', 'quantity_expression.scalar_effect_amount',
                         'resolution.effect.fixed_homogeneous_target_set', 'target.revalidate_resolution'):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id'] == missing).update(
                 status='blocked', blockers=['optional target authority withdrawn'])
             registry = CapabilityRegistry(raw)
@@ -231,7 +232,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
         self.assertEqual(["basic"], node.target_schema["supertypes_none"])
         self.assertIn(OPTIONAL_LAND_CONTROLLER_SEARCH_CAPABILITY, node.capability_dependencies)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == OPTIONAL_LAND_CONTROLLER_SEARCH_CAPABILITY)
         capability.update(status="blocked", blockers=["The optional land search authority was withheld"])

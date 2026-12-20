@@ -16,18 +16,36 @@ const QUANTITY: &str = "damage.replacement.static_quantity";
 enum Scope {
     Entered,
     Chosen,
+    WithCounters,
+    WithPlusOneCounters,
+    RedInstantOrSorcerySpell,
+    SelfCombatToPlayer,
 }
 impl Scope {
     fn name(self) -> &'static str {
         match self {
             Self::Entered => "creature_entered_this_turn",
             Self::Chosen => "source_chosen_creature_type",
+            Self::WithCounters => "creature_with_counters",
+            Self::WithPlusOneCounters => "creature_with_plus_one_counters",
+            Self::RedInstantOrSorcerySpell => "red_instant_or_sorcery_spell",
+            Self::SelfCombatToPlayer => "self_combat_damage_to_player",
         }
     }
     fn template(self) -> &'static str {
         match self {
             Self::Entered => "static-double-creature-source-entered-this-turn-v1",
             Self::Chosen => "static-double-chosen-source-subtype-v1",
+            Self::WithCounters => "static-double-creature-source-with-counters-v1",
+            Self::WithPlusOneCounters => "static-double-creature-source-with-plus-one-counters-v1",
+            Self::RedInstantOrSorcerySpell => "static-double-red-instant-or-sorcery-spell-v1",
+            Self::SelfCombatToPlayer => "static-double-self-combat-damage-to-player-v1",
+        }
+    }
+    fn counter_type(self) -> Option<&'static str> {
+        match self {
+            Self::WithPlusOneCounters => Some("+1/+1"),
+            _ => None,
         }
     }
 }
@@ -78,6 +96,14 @@ fn read(raw: &Value<'_>) -> PyResult<Scope> {
         Ok(Scope::Entered)
     } else if scope.eq(Scope::Chosen.name())? {
         Ok(Scope::Chosen)
+    } else if scope.eq(Scope::WithCounters.name())? {
+        Ok(Scope::WithCounters)
+    } else if scope.eq(Scope::WithPlusOneCounters.name())? {
+        Ok(Scope::WithPlusOneCounters)
+    } else if scope.eq(Scope::RedInstantOrSorcerySpell.name())? {
+        Ok(Scope::RedInstantOrSorcerySpell)
+    } else if scope.eq(Scope::SelfCombatToPlayer.name())? {
+        Ok(Scope::SelfCombatToPlayer)
     } else {
         Err(err())
     }
@@ -97,6 +123,31 @@ fn compiler<'py>(material: &Value<'py>) -> PyResult<Value<'py>> {
         (
             Scope::Chosen,
             r"Double all damage that sources you control of the chosen type would deal[.]?",
+        ),
+        (
+            Scope::WithCounters,
+            r"Double all damage that creatures you control with counters on them would deal[.]?",
+        ),
+        (
+            Scope::WithPlusOneCounters,
+            concat!(
+                r"If a creature you control with a \+1/\+1 counter on it would deal damage",
+                r"(?: to a permanent or player)?, it deals (?:twice that much|double that) damage instead[.]?"
+            ),
+        ),
+        (
+            Scope::RedInstantOrSorcerySpell,
+            concat!(
+                r"If a red instant or sorcery spell you control would deal damage",
+                r"(?: to a permanent or player)?, it deals (?:twice that much|double that) damage instead[.]?"
+            ),
+        ),
+        (
+            Scope::SelfCombatToPlayer,
+            concat!(
+                r"If this creature would deal combat damage to a player, ",
+                r"it deals (?:twice that much|double that) damage to that player instead[.]?"
+            ),
         ),
     ];
     for (scope, pattern) in formats {
@@ -146,6 +197,56 @@ fn entry_ids<'py>(state: &Value<'py>) -> PyResult<Value<'py>> {
         {
             return Err(invalid(
                 "A committed permanent entry has malformed identity components",
+            ));
+        }
+        if !seen.contains(&id)? {
+            seen.add(&id)?;
+            answer.push(id);
+        }
+    }
+    tuple(py, &answer)
+}
+fn counter_ids<'py>(
+    state: &Value<'py>,
+    controller: &Value<'py>,
+    counter_type: Option<&str>,
+) -> PyResult<Value<'py>> {
+    let py = state.py();
+    let seen = PySet::empty(py)?;
+    let mut answer = Vec::new();
+    for card in state.getattr("cards")?.call_method0("values")?.try_iter()? {
+        let card = card?;
+        if !card.getattr("zone")?.eq("battlefield")?
+            || truth(&card.getattr("phased_out")?)?
+            || !card.getattr("controller")?.eq(controller)?
+        {
+            continue;
+        }
+        let counters = card.getattr("counters")?;
+        if !map(&counters)? {
+            continue;
+        }
+        let has_counter = if let Some(expected) = counter_type {
+            let count = counters.call_method1("get", (expected, 0))?;
+            count.get_type().is(&py.get_type::<PyInt>()) && count.extract::<i64>()? > 0
+        } else {
+            let mut found = false;
+            for entry in counters.call_method0("values")?.try_iter()? {
+                let count = entry?;
+                if count.get_type().is(&py.get_type::<PyInt>()) && count.extract::<i64>()? > 0 {
+                    found = true;
+                    break;
+                }
+            }
+            found
+        };
+        if !has_counter {
+            continue;
+        }
+        let id = card.getattr("logical_object_id")?;
+        if !exact_text(&id)? {
+            return Err(invalid(
+                "A permanent with counters has no exact logical object identity",
             ));
         }
         if !seen.contains(&id)? {
@@ -212,6 +313,36 @@ fn lower<'py>(raw: &Value<'py>, context: &Value<'py>) -> PyResult<Value<'py>> {
                 "source_subtypes",
                 fields!(py,"contains_any"=>PyList::new(py,[subtype])?),
             )?;
+        }
+        Scope::WithCounters | Scope::WithPlusOneCounters => {
+            let ids = context.getattr("qualified_damage_counter_ids")?;
+            if !truth(&ids)? {
+                return tuple(py, &[]);
+            }
+            filter.set_item(
+                "source_logical_object_id",
+                fields!(py,"in"=>PyList::new(py,values(&ids)?)?),
+            )?;
+            filter.set_item(
+                "source_characteristics",
+                fields!(py,"contains_all"=>PyList::new(py,["creature"])?),
+            )?;
+        }
+        Scope::RedInstantOrSorcerySpell => {
+            filter.set_item("source_zone", fields!(py, "eq" => "stack"))?;
+            filter.set_item(
+                "source_colors",
+                fields!(py, "contains_any" => PyList::new(py, ["R"])?),
+            )?;
+            filter.set_item(
+                "source_types",
+                fields!(py, "contains_any" => PyList::new(py, ["instant", "sorcery"])?),
+            )?;
+        }
+        Scope::SelfCombatToPlayer => {
+            filter.set_item("source", fields!(py, "eq" => &source))?;
+            filter.set_item("combat", fields!(py, "eq" => true))?;
+            filter.set_item("target_kind", fields!(py, "eq" => "player"))?;
         }
     }
     let id = format!("{HANDLER}:{}:{}", source.str()?, component.str()?);
@@ -310,12 +441,36 @@ impl SourceQualifiedDamageDouble {
         entry_ids(state)
     }
     #[staticmethod]
+    #[pyo3(signature = (state, controller, counter_type=None))]
+    fn counter_ids<'py>(
+        state: &Value<'py>,
+        controller: &Value<'py>,
+        counter_type: Option<&str>,
+    ) -> PyResult<Value<'py>> {
+        counter_ids(state, controller, counter_type)
+    }
+    #[staticmethod]
     fn chosen<'py>(source: &Value<'py>) -> PyResult<Value<'py>> {
         chosen(source)
     }
     #[staticmethod]
     fn requires_entry(raw: &Value<'_>) -> PyResult<bool> {
         Ok(matches!(read(raw)?, Scope::Entered))
+    }
+    #[staticmethod]
+    fn requires_counters(raw: &Value<'_>) -> PyResult<bool> {
+        Ok(matches!(
+            read(raw)?,
+            Scope::WithCounters | Scope::WithPlusOneCounters
+        ))
+    }
+    #[staticmethod]
+    fn requires_chosen_subtype(raw: &Value<'_>) -> PyResult<bool> {
+        Ok(matches!(read(raw)?, Scope::Chosen))
+    }
+    #[staticmethod]
+    fn counter_type(raw: &Value<'_>) -> PyResult<Option<&'static str>> {
+        Ok(read(raw)?.counter_type())
     }
     #[staticmethod]
     fn lower<'py>(raw: &Value<'py>, context: &Value<'py>) -> PyResult<Value<'py>> {

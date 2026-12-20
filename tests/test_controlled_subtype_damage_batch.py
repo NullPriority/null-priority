@@ -1,4 +1,5 @@
 """Complete damage occurrences count actual distinct opponents once."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -53,7 +54,7 @@ class ControlledSubtypeDamageBatchTests(InheritedNativeFixture, unittest.TestCas
                          ("each opponent dealt damage", "each creature dealt damage")):
             changed = replace(source, oracle_text=source.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Test-only grouped damage withdrawal"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

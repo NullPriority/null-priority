@@ -1,4 +1,5 @@
 """Native witnesses for temporary self-copy through ordinary activation."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -159,7 +160,7 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
         actual=compile(row,self.registry)
         self.assertEqual("exact",actual.status,actual.material_residuals)
         self.assertIn(TEMPORARY_SELF_COPY_CAPABILITY,actual.faces[0].nodes[0].capability_dependencies)
-        raw=json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap=next(r for r in raw["capabilities"] if r["id"]==TEMPORARY_SELF_COPY_CAPABILITY)
         cap.update(status="blocked",blockers=["Temporary copy owner withdrawn."])
         withdrawn=CapabilityRegistry(raw)

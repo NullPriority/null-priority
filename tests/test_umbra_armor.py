@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
 from types import SimpleNamespace
@@ -49,7 +50,7 @@ class UmbraArmorRepresentationTests(unittest.TestCase):
             path = Path(directory) / "umbra.sqlite3"
             build_fixture_database([ROOT / "tests/fixtures/umbra-armor-cards.json"], path)
             with CardDatabase(path) as db:
-                value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 for row in value["capabilities"]:
                     if row["id"] == "permanent.destroy.umbra_armor":
                         row.update(status="blocked", blockers=["closed destruction owner unavailable"])
@@ -152,7 +153,7 @@ class UmbraArmorRepresentationTests(unittest.TestCase):
             with CardDatabase(path) as db:
                 registry = load_default_capability_registry()
                 import json
-                value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 for row in value["capabilities"]:
                     if row["id"] == "permanent.destroy.umbra_armor":
                         row.update(status="blocked", blockers=["full owner unavailable"])
@@ -505,6 +506,7 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         recipient = self.add(engine, "Generic Bound Body")
         aura = self.add(engine, "Hyena Umbra", seat="B")
         aura.attached_to = recipient.object_id
+        recipient.attachments.append(aura.object_id)
         aura.annotations["granted_ability_fragments"] = [ability_fragment_to_dict(UmbraArmorSpec())]
         before = current_umbra_armor_protections(engine)
         self.assertTrue(before)

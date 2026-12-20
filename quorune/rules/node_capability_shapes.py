@@ -350,7 +350,7 @@ def single_explore_node_capabilities(
     if (
         target_schema is None
         and effect.get("player") == "$source.controller"
-        and effect.get("card") == "$source"
+        and effect.get("card") in ("$source", "$source.zone_object")
     ):
         return ("keyword_action.explore.single",)
     if (
@@ -561,6 +561,9 @@ def targeted_exile_node_capabilities(
     from .exile_distributed_copy import MARKER, node_capabilities
     if any(MARKER in effect for effect in effects):
         return node_capabilities(effects, target_schema, mechanics)
+    from .exile_unless_subtype_life import FIELD as SUBTYPE_LIFE_FIELD, exile_unless_subtype_life_node_capabilities
+    if any(SUBTYPE_LIFE_FIELD in effect for effect in effects):
+        return exile_unless_subtype_life_node_capabilities(effects, target_schema, mechanics)
     from ..relative_power_target import GREATEST_CREATURE_POWER_PREDICATE
     from .damage_permanent_recipients import damaged_creature_exile_node_capabilities
 
@@ -625,13 +628,17 @@ def targeted_counter_node_capabilities(
 ) -> tuple[str, ...]:
     """Return capabilities only for the closed direct stack-counter grammar."""
 
-    from ..stack_counter import COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_LOSS_FIELD
+    from ..stack_counter import (
+        COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD, COUNTERED_ABILITY_SOURCE_DESTROY_FIELD,
+        COUNTERED_ABILITY_SOURCE_LOSS_FIELD,
+    )
 
     from .stack_counter_name_scan import COUNTER_NAME_SCAN_OPERATION
 
     if effects and (
         effects[0].get("op") in {"resolve_stack_counter_followup", COUNTER_NAME_SCAN_OPERATION}
         or COUNTERED_ABILITY_SOURCE_LOSS_FIELD in effects[0]
+        or COUNTERED_ABILITY_SOURCE_DESTROY_FIELD in effects[0]
         or COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD in effects[0]
     ):
         from .stack_counter_followup import stack_counter_followup_node_capabilities
@@ -667,10 +674,29 @@ def targeted_counter_node_capabilities(
         except (ValueError, TypeError):
             return ()
     from ..stack_counter import (
-        ANNOUNCED_X_COUNTER_FIELD, CREATURE_COUNT_COUNTER_FIELD, NO_MANA_SPENT_COUNTER_FIELD,
-        announced_x_counter_capabilities, no_mana_spent_counter_capabilities, resolve_creature_count_counter_capabilities,
+        ANNOUNCED_X_COUNTER_FIELD, CONTROLLER_POISONED_COUNTER_FIELD,
+        CREATURE_COUNT_COUNTER_FIELD, GREATEST_PERMANENT_MV_COUNTER_FIELD,
+        NO_MANA_SPENT_COUNTER_FIELD, SHARED_CREATURE_COLOR_COUNTER_FIELD,
+        announced_x_counter_capabilities, no_mana_spent_counter_capabilities,
+        resolve_controller_poisoned_counter_capabilities, resolve_creature_count_counter_capabilities,
+        resolve_greatest_permanent_mv_counter_capabilities, resolve_shared_creature_color_counter_capabilities,
     )
 
+    if SHARED_CREATURE_COLOR_COUNTER_FIELD in effect:
+        try:
+            return resolve_shared_creature_color_counter_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
+    if GREATEST_PERMANENT_MV_COUNTER_FIELD in effect:
+        try:
+            return resolve_greatest_permanent_mv_counter_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
+    if CONTROLLER_POISONED_COUNTER_FIELD in effect:
+        try:
+            return resolve_controller_poisoned_counter_capabilities(effect, target_schema)
+        except (ValueError, TypeError):
+            return ()
     if CREATURE_COUNT_COUNTER_FIELD in effect:
         try:
             return resolve_creature_count_counter_capabilities(effect, target_schema)
@@ -807,7 +833,7 @@ def fixed_source_effect_sequence_node_capabilities(
             "cr-122-counters",
             "cr-611-continuous-effects",
         }.issubset(mechanics)
-        or not 2 <= len(effects) <= 3
+        or not 2 <= len(effects) <= 4
     ):
         return ()
     counter = effects[0]
@@ -895,6 +921,32 @@ def fixed_target_characteristics_node_capabilities(
     }.issubset(mechanics) or not 1 <= len(effects) <= 3:
         return ()
     schema = dict(target_schema or {})
+    if len(effects) == 2 and (
+        effects[0].get("op") == "modify_stats_until_end_of_turn"
+        and set(effects[0]) == {"op", "cards", "power", "toughness"}
+        and effects[0].get("cards") == "$targets"
+        and type(effects[0].get("power")) is int
+        and type(effects[0].get("toughness")) is int
+        and (effects[0].get("power") != 0 or effects[0].get("toughness") != 0)
+        and effects[1].get("op") == "grant_declaration_restriction_until_end_of_turn"
+        and set(effects[1]) == {"op", "cards", "restriction"}
+        and effects[1].get("cards") == "$targets"
+        and effects[1].get("restriction") in TEMPORARY_DECLARATION_RESTRICTION_KINDS
+    ):
+        single = single_target_schema_from_declaration_group(schema)
+        if single is not None and direct_permanent_target_schema_is_closed(single) and (
+            "creature" in single.get("types_all", ()) or single.get("types_any") == ["creature"]
+        ):
+            required = {"cr-115-targets", "cr-611-continuous-effects", *temporary_declaration_restriction(str(effects[1]["restriction"])).mechanics}
+            if required.issubset(mechanics):
+                return (
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "combat.declaration.typed_components",
+                    "continuous.resolution.declaration_rules_until_end_of_turn",
+                    *direct_target_predicate_capabilities(single),
+                    "target.revalidate_resolution",
+                )
+        return ()
     if not direct_permanent_target_schema_is_closed(schema):
         return ()
     DirectPermanentTargetSpec.from_target_schema(schema)

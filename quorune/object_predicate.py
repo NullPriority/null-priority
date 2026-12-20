@@ -101,6 +101,7 @@ _PERMANENT_STATE_FIELDS = _LEGACY_PERMANENT_STATE_FIELDS | {
 }
 
 _TOTAL_COUNTER_STATE_FIELDS = _PERMANENT_STATE_FIELDS | {"minimum_total_counter_count"}
+_COMBAT_UNION_STATE_FIELDS = _TOTAL_COUNTER_STATE_FIELDS | {"attacking_or_blocking"}
 
 @dataclass(frozen=True, slots=True)
 class CounterAbsenceSpec:
@@ -153,10 +154,11 @@ class PermanentStatePredicateSpec:
     )
     face_down: bool | None = None
     counter_absence: CounterAbsenceSpec | None = None
+    attacking_or_blocking: bool | None = None
 
     def __post_init__(self) -> None:
         if self.counter_absence is not None:
-            other_fields = (_TOTAL_COUNTER_STATE_FIELDS - {"entered_this_turn"}) | {"face_down"}
+            other_fields = (_TOTAL_COUNTER_STATE_FIELDS - {"entered_this_turn"}) | {"face_down", "attacking_or_blocking"}
             if (not isinstance(self.counter_absence, CounterAbsenceSpec)
                     or self.entered_this_turn is not False
                     or type(self._serialization_version) is not int
@@ -170,14 +172,14 @@ class PermanentStatePredicateSpec:
                     or type(self._serialization_version) is not int
                     or self._serialization_version not in {1, 4} or any(
                         getattr(self, name) is not None for name in (
-                            "tapped", "attacking", "blocking", "enchanted", "equipped", "modified",
+                            "tapped", "attacking", "blocking", "attacking_or_blocking", "enchanted", "equipped", "modified",
                             "monstrous", "counter_name", "minimum_counter_count", "minimum_total_counter_count",
                         )
                     )):
                 raise ObjectQueryError("Face-down status uses one closed public predicate")
             object.__setattr__(self, "_serialization_version", 4)
             return
-        if type(self._serialization_version) is not int or self._serialization_version not in {1, 2, 3}:
+        if type(self._serialization_version) is not int or self._serialization_version not in {1, 2, 3, 6}:
             raise ObjectQueryError('Permanent-state predicate serialization version is unsupported')
         if type(self.entered_this_turn) is not bool:
             raise ObjectQueryError(
@@ -187,6 +189,7 @@ class PermanentStatePredicateSpec:
             "tapped",
             "attacking",
             "blocking",
+            "attacking_or_blocking",
             "enchanted",
             "equipped",
             "modified",
@@ -226,6 +229,7 @@ class PermanentStatePredicateSpec:
             and self.tapped is None
             and self.attacking is None
             and self.blocking is None
+            and self.attacking_or_blocking is None
             and self.enchanted is None
             and self.equipped is None
             and self.modified is None
@@ -249,16 +253,18 @@ class PermanentStatePredicateSpec:
         )
         if extended and self._serialization_version == 1:
             object.__setattr__(self, "_serialization_version", 2)
-        if total is not None:
+        if total is not None and self.attacking_or_blocking is None:
             object.__setattr__(self, "_serialization_version", 3)
+        if self.attacking_or_blocking is not None:
+            object.__setattr__(self, "_serialization_version", 6)
         if (
             type(self._serialization_version) is not int
-            or self._serialization_version not in {1, 2, 3}
+            or self._serialization_version not in {1, 2, 3, 6}
         ):
             raise ObjectQueryError(
                 "Permanent-state predicate serialization version is unsupported"
             )
-        if extended and self._serialization_version not in {2, 3}:
+        if extended and self._serialization_version not in {2, 3, 6}:
             raise ObjectQueryError(
                 "Extended permanent-state predicates require serialization version 2"
             )
@@ -274,7 +280,7 @@ class PermanentStatePredicateSpec:
             "counter_name": self.counter_name,
             "minimum_counter_count": self.minimum_counter_count,
         }
-        if self._serialization_version in {2, 3}:
+        if self._serialization_version in {2, 3, 6}:
             value.update(
                 {
                     "attacking": self.attacking,
@@ -285,8 +291,10 @@ class PermanentStatePredicateSpec:
                     "monstrous": self.monstrous,
                 }
             )
-        if self._serialization_version == 3:
+        if self._serialization_version in {3, 6}:
             value['minimum_total_counter_count'] = self.minimum_total_counter_count
+        if self._serialization_version == 6:
+            value["attacking_or_blocking"] = self.attacking_or_blocking
         return value
 
     @classmethod
@@ -304,16 +312,18 @@ class PermanentStatePredicateSpec:
             _LEGACY_PERMANENT_STATE_FIELDS,
             _PERMANENT_STATE_FIELDS,
             _TOTAL_COUNTER_STATE_FIELDS,
+            _COMBAT_UNION_STATE_FIELDS,
         }:
             raise ObjectQueryError(
                 "Permanent-state predicate fields are incomplete or unknown"
             )
-        extended = frozenset(value) in {_PERMANENT_STATE_FIELDS, _TOTAL_COUNTER_STATE_FIELDS}
+        extended = frozenset(value) in {_PERMANENT_STATE_FIELDS, _TOTAL_COUNTER_STATE_FIELDS, _COMBAT_UNION_STATE_FIELDS}
         return cls(
             entered_this_turn=value["entered_this_turn"],
             tapped=value["tapped"],
             attacking=value.get("attacking"),
             blocking=value.get("blocking"),
+            attacking_or_blocking=value.get("attacking_or_blocking"),
             enchanted=value.get("enchanted"),
             equipped=value.get("equipped"),
             modified=value.get("modified"),
@@ -321,7 +331,11 @@ class PermanentStatePredicateSpec:
             counter_name=value["counter_name"],
             minimum_counter_count=value["minimum_counter_count"],
             minimum_total_counter_count=value.get("minimum_total_counter_count"),
-            _serialization_version=3 if frozenset(value) == _TOTAL_COUNTER_STATE_FIELDS else 2 if extended else 1,
+            _serialization_version=(
+                6 if frozenset(value) == _COMBAT_UNION_STATE_FIELDS
+                else 3 if frozenset(value) == _TOTAL_COUNTER_STATE_FIELDS
+                else 2 if extended else 1
+            ),
         )
 
 
@@ -388,6 +402,7 @@ def permanent_state_predicate_matches(
     for field_name, value in (
         ("attacking", attacking),
         ("blocking", blocking),
+        ("attacking_or_blocking", attacking or blocking),
         ("enchanted", enchanted),
         ("equipped", equipped),
         ("modified", modified),
@@ -413,8 +428,19 @@ def permanent_state_predicate_matches(
 def _normalized_terms(
     values: Iterable[str], *, field_name: str, upper: bool = False
 ) -> tuple[str, ...]:
-    if not isinstance(values, (list, tuple)):
+    t = type(values)
+    if t is not tuple and t is not list:
         raise ObjectQueryError(f"Object query {field_name} must be an array")
+    n = len(values)
+    if n == 0:
+        return _EMPTY_QUERY_TERMS
+    if n == 1:
+        value = values[0]
+        if type(value) is not str or not value:
+            raise ObjectQueryError(
+                f"Object query {field_name} requires nonempty strings"
+            )
+        return (value.upper() if upper else value.casefold(),)
     normalize = str.upper if upper else str.casefold
     normalized: list[str] = []
     for value in values:
@@ -433,9 +459,9 @@ def _normalized_terms(
 
 def _validate_card_mana_value_query(query: Any) -> None:
     if (type(query.mana_value_max) is not int or not 0 <= query.mana_value_max <= 20
-            or query.zones != ("graveyard",) or query.token is not False
+            or query.zones not in (("graveyard",), ("hand",)) or query.token is not False
             or query.any_of or query.state_predicate is not None or query.numeric_characteristic is not None):
-        raise ObjectQueryError("Fixed card mana-value queries require physical graveyard cards and a bound from zero through twenty")
+        raise ObjectQueryError("Fixed card mana-value queries require physical graveyard or hand cards and a bound from zero through twenty")
 
 
 def _normalized_excluded_controllers(values: Any) -> tuple[str, ...]:
@@ -798,6 +824,14 @@ def validate_chosen_damage_source_predicate(
         )
     if (
         spec.subtypes_any
+        or spec.types_any
+        or spec.excluded_controllers
+        or spec.minimum_color_count is not None
+        or spec.commander is not None
+        or spec.numeric_characteristic is not None
+        or spec.mana_value_max is not None
+        or spec.permanent_mana_value_max is not None
+        or spec.controlled_by_nonowner
         or spec.colorless is not None
         or spec.state_predicate is not None
         or spec.keywords_none

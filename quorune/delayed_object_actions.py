@@ -344,9 +344,11 @@ def filter_graveyard_receipt_context(event, context, program):
             DEATH_EXILE_ARRIVAL_CAPABILITIES,
             EVENT_LIBRARY_COMPONENTS,
             EVENT_LIBRARY_COMPOSITION_CAPABILITY,
+            is_standalone_death_source_exile_program,
         )
 
-        if DEATH_EXILE_ARRIVAL_CAPABILITIES.isdisjoint(program.capability_dependencies):
+        if (DEATH_EXILE_ARRIVAL_CAPABILITIES.isdisjoint(program.capability_dependencies)
+                and not is_standalone_death_source_exile_program(program)):
             context.pop(DEATH_EXILE_ARRIVALS, None)
         if EVENT_LIBRARY_COMPOSITION_CAPABILITY not in program.capability_dependencies:
             context.pop(EVENT_LIBRARY_COMPONENTS, None)

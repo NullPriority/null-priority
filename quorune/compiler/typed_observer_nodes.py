@@ -7,12 +7,32 @@ from .token_attack_play import token_attack_play_node
 from .attacker_cadet import attacker_damage_node
 from .controlled_connive_trigger import controlled_connive_node
 from .death_or_exile import death_or_exile_node
+from .hero_exile_batch import hero_exile_batch_node
 from .graveyard_entry_counters import graveyard_entry_counter_node
 from .monarch_combat_creatures import monarch_combat_creatures_node
 from .bounty_target_and_death import bounty_node
 from .fight_block_group_draw import fight_block_node
 from .hybrid_combat_payment import hybrid_combat_node
 from .token_entry_resolution_ordinal import token_entry_ordinal_node
+from .landfall_resolution_ordinal import landfall_ordinal_node
+from .opponent_upkeep_impulse_draw_replacement import opponent_upkeep_impulse_draw_replacement_node
+from .noncreature_cast_collection_sacrifice import noncreature_cast_collection_sacrifice_node
+from .draw_step_exile_land_or_free_cast import draw_step_exile_land_or_free_cast_node
+from .attached_attack_power_unblockable import attached_attack_power_unblockable_node
+from .tap_enchanted_unattach_equipment import tap_enchanted_unattach_equipment_node
+from .self_death_exile_reflexive import self_death_exile_reflexive_node
+from .entry_pay_life_counters import entry_pay_life_counters_node
+from .hit_counter_combat_exile import hit_counter_combat_exile_node
+from .end_step_total_toughness import end_step_total_toughness_node
+from .sacrifice_reveal_creature_demon import sacrifice_reveal_creature_demon_node
+from .attack_exile_until_nonland import attack_exile_until_nonland_node
+from .end_step_sacrifice_reveal_lesser import end_step_sacrifice_reveal_lesser_node
+from .industrial_advancement import industrial_advancement_node
+from .boonweaver_giant import boonweaver_giant_node
+from .sycorax_commander import sycorax_commander_node
+from .cait_sith_fortune_teller import cait_sith_fortune_teller_node
+from .mysterious_stranger import mysterious_stranger_node
+from .etb_mana_spent_return import etb_mana_spent_return_node
 
 
 def _optional_equipment_set_node(*, node_id, line, material_line, span, capability_registry,
@@ -194,6 +214,25 @@ def typed_observer_node(*, card_name, **source):
             or _deathtouch_combat_poison_node(**source)
             or first_cast_reveal_node(**source)
             or token_entry_ordinal_node(**source)
+            or landfall_ordinal_node(card_name=card_name, **source)
+            or opponent_upkeep_impulse_draw_replacement_node(**source)
+            or noncreature_cast_collection_sacrifice_node(**source)
+            or draw_step_exile_land_or_free_cast_node(**source)
+            or attached_attack_power_unblockable_node(**source)
+            or tap_enchanted_unattach_equipment_node(**source)
+            or self_death_exile_reflexive_node(card_name=card_name, **source)
+            or entry_pay_life_counters_node(**source)
+            or hit_counter_combat_exile_node(card_name=card_name, **source)
+            or end_step_total_toughness_node(**source)
+            or sacrifice_reveal_creature_demon_node(card_name=card_name, **source)
+            or attack_exile_until_nonland_node(card_name=card_name, **source)
+            or end_step_sacrifice_reveal_lesser_node(**source)
+            or industrial_advancement_node(**source)
+            or boonweaver_giant_node(**source)
+            or sycorax_commander_node(**source)
+            or cait_sith_fortune_teller_node(**source)
+            or mysterious_stranger_node(**source)
+            or etb_mana_spent_return_node(card_name=card_name, **source)
             or _optional_second_cast_token_attachment_node(**source)
             or bounty_node(**source)
             or fight_block_node(**source)
@@ -208,6 +247,7 @@ def typed_observer_node(*, card_name, **source):
             or graveyard_entry_counter_node(card_name=card_name, **source)
             or controlled_connive_node(**source)
             or death_or_exile_node(card_name=card_name, **source)
+            or hero_exile_batch_node(**source)
             or _historic_cast_source_untap_node(card_name=card_name, **source)
             or attacker_damage_node(**source))
 

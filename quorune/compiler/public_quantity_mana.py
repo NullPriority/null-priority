@@ -169,12 +169,14 @@ def public_quantity_mana_template(text: str, *, source_name: str) -> PublicQuant
     """Consume one whole mana instruction, with no linked or conditional tail."""
     body = text.strip()
     restriction = None
-    if ". Spend this mana only to " in body:
-        body, _tail = body.split(". Spend this mana only to ", 1)
-        restriction = _mana_spend_restriction(text)
-        if restriction is None:
-            return None
-        body += "."
+    for marker in (". Spend this mana only to ", ". Spend this mana only on "):
+        if marker in body:
+            body, _tail = body.split(marker, 1)
+            restriction = _mana_spend_restriction(text)
+            if restriction is None:
+                return None
+            body += "."
+            break
     fixed = re.fullmatch(r"Add \{(?P<color>[WUBRGC])\} for each (?P<amount>.+?)\.", body, re.I)
     chosen_count = re.fullmatch(r'Choose a color\. Add one mana of that color for each (?P<amount>.+?)\.', body, re.I)
     equal = re.fullmatch(r"Add an amount of \{(?P<color>[WUBRGC])\} equal to (?P<amount>.+?)\.", body, re.I)

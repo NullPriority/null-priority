@@ -148,6 +148,23 @@ def sacrificing_mana_source_ids(host, seat, refs, *, spend_context, exclude_sour
     }
 
 
+def _order_unified_mana_sources(host, sources):
+    """Prefer non-creature lands over other sources and creatures on solver ties."""
+    def _source_rank(src):
+        card = host.state.cards.get(src.object_id)
+        if card is None:
+            return 1
+        data = host._effective_card_data(card)
+        card_types, _, _ = host._type_parts(str(data.get("type_line") or ""))
+        if "creature" in card_types:
+            return 2
+        if "land" in card_types:
+            return 0
+        return 1
+
+    return sorted(sources, key=_source_rank)
+
+
 def _payment_mana_sources(discovered, exclude_sources, preserve_source_id):
     sources = []
     for source in discovered:
@@ -411,6 +428,22 @@ def pay_for_cost(
                                       **payment_window)
         pool = host._spendable_mana_pool(seat, spend_context)
         preference_version = getattr(host.state, "mana_auto_payment_preference_version", None)
+        use_unified = bool(
+            allow_sources
+            and preference_version is not None
+            and preference_version >= MANA_AUTO_PAYMENT_PREFERENCE_VERSION
+            and "reserve" not in response
+            and not activations
+            and not (preserve_source_id or response.get("_mana_replacement_selections"))
+        )
+        followups = ()
+        if use_unified:
+            from .mana_restrictions import is_spell_mana_spend_context
+
+            if is_spell_mana_spend_context(spend_context):
+                from .mana_followup import build_solver_followups
+
+                followups = build_solver_followups(host, seat, exclude_sources or (), unavailable_for_reply)
         options = {
             "allow_conditional": response.get("allow_conditional_mana", False) and not host.state.config.strict_mana,
             "reserve": reserve,
@@ -418,7 +451,8 @@ def pay_for_cost(
             "snow_required": snow_required,
             "starting_snow_pool": host._snow_mana_pool(seat, spend_context),
             "spending_policy": spending_policy,
-            "prefer_lower_life_cost": preference_version in (1, MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
+            "prefer_lower_life_cost": preference_version in (1, 2, MANA_AUTO_PAYMENT_PREFERENCE_VERSION),
+            **({"use_unified_solver": True, "followups": followups} if use_unified else {}),
         }
         demand = sum(requirements.values())
         plan = None
@@ -438,10 +472,11 @@ def pay_for_cost(
 
         sources = discover() if plan is None else None
         if plan is None:
+            planned_sources = _order_unified_mana_sources(host, sources) if use_unified else sources
             plan = auto_plan_payment(
-                requirements, sources, funding=_plan_funding(host, seat, sources, spend_context), **options,
+                requirements, planned_sources, funding=_plan_funding(host, seat, planned_sources, spend_context), **options,
             )
-        if (allow_sources and preference_version == MANA_AUTO_PAYMENT_PREFERENCE_VERSION and demand and "reserve" not in response
+        if (allow_sources and preference_version == 2 and demand and "reserve" not in response
                 and not activations and not (preserve_source_id or response.get("_mana_replacement_selections"))):
             from .mana_followup import preserve_response_mana
             from .mana_restrictions import is_spell_mana_spend_context

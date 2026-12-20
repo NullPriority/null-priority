@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.148: removing bracketed restrictions requires Cleave payment."""
 
@@ -179,7 +180,7 @@ class FixedCleaveModelCompilerTests(unittest.TestCase):
         for cost in ('Cleave {X}{W}', 'Cleave {U/W}', 'Cleave {S}', 'Cleave {W}\nCleave {2}{W}'):
             self.assertNotEqual('exact', self.compile(self.record(cost=cost)).status)
         self.assertNotEqual('exact', self.compile(self.record(oracle_text=record.oracle_text + '\nInvent an unknown sibling.')).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (CLEAVE_CAPABILITY, 'target.revalidate_resolution', 'permanent.destroy.effect'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Cleave owner withdrawn'])

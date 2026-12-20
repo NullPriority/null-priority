@@ -88,9 +88,13 @@ def accepts_closed_typed_counter_result(binding, template, effects):
     from ..rules.exile_origin_creature_counters import is_exile_origin_counter_result
     from ..rules.equipped_death_counters import TEMPLATE, VARIANT, equipped_death_counter_node_dependencies
     from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
+    from ..rad_counter_model import is_defending_player_rad_effect
+    from .public_event_closure_variants import ATTACHED_CREATURE_ATTACK_VARIANTS
 
     return (
         (binding.event.value == UNBLOCKED_ATTACKER_EVENT and tuple(effects) == (unblocked_defender_poison_effect(),))
+        or (binding.event.value == "creature.attacks" and binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS
+            and len(effects) == 1 and is_defending_player_rad_effect(effects[0]))
         or is_exile_origin_counter_result(template, effects)
         or (binding.variant == VARIANT and template == TEMPLATE and equipped_death_counter_node_dependencies(effects, None))
         or (len(effects) == 1 and effects[0].get("op") == "look_top_shared_type_reveal")
@@ -108,6 +112,9 @@ def accepts_counter_binding_result(
 
     if {NONDEATH_EXPERIENCE_CAPABILITY, SUBTYPE_ATTACK_DEATH_EXPERIENCE}.intersection(binding.public_capabilities):
         return is_single_experience_reward(effects, target_schema)
+    from ..rules.rottenmouth_viper import uses_blight_punisher
+    if binding.variant == "source_enters_or_attacks" and len(effects) == 2 and uses_blight_punisher(effects[1]):
+        return True
     if binding.event.value == DISCARD_BATCH_EVENT:
         from ..rules.discarded_card_exile import discard_batch_counter_capabilities, discard_batch_damage_capabilities
 

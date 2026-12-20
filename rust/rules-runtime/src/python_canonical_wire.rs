@@ -4,10 +4,8 @@ use crate::canonical_wire::write_string;
 use pyo3::types::{PyBool, PyBytes, PyDict, PyFloat, PyInt, PyList, PyString, PyTuple, PyType};
 use pyo3::{intern, prelude::*};
 use std::fmt::Write;
-use std::ops::Range;
 
 const MAX_DEPTH: usize = 96;
-type SortedDictRows<'py> = (String, Vec<(Range<usize>, Bound<'py, PyAny>)>);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WireMode {
@@ -126,22 +124,47 @@ impl Writer {
         Some(())
     }
 
-    fn sorted_dict_rows<'py>(&mut self, dict: &Bound<'py, PyDict>) -> Option<SortedDictRows<'py>> {
-        let mut keys = String::new();
-        let mut rows = Vec::with_capacity(dict.len());
+    fn collect_dict_pairs<'py>(
+        dict: &Bound<'py, PyDict>,
+    ) -> Option<Vec<(Bound<'py, PyString>, Bound<'py, PyAny>)>> {
+        let mut pairs = Vec::with_capacity(dict.len());
         for (key, value) in dict.iter() {
-            let key = key.cast_into_exact::<PyString>().ok()?;
-            let start = keys.len();
-            keys.push_str(self.utf8(&key)?);
-            rows.push((start..keys.len(), value));
+            pairs.push((key.cast_into_exact::<PyString>().ok()?, value));
         }
-        rows.sort_unstable_by(|left, right| keys[left.0.clone()].cmp(&keys[right.0.clone()]));
-        Some((keys, rows))
+        Some(pairs)
+    }
+
+    fn sorted_dict_refs<'a, 'py>(
+        &mut self,
+        pairs: &'a [(Bound<'py, PyString>, Bound<'py, PyAny>)],
+    ) -> Option<Vec<(&'a str, &'a Bound<'py, PyAny>)>> {
+        let mut rows = Vec::with_capacity(pairs.len());
+        for (key, value) in pairs {
+            let text = match key.to_str() {
+                Ok(value)
+                    if self.mode == WireMode::AsciiInventory
+                        && (!value.is_ascii() || value.as_bytes().contains(&0x7f)) =>
+                {
+                    return None;
+                }
+                Ok(value) => value,
+                Err(_) => {
+                    self.use_python_encoding()?;
+                    ""
+                }
+            };
+            rows.push((text, value));
+        }
+        rows.sort_unstable_by(|left, right| left.0.cmp(right.0));
+        Some(rows)
     }
 
     fn object(&mut self, dict: &Bound<'_, PyDict>, depth: usize, limit: usize) -> Option<()> {
         if self.mode == WireMode::CharacteristicCopy && depth == 1 {
             return None;
+        }
+        if depth == 0 && !dict.is_empty() && self.output.is_empty() {
+            self.output.reserve(dict.len().saturating_mul(32).min(4096));
         }
         self.output.push('{');
         if matches!(
@@ -159,13 +182,31 @@ impl Writer {
                 self.output.push(':');
                 self.append(&item, depth + 1, limit)?;
             }
+        } else if dict.is_empty() {
+            self.output.push('}');
+            return Some(());
+        } else if dict.len() == 1 {
+            let (key, item) = dict.iter().next()?;
+            let key = key.cast_into_exact::<PyString>().ok()?;
+            let key = self.utf8(&key)?;
+            write_string(&mut self.output, key);
+            self.output.push(':');
+            let child_limit = if depth == 0
+                && self.mode == WireMode::CharacteristicCopy
+                && !matches!(key, "ability_fragments" | "activated_abilities")
+            {
+                2
+            } else {
+                limit
+            };
+            self.append(&item, depth + 1, child_limit)?;
         } else {
-            let (keys, rows) = self.sorted_dict_rows(dict)?;
-            for (index, (range, item)) in rows.iter().enumerate() {
+            let pairs = Self::collect_dict_pairs(dict)?;
+            let rows = self.sorted_dict_refs(&pairs)?;
+            for (index, (key, item)) in rows.into_iter().enumerate() {
                 if index != 0 {
                     self.output.push(',');
                 }
-                let key = &keys[range.clone()];
                 write_string(&mut self.output, key);
                 self.output.push(':');
                 let child_limit = if depth == 0
@@ -361,11 +402,12 @@ pub fn canonical_semantic_program_map<'py>(
         fields.push(field);
     }
 
-    let (keys, rows) = writer.sorted_dict_rows(programs)?;
+    let pairs = Writer::collect_dict_pairs(programs)?;
+    let rows = writer.sorted_dict_refs(&pairs)?;
+    writer.output.reserve(programs.len().saturating_mul(3200));
     writer.output.push_str("{\"programs\":{");
     let mut separator = "";
-    for (range, program) in rows {
-        let key = &keys[range];
+    for (key, program) in rows {
         // The stock registry returns no declaration for a falsey key.
         if key.is_empty() || program.is_none() {
             continue;

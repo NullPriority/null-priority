@@ -311,6 +311,9 @@ def compile_activation_result(ability, *, source_name, text, compile_fixed, publ
         return grouped_tap
     if loyalty_result := loyalty_surveil_or_stun_template(ability, text, public_timing=public_timing):
         return loyalty_result
+    from ..rules.liliana_heretical_healer import liliana_minus_x_template
+    if liliana := liliana_minus_x_template(ability, text):
+        return liliana
 
     if damage := loyalty_damage_activation_template(ability, text, source_name=source_name, public_timing=public_timing):
         return damage
@@ -766,6 +769,67 @@ def _remaining_paid_activation_dependency_gate(scope):
         return explicit_capabilities_gate(
             required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
         )
+    from ..semantic_runtime.random_hand_look import (
+        LOOK_RANDOM_HAND_CARD_CAPABILITY, LOOK_RANDOM_HAND_CARD_MECHANIC, random_hand_look_node_capabilities,
+    )
+    if LOOK_RANDOM_HAND_CARD_MECHANIC in scope["mechanics"]:
+        required = random_hand_look_node_capabilities(
+            effects=scope["effects"], target_schema=scope["target_schema"], mechanic_ids=scope["mechanics"],
+        )
+        if not required:
+            return DependencyGate(blockers=(f"capability:{LOOK_RANDOM_HAND_CARD_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+        )
+    from ..semantic_runtime.announced_unblockable_power import (
+        ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY, ANNOUNCED_UNBLOCKABLE_POWER2_MECHANIC,
+        announced_unblockable_power2_node_capabilities,
+    )
+    from ..semantic_runtime.damage_and_controller_draw_x import (
+        DAMAGE_AND_DRAW_X_CAPABILITY, DAMAGE_AND_DRAW_X_MECHANIC, damage_and_draw_x_node_capabilities,
+    )
+    from ..semantic_runtime.turn_graveyard_loss import (
+        TURN_GRAVEYARD_LOSS_CAPABILITY, TURN_GRAVEYARD_LOSS_MECHANIC, turn_graveyard_loss_node_capabilities,
+    )
+    from ..semantic_runtime.goad_draw_mana import (
+        GOAD_DRAW_ADD_RED_CAPABILITY, GOAD_DRAW_ADD_RED_MECHANIC, goad_draw_add_red_node_capabilities,
+    )
+    from ..semantic_runtime.roll_d4_treasure_pass_right import (
+        ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, ROLL_D4_TREASURES_PASS_RIGHT_MECHANIC,
+        roll_d4_treasures_pass_right_node_capabilities,
+    )
+    from ..semantic_runtime.target_become_prepared import (
+        TARGET_BECOME_PREPARED_CAPABILITY, TARGET_BECOME_PREPARED_MECHANIC,
+        target_become_prepared_node_capabilities,
+    )
+    from ..semantic_runtime.multi_zone_artifact_copy import (
+        MULTI_ZONE_ARTIFACT_COPY_CAPABILITY, MULTI_ZONE_ARTIFACT_COPY_MECHANIC,
+        multi_zone_artifact_copy_node_capabilities,
+    )
+    from ..semantic_runtime.ghost_vacuum import (
+        GHOST_VACUUM_CAPABILITY, GHOST_VACUUM_EXILE_MECHANIC, GHOST_VACUUM_RETURN_MECHANIC,
+        ghost_vacuum_node_capabilities,
+    )
+    for mechanic, cap, resolver in (
+        (ANNOUNCED_UNBLOCKABLE_POWER2_MECHANIC, ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY, announced_unblockable_power2_node_capabilities),
+        (DAMAGE_AND_DRAW_X_MECHANIC, DAMAGE_AND_DRAW_X_CAPABILITY, damage_and_draw_x_node_capabilities),
+        (TURN_GRAVEYARD_LOSS_MECHANIC, TURN_GRAVEYARD_LOSS_CAPABILITY, turn_graveyard_loss_node_capabilities),
+        (GOAD_DRAW_ADD_RED_MECHANIC, GOAD_DRAW_ADD_RED_CAPABILITY, goad_draw_add_red_node_capabilities),
+        (ROLL_D4_TREASURES_PASS_RIGHT_MECHANIC, ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY, roll_d4_treasures_pass_right_node_capabilities),
+        (TARGET_BECOME_PREPARED_MECHANIC, TARGET_BECOME_PREPARED_CAPABILITY, target_become_prepared_node_capabilities),
+        (MULTI_ZONE_ARTIFACT_COPY_MECHANIC, MULTI_ZONE_ARTIFACT_COPY_CAPABILITY, multi_zone_artifact_copy_node_capabilities),
+        (GHOST_VACUUM_EXILE_MECHANIC, GHOST_VACUUM_CAPABILITY, ghost_vacuum_node_capabilities),
+        (GHOST_VACUUM_RETURN_MECHANIC, GHOST_VACUUM_CAPABILITY, ghost_vacuum_node_capabilities),
+    ):
+        if mechanic in scope["mechanics"]:
+            required = resolver(
+                effects=scope["effects"], target_schema=scope["target_schema"], mechanic_ids=scope["mechanics"],
+            )
+            if not required:
+                return DependencyGate(blockers=(f"capability:{cap}",))
+            return explicit_capabilities_gate(
+                required, capability_registry=scope["capability_registry"], capability_profile=scope["capability_profile"],
+            )
 
     return _remaining_activation_dependency_gate(scope, explicit_capabilities_gate)
 
@@ -1215,13 +1279,13 @@ def activation_paid_sacrifice_result(ability, *, source_name, text, compile_fixe
             PAID_DAMAGE_MANA_VALUE_TEMPLATE, (paid_damage_mana_value_effect(),),
             paid_damage_mana_value_target_schema(), PAID_DAMAGE_MANA_VALUE_MECHANICS,
         )
-    if ability.mana_ability or activation_creature_sacrifice_choice(cost) is None:
+    if ability.mana_ability or activation_creature_sacrifice_choice(cost, allow_life_payment=True) is None:
         return None
     from .paid_sacrifice_condition_templates import paid_sacrifice_condition_template
 
-    if conditioned := paid_sacrifice_condition_template(
+    if activation_creature_sacrifice_choice(cost) is not None and (conditioned := paid_sacrifice_condition_template(
         text, cost_schema=cost, compile_fixed=compile_fixed, activation=True, source_name=source_name,
-    ):
+    )):
         return conditioned
     from ..native_rules import native
 

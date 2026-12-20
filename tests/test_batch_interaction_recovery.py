@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent runtime composition and complete-card admission witnesses."""
 
@@ -218,6 +219,8 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                 'resolution.effect.fixed_public_self_replacement', 'damage.source.stack_current_or_lki'),
             'Kruphix, God of Horizons': (
                 'mana.pool.static_color_retention', 'continuous.characteristics.conditional_creature_type_removal'),
+            'Temple of the Dragon Queen': (
+                'zone.entry.reveal_hand_or_tapped', 'zone.entry.public_designation'),
         }
         for witness in data['admission_boundaries']:
             with self.subTest(card=witness['name']):
@@ -250,7 +253,7 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
                                     for cap in node.capability_dependencies}
                     self.assertTrue({companion, sibling} <= dependencies)
                     registry_path = ROOT / 'quorune/rules/capability-registry.json'
-                    raw = json.loads(registry_path.read_text(encoding='utf-8'))
+                    raw = read_capability_registry_document(registry_path)
                     next(row for row in raw['capabilities'] if row['id'] == companion).update(
                         status='blocked', blockers=['Withdraw the newly represented sibling'],
                     )

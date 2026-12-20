@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json,unittest
 from common import ROOT
@@ -51,7 +52,7 @@ class ConditionalCopyCompilerBoundaryTests(unittest.TestCase):
         from test_qualified_zone_event_queries import query_record
         texts=[("You may have this creature enter as a copy of any creature on the battlefield, except if this creature was embalmed, the token has no mana cost, it's white, and it's a Zombie in addition to its other types.",'zone.entry.conditional_copy_exception'),
             ('You may have this creature enter as a copy of any creature on the battlefield, except it has changeling.','continuous.characteristics.changeling')]
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));caps=load_default_capability_registry()
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');caps=load_default_capability_registry()
         for text,cap in texts:
             record=query_record(text);self.assertEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['omitted conditional/CDA authority'])

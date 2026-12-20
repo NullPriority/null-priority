@@ -102,6 +102,32 @@ def current_ring_state(host: RingStateHost, player: str) -> RingEmblemState | No
     return _current_state(host, source[1]) if source is not None else None
 
 
+def player_controls_ring_bearer(state: Any, player: str) -> bool:
+    """Return whether ``player`` currently controls a continuous Ring-bearer."""
+    if type(player) is not str or player not in state.players:
+        return False
+    for object_id in state.players[player].zones['command']:
+        card = state.cards.get(object_id)
+        if card is None or RING_STATE_ANNOTATION not in card.annotations:
+            continue
+        ring = RingEmblemState.from_dict(card.annotations[RING_STATE_ANNOTATION])
+        if (card.object_id != object_id or ring.player != player
+                or ring.emblem != _owned_emblem_identity(card, player)):
+            raise RingStateError('Ring state does not match its owned command-zone emblem')
+        bearer = ring.bearer
+        if bearer is None:
+            return False
+        target = state.cards.get(bearer.identity.object_id)
+        if (target is None or target.zone != 'battlefield' or target.controller != player
+                or _identity(target) != bearer.identity):
+            return False
+        history = _history(target)
+        if history is None:
+            raise RingStateError('A retained bearer has no control continuity facts')
+        return bearer.control_is_continuous(history)
+    return False
+
+
 def current_ring_rule_views(host: RingStateHost) -> tuple[RingRuleView, ...]:
     result = []
     for player in host.active_seats:

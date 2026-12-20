@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Native attachment and target restrictions of fixed-cost Equip abilities."""
 
@@ -258,7 +259,7 @@ class PlaneswalkerEquipTests(InheritedNativeFixture, unittest.TestCase):
     def test_withdrawn_verified_equip_authority_blocks_the_original(self):
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == PLANESWALKER_EQUIP_CAPABILITY).update(
             status="blocked", blockers=["Equip planeswalker authority withdrawn"]
         )

@@ -4,13 +4,14 @@ from collections.abc import Mapping
 MANA_SOURCE_COUNTER_PAYMENT_VERSION_FIELD='mana_source_counter_payment_version'
 MANA_COST_ORDER_VERSION_FIELD='mana_cost_order_version'
 MANA_AUTO_PAYMENT_PREFERENCE_FIELD = "mana_auto_payment_preference_version"
-MANA_AUTO_PAYMENT_PREFERENCE_VERSION = 2
+MANA_AUTO_PAYMENT_PREFERENCE_VERSION = 3
+SUPPORTED_MANA_AUTO_PAYMENT_PREFERENCE_VERSIONS = (1, 2, MANA_AUTO_PAYMENT_PREFERENCE_VERSION)
 
 
 def mana_auto_payment_preference_fields(value):
     if value is None:
         return {}
-    if type(value) is not int or value not in (1, MANA_AUTO_PAYMENT_PREFERENCE_VERSION):
+    if type(value) is not int or value not in SUPPORTED_MANA_AUTO_PAYMENT_PREFERENCE_VERSIONS:
         raise ValueError("Unsupported automatic mana payment preference version")
     return {MANA_AUTO_PAYMENT_PREFERENCE_FIELD: value}
 

@@ -27,6 +27,12 @@ QUALIFIED_VARIANT = "controller_activates_artifact_or_creature_nonmana_ability"
 QUALIFIED_BODY = "this creature gets +1/+1 until end of turn."
 OPPOSING_DRAW_BODY = "you may draw a card."
 OPPOSING_DAMAGE_BODY = "this creature deals 2 damage to that player."
+OPPOSING_DAMAGE_1_BODY = "this creature deals 1 damage to that player."
+_OPPOSING_NONMANA_DAMAGE_1_TRIGGER = re.compile(
+    r"Whenever an opponent activates an ability of an artifact, creature, or land "
+    r"that isn't a mana ability, " + re.escape(OPPOSING_DAMAGE_1_BODY),
+    re.IGNORECASE,
+)
 QUALIFIED_TRIGGER = re.compile(
     r"Whenever you activate an ability of an artifact or creature that isn't a mana ability, " + re.escape(QUALIFIED_BODY),
     re.IGNORECASE,
@@ -36,6 +42,11 @@ QUALIFIED_TRIGGER = re.compile(
 def nonmana_activation_copy_binding(text):
     if native.native_opponent_battlefield_nonmana_activation_damage(text):
         return _spec(ABILITY_ACTIVATION_COPY_EVENT, OPPOSING_NONMANA_DAMAGE_VARIANT, OPPOSING_DAMAGE_BODY,
+                     OPPOSING_NONMANA_DAMAGE_TEMPLATE, "trigger-event-normalized-public-action",
+                     condition=opposing_nonmana_damage_condition(),
+                     capabilities=(OPPOSING_NONMANA_DAMAGE_CAPABILITY, *OPPOSING_NONMANA_DAMAGE_DEPENDENCIES))
+    if _OPPOSING_NONMANA_DAMAGE_1_TRIGGER.fullmatch(text.replace("’", "'")):
+        return _spec(ABILITY_ACTIVATION_COPY_EVENT, OPPOSING_NONMANA_DAMAGE_VARIANT, OPPOSING_DAMAGE_1_BODY,
                      OPPOSING_NONMANA_DAMAGE_TEMPLATE, "trigger-event-normalized-public-action",
                      condition=opposing_nonmana_damage_condition(),
                      capabilities=(OPPOSING_NONMANA_DAMAGE_CAPABILITY, *OPPOSING_NONMANA_DAMAGE_DEPENDENCIES))
@@ -63,6 +74,8 @@ def nonmana_activation_copy_binding(text):
 def nonmana_activation_copy_result(binding, body):
     if binding.variant == OPPOSING_NONMANA_DAMAGE_VARIANT and body == OPPOSING_DAMAGE_BODY:
         return OPPOSING_NONMANA_DAMAGE_TEMPLATE, (opposing_nonmana_damage_effect(),), None, ("cr-120-damage",)
+    if binding.variant == OPPOSING_NONMANA_DAMAGE_VARIANT and body == OPPOSING_DAMAGE_1_BODY:
+        return OPPOSING_NONMANA_DAMAGE_TEMPLATE, (opposing_nonmana_damage_effect(1),), None, ("cr-120-damage",)
     if binding.variant == OPPOSING_NONMANA_DRAW_VARIANT and body == OPPOSING_DRAW_BODY:
         return (OPPOSING_NONMANA_DRAW_TEMPLATE, (opposing_nonmana_draw_effect(),), None,
                 ("fixed-optional-effect-choice", "cr-121-drawing-a-card"))

@@ -341,17 +341,39 @@ def fixed_context_player_discard_node_capabilities(*, effects, target_schema, me
             effects=(discard,), target_schema=None, mechanic_ids=mechanics,
         )
         return (*required, "zone.draw.library_to_hand") if required else ()
+    if len(effects) == 2 and "cr-111-tokens" in mechanics and target_schema is None:
+        from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
+
+        discard, token = effects
+        if (discard.get("op") != "choose_cards_apnap" or discard.get("then") != "discard"
+                or discard.get("players") != ["$context.target"] or discard.get("count") != 1
+                or token.get("op") != "create_token"
+                or not set(token).issubset({"op", "controller", "name", "quantity", "tapped", "characteristics"})):
+            return ()
+        required = fixed_context_player_discard_node_capabilities(
+            effects=(discard,), target_schema=None, mechanic_ids=mechanics,
+        )
+        token_caps = fixed_token_creation_node_capabilities(
+            effects=(token,), target_schema=None, mechanic_ids={"cr-111-tokens"},
+        )
+        return tuple(dict.fromkeys((*required, *token_caps))) if required and token_caps else ()
     if FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC not in mechanics or len(effects) != 1 or target_schema is not None:
         return ()
     effect = effects[0]
-    if effect.get("players") not in (["$context.player"], ["$context.target"],["$context.defending_player"]) or type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}:
+    context_amount = effect.get("count") == "$context.amount"
+    if (effect.get("players") not in (["$context.player"], ["$context.target"], ["$context.defending_player"], ["$context.previous_controller"])
+            or (context_amount and effect.get("players") != ["$context.target"])
+            or (not context_amount and (type(effect.get("count")) is not int or effect.get("count") not in {1, 2, 3}))):
         return ()
-    restored = {**effect, "players": ["$controller"]}
+    restored = {**effect, "players": ["$controller"], **({"count": 1} if context_amount else {})}
     required = fixed_affected_player_discard_node_capabilities(
         effects=(restored,), target_schema=None,
         mechanic_ids=mechanics, allow_controller=True,
     )
-    return tuple(sorted({*required, FIXED_CONTEXT_PLAYER_DISCARD_CAPABILITY})) if required else ()
+    if not required:
+        return ()
+    extra = ("damage.amount.positive",) if context_amount else ()
+    return tuple(sorted({*required, FIXED_CONTEXT_PLAYER_DISCARD_CAPABILITY, *extra}))
 
 
 def is_closed_fixed_bound_discard_program(program):
@@ -404,8 +426,13 @@ def is_closed_fixed_bound_discard_program(program):
     if players==['$context.defending_player']:
         from .event_player_result_shapes import _event_player_reference_is_closed
         return _event_player_reference_is_closed(program,'$context.defending_player')
+    if players==['$context.previous_controller']:
+        return program.event == 'creature.dies'
     if players == ["$context.target"]:
         from ..native_rules import native
+        if program.effects[-1].get("count") == "$context.amount":
+            from .event_player_targets import is_source_combat_damage_player_binding
+            return is_source_combat_damage_player_binding(program.event, program.event_condition)
         return native.DamageEventBindings.player_recipient(program.event, program.event_condition) == players[0]
     return program.event == "step.begin" and guarantees(program.event_condition, "step", "upkeep")
 

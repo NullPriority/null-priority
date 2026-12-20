@@ -84,6 +84,7 @@ class StaticCastCondition(StrEnum):
     NONCREATURE_MANA_COST_HAS_X = "noncreature_mana_cost_has_x"
     EVEN_MANA_VALUE = "even_mana_value"
     OWN_CAST_MANA_VALUE_AT_LEAST_FIVE = "own_cast_mana_value_at_least_five"
+    CONTROLLED_CREATURE_POWER_AT_LEAST_FIVE = "controlled_creature_power_at_least_five"
 
 
 _MANA_VALUE_CAST_CONDITIONS = frozenset({
@@ -283,6 +284,13 @@ class StaticCastRuleHandler:
             or required_enchant_spec is not None or restriction is not None
         ):
             raise SemanticNodeError("High-value counter protection requires one originally cast controller spell")
+        if condition is StaticCastCondition.CONTROLLED_CREATURE_POWER_AT_LEAST_FIVE and (
+            kind is not StaticCastRuleKind.UNCOUNTERABLE or scope is not StaticCastPlayerScope.SOURCE_CONTROLLER
+            or queries != (ObjectQuerySpec(types_all=("creature",), excluded_types=("land",)),)
+            or zones or descriptor["chosen_name"] or descriptor["affects_abilities"]
+            or required_enchant_spec is not None or restriction is not None
+        ):
+            raise SemanticNodeError("High-power creature counter protection requires controller creature spells")
         if condition is StaticCastCondition.EVEN_MANA_VALUE and (
             kind is not StaticCastRuleKind.CAST_PROHIBITION or scope is not StaticCastPlayerScope.SOURCE_OPPONENTS
             or queries != (ObjectQuerySpec(excluded_types=("land",)),)
@@ -589,8 +597,11 @@ def _has_sorcery_timing(host: StaticCastRuleHost, player: str) -> bool:
 def _condition_applies(host: StaticCastRuleHost, rule: StaticCastRule, *, player: str | None = None) -> bool:
     if rule.condition is StaticCastCondition.OUTSIDE_SORCERY_TIMING:
         return player is not None and not _has_sorcery_timing(host, player)
-    if rule.condition in _MANA_VALUE_CAST_CONDITIONS or rule.condition is StaticCastCondition.EVEN_MANA_VALUE:
-        # These conditions use the selected spell mana cost.
+    if rule.condition in _MANA_VALUE_CAST_CONDITIONS or rule.condition in {
+        StaticCastCondition.EVEN_MANA_VALUE,
+        StaticCastCondition.CONTROLLED_CREATURE_POWER_AT_LEAST_FIVE,
+    }:
+        # These conditions use the selected spell characteristics/mana cost.
         return False
     if rule.condition is StaticCastCondition.ALWAYS:
         return True
@@ -932,7 +943,10 @@ def static_stack_item_uncounterable(
         for rule in uncounterable_rules
         if rule.condition is not StaticCastCondition.OWN_CAST_MANA_VALUE_AT_LEAST_FIVE
         and _scope_applies(rule, item.controller)
-        and _condition_applies(host, rule)
+        and (
+            rule.condition is StaticCastCondition.CONTROLLED_CREATURE_POWER_AT_LEAST_FIVE
+            or _condition_applies(host, rule)
+        )
     )
     if not rules:
         return False
@@ -944,6 +958,10 @@ def static_stack_item_uncounterable(
     row = spell_query_result(host, card)
     return any(
         _rule_matches_spell(rule, row, spell_name=str(row.printed_name))
+        and (
+            rule.condition is not StaticCastCondition.CONTROLLED_CREATURE_POWER_AT_LEAST_FIVE
+            or (row.effective_power is not None and row.effective_power >= 5)
+        )
         for rule in rules
     )
 

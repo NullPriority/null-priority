@@ -76,6 +76,7 @@ def fixed_source_effect_sequence_template(
     characteristic = fixed_target_characteristics_effect_template(
         re.sub(r"^(?:He|She) (?=gains |gets )", "It ", clauses[1], flags=re.I),
         existing_target=True,
+        extended=re.match(r"^(?:it|he|she) gains ", clauses[1], re.I) is not None,
     )
     if counter is None or characteristic is None:
         return None

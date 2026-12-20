@@ -1,4 +1,5 @@
 """CR611.1/611.3: rules supplied by a giver are not granted receiver abilities."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -91,7 +92,7 @@ class BoundStaticDeclarationCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in ((CAPABILITY,HERALD),('combat.declaration.typed_components',HERALD),
                 ('state_query.permanent.public_state_predicate',HERALD),
                 ('continuous.characteristics.fixed_public_state',CONDITIONAL),('player.designation.citys_blessing',CONDITIONAL),

@@ -1,4 +1,5 @@
 """The opponent who sacrifices a noncreature token gets fixed poison counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -89,7 +90,7 @@ class BloodrootApothecaryTests(InheritedNativeFixture, unittest.TestCase):
         result = compile_oracle_card(altered, capability_registry=self.registry, **options)
         self.assertFalse(any(SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY in node.capability_dependencies
                              for face in result.faces for node in face.nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

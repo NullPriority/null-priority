@@ -1,4 +1,5 @@
 """One attack, a simultaneous fixed counter group, and its own target's evasion."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -155,7 +156,7 @@ class AttackCounterUnblockableTests(InheritedNativeFixture, unittest.TestCase):
                      record.oracle_text.replace("target attacking", "target blocking"),
                      record.oracle_text + " Draw a card."):
             self.assertNotEqual("exact", compile_card(replace(record, oracle_text=text), self.registry).status)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in data["capabilities"] if row["id"] == ATTACK_COUNTER_UNBLOCKABLE_CAPABILITY)
         capability.update(status="blocked", blockers=["Paired attack result authority withdrawn."])
         registry = CapabilityRegistry(data)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -49,7 +50,7 @@ class SourcePronounCompilerTests(unittest.TestCase):
         with patch('quorune.compiler.source_self_effect_templates.normalized_source_result_body', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=registry).status)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] ==
             'continuous.resolution.fixed_source_characteristics_until_end_of_turn').update(
                 status='blocked', blockers=['source characteristic authority withdrawn'])

@@ -8,8 +8,11 @@ from ..card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from ..flashback import (
     FixedManaFlashbackSpec,
     FixedSacrificeFlashbackSpec,
+    FixedTapFlashbackSpec,
     SACRIFICE_FLASHBACK_CAPABILITY_ID,
     SACRIFICE_FLASHBACK_HANDLER_ID,
+    TAP_FLASHBACK_CAPABILITIES,
+    TAP_FLASHBACK_HANDLER_ID,
     FlashbackError,
     FLASHBACK_CAPABILITY_ID,
     FLASHBACK_HANDLER_ID,
@@ -64,8 +67,13 @@ class FixedManaFlashbackHandler:
         if descriptor[REQUIRES_COMPLETE_CARD_PROGRAM_FIELD] is not True:
             raise SemanticNodeError("Flashback requires complete-card admission")
         try:
-            spec_type = (FixedSacrificeFlashbackSpec if self.handler_id == SACRIFICE_FLASHBACK_HANDLER_ID
-                         else FixedManaFlashbackSpec)
+            spec_type = (
+                FixedSacrificeFlashbackSpec
+                if self.handler_id == SACRIFICE_FLASHBACK_HANDLER_ID
+                else FixedTapFlashbackSpec
+                if self.handler_id == TAP_FLASHBACK_HANDLER_ID
+                else FixedManaFlashbackSpec
+            )
             return spec_type.from_dict(descriptor["flashback"])
         except FlashbackError as exc:
             raise SemanticNodeError(str(exc)) from exc
@@ -118,6 +126,11 @@ def default_fixed_mana_flashback_registry() -> FixedManaFlashbackRegistry:
             handler_id=SACRIFICE_FLASHBACK_HANDLER_ID,
             family=SACRIFICE_FLASHBACK_CAPABILITY_ID,
             capability_dependencies=(SACRIFICE_FLASHBACK_CAPABILITY_ID,),
+        ),
+        FixedManaFlashbackHandler(
+            handler_id=TAP_FLASHBACK_HANDLER_ID,
+            family=FLASHBACK_CAPABILITY_ID,
+            capability_dependencies=TAP_FLASHBACK_CAPABILITIES,
         ),
         HarmonizeCastHandler(),
         HarmonizeCastHandler(

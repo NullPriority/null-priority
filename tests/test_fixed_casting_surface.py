@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -235,11 +236,7 @@ class FixedCastingSurfaceCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(record).status)
         for required in FIXED_CAST_LIFECYCLE_HANDLER_CAPABILITIES:
             with self.subTest(required=required):
-                raw = json.loads(
-                    (ROOT / "quorune/rules/capability-registry.json").read_text(
-                        encoding="utf-8"
-                    )
-                )
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == required)
                 row.update(status="blocked", blockers=["lifecycle dependency mutation"])
                 blocked = CapabilityRegistry(raw)
@@ -372,11 +369,7 @@ class FixedCastingSurfaceCompilerTests(unittest.TestCase):
         }
         with self.assertRaises(SemanticNodeError):
             FixedCastLifecycleHandler().validate(mutation)
-        registry_value = json.loads(
-            (
-                ROOT / "quorune" / "rules" / "capability-registry.json"
-            ).read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         row = next(
             item
             for item in registry_value["capabilities"]

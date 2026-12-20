@@ -65,7 +65,10 @@ _CAMEL_BOUNDARY = re.compile(r"([a-z0-9])([A-Z])")
 
 def reject_unbound_cast_declarations(option):
     # Fixed reservations (including convoke) cannot establish a declaration.
-    # Until a separate admitted producer exists, reject imitation receipts.
+    # Only a closed, schema-1, fingerprint-verified Beam me up option is admitted;
+    # all other imitation/unbound receipts are strictly rejected.
+    from ...beam_me_up import is_admitted_beam_me_up_option
+
     pending = [option]
     seen = set()
     while pending:
@@ -74,6 +77,8 @@ def reject_unbound_cast_declarations(option):
             continue
         if isinstance(row, Mapping):
             seen.add(id(row))
+            if is_admitted_beam_me_up_option(row):
+                continue
             # Scalar discriminator values carry the same authority as keys.
             # Never inspect free text, labels or arbitrary target values.
             for name in (*row.keys(), *(row.get(k) for k in _DISCRIMINATOR_KEYS)):

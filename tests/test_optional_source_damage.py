@@ -1,4 +1,5 @@
 """Native choices for announced-player damage and its printed fallback."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -193,6 +194,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         witness = None
         if prevent:
             witness = self.add(game.engine, "The Wanderer", seat="B", ref="NONCOMBAT-PREVENTION")
+            witness.counters["loyalty"] = 5
             self.assert_closed(game, witness)
         discard = self.add(game.engine, "Generic Bound Plains", zone="hand", ref="CAST-DISCARD")
         hidden = self.add(game.engine, "Generic Bound Plains", seat="D", zone="hand", ref="UNRELATED-HAND")
@@ -307,7 +309,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
         ):
             changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_card(changed).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"] == OPTIONAL_SOURCE_DAMAGE_CAPABILITY)
         selected.update(status="blocked", blockers=["Withhold the reviewed damage choice."])
         registry = CapabilityRegistry(raw)
@@ -330,6 +332,7 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game,card)
         if prevent:
             ward=self.add(game.engine,"The Wanderer",seat="C",ref="PREVENT-ACCEPTED-DAMAGE")
+            ward.counters["loyalty"] = 5
             self.assert_closed(game,ward)
         game.state.config.semantic_policy="trusted_only"
         self.prepare(game,mana={"C":2,"R":2})

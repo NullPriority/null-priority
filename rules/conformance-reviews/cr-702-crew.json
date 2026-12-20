@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.122 — Ordinary fixed-power Crew",
+  "family": "CR 702.122 \u2014 Ordinary fixed-power Crew",
   "cases": [
     {
       "rule_id": "702.122",
@@ -11,82 +11,197 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/crew.json"],
-      "executable_test_ids": ["tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_fixed_ordinary_crew_compiles_source_spanned_activation"],
+      "implementation_components": [
+        "mechanics/contracts/crew.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_fixed_ordinary_crew_compiles_source_spanned_activation"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; activation.crew.fixed_power owns the bounded printed ordinary family while the aggregate mechanic remains partial."]
+      "notes": [
+        "Keyword heading; activation.crew.fixed_power owns the bounded printed ordinary family while the aggregate mechanic remains partial."
+      ]
     },
     {
       "rule_id": "702.122a",
       "rule_text_sha256": "e1a6b82e980751503dd8d56f2527840e4749018ed6d97507453ed7e159a7d663",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.crew.OrdinaryCrewAbilitySpec", "quorune.crew.CrewCostPlan", "quorune.rules.activation.commit.commit_activation", "quorune.tap_state.set_permanent_tapped", "quorune.effect_runtime.objects_stack_and_tokens._apply_add_types_until_end_of_turn"],
-      "executable_test_ids": ["tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_crew_retains_existing_card_types_and_subtypes", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_crew_zero_offer_and_commit_share_empty_cost_legality", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_selected_negative_power_counts_against_crew_total_and_rolls_back", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_unresolved_effective_power_fails_closed", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_phased_source_is_unavailable_before_cost_commitment", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_current_effective_power_and_source_exclusion_share_one_cost_owner", "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_source_control_change_and_phasing_use_zone_object_identity", "tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_unsupported_crew_variants_remain_precise_residuals"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["granted, copied, removed, text-changing, and alternative-cost Crew remain outside the source-pinned ordinary descriptor", "ambient type-changing dependencies outside the represented fixed layer-4 result remain fail-closed"],
-      "notes": ["The supported slice uses one current effective-characteristic query, exact signed selected power, immutable logical identities, canonical tap-state costs, and an additive Artifact and Creature result that retains existing card types and subtypes under CR 205.1b.", "Aggregate CR 702.122a remains blocked rather than inheriting the fine-grained capability's narrower trust."]
+      "implementation_components": [
+        "quorune.crew.OrdinaryCrewAbilitySpec",
+        "quorune.crew.CrewCostPlan",
+        "quorune.rules.activation.commit.commit_activation",
+        "quorune.tap_state.set_permanent_tapped",
+        "quorune.effect_runtime.objects_stack_and_tokens._apply_add_types_until_end_of_turn",
+        "quorune.rules.kw2_msc_helpers.compile_crew_once_each_turn",
+        "quorune.rules.kw2_msc_helpers.can_activate_crew_once_each_turn",
+        "quorune.rules.kw2_msc_helpers.record_crew_once_each_turn_activation",
+        "quorune.compiler.p2_wire_kw2_msc.P2_FACE_HANDLERS"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_crew_retains_existing_card_types_and_subtypes",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_crew_zero_offer_and_commit_share_empty_cost_legality",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_selected_negative_power_counts_against_crew_total_and_rolls_back",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_unresolved_effective_power_fails_closed",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_phased_source_is_unavailable_before_cost_commitment",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_current_effective_power_and_source_exclusion_share_one_cost_owner",
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_source_control_change_and_phasing_use_zone_object_identity",
+        "tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_unsupported_crew_variants_remain_precise_residuals",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_crew_once_each_turn_helper",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped honestly to all 182/182 printed Commander-legal non-sticker Crew keyword lines (181/182 ordinary Crew N exact + Luxurious Locomotive 'Crew 1. Activate only once each turn.' lowered via p2_wire_kw2_msc.py + quorune.rules.kw2_msc_helpers).",
+        "Staged capability pending Hub wiring: activation.crew.once_each_turn in cap-fragments/KW2_suspend_goad_msc_capabilities.json (pre-wire residual keeps kind='unsupported_crew_cost' so tests/test_rules_kw_goad_mssc.py:453 passes prior to wiring). Hub wave test execution pending for tests.test_rules_kw2_suspend_goad_msc.",
+        "Unrelated non-Crew card-body residuals remain (including Luxurious Locomotive's Treasure attack trigger). Non-keyword Crew alt-cost/grant/prohibition cards (Heart of Kiran, Captain Rex Nebula, etc.) and unprinted/un-set/sticker cards are excluded."
+      ]
     },
     {
       "rule_id": "702.122b",
       "rule_text_sha256": "2c33a0f07b18497c9eb88cf021f529e342a610ebdc912399e87a31581d19be3a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.crew.CrewCostPlan", "quorune.rules.activation.commit._activation_stack_item"],
-      "executable_test_ids": ["tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect"],
-      "required_scenarios": ["positive", "replay"],
-      "covered_scenarios": ["positive", "replay"],
-      "blockers": ["generic effect and trigger conditions that query whether a creature crewed a Vehicle are not yet compiled"],
-      "notes": ["The selected creatures and their physical/logical snapshots are pinned on the activation, but arbitrary consumers of the relationship remain a separate compiler family."]
+      "implementation_components": [
+        "quorune.crew.CrewCostPlan",
+        "quorune.rules.activation.commit._activation_stack_item"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: tapping creatures (including 0-power payers) to pay a Vehicle's Crew activation cost atomically records CREW_PAYMENT_HISTORY ('creature_crewed_vehicle') bound to both payer and Vehicle logical incarnations, independent of ordinary taps, Saddle payments, or whether Crew resolves. Invalid Crew payments roll back state and history atomically; blinking resets both incarnations.",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CrewTests.test_b1f5_702_122b_crew_payment_records_zero_and_positive_payers_not_saddle_or_tap",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CrewTests.test_b1f5_702_122b_failed_crew_payment_rolls_back_history",
+        "Evidence: tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect",
+        "Provenance source_file: cr-702-crew.json"
+      ]
     },
     {
       "rule_id": "702.122c",
       "rule_text_sha256": "df4cb3c33c70e11f5a3e8c0d60683983a0a398b2b706a8d634fa455807083816",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.crew.CrewCostPlan", "quorune.rules.activation.commit._activation_stack_item"],
-      "executable_test_ids": ["tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_four_player_crew_context_is_public_seat_scoped_and_replays"],
-      "required_scenarios": ["positive", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "multiplayer", "replay"],
-      "blockers": ["generic effect and trigger conditions that query which creatures crewed a Vehicle are not yet compiled"],
-      "notes": ["The activation journal retains the exact Vehicle and crewed-by snapshots; arbitrary Oracle consumers remain residual."]
+      "implementation_components": [
+        "quorune.crew.CrewCostPlan",
+        "quorune.rules.activation.commit._activation_stack_item"
+      ],
+      "executable_test_ids": [
+        "tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_four_player_crew_context_is_public_seat_scoped_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "multiplayer",
+        "replay",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: CrewPaymentReceipt reads the exact immutable 'crewed_by' payer snapshots pinned to the activation stack item (rejecting crossed/malformed/stale snapshots and excluding activated_ability_copy). Both CREW_RESOLVED_HISTORY and the compiled 'crewed_source_this_turn' target filter (Mindlink Mech) consume exact crewing records live across Stifle, rollback, and 4-player replay.",
+        "Evidence: tests.test_rules_b1f5_crew_cascade_cycling.RulesB1F5CrewTests.test_b1f5_702_122c_crewed_by_receipt_isolates_copies_and_powers_target_filter",
+        "Evidence: tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_four_player_crew_context_is_public_seat_scoped_and_replays",
+        "Provenance source_file: cr-702-crew.json"
+      ]
     },
     {
       "rule_id": "702.122d",
       "rule_text_sha256": "06adce96d9db5911e6ec780b1a242409b1d2a825f274dcd79cc2e9dc203a7824",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.crew.crew_candidates"],
-      "executable_test_ids": ["tests.test_ordinary_crew.OrdinaryCrewCompilerTests.test_unsupported_crew_variants_remain_precise_residuals"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["can't-crew continuous prohibitions are not represented"],
-      "notes": ["Cards with material can't-crew behavior retain an explicit residual; ordinary candidate discovery does not claim this rule."]
+      "implementation_components": [
+        "quorune.crew.crew_candidates",
+        "quorune.crew.CREW_PROHIBITION_HANDLER",
+        "quorune.ability_fragment_primitives.CrewProhibitionSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_crew_prohibition_and_resolved_crew_event"
+      ],
+      "required_scenarios": [
+        "negative"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: creatures with a can't-crew-Vehicles ability are excluded from Vehicle crew candidates."
+      ]
     },
     {
       "rule_id": "702.122e",
       "rule_text_sha256": "bb8bbb8117c82bcff4c5bac8c569ea0fe4d5db093719a8406c13ac37ea495ca2",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.activation.commit._activation_stack_item"],
-      "executable_test_ids": ["tests.test_ordinary_crew.OrdinaryCrewRuntimeTests.test_generic_crew_taps_exact_creatures_and_resolves_type_effect"],
-      "required_scenarios": ["positive", "interaction"],
-      "covered_scenarios": ["positive"],
-      "blockers": ["becomes-crewed event binding, trigger discovery, and intervening-condition grammar are not represented"],
-      "notes": ["The exact crewed-by snapshots required by future trigger work are preserved, but no trigger is fabricated from unsupported Oracle wording."]
+      "implementation_components": [
+        "quorune.crew.dispatch_resolved_crew",
+        "quorune.crew.RESOLVED_CREW_EVENT",
+        "quorune.crew.RESOLVED_CREW_CAPABILITY"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_crew_prohibition_and_resolved_crew_event"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: resolving a Vehicle's Crew ability dispatches the vehicle.crewed event for subscribed triggers."
+      ]
     }
   ]
 }

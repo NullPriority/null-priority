@@ -1,4 +1,5 @@
 """Sealed public upkeep hand counts through response, departure, and replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -101,7 +102,7 @@ class UpkeepParticipantHandConditionTests(unittest.TestCase):
                      good.replace('no cards', 'X or fewer cards')):
             self.assertNotEqual('exact', compile_oracle_card(record(text, 'Enchantment'),
                 capability_registry=registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(item for item in raw['capabilities'] if item['id'] == UPKEEP_HAND_COUNT_CAPABILITY)
         row.update(status='blocked', blockers=['Upkeep hand capability mutation'])
         altered = CapabilityRegistry(raw)

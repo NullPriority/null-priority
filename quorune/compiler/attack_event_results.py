@@ -147,6 +147,35 @@ def attached_player_attack_draw_body_is_closed(body):
 
 
 def direct_player_attack_token_result(binding, body):
+    from ..rules.attacker_declared_defender_token import (
+        MECHANIC as ATTACKER_DECLARED_DEFENDER_MECHANIC,
+        TEMPLATE as ATTACKER_DECLARED_DEFENDER_TEMPLATE,
+        VARIANT as ATTACKER_DECLARED_DEFENDER_VARIANT,
+        token_effect as attacker_declared_defender_effect,
+    )
+    if (binding.event.value == DIRECT_PLAYER_ATTACK_EVENT
+            and binding.active_zone == "battlefield"
+            and binding.variant == ATTACKER_DECLARED_DEFENDER_VARIANT
+            and body == binding.body):
+        match = re.fullmatch(
+            r"that attacking player creates (?P<spec>a tapped .+ creature token(?: .+?)?) that['’]s attacking that opponent\.",
+            body, re.IGNORECASE,
+        )
+        if match is not None:
+            from .token_templates import fixed_token_creation_effect_template
+            compiled = fixed_token_creation_effect_template(f"Create {match['spec']}.")
+            if (compiled is not None
+                    and compiled.target_schema is None
+                    and compiled.effect.get("op") == "create_token"
+                    and compiled.effect.get("quantity") == 1
+                    and compiled.effect.get("tapped") is True):
+                return (
+                    ATTACKER_DECLARED_DEFENDER_TEMPLATE,
+                    (attacker_declared_defender_effect(compiled.effect),),
+                    None,
+                    (*compiled.mechanics, ATTACKER_DECLARED_DEFENDER_MECHANIC),
+                )
+        return None
     return _native.native_direct_player_attack_token(binding, body, globals())
 
 
@@ -201,6 +230,13 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
     from ..rules import declared_attacks_damage
 
     if ((binding.event.value, binding.active_zone, binding.variant)
+            == ("creature.attacks", "battlefield", "source_attacks")
+            and binding.event_condition == declared_attacks_damage.condition(3) and body == binding.body
+            and " ".join(body.casefold().replace("’", "'").split()) ==
+            "it deals 1 damage to the player or planeswalker it's attacking."):
+        return (declared_attacks_damage.SOURCE_TEMPLATE, (declared_attacks_damage.instruction(3),), None,
+                ("cr-120-damage",)), True
+    if ((binding.event.value, binding.active_zone, binding.variant)
             == ("creature.attacks", "battlefield", "public_attack_a_creature_you_control")
             and binding.event_condition == declared_attacks_damage.condition(2) and body == binding.body
             and " ".join(body.casefold().replace("’", "'").split()) ==
@@ -241,6 +277,59 @@ def qualified_attack_characteristic_result(binding, body, *, effect_template, ca
                     (ATTACKING_TOKEN_MECHANIC, "cr-111-tokens", "flying")), True
         if damage := occurrence_power_damage_result(binding, body):
             return damage
+    if ((binding.event.value, binding.active_zone, binding.variant) == ("creature.attacks", "battlefield", "source_attacks")
+            and body == binding.body):
+        flying_match = re.fullmatch(
+            r"Other attacking creatures you control with flying get "
+            r"(?P<power>[+-][0-9]+)/(?P<toughness>[+-][0-9]+) until end of turn\.?",
+            " ".join(body.split()),
+            re.IGNORECASE,
+        )
+        if flying_match is not None:
+            power_delta = int(flying_match["power"])
+            toughness_delta = int(flying_match["toughness"])
+            if power_delta or toughness_delta:
+                from .fixed_public_characteristic_sets import FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID
+                from .fixed_resolution_characteristic_queries import OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY
+
+                effect = {
+                    "op": "modify_all_matching_permanents_until_end_of_turn",
+                    "predicate": OTHER_ATTACKING_CONTROLLED_FLYING_CREATURES_QUERY.to_dict(),
+                    "power": power_delta,
+                    "toughness": toughness_delta,
+                }
+                return (FIXED_PUBLIC_CHARACTERISTIC_SET_TEMPLATE_ID, (effect,), None, ("cr-611-continuous-effects",)), False
+        artifact_pair = re.fullmatch(
+            r"Draw a card if you control three or more artifacts\. "
+            r"Then if you control six or more artifacts, creatures you control get "
+            r"(?P<power>[+-][0-9]+)/(?P<toughness>[+-][0-9]+) until end of turn\.?",
+            " ".join(body.split()),
+            re.IGNORECASE,
+        )
+        if artifact_pair is not None:
+            from .continuous_templates import controlled_creature_until_end_of_turn_effect
+            from .draw_templates import fixed_draw_effect_template
+            from .sequential_public_conditions import sequential_public_condition_template
+
+            def _compile_part(clause: str):
+                if clause.casefold().startswith("draw "):
+                    draw = fixed_draw_effect_template(clause)
+                    return draw.compiled() if hasattr(draw, "compiled") else draw
+                pump = controlled_creature_until_end_of_turn_effect(clause)
+                return (pump[0], pump[1], None, pump[2]) if pump is not None else (None, (), None, ())
+
+            normalized_pair = (
+                "Draw a card if you control three or more artifacts. "
+                f"If you control six or more artifacts, creatures you control get "
+                f"{artifact_pair['power']}/{artifact_pair['toughness']} until end of turn."
+            )
+            seq = sequential_public_condition_template(
+                normalized_pair,
+                source_name=card_name,
+                compile_component=_compile_part,
+            )
+            if seq is not None:
+                return seq, False
     return _native.native_qualified_attack_characteristic(binding, body, effect_template, card_name, globals())
 
 

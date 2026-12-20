@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -71,7 +72,7 @@ class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase
         changed = replace(record, oracle_text=record.oracle_text.replace("from a creature you control",
                                                                         "from a creature an opponent controls"))
         self.assertTrue(compile_oracle_card(changed, **options).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         capability.update(status="blocked", blockers=["Attachment choice authority was withdrawn"])
         disabled = CapabilityRegistry(raw)

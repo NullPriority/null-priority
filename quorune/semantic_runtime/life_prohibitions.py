@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Protocol, Any, Mapping
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from ..all_player_turn_rule_model import AllPlayerTurnRule, has_all_player_turn_rule
+from ..all_player_turn_rule_model import AllPlayerTurnRule
 from ..entry_copy import copiable_oracle_id
 from ..team import TeamLedger
 from ..life_gain_permission import (ALLOW_ALL_LIFE_GAIN, FixedLifeGainProhibitionSpec, LifeGainPermissionSnapshot,
@@ -128,16 +128,18 @@ def commit_dealt_damage_life_gain_prohibition(host, actor, *, source, events):
 
 def collect_life_gain_permissions(host: LifeGainPermissionHost, *, sources=None, source_zones=None):
     from .life_replacements import default_life_replacement_registry,LifeReplacementSourceContext
+    from ..maximum_hand_size import collect_game_rule_effects
     registry = default_life_replacement_registry()
     journal = getattr(getattr(host, "state", None), "continuous_effects", None)
     ledger = TeamLedger.read(getattr(host, "state", None))
+    queue = collect_game_rule_effects(journal or ())
     denied = {
-        player for rule in journal or ()
-        if isinstance(rule, ResolvedLifeGainProhibition)
-        for player in _scoped_denials(ledger, rule, rule.controller, rule.denied_players)
+        player for entry in queue
+        if entry.kind == "life_gain_prohibition"
+        for player in _scoped_denials(ledger, entry.spec, entry.spec.controller, entry.spec.denied_players)
         if player in host.active_seats
     }
-    denied_loss = _temporary_life_total_denials(host)
+    denied_loss = _temporary_life_total_denials(host, entries=queue)
     candidates = list(sources) if sources is not None else host._semantic_event_sources(zones={'battlefield'})
     for source in candidates:
         zone = source_zones.get(source.object_id,source.zone) if source_zones is not None else source.zone
@@ -167,13 +169,23 @@ def collect_life_gain_permissions(host: LifeGainPermissionHost, *, sources=None,
     )
 
 
-def _temporary_life_total_denials(host) -> set[str]:
-    journal = getattr(getattr(host, "state", None), "continuous_effects", None)
-    if has_all_player_turn_rule(journal, AllPlayerTurnRule.NO_LIFE_LOSS):
+def _temporary_life_total_denials(host, *, entries=None) -> set[str]:
+    if entries is None:
+        from ..maximum_hand_size import collect_game_rule_effects
+        journal = getattr(getattr(host, "state", None), "continuous_effects", None)
+        entries = collect_game_rule_effects(journal or ())
+    if any(
+        entry.kind == "player_turn_rule"
+        and entry.spec.rule is AllPlayerTurnRule.NO_LIFE_LOSS
+        and entry.spec.player is None
+        for entry in entries
+    ):
         return set(host.active_seats)
     return {
-        rule.controller for rule in journal or ()
-        if isinstance(rule, ResolvedLifeGainProhibition) and rule.denies_loss and rule.controller in host.active_seats
+        entry.spec.controller for entry in entries
+        if entry.kind == "life_gain_prohibition"
+        and entry.spec.denies_loss
+        and entry.spec.controller in host.active_seats
     }
 
 

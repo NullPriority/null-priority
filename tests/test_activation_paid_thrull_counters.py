@@ -1,4 +1,5 @@
 """CR 602.5b and 608.2h: a timed Thrull payment and two source counter effects."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -111,10 +112,10 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
 
     def upkeep(self, game, active):
         next_turn = game.state.turn_sequence + 1
-        game.engine._begin_turn(TurnEntry(turn_id=f"praetor-{active}-{next_turn}", player=active,
-                                          created_sequence=game.state.turn_sequence))
         game.engine.permissions.invalidate_current()
         game.state.pending_decision = None
+        game.engine._begin_turn(TurnEntry(turn_id=f"praetor-{active}-{next_turn}", player=active,
+                                          created_sequence=game.state.turn_sequence))
         game.engine.pump()
         self.assertEqual("upkeep", game.state.step)
         self.checkpoint(game)
@@ -211,7 +212,7 @@ class ActivationPaidThrullCountersTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Thrull counter outcome withdrawn"])
         registry = CapabilityRegistry(raw)

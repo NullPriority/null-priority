@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json,unittest
 from types import SimpleNamespace
@@ -94,7 +95,7 @@ class EntryCopyPredicateCompilerTests(unittest.TestCase):
         text='Raid — If you attacked this turn, you may have this creature enter as a copy of any creature on the battlefield.'
         record=query_record(text);caps=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in ('zone.entry.fixed_copy','zone.entry.copy_source_predicates'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==capability).update(status='blocked',blockers=['omitted source predicate authority'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)

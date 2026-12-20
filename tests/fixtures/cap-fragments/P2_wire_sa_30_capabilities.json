@@ -1,0 +1,155 @@
+{
+  "wave": "sa-30",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-30",
+  "branch": "private/sa-30-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-30: 6 newest Commander precon cards (all 6 residual cards wired, pre-existing exact nodes preserved)",
+  "cards": [
+    {"name": "W'Kabi, Shield of the Nation", "oracle_id": "66950068-adf4-42d7-ad72-fdb4a0e58922"},
+    {"name": "War Machine, Avenging Arsenal", "oracle_id": "b4f35cdd-3857-4a7d-8ef6-df5424dd40e7"},
+    {"name": "West Coast Expansion", "oracle_id": "2e1bf860-22b6-4d08-9b9f-88038cd1dd3f"},
+    {"name": "Willie Lumpkin, Postman", "oracle_id": "b08633e9-7b8f-4f69-a3b7-8d982b17574c"},
+    {"name": "Conspicuous Snoop", "oracle_id": "f5d1bd3c-0e65-4999-a810-881b2389b40e"},
+    {"name": "Den of the Bugbear", "oracle_id": "f451b8f0-1ff5-4e8d-9f30-9352d83ed687"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack_with_commander.artifact_mv4_rhino_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "508.1", "603.2", "603.4", "702.19b", "903.3", "903.8"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.damage.assignment.trample",
+        "format.commander.designated_construction",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_30.compile_wkabi_faces",
+        "quorune.rules.p2_sa_30.resolve_wkabi_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_30.P2WireSA30RulesTests.test_p2_wire_sa_30_ruling_wkabi_commander_rhino"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.modified_creatures_gain_double_strike",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1", "510.1", "510.4", "603.2", "613.1f", "700.9", "702.4", "702.4b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_30.compile_war_machine_faces",
+        "quorune.rules.p2_sa_30.is_modified_creature",
+        "quorune.rules.p2_sa_30.resolve_war_machine_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_30.P2WireSA30RulesTests.test_p2_wire_sa_30_ruling_war_machine_modified"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.draw_x.if_x_ge_5_free_cast_hero_from_hand",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "118.9", "118.9a", "121.1", "121.2", "601.2", "608.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.alternative_cost.conditional_zero_mana"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_30.compile_west_coast_expansion_faces",
+        "quorune.rules.p2_sa_30.is_hero_spell_card",
+        "quorune.rules.p2_sa_30.resolve_west_coast_expansion"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_30.P2WireSA30RulesTests.test_p2_wire_sa_30_ruling_west_coast_expansion"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage_opponent.draw_and_may_draw_for_attack_lock",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "508.1a", "508.1b", "510.1", "510.2", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "actions.restriction.static_player",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_30.compile_willie_lumpkin_faces",
+        "quorune.rules.p2_sa_30.resolve_willie_lumpkin_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_30.P2WireSA30RulesTests.test_p2_wire_sa_30_ruling_willie_lumpkin_attack_lock"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.library_top_goblin_grants_activated_abilities",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["401.1", "401.2", "401.3", "602.1", "602.2", "602.2a", "604.1", "604.2", "613.1f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "static.library_top.cast_power4_creature_haste_eot"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_30.compile_conspicuous_snoop_faces",
+        "quorune.rules.p2_sa_30.resolve_conspicuous_snoop_abilities"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_30.P2WireSA30RulesTests.test_p2_wire_sa_30_ruling_conspicuous_snoop_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.animate_land_goblin_attack_token_tapped_attacking",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "205.1a", "205.1b", "302.6", "508.4", "602.1", "602.2", "603.2", "613.1d", "613.1e", "613.1f", "613.4b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_30.compile_den_of_the_bugbear_faces",
+        "quorune.rules.p2_sa_30.den_of_the_bugbear_enters_tapped",
+        "quorune.rules.p2_sa_30.resolve_den_of_the_bugbear_activation",
+        "quorune.rules.p2_sa_30.resolve_den_of_the_bugbear_attack_triggers"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_30.P2WireSA30CompilerTests.test_p2_wire_sa_30_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_30.P2WireSA30RulesTests.test_p2_wire_sa_30_ruling_den_of_the_bugbear_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All 6 residual cards are auto-discovered via P2_FACE_HANDLERS in quorune/compiler/p2_wire_sa_30.py. Pre-existing exact nodes (Vigilance, Flying, unblockable, reveal top, cast Goblin from top, enters-tapped land check, {T}: Add {R}) are preserved untouched."
+}

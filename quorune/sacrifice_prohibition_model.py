@@ -53,9 +53,11 @@ class ResolvedSacrificeProhibition:
 
 
 def sacrifice_is_prohibited(state, subject) -> bool:
+    from .maximum_hand_size import collect_game_rule_effects
+
     return any(
-        isinstance(effect, ResolvedSacrificeProhibition)
-        and effect.subject.object_id == subject.object_id
-        and effect.subject.logical_object_id == subject.logical_object_id
-        for effect in getattr(state, "continuous_effects", None) or ()
+        entry.kind == "sacrifice_prohibition"
+        and entry.spec.subject.object_id == subject.object_id
+        and entry.spec.subject.logical_object_id == subject.logical_object_id
+        for entry in collect_game_rule_effects(getattr(state, "continuous_effects", None) or ())
     )

@@ -1,4 +1,5 @@
 """CR603/701: closed special results keep their actual event dependencies."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json,unittest
@@ -39,7 +40,7 @@ class SpecialTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner,text in (('trigger.effect.fixed_event','At the beginning of your upkeep, manifest dread.'),('keyword_action.manifest_dread','When this creature dies, manifest dread.'),('life.loss.half_current_player','Whenever this creature attacks, you lose half your life, rounded up.'),('trigger.condition.fixed_public_state','At the beginning of your second main phase, if this creature is tapped, manifest dread.')):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==owner).update(status='blocked',blockers=['required special trigger owner withdrawn'])
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

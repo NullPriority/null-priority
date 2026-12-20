@@ -120,6 +120,7 @@ def complete_mana_activation(
     trigger_source: TapManaSource | None = None,
     creature_activation: CreatureAbilityActivation | None = None,
     previous_activation: tuple[str, int] | None = None,
+    spent_lots: Sequence[Mapping[str, Any]] = (),
 ) -> None:
     """Commit one activated mana ability and its reversible UI boundary."""
 
@@ -184,6 +185,8 @@ def complete_mana_activation(
         host, seat, trigger_source, bundle, response.get(TRIGGERED_MANA_OPTION_FIELD),
         captured=producer_identity, base_bundle=base_bundle,
     )
+    undo_v2 = getattr(host.state, "mana_undo_version", None) == 2
+    spent_mana = bool(sum(ability.mana.values()) or any((mana_payment or {}).values()))
     reversible = bool(
         not host.state.pending_trigger_batches
         and not observed
@@ -191,8 +194,7 @@ def complete_mana_activation(
         and (artifact_selection is None or not artifact_selection.cards)
         and ability.tap_source
         and ability.activation_limit is None
-        and not sum(ability.mana.values())
-        and not any((mana_payment or {}).values())
+        and (undo_v2 or not spent_mana)
         and not ability.choices
         and not any(
             (
@@ -207,14 +209,17 @@ def complete_mana_activation(
                 ability.source_counter_removal_cost is not None,
                 paid_objects,
                 payment_activations,
-                restriction,
-                source_was_snow,
-                source_was_treasure,
+                None if undo_v2 else restriction,
+                False if undo_v2 else source_was_snow,
+                False if undo_v2 else source_was_treasure,
                 selected_mode is not None and bool(selected_mode.side_effects),
             )
         )
         and source.zone == "battlefield"
     )
+    if reversible and undo_v2 and spent_mana and records_mana_origins(host.state) and not spent_lots:
+        # Without exact consumed provenance lots we cannot safely restore spent pool units.
+        reversible = False
     if reversible:
         push_mana_undo(
             host.state.players[seat].stats,
@@ -229,6 +234,11 @@ def complete_mana_activation(
                 step=host.state.step,
                 priority_epoch=host.state.priority_epoch,
                 previous_activation=previous_activation,
+                spent_allocation=(mana_payment or {}) if undo_v2 else (),
+                spent_lots=spent_lots if undo_v2 else (),
+                produced_snow=bool(source_was_snow) if undo_v2 else False,
+                produced_treasure=bool(source_was_treasure) if undo_v2 else False,
+                produced_restriction=restriction if undo_v2 else None,
             ),
         )
     else:
@@ -243,8 +253,9 @@ def complete_mana_activation(
 
 
 def _commit_mana_activation_results(host, seat, source, ability, response, base_bundle):
+    from .rules.paid_x_combination_mana import is_ability as is_paid_x_combination_mana
     from .rules.storage_mana import colors
-    if colors(ability):
+    if colors(ability) or is_paid_x_combination_mana(ability):
         # The explicit activation owner already removed X. Re-enumerating
         # against the remaining counters cannot reconstruct the original X.
         return None

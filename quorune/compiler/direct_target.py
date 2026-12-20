@@ -86,6 +86,7 @@ _DIRECT_COMBAT_STATES = frozenset(
         "attacking_actor_alone",
         "blocking_alone",
         "blocked_attacking",
+        "unblocked_attacking",
         "blocking_source",
         "blocked_by_source",
     }
@@ -319,10 +320,14 @@ def _strip_relative_combat_state(
         (" that's blocking alone", "blocking_alone"),
         (" blocking or blocked by this creature", "blocking_or_blocked_by_source"),
         (" blocking or blocked by it", "blocking_or_blocked_by_source"),
+        (" that's blocking this creature", "blocking_source"),
         (" that's blocking it", "blocking_source"),
         (" that's attacking or blocking", "attacking_or_blocking"),
         (" blocking this creature", "blocking_source"),
         (" blocking it", "blocking_source"),
+        (" blocked by this creature", "blocked_by_source"),
+        (" blocked by it", "blocked_by_source"),
+        (" this creature is blocking", "blocked_by_source"),
         (" it's blocking", "blocked_by_source"),
     ):
         if phrase.endswith(suffix):
@@ -374,17 +379,9 @@ def _nontoken_subject_body(phrase: str) -> str | None:
     return None if {'token', 'nontoken'}.intersection(body.split()) else body
 
 
-def _closed_direct_characteristic_fields(
+def _special_direct_characteristic_fields(
     phrase: str,
 ) -> dict[str, Any] | None:
-    """Parse the bounded reusable public-characteristic target grammar."""
-    if phrase in FLYING_CREATURE_ALTERNATIVES:
-        return _simple_direct_type_fields(phrase)
-
-    body = _nontoken_subject_body(phrase)
-    if body is not None:
-        fields = _closed_direct_characteristic_fields(body)
-        return {**fields, 'token': False} if fields is not None and 'token' not in fields else None
     if phrase == (
         "legendary permanent that's an artifact, creature, or enchantment"
     ):
@@ -410,6 +407,9 @@ def _closed_direct_characteristic_fields(
             "types_any": ("creature", "enchantment"),
             "color_count_min": 2,
         }
+    non_basic_land = re.fullmatch(r"non-(plains|island|swamp|mountain|forest) land", phrase)
+    if non_basic_land is not None:
+        return {"types_any": ("land",), "subtypes_none": (non_basic_land[1],)}
     if phrase in {"outlaw", "outlaw creature", "non-outlaw creature"}:
         outlaw = outlaw_permanent_query(creature_only=phrase != "outlaw")
         if phrase == "non-outlaw creature":
@@ -430,6 +430,23 @@ def _closed_direct_characteristic_fields(
     token_type = phrase.removesuffix(" token")
     if token_type != phrase and token_type in _DIRECT_TYPE_ANY_VALUES:
         return {"types_any": (token_type,), "token": True}
+    return None
+
+
+def _closed_direct_characteristic_fields(
+    phrase: str,
+) -> dict[str, Any] | None:
+    """Parse the bounded reusable public-characteristic target grammar."""
+    if phrase in FLYING_CREATURE_ALTERNATIVES:
+        return _simple_direct_type_fields(phrase)
+
+    body = _nontoken_subject_body(phrase)
+    if body is not None:
+        fields = _closed_direct_characteristic_fields(body)
+        return {**fields, 'token': False} if fields is not None and 'token' not in fields else None
+    special = _special_direct_characteristic_fields(phrase)
+    if special is not None:
+        return special
 
     keyword_fields: dict[str, tuple[str, ...]] = {}
     keyword_match = _DIRECT_KEYWORD_SUBJECT.fullmatch(phrase)
@@ -634,6 +651,15 @@ def _validate_direct_subtype_predicates(
                     f"Direct permanent target subtype {subtype!r} is unsupported"
                 )
     if spec.subtypes_none:
+        if (
+            len(spec.subtypes_none) == 1
+            and spec.subtypes_none[0] in {"plains", "island", "swamp", "mountain", "forest"}
+            and spec.to_target_schema() == {
+                "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                "types_any": ["land"], "subtypes_none": list(spec.subtypes_none),
+            }
+        ):
+            return
         if spec.subtypes_none == ("saga",) and spec.to_target_schema() == {
             "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
             "controller_relation": "you", "token": True, "subtypes_none": ["saga"],
@@ -1293,9 +1319,39 @@ def direct_permanent_target_spec(
     else:
         return None
 
+    relation = "any"
+    for suffix, candidate in (
+        (" an opponent controls", "opponent"),
+        (" you don't control", "opponent"),
+        (" you control", "you"),
+    ):
+        if phrase.endswith(suffix):
+            phrase = phrase[: -len(suffix)]
+            relation = candidate
+            break
+
     phrase, numeric_characteristic = _strip_numeric_characteristic_predicate(
         phrase
     )
+    trailing_numeric_relation = None
+    if numeric_characteristic is None:
+        numeric_with_control = re.fullmatch(
+            r"(?P<body>.+ with (?:power|toughness|power or toughness|total power and toughness) \d+ or (?:less|greater)) "
+            r"(?P<control>an opponent controls|you don't control|you control)",
+            phrase,
+        )
+        if numeric_with_control is not None:
+            stripped_body, parsed_numeric = _strip_numeric_characteristic_predicate(
+                numeric_with_control.group("body")
+            )
+            if parsed_numeric is not None:
+                phrase = stripped_body
+                numeric_characteristic = parsed_numeric
+                trailing_numeric_relation = (
+                    "you"
+                    if numeric_with_control.group("control") == "you control"
+                    else "opponent"
+                )
     if (numeric_characteristic and phrase == "artifact, enchantment, or creature"
             and numeric_characteristic.characteristic is TargetNumericCharacteristic.POWER
             and numeric_characteristic.comparison is TargetNumericComparison.AT_LEAST):
@@ -1316,16 +1372,18 @@ def direct_permanent_target_spec(
     phrase, state_predicate = public_state
 
     phrase=_normalize_controlled_keyword_subject(phrase)
-    relation = "any"
-    for suffix, candidate in (
-        (" an opponent controls", "opponent"),
-        (" you don't control", "opponent"),
-        (" you control", "you"),
-    ):
-        if phrase.endswith(suffix):
-            phrase = phrase[: -len(suffix)]
-            relation = candidate
-            break
+    if trailing_numeric_relation is not None:
+        relation = trailing_numeric_relation
+    if relation == "any":
+        for suffix, candidate in (
+            (" an opponent controls", "opponent"),
+            (" you don't control", "opponent"),
+            (" you control", "you"),
+        ):
+            if phrase.endswith(suffix):
+                phrase = phrase[: -len(suffix)]
+                relation = candidate
+                break
 
     kwargs: dict[str, Any] = {
         "controller_relation": relation,
@@ -1343,6 +1401,7 @@ def direct_permanent_target_spec(
     for prefix, combat_state in (
         ("tapped or blocking ", "blocking_or_tapped"),
         ("nonattacking ", "nonattacking"),
+        ("unblocked ", "unblocked_attacking"),
         ("blocked ", "blocked_attacking"),
         ("attacking or blocking ", "attacking_or_blocking"),
         ("attacking ", "attacking"),

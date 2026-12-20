@@ -119,6 +119,9 @@ def _specialize_compiled_ability(
     from .activated_costs import specialize_copy_price
     if (copy_price := specialize_copy_price(ability)) is not None:
         return copy_price
+    from ..rules.paid_x_combination_mana import specialize as specialize_paid_x_mana
+    if (paid_x_mana := specialize_paid_x_mana(ability)) is not None:
+        return paid_x_mana
     ability = announced_x_activation_cost(fixed_power_up_ability(ability))
     ability = fixed_mill_activation_cost(ability)
     ability = fixed_source_counter_placement_activation(fixed_any_source_counter_activation(ability, source_name=source_name))

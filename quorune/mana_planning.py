@@ -147,7 +147,7 @@ def _fixed_mana_fields(groups, *, budgeted=False):
             if (type(mode) is not ManaMode or type(mode.bundle) is not dict
                     or (mode.side_effects != () and (
                         not budgeted or type(mode.side_effects) is not tuple
-                        or any(effect.get("op") != "pay_life" for effect in mode.side_effects)
+                        or any(effect.get("op") not in {"pay_life", "damage_self"} for effect in mode.side_effects)
                     ))
                     or mode.triggered_mana != () or mode.tap_mana_multipliers != ()
                     or mode.restriction or mode.conditional or mode.intermediate_only or mode.requires_choice
@@ -307,8 +307,15 @@ def ordered_mana_selection(
             return None
     capacities = tuple(_output_capacity(modes) for _source, modes in groups)
     failed = set()
+    visits = 0
+    visit_limit = 250_000
+    max_visited = 65_536
 
     def visit(pool, remaining, steps, departed, remaining_life):
+        nonlocal visits
+        visits += 1
+        if visits > visit_limit:
+            return None
         spendable = spendable_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         snow = snow_mana_pool(pool, restriction_allows=allows, spend_context=funding.spend_context)
         if can_pay(spendable, snow):
@@ -342,7 +349,8 @@ def ordered_mana_selection(
                         )
                         if selected is not None:
                             return selected
-        failed.add(key)
+        if len(failed) < max_visited:
+            failed.add(key)
         return None
 
     return visit(funding.pool, frozenset(range(len(groups))), (), frozenset(), life_budget)

@@ -17,7 +17,7 @@ import random
 import uuid
 from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Iterable, Iterator, Mapping, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Iterable, Iterator, Mapping, Sequence
 
 if TYPE_CHECKING:
     from .cost_payments import ManaCostPayment
@@ -180,7 +180,14 @@ from .turn_step_owner import TURN_STEPS, TurnStepOwner
 from .selection.targeting import TargetSelectionOwnerMixin
 from .selection import copy_targets as copy_target_selection
 from .selection.searching import HiddenSearchOwnerMixin
-from .selection.apnap import ApnapChoiceOwnerMixin
+from .selection.apnap import (
+    AffectedActionSubject,
+    ApnapChoiceOwnerMixin,
+    MultiObjectProcessingMode,
+    RESOLVED_RELATIVE_ORDER_CONTEXT,
+    declare_action_processing,
+    read_resolved_relative_action_order,
+)
 from .selection.storm import SPELL_COPY_TRIGGER_KEYS, StormTargetChoiceOwnerMixin
 from .selection.exile_cast import OneShotExileCastChoiceOwnerMixin
 from .selection.public_choice import PublicChoiceOwnerMixin
@@ -298,7 +305,7 @@ from .rules.protected_attack_payments import (
     protected_attack_payment_costs,
     source_controls_planeswalker,
     offered_attack_declaration_costs,
-    LockedDeclarationPayment, pay_locked_declaration,
+    LockedDeclarationPayment, commit_declaration_life_payment, pay_locked_declaration,
 )
 from .cast_event_type_model import physical_card_event_context
 from .rules.event_subscriptions import LAND_PLAY_EVENT
@@ -681,6 +688,7 @@ class CommanderEngine(
         rules_names: tuple[str, ...] | None = None,
         spell_colors: tuple[str, ...] | None = None,
         treasure_mana_spent: int | None = None,
+        has_x_cost: bool | None = None,
     ) -> None:
         """Append one authoritative current-turn look-back fact.
 
@@ -707,6 +715,7 @@ class CommanderEngine(
                 creature_subtypes=creature_subtypes,
                 token=token, rules_names=rules_names, spell_colors=spell_colors,
                 treasure_mana_spent=treasure_mana_spent,
+                has_x_cost=has_x_cost,
                 amount=max(0, int(amount)),
             )
         )
@@ -1091,6 +1100,19 @@ class CommanderEngine(
             destination,
             zone_timestamp=zone_timestamp,
         )
+        from .rules.exile_piles import (
+            EXILE_PILE_TAG_ANNOTATION,
+            PENDING_POST_PAYMENT_REVEAL_ANNOTATION,
+            clear_stale_exile_pile_tags,
+            pending_post_payment_reveal,
+        )
+        if EXILE_PILE_TAG_ANNOTATION in card.annotations:
+            clear_stale_exile_pile_tags(card)
+        if (
+            PENDING_POST_PAYMENT_REVEAL_ANNOTATION in card.annotations
+            and pending_post_payment_reveal(card) is None
+        ):
+            card.annotations.pop(PENDING_POST_PAYMENT_REVEAL_ANNOTATION, None)
     @staticmethod
     def _trigger_item_matches_incarnation(
         card: CardInstance,
@@ -1205,10 +1227,18 @@ class CommanderEngine(
         _characteristic_lki_prepared: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_player: str | None = None,
+        exile_pile: Any = None,
     ) -> CardInstance:
         """Compatibility facade for the canonical zone-transition owner."""
+        if exile_pile is not None:
+            from .rules.exile_piles import ExilePileError, ExilePileKey, tag_card_for_exile_pile
 
-        return ZoneTransitionOwner(self).move_card(
+            if destination != "exile":
+                raise ExilePileError("exile_pile tag can only be supplied when moving to exile")
+            if not isinstance(exile_pile, ExilePileKey):
+                raise ExilePileError("exile_pile must be an ExilePileKey")
+
+        moved = ZoneTransitionOwner(self).move_card(
             object_id,
             destination,
             controller=controller,
@@ -1233,6 +1263,9 @@ class CommanderEngine(
             discard_effect_origin=discard_effect_origin,
             putting_player=putting_player,
         )
+        if exile_pile is not None and moved.zone == "exile":
+            tag_card_for_exile_pile(moved, pile=exile_pile)
+        return moved
 
     @staticmethod
     def _library_insertion_index(
@@ -1269,7 +1302,7 @@ class CommanderEngine(
             str, Mapping[str, Any]
         ],
         reason: str,
-        transition_kind: ZoneTransitionKind = ZoneTransitionKind.ORDINARY, read_ahead_chapter: int | None = None, cast_option: str | None = None, paid_entry_copy: Mapping[str, Any] | None = None, multikicker_paid: Mapping[str, Any] | None = None, declared_cast_costs: Mapping[str, Any] | None = None,
+        transition_kind: ZoneTransitionKind = ZoneTransitionKind.ORDINARY, read_ahead_chapter: int | None = None, cast_option: str | None = None, paid_entry_copy: Mapping[str, Any] | None = None, multikicker_paid: Mapping[str, Any] | None = None, paired_kicker_paid: Mapping[str, Any] | None = None, declared_cast_costs: Mapping[str, Any] | None = None,
         trigger_batch: list[StackItem] | None = None,
         history_pre_recorded: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
@@ -1277,6 +1310,7 @@ class CommanderEngine(
         discard_batch_member: bool = False,
         origin_copy_snapshot: Mapping[str, Any] | None = None,
         discard_was_revealed: bool = False,
+        committed_reveals: Sequence[Any] = (), exiling_controller: str | None = None,
     ) -> None:
         """Game Record v3 compatibility facade for normalized zone events."""
 
@@ -1290,12 +1324,12 @@ class CommanderEngine(
                     characteristics=origin_data,
                     counters=origin_counters,
                     attachments=origin_attachments,
-                    attached_to=origin_attached_to, cast_option=cast_option, paid_entry_copy=paid_entry_copy, multikicker_paid=multikicker_paid, declared_cast_costs=declared_cast_costs,
+                    attached_to=origin_attached_to, cast_option=cast_option, paid_entry_copy=paid_entry_copy, multikicker_paid=multikicker_paid, paired_kicker_paid=paired_kicker_paid, declared_cast_costs=declared_cast_costs,
                     sources=departure_sources,
                     source_zones=departure_source_zones,
                     source_characteristics=departure_source_characteristics,
                     putting_player=putting_player,
-                    copy_snapshot=origin_copy_snapshot,
+                    copy_snapshot=origin_copy_snapshot, exiling_controller=exiling_controller,
                 ),
                 destination=destination,
                 reason=reason,
@@ -1305,6 +1339,7 @@ class CommanderEngine(
                 discard_effect_origin=discard_effect_origin,
                 discard_batch_member=discard_batch_member,
                 discard_was_revealed=discard_was_revealed,
+                committed_reveals=committed_reveals,
             )
         )
         origin_types, _, _ = self._type_parts(
@@ -1380,18 +1415,222 @@ class CommanderEngine(
         library_order: LibraryArrivalOrder | None = None,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_players: Mapping[str, str] | None = None,
+        graveyard_orders: Any | None = None,
+        require_graveyard_order: bool = False,
+        prompt_graveyard_order: bool = False,
     ) -> list[CardInstance]:
         """Compatibility facade for one simultaneous zone transaction."""
+        from .rules.graveyard_arrival_order import GraveyardArrivalChoiceRequired
 
-        return ZoneTransitionOwner(self).move_cards_simultaneously(
+        effective_require = require_graveyard_order or prompt_graveyard_order
+        try:
+            return ZoneTransitionOwner(self).move_cards_simultaneously(
+                changes,
+                reason=reason,
+                log=log,
+                replacement_selections=replacement_selections,
+                transition_kinds=transition_kinds,
+                tapped=tapped,
+                destination_controllers=destination_controllers,
+                library_order=library_order,
+                graveyard_orders=graveyard_orders,
+                require_graveyard_order=effective_require,
+                discard_effect_origin=discard_effect_origin,
+                putting_players=putting_players,
+            )
+        except GraveyardArrivalChoiceRequired as required:
+            if not prompt_graveyard_order or graveyard_orders is not None:
+                raise
+            if self.state.pending_decision is not None:
+                raise GameRuleError(
+                    "Cannot issue a graveyard order choice while another decision is pending"
+                )
+            self._issue_graveyard_arrival_order(
+                required.orders,
+                changes=changes,
+                reason=reason,
+                log=log,
+                replacement_selections=replacement_selections,
+                transition_kinds=transition_kinds,
+                tapped=tapped,
+                destination_controllers=destination_controllers,
+                library_order=library_order,
+                discard_effect_origin=discard_effect_origin,
+                putting_players=putting_players,
+            )
+            return []
+
+    def _issue_graveyard_arrival_order(
+        self,
+        orders: Any,
+        *,
+        changes: Sequence[tuple[str, str]],
+        reason: str,
+        log: bool,
+        replacement_selections: Sequence[str | None | Mapping[str, Any]],
+        transition_kinds: Mapping[str, ZoneTransitionKind] | None,
+        tapped: bool | None,
+        destination_controllers: Mapping[str, str] | None,
+        library_order: LibraryArrivalOrder | None,
+        discard_effect_origin: DiscardEffectOrigin | None,
+        putting_players: Mapping[str, str] | None,
+        prior_move_payload: Mapping[str, Any] | None = None,
+    ) -> None:
+        """Issue one APNAP-ordered, owner-private CR 404.3 ordering choice."""
+        group = orders.current_group
+        if group is None:
+            raise GameRuleError("A pending graveyard order requires a graveyard owner")
+        objects: list[dict[str, str]] = []
+        for ref, identity in group.members:
+            card = self.state.cards.get(identity.object_id)
+            if (
+                card is None
+                or card.ref != ref
+                or card.logical_object_id != identity.logical_object_id
+                or card.owner != group.owner
+            ):
+                raise GameRuleError("A graveyard order member changed before the prompt")
+            objects.append({"id": ref, "name": card.printed_name})
+        if prior_move_payload is not None:
+            move_payload = dict(prior_move_payload)
+        else:
+            move_payload = {
+                "changes": [[oid, dest] for oid, dest in changes],
+                "reason": reason,
+                "log": bool(log),
+                "replacement_selections": copy.deepcopy(list(replacement_selections)),
+                "transition_kinds": (
+                    {oid: kind.value for oid, kind in transition_kinds.items()}
+                    if transition_kinds is not None
+                    else None
+                ),
+                "tapped": tapped,
+                "destination_controllers": (
+                    dict(destination_controllers)
+                    if destination_controllers is not None
+                    else None
+                ),
+                "library_order": (
+                    library_order.to_dict() if library_order is not None else None
+                ),
+                "discard_effect_origin": (
+                    discard_effect_origin.to_dict()
+                    if discard_effect_origin is not None
+                    else None
+                ),
+                "putting_players": (
+                    dict(putting_players) if putting_players is not None else None
+                ),
+            }
+        self.permissions.issue(
+            kind="graveyard.order",
+            role="pilot",
+            actors=[group.owner],
+            allowed_actions=["order"],
+            payload_by_actor={
+                group.owner: {
+                    "prompt": "Order the cards entering your graveyard from bottom to top.",
+                    "owner": group.owner,
+                    "order": "bottom_to_top",
+                    "objects": objects,
+                    "choice_schema": {
+                        "kind": "order",
+                        "field": "cards",
+                        "options": list(group.refs),
+                        "order": "bottom_to_top",
+                    },
+                }
+            },
+            continuation={
+                "graveyard_arrival_orders": orders.to_dict(),
+                "graveyard_arrival_move": move_payload,
+            },
+        )
+
+    def _complete_graveyard_arrival_order(self, decision: Any) -> None:
+        """Record one owner's CR 404.3 order and prompt next owner or commit."""
+        from .discard_effect_origin import DiscardEffectOrigin
+        from .graveyard_arrival_order_model import GraveyardArrivalOrders
+
+        continuation = decision.continuation
+        raw_orders = continuation.get("graveyard_arrival_orders")
+        move_payload = continuation.get("graveyard_arrival_move")
+        if not isinstance(raw_orders, Mapping) or not isinstance(move_payload, Mapping):
+            raise GameRuleError("Graveyard order continuation is malformed")
+        try:
+            orders = GraveyardArrivalOrders.from_dict(raw_orders)
+        except (TypeError, ValueError, KeyError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        group = orders.current_group
+        if group is None or decision.actors != [group.owner]:
+            raise GameRuleError("Graveyard order decision actor does not match the owner")
+        response = decision.responses.get(group.owner)
+        if not isinstance(response, Mapping):
+            raise GameRuleError("Missing graveyard order response")
+        raw_cards = response.get("cards")
+        if not isinstance(raw_cards, (list, tuple)) or any(
+            type(ref) is not str for ref in raw_cards
+        ):
+            raise GameRuleError("Graveyard order cards must be a list of card references")
+        try:
+            updated = orders.submit(group.owner, raw_cards)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if updated.current_group is not None:
+            self._issue_graveyard_arrival_order(
+                updated,
+                changes=(),
+                reason="",
+                log=False,
+                replacement_selections=(),
+                transition_kinds=None,
+                tapped=None,
+                destination_controllers=None,
+                library_order=None,
+                discard_effect_origin=None,
+                putting_players=None,
+                prior_move_payload=move_payload,
+            )
+            return
+        raw_changes = move_payload.get("changes")
+        if not isinstance(raw_changes, list) or any(
+            not isinstance(pair, list) or len(pair) != 2 for pair in raw_changes
+        ):
+            raise GameRuleError("Graveyard order move changes are malformed")
+        changes = [(str(oid), str(dest)) for oid, dest in raw_changes]
+        raw_kinds = move_payload.get("transition_kinds")
+        transition_kinds = (
+            {str(oid): ZoneTransitionKind(str(kind)) for oid, kind in raw_kinds.items()}
+            if isinstance(raw_kinds, Mapping)
+            else None
+        )
+        raw_library_order = move_payload.get("library_order")
+        library_order = (
+            LibraryArrivalOrder.from_dict(raw_library_order)
+            if isinstance(raw_library_order, Mapping)
+            else None
+        )
+        raw_origin = move_payload.get("discard_effect_origin")
+        discard_effect_origin = (
+            DiscardEffectOrigin.from_dict(raw_origin)
+            if isinstance(raw_origin, Mapping)
+            else None
+        )
+        ZoneTransitionOwner(self).move_cards_simultaneously(
             changes,
-            reason=reason,
-            log=log,
-            replacement_selections=replacement_selections,
+            reason=str(move_payload.get("reason") or ""),
+            log=bool(move_payload.get("log", False)),
+            replacement_selections=tuple(
+                copy.deepcopy(move_payload.get("replacement_selections") or ())
+            ),
             transition_kinds=transition_kinds,
-            tapped=tapped,destination_controllers=destination_controllers,library_order=library_order,
+            tapped=move_payload.get("tapped"),
+            destination_controllers=move_payload.get("destination_controllers"),
+            library_order=library_order,
+            graveyard_orders=updated,
+            require_graveyard_order=True,
             discard_effect_origin=discard_effect_origin,
-            putting_players=putting_players,
+            putting_players=move_payload.get("putting_players"),
         )
 
     def shuffle_library(
@@ -1554,6 +1793,12 @@ class CommanderEngine(
         if decision.kind == "trigger.nominate":
             from .trigger_targeting import complete_exchange_nomination
             complete_exchange_nomination(self, decision)
+            return
+        if decision.kind == "graveyard.order":
+            self._complete_graveyard_arrival_order(decision)
+            return
+        if decision.kind == "exile.pile_choice":
+            self._complete_exile_pile_choice(decision)
             return
         from .decision_completion import dispatch_completed_decision
         dispatch_completed_decision(self,decision)
@@ -1937,7 +2182,8 @@ class CommanderEngine(
         for seat, player in self.state.players.items():
             clear_mana_undo_stack(player.stats)
             lost = clear_step_mana(
-                player, phase=self.state.phase, step="end_combat" if ending_combat else self.state.step, convert_loss=seat in converting,
+                player, phase=self.state.phase, step="end_combat" if ending_combat else self.state.step,
+                convert_color=converting.get(seat) if isinstance(converting, dict) else ("C" if seat in converting else None),
                 preserve_colors=retention.get(seat, ()), turn_sequence=self.state.turn_sequence,
             )
             if lost:
@@ -2535,6 +2781,10 @@ class CommanderEngine(
             if private_permanent_cast_face(self.card_record(card), card):
                 opponent_library_permission = {**opponent_library_permission, "allow_spell": True}
         if opponent_library_permission is None:
+            from .rules.summon_brynhildr import brynhildr_lore_play_permission
+
+            opponent_library_permission = brynhildr_lore_play_permission(self, seat, card)
+        if opponent_library_permission is None:
             from .rules.private_opponent_top_exile import controller_private_top_exile_play_permission
 
             opponent_library_permission = controller_private_top_exile_play_permission(self, seat, card)
@@ -2544,7 +2794,10 @@ class CommanderEngine(
             return {
                 **permission, "allow_land": bool(permission.get("allow_land", True) or opponent_library_permission["allow_land"]),
                 "allow_spell": bool(permission.get("allow_spell", True) or opponent_library_permission["allow_spell"]),
-                "without_mana_cost": bool(permission.get("without_mana_cost") and permission.get("allow_spell", True)),
+                "without_mana_cost": bool(
+                    (permission.get("without_mana_cost") and permission.get("allow_spell", True))
+                    or (opponent_library_permission.get("without_mana_cost") and opponent_library_permission.get("allow_spell", True))
+                ),
             }
         return permission
 
@@ -2676,7 +2929,13 @@ class CommanderEngine(
             validate_explicit_land_entry_payment(self, seat, entry_life_amount)
         life_before = player.life
         origin = card.zone
+        from .opponent_library_exile import consume_free_one_batch
+        consume_free_one_batch(self.state, seat, card)
         card.annotations.pop("temporary_play_permission", None)
+        if resolving is None and origin == "exile" and card.face_down:
+            from .zone_object_state import reveal_exiled_card
+
+            reveal_exiled_card(card, viewers=self.seats)
         self.move_card(
             card.object_id,
             "battlefield",
@@ -3607,7 +3866,9 @@ class CommanderEngine(
                         "op": "ward_counter_unless_pay",
                         "player": str(item.context["payer"]),
                         "stack": str(item.context["target_stack"]),
-                        "ward_spec": ward_price_on_resolution(self.state.players, item),
+                        "ward_spec": ward_price_on_resolution(
+                            self.state.players, item, host=self
+                        ),
                     }
                 ],
                 None,
@@ -4146,6 +4407,43 @@ class CommanderEngine(
             if effect is None:
                 index += 1
                 continue
+            if (
+                declare_action_processing(effect).mode is MultiObjectProcessingMode.INDIVIDUAL
+                and "subjects" in effect
+            ):
+                raw_subjects = effect["subjects"]
+                if not isinstance(raw_subjects, (list, tuple)):
+                    raise GameRuleError("Individual action processing subjects must be a sequence")
+                subjects = tuple(
+                    entry if isinstance(entry, AffectedActionSubject) else AffectedActionSubject.from_dict(entry)
+                    for entry in raw_subjects
+                )
+                expected_refs = {
+                    entry.ref
+                    for entry in subjects
+                    if entry.affected_player in self.active_seats
+                }
+                existing_order = read_resolved_relative_action_order(item)
+                if existing_order is None or {entry.ref for entry in existing_order} != expected_refs:
+                    resolved_order = self._issue_relative_order_choice(
+                        resolving_controller=item.controller,
+                        subjects=subjects,
+                        continuation={
+                            "stack_ref": stack_ref,
+                            "effects": effects[index:],
+                            "destination": destination,
+                            "note": note,
+                            "semantic_frame": self._semantic_frame(
+                                item,
+                                instruction_pointer=instruction_pointer + index,
+                            ),
+                        },
+                    )
+                    if resolved_order is None:
+                        return
+                    item.context[RESOLVED_RELATIVE_ORDER_CONTEXT] = [
+                        entry.to_dict() for entry in resolved_order
+                    ]
             if effect.get("op") == "choose_cards_apnap":
                 self._issue_apnap_choice(
                     effect=effect,
@@ -4163,6 +4461,16 @@ class CommanderEngine(
                 return
             if effect.get("op") == "search":
                 self._begin_semantic_search(
+                    item=item,
+                    effect=effect,
+                    remaining=effects[index + 1 :],
+                    destination=destination,
+                    note=note,
+                    instruction_pointer=instruction_pointer + index,
+                )
+                return
+            if effect.get("op") == "time_travel" and "decisions" not in effect:
+                self._begin_semantic_choice(
                     item=item,
                     effect=effect,
                     remaining=effects[index + 1 :],
@@ -4259,6 +4567,8 @@ class CommanderEngine(
             destination=entry_preparation.destination,
             prepared_replacement=entry_preparation.replacement,
         )
+        from .rules.summon_brynhildr import grant_resolved_creature_haste
+        grant_resolved_creature_haste(self, item, destination=entry_preparation.destination)
         self._log(item.controller, "stack.resolve", f"Resolved {item.ref} {item.label}.", {"stack": item.ref, "effects": effects, "destination": destination, "note": note}, importance=2, changed_players=[item.controller])
         priority_check = StateBasedPriorityCheck()
         if self._stabilize(priority_check=priority_check):
@@ -4377,6 +4687,8 @@ class CommanderEngine(
         card: CardInstance,
     ) -> bool:
         combat = self.state.combat
+        if card.logical_object_id in combat.no_combat_damage_attackers:
+            return False
         return assigns_in_damage_step(
             object_id=card.object_id,
             current_keywords=self._combat_keywords(card),
@@ -4981,219 +5293,9 @@ class CommanderEngine(
         tuple[tuple[CardInstance, str], ...],
     ]:
         """Apply represented static CR 508.1c/509.1b restrictions."""
+        from .declaration_restriction_evaluation import evaluate_declaration_restrictions
 
-        original = {
-            str(variable): tuple(str(option) for option in options)
-            for variable, options in domains.items()
-        }
-        remaining = {
-            variable: list(options)
-            for variable, options in original.items()
-        }
-        constraints: list[DeclarationRestriction] = []
-        by_ref = {card.ref: card for card in self.state.cards.values()}
-        for participant in current_declaration_restrictions(
-            self,
-            error_type=GameRuleError,
-        ):
-            source = participant.source
-            participant_id = participant.participant_id
-            for template in (participant.template,):
-                if kind not in template.declarations:
-                    continue
-                if not self._restriction_is_relevant(
-                    template.scope, source, original
-                ):
-                    continue
-                variables = self._restriction_variables(
-                    template, source, original
-                )
-                if template.mode == "maximum_total_selections":
-                    constraints.append(
-                        DeclarationRestriction(
-                            restriction_id=(
-                                f"{kind}:restriction:{participant_id}:maximum"
-                            ),
-                            kind="maximum_total_selections",
-                            count=template.count,
-                            label=(
-                                f"{self.display_name(source.object_id)} "
-                                f"allows at most {template.count} creature(s) "
-                                f"to {kind}."
-                            ),
-                        )
-                    )
-                    continue
-                if template.mode in {
-                    "minimum_option_uses",
-                    "maximum_option_uses",
-                }:
-                    constrained_option = (
-                        source.controller
-                        if kind == "attack"
-                        and template.option_relation == "source_controller"
-                        else source.ref
-                    )
-                    if kind == "attack":
-                        constraint_label = (
-                            f"{self.display_name(source.object_id)} allows at "
-                            f"most {template.count} creature(s) to attack "
-                            + (
-                                "it."
-                                if template.scope == "source_option"
-                                else "its controller."
-                            )
-                        )
-                    elif template.mode == "minimum_option_uses":
-                        constraint_label = (
-                            f"{self.display_name(source.object_id)} requires "
-                            f"{template.count} blocker(s) when blocked."
-                        )
-                    else:
-                        constraint_label = (
-                            f"{self.display_name(source.object_id)} allows at "
-                            f"most {template.count} blocker(s)."
-                        )
-                    constraints.append(
-                        DeclarationRestriction(
-                            restriction_id=(
-                                f"{kind}:restriction:{participant_id}:option-uses"
-                            ),
-                            kind=template.mode,
-                            option=constrained_option,
-                            count=template.count,
-                            when_used=(
-                                template.mode == "minimum_option_uses"
-                            ),
-                            label=constraint_label,
-                        )
-                    )
-                    continue
-                for variable in variables:
-                    subject = by_ref.get(variable)
-                    if subject is None or not self._matches_declaration_predicate(
-                        subject, template.subject, source=source
-                    ):
-                        continue
-                    if template.mode == "minimum_total_selections":
-                        constraints.append(
-                            DeclarationRestriction(
-                                restriction_id=(
-                                    f"{kind}:restriction:{participant_id}:"
-                                    f"{variable}:minimum"
-                                ),
-                                kind="minimum_total_selections",
-                                count=template.count,
-                                trigger_variable=variable,
-                                label=(
-                                    f"{self.display_name(subject.object_id)} "
-                                    f"can't {kind} alone."
-                                ),
-                            )
-                        )
-                        continue
-                    if template.mode == "minimum_matching_selections":
-                        matching_variables = tuple(
-                            candidate
-                            for candidate in sorted(original)
-                            if candidate != variable
-                            and (matching := by_ref.get(candidate)) is not None
-                            and self._matches_declaration_predicate(
-                                matching,
-                                template.matching,
-                                source=source,
-                            )
-                        )
-                        constraints.append(
-                            DeclarationRestriction(
-                                restriction_id=(
-                                    f"{kind}:restriction:{participant_id}:"
-                                    f"{variable}:matching"
-                                ),
-                                kind="minimum_variable_selections",
-                                count=template.count,
-                                trigger_variable=variable,
-                                variables=matching_variables,
-                                label=(
-                                    f"{self.display_name(subject.object_id)} "
-                                    f"requires {template.count} matching "
-                                    f"creature(s) to also {kind}."
-                                ),
-                            )
-                        )
-                        continue
-                    legal_options: list[str] = []
-                    for option in remaining.get(variable, []):
-                        attached_option = (
-                            self.state.cards.get(source.attached_to or "")
-                            if template.scope == "attached_option"
-                            else None
-                        )
-                        if (
-                            template.scope == "source_option"
-                            and option != source.ref
-                        ):
-                            legal_options.append(option)
-                            continue
-                        if (
-                            template.scope == "attached_option"
-                            and (
-                                attached_option is None
-                                or option != attached_option.ref
-                            )
-                        ):
-                            legal_options.append(option)
-                            continue
-                        if not self._declaration_option_matches_relation(
-                            template,
-                            kind=kind,
-                            source=source,
-                            option=option,
-                            by_ref=by_ref,
-                        ):
-                            legal_options.append(option)
-                            continue
-                        if template.condition is not None:
-                            condition_holds = self._declaration_condition_holds(
-                                template.condition,
-                                kind=kind,
-                                source=source,
-                                variable=variable,
-                                option=option,
-                                by_ref=by_ref,
-                            )
-                            if (
-                                condition_holds
-                                != template.applies_when_condition
-                            ):
-                                legal_options.append(option)
-                                continue
-                        opposing = by_ref.get(option)
-                        if (
-                            opposing is not None
-                            and not self._matches_declaration_predicate(
-                                opposing,
-                                template.opposing,
-                                source=source,
-                            )
-                        ):
-                            legal_options.append(option)
-                            continue
-                        if (
-                            opposing is None
-                            and template.opposing != DeclarationObjectPredicate()
-                        ):
-                            legal_options.append(option)
-                    remaining[variable] = legal_options
-        return (
-            {
-                variable: tuple(options)
-                for variable, options in remaining.items()
-                if options
-            },
-            tuple(constraints),
-            (),
-        )
+        return evaluate_declaration_restrictions(self, kind, domains)
 
     def _combat_sides(self):
         from .rules.team_combat import TeamCombat
@@ -5217,12 +5319,27 @@ class CommanderEngine(
             goading_players=active_goading_players(self, card),
         )
 
-    def _required_attackers(self, sides):
+    def _required_attacker_cards(self, sides):
         """CR 506.7. Snapshot effects after payment, independent of legality."""
         from .combat_relationship_state import eligible_combat_role
 
-        return sorted(card.ref for _, card in sides.controllers(self, sides.attacking)
-                      if eligible_combat_role(self, card) and self._current_attack_requirements(card))
+        return [card for _, card in sides.controllers(self, sides.attacking)
+                if eligible_combat_role(self, card) and self._current_attack_requirements(card)]
+
+    def _required_attackers(self, sides):
+        """CR 506.7. Snapshot effects after payment, independent of legality."""
+        return sorted(card.ref for card in self._required_attacker_cards(sides))
+
+    def had_to_attack(self, attacker: Any) -> bool:
+        """CR 506.7: whether a creature had to attack in the current combat."""
+        combat = self.state.combat
+        if isinstance(attacker, CardInstance):
+            if combat.required_attacker_identities:
+                return attacker.logical_object_id in combat.required_attacker_identities
+            return attacker.ref in combat.required_attackers
+        if type(attacker) is str and attacker:
+            return combat.had_to_attack(attacker)
+        raise ValueError("had_to_attack requires a CardInstance or nonempty attacker identity")
 
     @characteristic_read_method
     def _attack_declaration_components(
@@ -5248,6 +5365,13 @@ class CommanderEngine(
             requirements.extend(self._current_attack_requirements(card))
         domains, restrictions, restriction_gaps = (
             self._declaration_restrictions("attack", domains)
+        )
+        from .rules.opponent_must_attack_requirement import opponent_must_attack_player_requirements
+
+        requirements.extend(
+            opponent_must_attack_player_requirements(
+                self, seats, domains=domains, active_seats=self.active_seats,
+            )
         )
         costs, cost_gaps = sides.costs(self, seats, domains, self._attack_declaration_costs)
         problem = DeclarationProblem(
@@ -5395,43 +5519,90 @@ class CommanderEngine(
                 f"{evaluation.maximum} requirements"
             )
 
+    @staticmethod
+    def _required_attack_override_refs(problem: DeclarationProblem) -> tuple[str, ...]:
+        """Return candidate refs strictly required regardless of defender choice."""
+        if not problem.requirements or problem.restrictions:
+            return ()
+        costed = problem.costed_options
+        required = {
+            req.variable
+            for req in problem.requirements
+            if req.kind == "choose"
+            and req.variable in problem.domains
+            and any((req.variable, opt) not in costed for opt in problem.domains[req.variable])
+        }
+        return tuple(sorted(required))
+
+    def _build_attack_offer(
+        self,
+        seat: str,
+        sides: Any,
+        problem: DeclarationProblem,
+        costs: Sequence[DeclarationCost],
+        *,
+        candidate_refs: set[str] | None = None,
+    ) -> dict[str, Any]:
+        from .rules.banding import banding_offer
+
+        cards = {card.ref: card for _, card in sides.controllers(self, (seat,))}
+        candidates = [
+            {"id": ref, "name": self.display_name(card.object_id),
+             "sick": haste.is_summoning_sick(self, card),
+             "haste": haste.has_effective_haste(self, card)}
+            for ref in problem.domains
+            if (candidate_refs is None or ref in candidate_refs)
+            and (card := cards.get(ref)) is not None
+        ]
+        planeswalkers, battles, defenders = self._combat_targets(seat, sides)
+        defender_refs = set(defenders)
+        attack_banding = banding_offer(self, candidates)
+        own_costs = tuple(
+            cost for cost in costs
+            if cost.payer == seat and (candidate_refs is None or cost.variable in candidate_refs)
+        )
+        return {
+            "candidates": candidates,
+            **({"banding": attack_banding} if attack_banding else {}),
+            **({"enlist": rows} if (rows := enlist_offer_rows(self, seat, candidates)) else {}),
+            **({"exert": rows} if (rows := exert_offer_rows(self, seat, candidates)) else {}),
+            "defenders": defenders,
+            "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
+            "battle_defenders": [row for row in battles if row["id"] in defender_refs],
+            "declaration_constraints": problem.projection(),
+            "declaration_costs": offered_attack_declaration_costs(self, seat, own_costs),
+            "payment": {"default": "auto", "manual_fields": ["mana", "payment"],
+                        "spend_context": "combat_declaration"},
+            **({"restart_team_declaration": True} if len(sides.attacking) > 1 else {}),
+        }
+
     def _issue_attackers(self) -> None:
         active = self.state.active_player
         if active not in self.active_seats:
             self._advance_step()
             return
-        from .rules.banding import banding_offer
+        from .rules.master_warcraft import attack_override_chooser
+        from .semantic_choices.master_warcraft import build_attack_override_offer
         sides = self._combat_sides()
         offers = {}
+        delegated: tuple[str, str, dict[str, Any], tuple[str, ...]] | None = None
         with characteristic_read_frame(self):
             problem, costs, unresolved = self._attack_declaration_components(active)
             if not unresolved and problem.domains:
-                for seat in sides.attacking:
-                    cards = {card.ref: card for _, card in sides.controllers(self, (seat,))}
-                    candidates = [
-                        {"id": ref, "name": self.display_name(card.object_id),
-                         "sick": haste.is_summoning_sick(self, card),
-                         "haste": haste.has_effective_haste(self, card)}
-                        for ref in problem.domains if (card := cards.get(ref)) is not None
-                    ]
-                    planeswalkers, battles, defenders = self._combat_targets(seat, sides)
-                    defender_refs = set(defenders)
-                    attack_banding = banding_offer(self, candidates)
-                    own_costs = tuple(cost for cost in costs if cost.payer == seat)
-                    offers[seat] = {
-                        "candidates": candidates,
-                        **({"banding": attack_banding} if attack_banding else {}),
-                        **({"enlist": rows} if (rows := enlist_offer_rows(self, seat, candidates)) else {}),
-                        **({"exert": rows} if (rows := exert_offer_rows(self, seat, candidates)) else {}),
-                        "defenders": defenders,
-                        "planeswalker_defenders": [row for row in planeswalkers if row["id"] in defender_refs],
-                        "battle_defenders": [row for row in battles if row["id"] in defender_refs],
-                        "declaration_constraints": problem.projection(),
-                        "declaration_costs": offered_attack_declaration_costs(self, seat, own_costs),
-                        "payment": {"default": "auto", "manual_fields": ["mana", "payment"],
-                                    "spend_context": "combat_declaration"},
-                        **({"restart_team_declaration": True} if len(sides.attacking) > 1 else {}),
-                    }
+                if not sides.shared:
+                    override = attack_override_chooser(self.state, active)
+                    if override is not None and override != active:
+                        required_refs = self._required_attack_override_refs(problem)
+                        offer = build_attack_override_offer(
+                            self.state,
+                            attacking_seat=active,
+                            legal_candidate_refs=list(problem.domains),
+                            required_refs=required_refs,
+                        )
+                        delegated = (active, override, offer, required_refs)
+                if delegated is None:
+                    for seat in sides.attacking:
+                        offers[seat] = self._build_attack_offer(seat, sides, problem, costs)
         if unresolved:
             source, line, category = unresolved[0]
             self._pause_for_unsupported_semantic(
@@ -5439,8 +5610,27 @@ class CommanderEngine(
                 source=source,
             )
             return
+        if delegated is not None:
+            seat, override, offer, required_refs = delegated
+            self.permissions.issue(
+                kind="combat.attackers",
+                role="pilot",
+                actors=[override],
+                allowed_actions=["attack"],
+                payload_by_actor={override: offer},
+                continuation={
+                    "delegated_attacker_seat": seat,
+                    "required_refs": list(required_refs),
+                },
+            )
+            return
         if not offers:
-            self._finish_attack_declaration(sides, (), {}, self._required_attackers(sides))
+            required_cards = self._required_attacker_cards(sides)
+            self._finish_attack_declaration(
+                sides, (), {},
+                sorted(card.ref for card in required_cards),
+                sorted(card.logical_object_id for card in required_cards),
+            )
             self._grant_priority(active)
             return
         self.permissions.issue(
@@ -5655,16 +5845,224 @@ class CommanderEngine(
         chosen.sort(key=lambda pair: (pair[0].ref, pair[0].object_id))
         return chosen, canonical
 
+    def _execute_declaration_payment_steps(
+        self,
+        *,
+        locked: LockedDeclarationPayment,
+        response: Mapping[str, Any],
+        enlist: Sequence[Any] = (),
+        exert: Sequence[Any] = (),
+        trigger_batch: list[StackItem] | None = None,
+        nonmana_steps: Mapping[str, Callable[[], Any]] | None = None,
+    ) -> dict[str, Any]:
+        """Execute mana, life, enlist, exert, and custom non-mana declaration costs in player order."""
+        from .declaration_costs import declaration_payment_order, execute_declaration_payments
+
+        has_mana = any(amount for _, amount in locked.mana)
+        has_life = bool(locked.life)
+        response_without_order = (
+            {key: value for key, value in response.items() if key != "declaration_payment_order"}
+            if "declaration_payment_order" in response
+            else response
+        )
+        staged_triggers: list[StackItem] = []
+        steps: dict[str, Callable[[], Any]] = {}
+
+        if enlist:
+            steps["enlist"] = lambda: commit_enlist_costs(self, enlist)
+        if exert:
+            steps["exert"] = lambda: commit_exert_costs(self, exert, trigger_batch=staged_triggers)
+
+        mana_life_receipt: dict[str, Any] = {}
+        if has_mana:
+            steps["mana"] = lambda: None
+        if has_life:
+            steps["life"] = lambda: None
+
+        if nonmana_steps is not None:
+            if not isinstance(nonmana_steps, Mapping):
+                raise GameRuleError("Non-mana declaration payment steps must be a mapping")
+            for step_id, step_fn in nonmana_steps.items():
+                if type(step_id) is not str or not step_id.strip():
+                    raise GameRuleError("Declaration payment id must be a non-empty string")
+                if step_id in steps:
+                    raise GameRuleError(f"Duplicate declaration payment id {step_id!r}")
+                if not callable(step_fn):
+                    raise GameRuleError(f"Declaration payment handler for {step_id!r} is not callable")
+                steps[step_id] = step_fn
+
+        resolved_order = declaration_payment_order(response, required=tuple(steps))
+
+        if has_mana and has_life:
+            mana_idx = resolved_order.index("mana")
+            life_idx = resolved_order.index("life")
+            if abs(mana_idx - life_idx) == 1:
+                pair_order = [
+                    kind for kind in resolved_order if kind in ("mana", "life")
+                ]
+                pair_response = {**response_without_order, "declaration_payment_order": pair_order}
+
+                def _pay_pair() -> dict[str, Any]:
+                    receipt = pay_locked_declaration(self, locked, pair_response)
+                    mana_life_receipt.update(receipt)
+                    return receipt
+
+                first_key, second_key = pair_order[0], pair_order[1]
+                steps[first_key] = _pay_pair
+                steps[second_key] = lambda: None
+            else:
+                mana_only_plan = LockedDeclarationPayment(
+                    locked.payer, locked.mana, locked.selected, 0, locked.methods,
+                )
+
+                def _pay_split_life() -> None:
+                    commit_declaration_life_payment(self, locked.payer, locked.life)
+                    if locked.methods:
+                        mana_life_receipt["phyrexian_payments"] = dict(locked.methods)
+                        mana_life_receipt["life_payment"] = locked.life
+
+                def _pay_split_mana() -> dict[str, Any]:
+                    receipt = pay_locked_declaration(self, mana_only_plan, response_without_order)
+                    mana_life_receipt.update(receipt)
+                    return receipt
+
+                steps["life"] = _pay_split_life
+                steps["mana"] = _pay_split_mana
+        elif has_mana or has_life:
+            key = "mana" if has_mana else "life"
+
+            def _pay_single() -> dict[str, Any]:
+                receipt = pay_locked_declaration(self, locked, response_without_order)
+                mana_life_receipt.update(receipt)
+                return receipt
+
+            steps[key] = _pay_single
+
+        execute_declaration_payments(self, steps, order=resolved_order)
+
+        if not has_mana and not has_life:
+            receipt = pay_locked_declaration(self, locked, response_without_order)
+        else:
+            receipt = {
+                "costs": [cost.cost_id for cost in locked.selected],
+                "requirements": {key: value for key, value in dict(locked.mana).items() if value},
+                "payment": {},
+                "mana_sources": [],
+                **mana_life_receipt,
+            }
+            if locked.methods:
+                receipt["phyrexian_payments"] = dict(locked.methods)
+                receipt["life_payment"] = locked.life
+
+        if "declaration_payment_order" in response:
+            receipt["declaration_payment_order"] = list(resolved_order)
+        else:
+            receipt.pop("declaration_payment_order", None)
+        if trigger_batch is not None and staged_triggers:
+            trigger_batch.extend(staged_triggers)
+        return receipt
+
     def _complete_attackers(self, decision: Any) -> None:
         active = self.state.active_player
         sides = self._combat_sides()
         sides.validate_declaration(decision)
+        continuation = decision.continuation or {}
+        delegated_seat = continuation.get("delegated_attacker_seat")
+        if delegated_seat is not None:
+            from .rules.master_warcraft import attack_override_chooser
+            from .semantic_choices.master_warcraft import validate_attack_override_submission
+
+            if sides.shared or delegated_seat != active:
+                raise GameRuleError("Invalid delegated attacker seat")
+            chooser = decision.actors[0] if len(decision.actors) == 1 else ""
+            if attack_override_chooser(self.state, delegated_seat) != chooser:
+                raise GameRuleError("The delegated attacker chooser changed")
+            response = decision.responses[chooser]
+            raw_attackers = response.get("attackers")
+            if raw_attackers is None:
+                raw_attackers = response.get("attacks")
+            defender_assignments = response.get("defender_assignments")
+            if isinstance(raw_attackers, Mapping):
+                defender_assignments = raw_attackers
+                chosen_refs: Any = list(raw_attackers)
+            elif isinstance(raw_attackers, (list, tuple)):
+                if any(isinstance(item, Mapping) for item in raw_attackers):
+                    defender_assignments = {
+                        str(item.get("attacker") or item.get("id") or ""): item.get("defender")
+                        for item in raw_attackers
+                        if isinstance(item, Mapping)
+                    }
+                    chosen_refs = list(defender_assignments)
+                else:
+                    chosen_refs = raw_attackers
+            elif raw_attackers is None:
+                chosen_refs = []
+            else:
+                chosen_refs = raw_attackers
+            with characteristic_read_frame(self):
+                problem, costs, unresolved = self._attack_declaration_components(active)
+                if unresolved:
+                    raise GameRuleError(
+                        "The attack declaration has unresolved restriction or cost semantics"
+                    )
+                required_refs = self._required_attack_override_refs(problem)
+                selection = validate_attack_override_submission(
+                    self.state,
+                    chooser=chooser,
+                    attacking_seat=delegated_seat,
+                    chosen_refs=chosen_refs,
+                    legal_candidate_refs=tuple(problem.domains),
+                    required_refs=required_refs,
+                    defender_assignments=defender_assignments or response.get("defender"),
+                )
+                if not selection.chosen_refs:
+                    required_cards = self._required_attacker_cards(sides)
+                    self._finish_attack_declaration(
+                        sides, (), {},
+                        sorted(card.ref for card in required_cards),
+                        sorted(card.logical_object_id for card in required_cards),
+                    )
+                    self._grant_priority(active)
+                    return
+                selected_set = set(selection.chosen_refs)
+                offer = self._build_attack_offer(
+                    delegated_seat, sides, problem, costs, candidate_refs=selected_set
+                )
+            offer["override_chosen_attackers"] = list(selection.chosen_refs)
+            offer["override_chooser"] = chooser
+            self.permissions.issue(
+                kind="combat.attackers",
+                role="pilot",
+                actors=[delegated_seat],
+                allowed_actions=["attack"],
+                payload_by_actor={delegated_seat: offer},
+                continuation={
+                    "override_attackers_seat": delegated_seat,
+                    "override_attackers_refs": list(selection.chosen_refs),
+                    "override_attackers_chooser": chooser,
+                },
+            )
+            return
+        override_refs = continuation.get("override_attackers_refs")
+        if override_refs is not None:
+            override_seat = continuation.get("override_attackers_seat")
+            if sides.shared or override_seat != active or tuple(decision.actors) != (active,):
+                raise GameRuleError("Attacking side changed")
         if tuple(decision.actors) != sides.attacking:
             raise GameRuleError("Attacking side changed")
         submissions = {seat: self._attack_submission(seat, decision.responses[seat])
                        for seat in sides.attacking}
         chosen = [pair for pairs, _ in submissions.values() for pair in pairs]
         canonical = {ref: target for _, mapping in submissions.values() for ref, target in mapping.items()}
+        if override_refs is not None:
+            expected_set = set(override_refs)
+            if set(canonical) != expected_set:
+                extra = sorted(set(canonical) - expected_set)
+                missing = sorted(expected_set - set(canonical))
+                raise GameRuleError(
+                    "Attack declaration must match Master Warcraft selection "
+                    f"(missing={missing}, extra={extra})"
+                )
         if len(canonical) != len(chosen) or any(details["defending_player"] not in sides.defending
                                                for _, details in chosen):
             raise GameRuleError("Invalid team attack")
@@ -5697,11 +6095,17 @@ class CommanderEngine(
             plans[seat] = enlist, exert, LockedDeclarationPayment.capture(seat, locked, mapping, response)
         payments = {}
         for seat, (enlist, exert, locked) in plans.items():
-            commit_enlist_costs(self, enlist)
-            commit_exert_costs(self, exert, trigger_batch=attack_triggers)
-            payments[seat] = pay_locked_declaration(self, locked, decision.responses[seat])
+            payments[seat] = self._execute_declaration_payment_steps(
+                locked=locked,
+                response=decision.responses[seat],
+                enlist=enlist,
+                exert=exert,
+                trigger_batch=attack_triggers,
+            )
         payment_details = {"team_payments": payments} if sides.shared else payments[active]
-        required = self._required_attackers(sides)
+        required_cards = self._required_attacker_cards(sides)
+        required = sorted(card.ref for card in required_cards)
+        required_identities = sorted(card.logical_object_id for card in required_cards)
         committed = attack_transitions.commit_engine_attack_declaration(
             self, controller=sides if sides.shared else active, chosen=chosen, bands=bands
         )
@@ -5711,7 +6115,7 @@ class CommanderEngine(
         ]
         for card, target_details in surviving_attackers:
             record_creature_attack_history(self, card, target_details)
-        self._finish_attack_declaration(sides, committed, payment_details, required)
+        self._finish_attack_declaration(sides, committed, payment_details, required, required_identities)
         for enlist, _, _ in plans.values():
             attack_triggers.extend(enlist_trigger_items(self, enlist))
         attack_triggers.extend(
@@ -5720,13 +6124,15 @@ class CommanderEngine(
         enqueue_trigger_batch(self, attack_triggers)
         self._grant_priority(active)
 
-    def _finish_attack_declaration(self, sides, committed, payments, required):
+    def _finish_attack_declaration(self, sides, committed, payments, required, required_identities=()):
         from .combat_relationship_state import CombatCounts
 
         combat = self.state.combat
         counts = CombatCounts.from_assignments(committed, ())
         combat.attackers_declared = True
         combat.defending_players = list(sides.defending)
+        combat.required_attackers = tuple(sorted(set(required)))
+        combat.required_attacker_identities = tuple(sorted(set(required_identities)))
         if counts.attackers:
             combat.had_attacking_creature = True
         if not payments and not required and not committed:
@@ -5747,12 +6153,36 @@ class CommanderEngine(
             changed_players=list(sides.attacking),
         )
 
+    def _resolve_attacker_defending_players(
+        self,
+        attacker_ids: Sequence[str] | None = None,
+    ):
+        from .declaration_restrictions import resolve_attacker_defending_players
+
+        return resolve_attacker_defending_players(self, attacker_ids=attacker_ids)
+
+    def _choose_defending_player_for_effect(
+        self,
+        controller: str,
+        *,
+        attacker_ids: Sequence[str] | None = None,
+        chosen_defender: str | None = None,
+    ) -> str:
+        from .declaration_restrictions import choose_defending_player_for_effect
+
+        return choose_defending_player_for_effect(
+            self,
+            controller=controller,
+            attacker_ids=attacker_ids,
+            chosen_defender=chosen_defender,
+        )
+
     def _attacked_defending_players(self) -> list[str]:
         """Return only defenders whose player or permanent is attacked."""
 
         attacked = {
-            self._defending_player_for_attacker(attacker_id, target)
-            for attacker_id, target in self.state.combat.attackers.items()
+            binding.defending_player
+            for binding in self._resolve_attacker_defending_players()
         }
         return [
             seat
@@ -5864,8 +6294,8 @@ class CommanderEngine(
             for blocker, options in problem.domains.items()
         }
         from .banding_model import projected_attack_bands
-        from .rules.opponent_block_control import chooser as block_control_chooser
-        block_chooser=block_control_chooser(self.state,defender)
+        from .rules.master_warcraft import effective_block_chooser
+        block_chooser = effective_block_chooser(self.state, defender)
         bands = projected_attack_bands(self.state.combat, self.state.cards)
         if sides.shared:
             offers, frame = sides.block_offers(self, attackers, bands, blockers, legal_blocks, minimum_blockers, problem, costs)
@@ -5902,7 +6332,7 @@ class CommanderEngine(
 
     def _complete_blockers(self, decision: Any, *, accepted_plan: LockedDeclarationPayment | None = None) -> None:
         from .rules.block_declaration import validate_block_assignments, committed_block_mapping
-        from .rules.opponent_block_control import chooser as block_control_chooser
+        from .rules.master_warcraft import effective_block_chooser
 
         sides = self._combat_sides()
         sides.validate_declaration(decision)
@@ -5916,7 +6346,7 @@ class CommanderEngine(
         else:
             defender = decision.continuation.get("delegated_blocker_defender", block_chooser)
             seats = sides.defense(defender)
-            if accepted_plan is None and block_control_chooser(self.state, defender) != block_chooser:
+            if accepted_plan is None and effective_block_chooser(self.state, defender) != block_chooser:
                 raise GameRuleError("The delegated blocker chooser changed")
         with characteristic_read_frame(self):
             submissions = {}
@@ -5967,7 +6397,10 @@ class CommanderEngine(
                                     requirements=dict(plan.mana), selected_costs=plan.selected)
                 return
         payments = {
-            seat: pay_locked_declaration(self, plan, submissions[seat][1])
+            seat: self._execute_declaration_payment_steps(
+                locked=plan,
+                response=submissions[seat][1],
+            )
             for seat, plan in plans.items()
         }
         payment_details = {"team_payments": payments} if sides.shared else payments[defender]
@@ -6515,23 +6948,38 @@ class CommanderEngine(
     def _repair_battle_protectors(self) -> str | None:
         """Apply or request the represented CR 704.5x-y protector repair."""
 
-        live = self.active_seats
-        battlefield = (
+        live = self.apnap_order()
+        seat_rank = {seat: index for index, seat in enumerate(live)}
+        battlefield = [
             self.state.cards[object_id]
             for seat in live
             for object_id in self.state.players[seat].zones["battlefield"]
-        )
+        ]
+        automatic: list[CardInstance] = []
+        graveyard: list[CardInstance] = []
+        choices: list[tuple[CardInstance, tuple[str, ...]]] = []
         with characteristic_read_frame(self):
             for battle in battlefield:
                 if battle.zone != "battlefield" or battle.phased_out:
                     continue
                 plan = self._battle_protector_plan(battle, entry=False)
-                if plan.action != "skip":
-                    break
-            else:
-                return None
+                if plan.action == "skip":
+                    continue
+                if plan.action == "automatic":
+                    automatic.append(battle)
+                elif plan.action == "graveyard":
+                    graveyard.append(battle)
+                else:
+                    choices.append((battle, plan.candidates))
+        if not automatic and not graveyard and not choices:
+            return None
 
-        if plan.action == "automatic":
+        automatic.sort(key=lambda card: seat_rank.get(card.controller, len(live)))
+        graveyard.sort(key=lambda card: seat_rank.get(card.controller, len(live)))
+        choices.sort(key=lambda item: seat_rank.get(item[0].controller, len(live)))
+
+        changed = False
+        for battle in automatic:
             battle.battle_protector = battle.controller
             self._log(
                 battle.controller,
@@ -6546,21 +6994,27 @@ class CommanderEngine(
                 changed_objects=[battle.object_id],
                 changed_players=[battle.controller],
             )
-            return "changed"
-        if plan.action == "graveyard":
+            changed = True
+        if graveyard:
             self._move_cards_simultaneously(
-                [(battle.object_id, "graveyard")], reason="no legal Battle protector", log=False,
+                [(battle.object_id, "graveyard") for battle in graveyard],
+                reason="no legal Battle protector",
+                log=False,
             )
-            self._log(
-                battle.controller,
-                "state.battle_protector",
-                f"{battle.ref} had no legal protector and went to its owner's graveyard.",
-                {"battle": battle.ref, "protector": None, "reason": "no_legal_protector"},
-                importance=2,
-                changed_objects=[battle.object_id],
-            )
+            for battle in graveyard:
+                self._log(
+                    battle.controller,
+                    "state.battle_protector",
+                    f"{battle.ref} had no legal protector and went to its owner's graveyard.",
+                    {"battle": battle.ref, "protector": None, "reason": "no_legal_protector"},
+                    importance=2,
+                    changed_objects=[battle.object_id],
+                )
+            changed = True
+        if changed:
             return "changed"
-        self._begin_battle_protector_repair_choice(battle, plan.candidates)
+        battle, candidates = choices[0]
+        self._begin_battle_protector_repair_choice(battle, candidates)
         return "waiting"
 
     @state_based_object_read_scope
@@ -7028,6 +7482,652 @@ class CommanderEngine(
     # ------------------------------------------------------------------
     # Generic effect DSL used only by the arbiter/semantic executor
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # CR 406.4 / CR 406.5 exile piles, persisted RNG, reveal, provenance
+    # ------------------------------------------------------------------
+    def _validate_exile_reveal_bundle(
+        self,
+        *,
+        payment_token: str | None,
+        action_id: str | None,
+        viewers: Sequence[str] | None,
+    ) -> tuple[str, str, tuple[str, ...]] | None:
+        from .rules.exile_piles import ExilePileError
+
+        provided = (payment_token is not None, action_id is not None, viewers is not None)
+        if not any(provided):
+            return None
+        if not all(provided):
+            raise ExilePileError(
+                "Deferred post-payment reveal requires payment_token, action_id, and viewers together"
+            )
+        if type(payment_token) is not str or not payment_token or payment_token != payment_token.strip():
+            raise ExilePileError("payment_token must be a non-empty string without outer whitespace")
+        if type(action_id) is not str or not action_id or action_id != action_id.strip():
+            raise ExilePileError("action_id must be a non-empty string without outer whitespace")
+        if not isinstance(viewers, (list, tuple)) or not viewers:
+            raise ExilePileError("viewers must be a non-empty sequence of active seats")
+        seat_tuple = tuple(viewers)
+        if len(set(seat_tuple)) != len(seat_tuple):
+            raise ExilePileError("viewers must contain unique seats")
+        for seat in seat_tuple:
+            if type(seat) is not str or seat not in self.active_seats:
+                raise ExilePileError(f"Reveal viewer {seat!r} must be an active player in the game")
+        return payment_token, action_id, seat_tuple
+
+    def exile_pile_rng_state(self, *, stream_key: str = "default") -> Any:
+        """Read the persisted CR 406.4 exile-pile RNG state for ``stream_key``."""
+        from .rules.exile_piles import ExilePileError, ExilePileRngState
+
+        if type(stream_key) is not str or not stream_key or stream_key != stream_key.strip():
+            raise ExilePileError("stream_key must be a non-empty string without outer whitespace")
+        for annotation in reversed(self.state.annotations):
+            if annotation.get("kind") == "exile.pile_rng" and annotation.get("stream") == stream_key:
+                return ExilePileRngState.from_dict(annotation["rng_state"])
+        return None
+
+    def _persist_exile_pile_rng_state(self, *, stream_key: str, rng_state: Any) -> None:
+        self.state.annotations = [
+            entry
+            for entry in self.state.annotations
+            if not (entry.get("kind") == "exile.pile_rng" and entry.get("stream") == stream_key)
+        ]
+        self.state.annotations.append(
+            {
+                "kind": "exile.pile_rng",
+                "stream": stream_key,
+                "rng_state": rng_state.to_dict(),
+            }
+        )
+
+    def select_random_from_exile_pile(
+        self,
+        *,
+        pile: Any,
+        actor: str,
+        count: int = 1,
+        face_down_only: bool = True,
+        instruction_key: str,
+        exclude_object_ids: frozenset[str] = frozenset(),
+        rng_stream: str = "default",
+    ) -> tuple[Any, Any]:
+        """Deterministically sample from an exile pile with checkpoint-persisted RNG state (CR 406.4)."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            ExilePileRngState,
+            select_random_from_exile_pile as _select_random,
+        )
+
+        if type(rng_stream) is not str or not rng_stream or rng_stream != rng_stream.strip():
+            raise ExilePileError("rng_stream must be a non-empty string without outer whitespace")
+        pre_state = self.exile_pile_rng_state(stream_key=rng_stream)
+        if pre_state is None:
+            pre_state = ExilePileRngState.from_seed(
+                self.state.config.seed,
+                instruction_key=f"exile_pile_rng:{rng_stream}",
+                seat="engine",
+            )
+        receipt, post_state = _select_random(
+            self.state,
+            pile=pile,
+            actor=actor,
+            count=count,
+            face_down_only=face_down_only,
+            rng_state=pre_state,
+            instruction_key=instruction_key,
+            exclude_object_ids=exclude_object_ids,
+        )
+        self._persist_exile_pile_rng_state(stream_key=rng_stream, rng_state=post_state)
+        self.state.annotations.append(
+            {
+                "kind": "exile.pile_random_receipt",
+                "stream": rng_stream,
+                "pre_rng_state": pre_state.to_dict(),
+                "receipt": receipt.to_dict(),
+                "face_down_only": face_down_only,
+                "exclude_object_ids": sorted(exclude_object_ids),
+            }
+        )
+        self._log(
+            actor,
+            "exile.pile_random_selected",
+            f"{actor} randomly selected {count} card(s) from exile pile {pile.pile_id}.",
+            receipt.public_summary(),
+            importance=1,
+            changed_players=[pile.owner] if pile.owner in self.state.players else [],
+        )
+        return receipt, post_state
+
+    def verify_random_pile_receipt(
+        self,
+        receipt: Any,
+        *,
+        pre_rng_state: Any = None,
+        seed: Any = None,
+        expected_instruction_key: str | None = None,
+        face_down_only: bool = True,
+        exclude_object_ids: frozenset[str] = frozenset(),
+    ) -> bool:
+        """Verify a CR 406.4 random exile pile receipt using explicit or persisted RNG state."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            ExilePileRngState,
+            verify_random_pile_receipt as _verify_receipt,
+        )
+
+        resolved_pre = pre_rng_state
+        if resolved_pre is None and seed is None:
+            digest = getattr(receipt, "pre_rng_state_digest", None)
+            if not isinstance(digest, str) or not digest:
+                return False
+            for annotation in reversed(self.state.annotations):
+                if annotation.get("kind") != "exile.pile_random_receipt":
+                    continue
+                stored_receipt = annotation.get("receipt")
+                if not isinstance(stored_receipt, Mapping):
+                    continue
+                if stored_receipt.get("pre_rng_state_digest") != digest:
+                    continue
+                try:
+                    resolved_pre = ExilePileRngState.from_dict(annotation["pre_rng_state"])
+                except (ExilePileError, KeyError, TypeError):
+                    return False
+                break
+            if resolved_pre is None:
+                return False
+        return _verify_receipt(
+            self.state,
+            receipt,
+            pre_rng_state=resolved_pre,
+            seed=seed,
+            expected_instruction_key=expected_instruction_key,
+            face_down_only=face_down_only,
+            exclude_object_ids=exclude_object_ids,
+        )
+
+    def begin_exile_pile_choice(
+        self,
+        *,
+        piles: Sequence[Any],
+        chooser: str,
+        selection_mode: str = "pile",
+        count: int = 1,
+        require_face_down: bool = True,
+        instruction_key: str,
+        prompt: str | None = None,
+        rng_stream: str = "default",
+        reveal_payment_token: str | None = None,
+        reveal_action_id: str | None = None,
+        reveal_viewers: Sequence[str] | None = None,
+    ) -> DecisionGroup:
+        """Issue a privacy-safe CR 406.4 pile-level choice decision."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            ExilePileKey,
+            build_pile_choice_request,
+        )
+
+        pile_tuple = tuple(piles)
+        if not pile_tuple:
+            raise ExilePileError("At least one exile pile must be offered for choice")
+        if any(not isinstance(pile, ExilePileKey) for pile in pile_tuple):
+            raise ExilePileError("piles must contain ExilePileKey instances")
+        if len(set(pile_tuple)) != len(pile_tuple):
+            raise ExilePileError("Offered exile piles must be unique")
+        if type(instruction_key) is not str or not instruction_key:
+            raise ExilePileError("instruction_key must be a non-empty string")
+        if type(rng_stream) is not str or not rng_stream or rng_stream != rng_stream.strip():
+            raise ExilePileError("rng_stream must be a non-empty string without outer whitespace")
+        reveal_bundle = self._validate_exile_reveal_bundle(
+            payment_token=reveal_payment_token,
+            action_id=reveal_action_id,
+            viewers=reveal_viewers,
+        )
+        requests = tuple(
+            build_pile_choice_request(
+                self.state,
+                pile=pile,
+                chooser=chooser,
+                selection_mode=selection_mode,
+                count=count,
+                require_face_down=require_face_down,
+                prompt=prompt,
+            )
+            for pile in pile_tuple
+        )
+        pile_id_counts: dict[str, int] = {}
+        for pile in pile_tuple:
+            pile_id_counts[pile.pile_id] = pile_id_counts.get(pile.pile_id, 0) + 1
+        option_ids = [
+            (
+                pile.pile_id
+                if pile_id_counts[pile.pile_id] == 1
+                else f"{pile.source_object_id}:{pile.provenance_kind.value}:{pile.pile_id}"
+            )
+            for pile in pile_tuple
+        ]
+        if len(set(option_ids)) != len(option_ids):
+            raise ExilePileError("Offered exile piles could not be assigned unambiguous option IDs")
+        public_piles = [
+            {"option_id": option_id, **req.public_context()}
+            for option_id, req in zip(option_ids, requests)
+        ]
+        decision_prompt = prompt or (
+            f"Choose an exile pile to select {count} card(s) at random from."
+            if selection_mode == "random_from_pile"
+            else "Choose an exile pile."
+        )
+        decision = self.permissions.issue(
+            kind="exile.pile_choice",
+            role="pilot",
+            actors=[chooser],
+            allowed_actions=["choose"],
+            payload_by_actor={
+                chooser: {
+                    "prompt": decision_prompt,
+                    "selection_mode": selection_mode,
+                    "count": count,
+                    "piles": public_piles,
+                    "choice_schema": {
+                        "kind": "choose",
+                        "field": "pile_id",
+                        "options": option_ids,
+                    },
+                }
+            },
+            continuation={
+                "exile_pile_choice": {
+                    "piles": [pile.to_dict() for pile in pile_tuple],
+                    "option_ids": option_ids,
+                    "chooser": chooser,
+                    "selection_mode": selection_mode,
+                    "count": count,
+                    "require_face_down": require_face_down,
+                    "instruction_key": instruction_key,
+                    "rng_stream": rng_stream,
+                    "reveal_payment_token": reveal_bundle[0] if reveal_bundle is not None else None,
+                    "reveal_action_id": reveal_bundle[1] if reveal_bundle is not None else None,
+                    "reveal_viewers": list(reveal_bundle[2]) if reveal_bundle is not None else None,
+                }
+            },
+        )
+        self._log(
+            chooser,
+            "exile.pile_choice_requested",
+            f"{chooser} must choose an exile pile.",
+            {
+                "chooser": chooser,
+                "selection_mode": selection_mode,
+                "count": count,
+                "pile_count": len(pile_tuple),
+            },
+            importance=1,
+        )
+        return decision
+
+    def _complete_exile_pile_choice(self, decision: Any) -> None:
+        """Validate and resolve a completed CR 406.4 pile-level choice decision."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            ExilePileKey,
+            validate_pile_choice,
+        )
+
+        spec = decision.continuation.get("exile_pile_choice")
+        if not isinstance(spec, Mapping):
+            raise ExilePileError("Missing exile pile choice continuation metadata")
+        chooser = spec.get("chooser")
+        raw_piles = spec.get("piles")
+        option_ids = spec.get("option_ids")
+        if not isinstance(chooser, str) or chooser not in decision.responses:
+            raise ExilePileError("Missing exile pile choice response")
+        if not isinstance(raw_piles, list) or not isinstance(option_ids, list) or len(raw_piles) != len(option_ids):
+            raise ExilePileError("Malformed exile pile choice continuation metadata")
+        available_piles = tuple(ExilePileKey.from_dict(item) for item in raw_piles)
+        response = decision.responses[chooser]
+        chosen_option = response.get("pile_id")
+        if type(chosen_option) is not str or not chosen_option:
+            raise ExilePileError("Choose a valid exile pile option")
+        if chosen_option not in option_ids:
+            raise ExilePileError("Chosen exile pile is not in the legal offered piles")
+        chosen_pile = available_piles[option_ids.index(chosen_option)]
+        selection_mode = str(spec["selection_mode"])
+        count = spec["count"]
+        require_face_down = bool(spec["require_face_down"])
+        instruction_key = str(spec["instruction_key"])
+        rng_stream = str(spec.get("rng_stream") or "default")
+        reveal_bundle = self._validate_exile_reveal_bundle(
+            payment_token=spec.get("reveal_payment_token"),
+            action_id=spec.get("reveal_action_id"),
+            viewers=spec.get("reveal_viewers"),
+        )
+        partition = validate_pile_choice(
+            self.state,
+            available_piles=available_piles,
+            chosen_pile=chosen_pile,
+            chooser=chooser,
+            require_non_empty=True,
+            require_face_down=require_face_down,
+        )
+        receipt = None
+        if selection_mode == "random_from_pile":
+            receipt, _ = self.select_random_from_exile_pile(
+                pile=chosen_pile,
+                actor=chooser,
+                count=count,
+                face_down_only=require_face_down,
+                instruction_key=instruction_key,
+                rng_stream=rng_stream,
+            )
+            selected_ids = [identity.object_id for identity in receipt.selected]
+        elif selection_mode == "pile":
+            eligible = partition.face_down if require_face_down else partition.all_members
+            selected_ids = [identity.object_id for identity in eligible]
+        else:
+            raise ExilePileError(f"Unsupported pile selection mode: {selection_mode!r}")
+
+        if reveal_bundle is not None:
+            payment_token, action_id, viewers = reveal_bundle
+            self.begin_exile_post_payment_reveal(
+                selected_ids,
+                payment_token=payment_token,
+                action_id=action_id,
+                viewers=viewers,
+                pile=chosen_pile,
+            )
+
+        summary: dict[str, Any] = {
+            "kind": "exile.pile_choice_result",
+            "instruction_key": instruction_key,
+            "chooser": chooser,
+            "option_id": chosen_option,
+            "pile_id": chosen_pile.pile_id,
+            "source_object_id": chosen_pile.source_object_id,
+            "provenance_kind": chosen_pile.provenance_kind.value,
+            "selection_mode": selection_mode,
+            "count": count,
+            "face_down_count": len(partition.face_down),
+            "face_up_count": len(partition.face_up),
+            "random_receipt_digest": receipt.post_rng_state_digest if receipt is not None else None,
+            "pending_reveal_payment_token": reveal_bundle[0] if reveal_bundle is not None else None,
+        }
+        self.state.annotations.append(summary)
+        self._log(
+            chooser,
+            "exile.pile_chosen",
+            f"{chooser} chose exile pile {chosen_pile.pile_id}.",
+            {k: v for k, v in summary.items() if k != "kind"},
+            importance=1,
+            changed_players=[chosen_pile.owner] if chosen_pile.owner in self.state.players else [],
+        )
+
+    def begin_exile_post_payment_reveal(
+        self,
+        card_object_ids: Sequence[str],
+        *,
+        payment_token: str,
+        action_id: str,
+        viewers: Sequence[str],
+        pile: Any = None,
+    ) -> tuple[Any, ...]:
+        """Atomically attach deferred CR 406.4 post-payment reveal markers."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            card_exile_pile_memberships,
+            mark_pending_post_payment_reveal,
+            pending_post_payment_reveal,
+        )
+
+        bundle = self._validate_exile_reveal_bundle(
+            payment_token=payment_token,
+            action_id=action_id,
+            viewers=viewers,
+        )
+        assert bundle is not None
+        validated_token, validated_action, validated_viewers = bundle
+        ids = tuple(card_object_ids)
+        if not ids:
+            raise ExilePileError("At least one exiled card is required for post-payment reveal")
+        if len(set(ids)) != len(ids):
+            raise ExilePileError("Post-payment reveal batch cannot repeat the same card")
+        cards: list[CardInstance] = []
+        for oid in ids:
+            card = self.state.cards.get(oid)
+            if card is None or card.zone != "exile" or card.object_kind != "card" or card.is_token or card.is_spell_copy:
+                raise ExilePileError("Post-payment reveal requires live physical cards in exile")
+            if not card.face_down:
+                raise ExilePileError("Post-payment reveal requires currently face-down exiled cards")
+            if pending_post_payment_reveal(card) is not None:
+                raise ExilePileError("Card already has an active pending post-payment reveal marker")
+            if pile is not None and not any(m.pile == pile for m in card_exile_pile_memberships(card)):
+                raise ExilePileError("Card does not currently belong to the specified exile pile")
+            cards.append(card)
+        return tuple(
+            mark_pending_post_payment_reveal(
+                card,
+                payment_token=validated_token,
+                action_id=validated_action,
+                viewers=validated_viewers,
+                pile=pile,
+            )
+            for card in cards
+        )
+
+    def commit_exile_post_payment_reveal(
+        self,
+        card_object_ids: Sequence[str],
+        *,
+        payment_token: str,
+        payment_completed: bool,
+    ) -> list[bool]:
+        """Atomically reveal marked face-down exiled cards strictly after payment completes."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            commit_post_payment_reveal,
+            pending_post_payment_reveal,
+        )
+
+        if payment_completed is not True:
+            raise ExilePileError("Cannot reveal before cost payment is complete")
+        ids = tuple(card_object_ids)
+        if not ids:
+            raise ExilePileError("At least one exiled card is required to commit post-payment reveal")
+        if len(set(ids)) != len(ids):
+            raise ExilePileError("Post-payment reveal commit batch cannot repeat the same card")
+        cards: list[CardInstance] = []
+        audience: set[str] = set()
+        for oid in ids:
+            card = self.state.cards.get(oid)
+            if card is None or card.zone != "exile" or card.object_kind != "card" or card.is_token or card.is_spell_copy:
+                raise ExilePileError("Post-payment reveal requires live physical cards in exile")
+            marker = pending_post_payment_reveal(card)
+            if marker is None:
+                raise ExilePileError("Card has no active pending post-payment reveal marker")
+            if marker.payment_token != payment_token:
+                raise ExilePileError("Payment token does not match the pending reveal marker")
+            cards.append(card)
+            audience.update(marker.viewers)
+        results = [
+            commit_post_payment_reveal(
+                card,
+                payment_token=payment_token,
+                payment_completed=True,
+            )
+            for card in cards
+        ]
+        self._log(
+            None,
+            "exile.post_payment_revealed",
+            f"Revealed {sum(1 for item in results if item)} exiled card(s) after payment completed.",
+            {
+                "payment_token": payment_token,
+                "revealed_count": sum(1 for item in results if item),
+                "viewers": sorted(audience),
+            },
+            visibility=sorted(audience | {"analyst"}),
+            importance=1,
+            changed_players=sorted({card.owner for card in cards}),
+        )
+        return results
+
+    def cancel_exile_post_payment_reveal(
+        self,
+        card_object_ids: Sequence[str],
+        *,
+        payment_token: str,
+    ) -> list[bool]:
+        """Atomically cancel deferred post-payment reveal markers without revealing cards."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            cancel_post_payment_reveal,
+            pending_post_payment_reveal,
+        )
+
+        ids = tuple(card_object_ids)
+        if not ids:
+            raise ExilePileError("At least one exiled card is required to cancel post-payment reveal")
+        if len(set(ids)) != len(ids):
+            raise ExilePileError("Post-payment reveal cancel batch cannot repeat the same card")
+        cards: list[CardInstance] = []
+        for oid in ids:
+            card = self.state.cards.get(oid)
+            if card is None:
+                raise ExilePileError("Post-payment reveal cancel requires existing cards")
+            marker = pending_post_payment_reveal(card)
+            if marker is not None and marker.payment_token != payment_token:
+                raise ExilePileError("Payment token does not match the pending reveal marker")
+            cards.append(card)
+        results = [
+            cancel_post_payment_reveal(card, payment_token=payment_token)
+            for card in cards
+        ]
+        if any(results):
+            self._log(
+                None,
+                "exile.post_payment_reveal_cancelled",
+                f"Cancelled {sum(1 for item in results if item)} pending exile reveal(s).",
+                {
+                    "payment_token": payment_token,
+                    "cancelled_count": sum(1 for item in results if item),
+                },
+                importance=1,
+            )
+        return results
+
+    def tag_exile_provenance(
+        self,
+        card_object_ids: Sequence[str],
+        *,
+        source_object_id: str,
+        pile_id: str,
+        provenance_kind: Any,
+        source_logical_object_id: str | None = None,
+        owner: str | None = None,
+        instruction_id: str | None = None,
+        assign_positions: bool = True,
+    ) -> tuple[Any, tuple[Any, ...]]:
+        """Tag live exiled cards with CR 406.5 provenance (RETURN_INSTRUCTION, OWN_ABILITY, etc.)."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            ExilePileKey,
+            ExileProvenanceKind,
+            tag_exile_pile_batch,
+        )
+
+        if not isinstance(provenance_kind, ExileProvenanceKind):
+            raise ExilePileError("provenance_kind must be an ExileProvenanceKind")
+        if source_logical_object_id is None:
+            source_card = self.state.cards.get(source_object_id)
+            if source_card is None:
+                raise ExilePileError("source_logical_object_id is required when source card is absent")
+            source_logical_object_id = source_card.logical_object_id
+        pile_key = ExilePileKey(
+            source_object_id=source_object_id,
+            source_logical_object_id=source_logical_object_id,
+            pile_id=pile_id,
+            provenance_kind=provenance_kind,
+            owner=owner,
+            instruction_id=instruction_id,
+        )
+        cards: list[CardInstance] = []
+        for oid in card_object_ids:
+            card = self.state.cards.get(oid)
+            if card is None:
+                raise ExilePileError(f"Unknown card object_id {oid!r} for exile provenance tag")
+            cards.append(card)
+        memberships = tag_exile_pile_batch(cards, pile=pile_key, assign_positions=assign_positions)
+        return pile_key, memberships
+
+    def exile_cards_with_provenance(
+        self,
+        card_object_ids: Sequence[str],
+        *,
+        source_object_id: str,
+        pile_id: str,
+        provenance_kind: Any,
+        source_logical_object_id: str | None = None,
+        owner: str | None = None,
+        instruction_id: str | None = None,
+        face_down: bool = False,
+        viewers: Sequence[str] = (),
+        reason: str = "",
+        log: bool = True,
+        assign_positions: bool = True,
+    ) -> tuple[Any, tuple[Any, ...]]:
+        """Move cards to exile and atomically attach a CR 406.5 provenance pile tag."""
+        from .rules.exile_piles import (
+            ExilePileError,
+            ExilePileKey,
+            ExileProvenanceKind,
+            tag_exile_pile_batch,
+        )
+
+        ids = tuple(card_object_ids)
+        if not ids:
+            raise ExilePileError("At least one card is required for exile_cards_with_provenance")
+        if len(set(ids)) != len(ids):
+            raise ExilePileError("Cannot exile the same card twice in one provenance batch")
+        if not isinstance(provenance_kind, ExileProvenanceKind):
+            raise ExilePileError("provenance_kind must be an ExileProvenanceKind")
+        viewer_tuple = tuple(viewers)
+        if face_down:
+            if len(set(viewer_tuple)) != len(viewer_tuple):
+                raise ExilePileError("face_down viewers must contain unique seats")
+            for seat in viewer_tuple:
+                if type(seat) is not str or seat not in self.active_seats:
+                    raise ExilePileError(f"Face-down exile viewer {seat!r} must be an active player")
+        for oid in ids:
+            if oid not in self.state.cards:
+                raise ExilePileError(f"Unknown card object_id {oid!r}")
+        if source_logical_object_id is None:
+            source_card = self.state.cards.get(source_object_id)
+            if source_card is None:
+                raise ExilePileError("source_logical_object_id is required when source card is absent")
+            source_logical_object_id = source_card.logical_object_id
+        pile_key = ExilePileKey(
+            source_object_id=source_object_id,
+            source_logical_object_id=source_logical_object_id,
+            pile_id=pile_id,
+            provenance_kind=provenance_kind,
+            owner=owner,
+            instruction_id=instruction_id,
+        )
+        exiled_cards: list[CardInstance] = []
+        for oid in ids:
+            moved = self.move_card(oid, "exile", reason=reason, log=log)
+            if moved.zone == "exile":
+                if face_down:
+                    moved.face_down = True
+                    moved.known_to = list(viewer_tuple)
+                    moved.revealed_to = []
+                exiled_cards.append(moved)
+        memberships = tag_exile_pile_batch(
+            exiled_cards,
+            pile=pile_key,
+            assign_positions=assign_positions,
+        )
+        return pile_key, memberships
+
     def apply_effect(
         self,
         effect: Mapping[str, Any],
@@ -7035,6 +8135,23 @@ class CommanderEngine(
         actor: str,
         as_cost: bool = False,
     ) -> Any:
+        raw_exile_pile = effect.get("exile_pile") if isinstance(effect, Mapping) else None
+        exile_pile_key = None
+        exile_before: dict[str, int] | None = None
+        if raw_exile_pile is not None:
+            from .rules.exile_piles import ExilePileError, ExilePileKey
+
+            if str(effect.get("op") or "").casefold() != "exile":
+                raise ExilePileError("exile_pile metadata is only valid for op='exile'")
+            if not isinstance(raw_exile_pile, Mapping):
+                raise ExilePileError("exile_pile metadata must be a mapping")
+            exile_pile_key = ExilePileKey.from_dict(raw_exile_pile)
+            effect = {k: v for k, v in effect.items() if k != "exile_pile"}
+            exile_before = {
+                oid: card.zone_timestamp
+                for oid, card in self.state.cards.items()
+                if card.zone == "exile"
+            }
         effect = normalize_game_record_v3_effect(effect)
         op = str(effect.get("op") or "").casefold()
         reason = str(effect.get("reason") or ("cost" if as_cost else "effect"))
@@ -7091,7 +8208,25 @@ class CommanderEngine(
             if typed_plan.result_shape == "by_player":
                 return dict(results)
             return results[0][1] if results else []
-        return execute_intent_plan(self, typed_plan)
+        result = execute_intent_plan(self, typed_plan)
+        if exile_pile_key is not None and exile_before is not None:
+            from .rules.exile_piles import tag_exile_pile_batch
+
+            newly_exiled = sorted(
+                (
+                    card
+                    for oid, card in self.state.cards.items()
+                    if card.zone == "exile"
+                    and card.object_kind == "card"
+                    and not card.is_token
+                    and not card.is_spell_copy
+                    and exile_before.get(oid) != card.zone_timestamp
+                ),
+                key=lambda card: (card.zone_timestamp, card.object_id),
+            )
+            if newly_exiled:
+                tag_exile_pile_batch(newly_exiled, pile=exile_pile_key, assign_positions=True)
+        return result
 
     def create_emblem(
         self,

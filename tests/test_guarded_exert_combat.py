@@ -1,4 +1,5 @@
 """First Exert of an incarnation, current untap group and exact combat replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -584,7 +585,7 @@ class ScourgeMostLifeAttackTests(InheritedNativeFixture, unittest.TestCase):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=profile)
                 self.assertNotEqual("exact", result.status)
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == MOST_LIFE_ATTACK_COMBAT_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold the first-attack most-life extra combat owner"])
         registry = CapabilityRegistry(raw)

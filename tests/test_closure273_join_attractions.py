@@ -5,6 +5,8 @@ from unittest.mock import patch
 import test_impl244_10 as fixtures
 from test_attraction_decks import printing
 from quorune.compiler.attraction_templates import attraction_template
+from quorune.compiler.closed_effect_programs import closed_effect_program_template
+from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
 from quorune.rules.attractions import CommandPile
 from quorune.semantics import SemanticProgram
 
@@ -92,3 +94,60 @@ class AttractionJoinTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             game.run_action(text, item=stale)
         self.assertEqual(len(game.host.events), 1)
+
+    def test_clause_sequence_refuses_to_compose_closed_attraction_instruction(self):
+        def compile_clause(clause: str):
+            attraction = attraction_template(clause)
+            if attraction is not None:
+                return attraction
+            if clause == "You gain 1 life.":
+                return ("gain-life-v1", ({"op": "gain_life", "player": "$controller", "amount": 1},), None, ("cr-119-life",))
+            return (None, (), None, ())
+
+        for clause in ("Open an Attraction.", "Roll to visit your Attractions."):
+            with self.subTest(clause=clause):
+                text = f"You gain 1 life. {clause}"
+                self.assertIsNone(
+                    fixed_effect_clause_sequence_template(
+                        text,
+                        compile_clause=compile_clause,
+                    )
+                )
+                self.assertIsNone(
+                    closed_effect_program_template(
+                        text,
+                        compile_component=compile_clause,
+                    )
+                )
+
+    def test_coming_attraction_compiles_as_non_trusted_without_raising(self):
+        import os
+        from pathlib import Path
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.carddb import CardDatabase
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantics import SemanticRegistry
+
+        db_raw = os.environ.get("QUORUNE_PINNED_CARD_DB") or os.environ.get("MTG_CARD_DB")
+        if not db_raw or not Path(db_raw).is_file():
+            self.skipTest("Pinned card database not set in environment")
+        db = CardDatabase(Path(db_raw))
+        rec = next(
+            (r for r in db.iter_cards(commander_legal_only=True) if r.oracle_id == "5d9c7ca4-f735-4bee-b03f-4c0c76ee48ed"),
+            None,
+        )
+        if rec is None:
+            self.skipTest("Coming Attraction not present in compact card database")
+        program = compile_best_available_card_program(
+            db,
+            rec,
+            semantic_registry=SemanticRegistry(),
+            capability_registry=load_default_capability_registry(),
+            capability_profile="commander_review",
+        )
+        self.assertFalse(program.trust_closure["trusted"])
+        self.assertTrue(program.residuals)
+        self.assertEqual("5d9c7ca4-f735-4bee-b03f-4c0c76ee48ed", program.oracle_id)
+        for ability in program.abilities:
+            self.assertNotEqual("trusted", ability.trust_level)
+            self.assertFalse(any(effect.get("op") == "attraction_instruction" for effect in ability.effects))

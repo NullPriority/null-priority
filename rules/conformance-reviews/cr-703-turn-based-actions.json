@@ -1,0 +1,687 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 703 \u2014 Turn-based actions",
+  "cases": [
+    {
+      "rule_id": "703",
+      "rule_text_sha256": "d57415b1f8322d55412c1b2747d86f2c92e06bcdfe6b820fa8d4a0f52012a88f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_1_test_turn_structure_rules.TurnStructureRuleTests.test_turn_action_index_has_distinct_heading_and_action_list"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "The Turn-Based Actions section heading groups 703.1 through 703.4q. Each child requires separate behavioral evidence."
+      ]
+    },
+    {
+      "rule_id": "703.4",
+      "rule_text_sha256": "db399f9b76c4d50aeffc63f99d164e31dfa6e49b85f4542bf8d549479cc0f82a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_1_test_turn_structure_rules.TurnStructureRuleTests.test_turn_action_index_has_distinct_heading_and_action_list"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory list lead-in grouping turn-based action subrules 703.4a through 703.4q. Each child carries its own behavioral assessment."
+      ]
+    },
+    {
+      "rule_id": "703.1",
+      "rule_text_sha256": "b93db19bb8b99eba568b171183e3de96e6e323ca50455d5bbf7daf578d6d5706",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "quorune.turn_counter_coordination"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_1_test_turn_structure_rules.TurnStructureRuleTests.test_turn_action_index_has_distinct_heading_and_action_list",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "several enumerated turn-based actions (untap restrictions 703.4c, single-defender choice 703.4h, combat declarations 703.4i/j/m, cleanup expiry 703.4p, mana emptying 703.4q) remain blocked under CR 703.4"
+      ],
+      "notes": [
+        "General stackless/automatic turn-based action contract cannot be closed while member actions remain incomplete (phasing 703.4a, day/night 703.4b, draw 703.4d, scheme 703.4e, lore 703.4f, attraction 703.4g, combat damage assignment 703.4k, and cleanup discard 703.4n are passing)."
+      ]
+    },
+    {
+      "rule_id": "703.1a",
+      "rule_text_sha256": "e6a4ce0074b3822a6d3d07e573310fc9e4bd7c29efa4949ef7d8c5f29e11ed7f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "quorune.turn_counter_coordination"
+      ],
+      "executable_test_ids": [
+        "tests.test_upkeep_step_rules.UpkeepStepRuleTests.test_untap_and_upkeep_triggers_share_one_apnap_order_batch_and_replay",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_draw_step_triggers_wait_until_after_the_turn_draw",
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_permanent_and_delayed_triggers_precede_active_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B4 Wave 2 (18/18 existing tests OK): step-beginning abilities across upkeep, draw, and beginning of combat are collected and placed on the stack in APNAP order as triggered abilities after stackless turn-based actions, never executed as turn-based actions."
+      ]
+    },
+    {
+      "rule_id": "703.2",
+      "rule_text_sha256": "d564e4bf9cb3530a1ae7667f43267f2bd5265dd06dc37dc8c5abe40c0ad59a5a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "quorune.turn_counter_coordination"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_1_test_turn_structure_rules.TurnStructureRuleTests.test_turn_action_index_has_distinct_heading_and_action_list",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "player-uncontrolled invariant is not universally verified across every blocked turn-based action"
+      ],
+      "notes": [
+        "Blocked pending closure of all CR 703.4 turn-based actions."
+      ]
+    },
+    {
+      "rule_id": "703.3",
+      "rule_text_sha256": "ba65354fee75dae84050045f25567817ffea7bd04ad28045b1dc5d9d43902584",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "quorune.turn_counter_coordination"
+      ],
+      "executable_test_ids": [
+        "tests.test_a290_1_test_turn_structure_rules.TurnStructureRuleTests.test_turn_action_index_has_distinct_heading_and_action_list",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "universal ordering (turn-based actions before SBAs, triggers, and priority) cannot be marked passing while 703.4c, 703.4h, 703.4i, 703.4j, 703.4m, 703.4p, and 703.4q remain blocked"
+      ],
+      "notes": [
+        "Ordering is tested for phasing, day/night, draw, scheme, lore, attraction, combat damage assignment, and cleanup discard subsets, not all CR 703.4 actions."
+      ]
+    },
+    {
+      "rule_id": "703.4a",
+      "rule_text_sha256": "a09d0d9f28ac8e2e642d4aae0d5cf0c945a8006c1b6669780408b763a6be136d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CardInstance.phased_out",
+        "quorune.phasing.plan_untap_phasing",
+        "quorune.phasing._commit_phasing",
+        "quorune.untap_step_coordination.coordinate_untap_step",
+        "CommanderEngine._enter_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_phasing.PhasingRuntimeTests.test_actual_phasing_is_simultaneous_and_restores_actions_and_attachments",
+        "tests.test_phasing.PhasingRuntimeTests.test_actual_departed_controller_crosses_only_the_next_regular_seat_slot",
+        "tests.test_phasing.PhasingRuntimeTests.test_native_phasing_detects_omitted_status_batch",
+        "tests.test_phasing.PhasingRuntimeTests.test_skip_untap_preserves_both_pending_directions_until_real_untap",
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_phasing_turn_action_fails_closed_before_untap_mutation"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted in B4 Wave 2 (test_phasing 4/4 OK): direct and indirect phasing, controller-at-phase-out return scheduling (including departed controller slots), simultaneous phase-in/phase-out, skip-untap preservation, and omitted-batch detection are implemented and verified. Note: cr-502.json (502.1) is outside B4 ownership and remains for its owner to reconcile."
+      ]
+    },
+    {
+      "rule_id": "703.4b",
+      "rule_text_sha256": "89fc45607662426d334dc1dfcf598eb2895d9cf9241329f971f6518c6304bf53",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.day_night.apply_untap_day_night_transition",
+        "quorune.turn_history.roll_turn_history",
+        "quorune.untap_step_coordination.coordinate_untap_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 502.2 (cr-502.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
+      ]
+    },
+    {
+      "rule_id": "703.4c",
+      "rule_text_sha256": "63af9b6e631465aabcd2c920ca55cf4741c1a4da02cdff170d6186144c7f4d18",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.day_night.apply_untap_day_night_transition",
+        "quorune.tap_state.untap_permanent",
+        "quorune.untap_selection.begin_limited_untap_choice",
+        "CommanderEngine._enter_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_day_night_entry_untap_and_shared_component_applicability",
+        "tests.test_spell_history_transformations.SpellHistoryTransformationTests.test_simultaneous_transform_apnap_state_and_replay",
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_ordinary_untap_is_stackless_and_advances_directly_to_upkeep",
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_stun_and_next_untap_restrictions_precede_the_untap_batch",
+        "tests.test_untap_step_rules.UntapStepRuleTests.test_global_untap_limit_fails_closed_instead_of_untapping_all",
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_intruder_alarm_suppresses_controller_untap_and_untaps_on_entry",
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_seedborn_muse_untaps_all_permanents_on_opponent_untap",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_untap_step_batch_no_priority_and_replay",
+        "tests.test_rules_b4w3_tba_morph.RulesB4w3TbaMorphTests.test_b4w3_703_4c_untap_tba_simultaneous_no_stack_no_priority_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 502.3 (cr-502.json). Mirrored tests.test_untap_step_rules + B15w2 untap batch test (task-36, 20/20 OK) and dedicated 4-player stackless/no-priority/replay CR 703.4c test (task-71, 16/16 OK) passed live."
+      ]
+    },
+    {
+      "rule_id": "703.4d",
+      "rule_text_sha256": "ab0550b5d044be9a78e7b322e30ba65282b0ca0ed5334efe19303d006b2e9c67",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "TURN_STEPS",
+        "CommanderEngine._enter_step",
+        "CommanderEngine._begin_draw_sequence",
+        "CommanderEngine.draw",
+        "CommanderEngine._complete_draw_step_entry"
+      ],
+      "executable_test_ids": [
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_turn_draw_is_stackless_and_precedes_active_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_draw_step_triggers_wait_until_after_the_turn_draw",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_trusted_draw_replacement_finishes_before_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_empty_library_loss_is_checked_before_draw_step_priority",
+        "tests.test_draw_step_rules.DrawStepRuleTests.test_first_turn_profile_modifier_and_exact_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 504.1 (cr-504.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
+      ]
+    },
+    {
+      "rule_id": "703.4h",
+      "rule_text_sha256": "f84ef41fe1b3ba323e1dcb85d7a80171d5357154e5aa3029c9bbd14267d28e9a",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine.create",
+        "CommanderEngine._enter_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_supported_commander_profiles_have_no_defender_choice",
+        "tests.test_beginning_of_combat_rules.BeginningOfCombatRuleTests.test_single_defender_multiplayer_variants_fail_closed",
+        "tests.test_multiplayer_rules.MultiplayerRuleTests.test_multiple_defenders_block_sequentially"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "multiplayer"
+      ],
+      "blockers": [
+        "single_defender_multiplayer_variant_choice_not_implemented"
+      ],
+      "notes": [
+        "Mirrors CR 507.1 (blocked) in cr-507.json."
+      ]
+    },
+    {
+      "rule_id": "703.4i",
+      "rule_text_sha256": "2d2913d37549cd874dc01530cc4407e0ecf92f4249687d72fd72048565da14a7",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._complete_attackers",
+        "CommanderEngine.transaction"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_attackers_rules.DeclareAttackersRuleTests.test_malicious_phased_attacker_rolls_back_valid_partial_attack"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete_ordered_declaration_cost_requirement_and_trigger_sequence_not_implemented"
+      ],
+      "notes": [
+        "Mirrors CR 508.1 (blocked) in cr-508.json."
+      ]
+    },
+    {
+      "rule_id": "703.4j",
+      "rule_text_sha256": "e3cab7cd042f6b37d49b36b122b77daaf45ae2eb750aa7b5d9814a0d76e548fb",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._complete_blockers",
+        "CommanderEngine.transaction"
+      ],
+      "executable_test_ids": [
+        "tests.test_declare_blockers_rules.DeclareBlockersRuleTests.test_malicious_phased_block_rolls_back_valid_partial_block"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [
+        "complete_ordered_declaration_cost_requirement_and_trigger_sequence_not_implemented"
+      ],
+      "notes": [
+        "Mirrors CR 509.1 (blocked) in cr-509.json."
+      ]
+    },
+    {
+      "rule_id": "703.4k",
+      "rule_text_sha256": "1e4513b70c2c684707151c4bef0d7cf38af15b5cbbf1aa026ff76205b1bc5655",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._begin_combat_damage",
+        "CommanderEngine._complete_combat_damage"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_discretionary_assignments_are_collected_in_apnap_order_and_replay",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiplayer_assignment_announcements_follow_apnap"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 510.1 (cr-510.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
+      ]
+    },
+    {
+      "rule_id": "703.4m",
+      "rule_text_sha256": "8e515caa2d90a05be091c2d13c23e2f3ab2923126d82f4e2cc681a4106a9f64a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.engine.CommanderEngine._apply_combat_assignments",
+        "quorune.damage.resolve_damage_batch",
+        "quorune.damage.combat_damage_proposals"
+      ],
+      "executable_test_ids": [
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_multiblocker_assignment_deals_all_damage_simultaneously",
+        "tests.test_combat_damage_rules.CombatDamageRuleTests.test_damage_and_resulting_death_triggers_share_one_order_batch",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_damage_replacement_choices_follow_apnap",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_four_player_fixed_prevention_applies_per_controller",
+        "tests.test_damage_replacement_multiplayer.DamageReplacementMultiplayerTests.test_protection_prevents_player_and_colored_permanent_damage",
+        "tests.test_rules_b4w2_morph_sba.RulesB4w2Tests.test_b4w2_703_4m_combat_damage_tba_simultaneous_no_stack_or_priority",
+        "tests.test_rules_b4w2_morph_sba.RulesB4w2Tests.test_b4w2_703_4m_multiplayer_damage_tba_simultaneous_across_defenders"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 510.2 (cr-510.json). All 5 CR 510.2 tests (task-44, 5/5 OK) and 2 dedicated CR 703.4m stackless/simultaneous TBA tests (task-82, 4/4 OK in test_rules_b4w2_morph_sba) passed live."
+      ]
+    },
+    {
+      "rule_id": "703.4n",
+      "rule_text_sha256": "648b669293df6c0007cc2f7af4b24ef0490b43108e02055632e2bd786e9dc313",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "CommanderEngine._complete_cleanup_discard",
+        "CommanderEngine._move_cards_simultaneously",
+        "quorune.maximum_hand_size.effective_maximum_hand_size"
+      ],
+      "executable_test_ids": [
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_discard_is_exact_simultaneous_private_and_replayable",
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_invalid_cleanup_discard_rolls_back_capability_and_state",
+        "tests.test_class_lifecycle.ClassLifecycleRuntimeTests.test_no_maximum_hand_size_component_removal_restores_cleanup_discard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 514.1 (cr-514.json); all cited tests re-executed and passed in Wave 2 (task-129, 14/14 OK)."
+      ]
+    },
+    {
+      "rule_id": "703.4p",
+      "rule_text_sha256": "c919a5c2dbfa59322fce958c967176fe950ec6809519c395111f8b9ec2b123b0",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._finish_cleanup",
+        "CommanderEngine._effective_card_data",
+        "continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_cleanup_step_rules.CleanupStepRuleTests.test_cleanup_clears_damage_and_represented_turn_effects_together",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_marked_damage_survives_type_loss_until_cleanup",
+        "tests.test_exact_deck_interactions.ExactDeckInteractionFamilyTests.test_liquimetal_torque_changes_only_nonland_permanents_until_cleanup"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [
+        "all until-end-of-turn and this-turn effects do not share one complete duration registry",
+        "represented expirations mutate objects sequentially rather than as one universal simultaneous layer event",
+        "replacement, trigger, multiplayer, and replay coverage is incomplete"
+      ],
+      "notes": [
+        "Mirrors CR 514.2 (blocked) in cr-514.json."
+      ]
+    },
+    {
+      "rule_id": "703.4q",
+      "rule_text_sha256": "2e479013699a3f26eb5dd30b4809815f1f68396fa7b84bf391fd1f7c35fe6a95",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CommanderEngine._clear_mana",
+        "CommanderEngine._advance_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_turn_structure_rules.TurnStructureRuleTests.test_unspent_mana_empties_before_the_next_step_begins",
+        "tests.test_rules_b15w2_zones_turns.B15w2ZonesTurnsRulesTests.test_b15w2_step_boundary_expiry_mana_empty_and_next_upkeep",
+        "tests.test_rules_b4w3_tba_morph.RulesB4w3TbaMorphTests.test_b4w3_703_4q_step_end_mana_empty_tba_no_stack_no_priority_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turn-based action mirrors verified passing CR 500.5 (cr-500.json). Mirrored test_unspent_mana_empties_before_the_next_step_begins + B15w2 step-boundary test (task-36, 20/20 OK) and dedicated 4-player expiry-before-empty/no-stack/no-priority/replay CR 703.4q test (task-71, 16/16 OK) passed live."
+      ]
+    },
+    {
+      "rule_id": "703.4e",
+      "rule_text_sha256": "1dced956fbb46c6a5ef65fc406430de16e5c3cec62011934f069c666db88a96f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_counter_coordination.coordinate_turn_counter_step",
+        "quorune.schemes"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_action_order.SupplementTests.test_single_scheme_and_one_seeded_roll_for_two_rides",
+        "tests.test_main_action_order.SupplementTests.test_no_controlled_ride_next_turn_reveals_next_scheme",
+        "tests.test_main_action_order.SupplementTests.test_bad_provenance_or_stale_actor_before_reveal",
+        "tests.test_schemes.SchemeTests.test_step_motion_replay_and_views"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 passed (task-178): Archenemy precombat main sets top scheme in motion once with provenance checks and exact replay."
+      ]
+    },
+    {
+      "rule_id": "703.4f",
+      "rule_text_sha256": "1c27f29bf890a41c192ebb28902955ada08274c93054501e837556da89906df3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.saga_progression.saga_step_batch",
+        "quorune.turn_counter_coordination.coordinate_turn_counter_step"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_action_order.LoreBoundaryTests.test_current_chapters_only_and_rollback_on_late_failure",
+        "tests.test_main_action_order.LoreBoundaryTests.test_replacement_resumes_lore_once_before_visit",
+        "tests.test_main_action_order.SupplementTests.test_saved_lore_cursor_never_reveals_twice_or_accepts_different_rides"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 passed (task-178): precombat main places lore counter on controlled Sagas with chapter abilities, resumes replacement before visit, rolls back on failure."
+      ]
+    },
+    {
+      "rule_id": "703.4g",
+      "rule_text_sha256": "cab6a49d207d1781c2b562ed7b791e0b076f08ea1f2af0a0cce0ffac7ac532e7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.turn_counter_coordination.coordinate_turn_counter_step",
+        "quorune.rules.attractions"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_action_order.SupplementTests.test_single_scheme_and_one_seeded_roll_for_two_rides",
+        "tests.test_main_action_order.SupplementTests.test_final_six_discovers_both_visits_in_one_held_batch",
+        "tests.test_main_action_order.SupplementTests.test_other_player_or_later_main_does_not_reveal_or_roll"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 3 passed (task-178): precombat main rolls once to visit controlled Attractions after scheme/lore actions with exact replay."
+      ]
+    }
+  ]
+}

@@ -107,11 +107,15 @@
       "reviewed": true,
       "implementation_components": [
         "quorune.replacement.model.AffectedObject.controller",
-        "counter_placement.CounterPlacementRequest.placing_player"
+        "counter_placement.CounterPlacementRequest.placing_player",
+        "quorune.entry_counter_model.resolve_entry_counter_placing_player",
+        "quorune.entry_counters.intrinsic_entry_counter_effects",
+        "quorune.entry_counters.effect_entry_counter_effects"
       ],
       "executable_test_ids": [
         "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_counter_replacements_apply_in_affected_players_chosen_order",
-        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap"
+        "tests.test_counter_placement_replacements.CounterPlacementReplacementTests.test_simultaneous_counter_choices_follow_apnap",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_122_6a_placing_player_defaults_to_entering_controller_and_allows_override"
       ],
       "required_scenarios": [
         "positive",
@@ -127,7 +131,8 @@
         "prospective controller and default placing-player derivation are not yet integrated for every permanent entering with counters"
       ],
       "notes": [
-        "The transaction records the placing player and the affected permanent's controller explicitly. Universal default derivation for enters-with-counter events remains blocked."
+        "Added canonical exact-case resolve_entry_counter_placing_player helper in quorune/entry_counter_model.py (defaults unspecified player to destination_controller, preserves explicit overrides, rejects malformed/whitespace seats) and verified intrinsic/effect entry counter lowering. Audited existing EffectEntryCounter call sites (death_battlefield_return, linked_death_upkeep, reanimation_followup) which already pass destination controller.",
+        "Remains honestly blocked until every unrepresented as-enters counter producer routes through this shared derivation."
       ]
     }
   ]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -85,7 +86,16 @@ class SameNameConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
     def _verify_return(self, game, cards):
         current = [game.state.cards[card.object_id] for card in cards]
         self.assertTrue(all(card.zone == "battlefield" and card.controller == card.owner for card in current))
-        self.assertEqual(1, len({card.zone_timestamp for card in current}))
+        distinct_owners = len({card.owner for card in current}) == len(current)
+        if getattr(game.state, "entry_timestamp_version", None) == 1 and distinct_owners:
+            # CR 613.7m (entry_timestamp_version=1): distinct controllers with one entrant each receive consecutive APNAP timestamps.
+            apnap = {seat: idx for idx, seat in enumerate(game.engine.apnap_order())}
+            ordered = sorted(current, key=lambda card: apnap[card.controller])
+            stamps = [card.zone_timestamp for card in ordered]
+            self.assertEqual(stamps, sorted(stamps))
+            self.assertEqual(len(current), len(set(stamps)))
+        else:
+            self.assertEqual(1, len({card.zone_timestamp for card in current}))
 
     def test_two_intact_originals_close_the_single_anchor_and_separate_controller_domains(self):
         identifiers = set()
@@ -248,7 +258,7 @@ class SameNameConditionalExileTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Same-name source-departure exile authority withdrawn"],

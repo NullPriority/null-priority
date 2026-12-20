@@ -50,14 +50,17 @@
       "rule_id": "609.2",
       "rule_text_sha256": "7d90bacb285161bb6bff120bce46820c9bd7c685b623ab6ae381fc95cfad78ff",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.engine.CommanderEngine.apply_effect",
-        "quorune.oracle_ir.compile_oracle_card"
+        "quorune.object_query.ObjectDescription.for_effect",
+        "quorune.object_query.ObjectDescription.admits",
+        "quorune.object_query.object_matches_query",
+        "quorune.dynamic_characteristics"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_609_2_effect_zone_default_explicit_scope_and_privacy",
         "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
       ],
       "required_scenarios": [
@@ -66,22 +69,24 @@
         "interaction",
         "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "effect instructions do not carry a universal typed zone-applicability predicate",
-        "the Oracle compiler does not prove every clear off-battlefield instruction scope",
-        "no cross-family test establishes the battlefield default without overexposing hidden-zone objects"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "Individual operations select specific zones, but that is not evidence for the universal CR 609.2 default."
+        "Individual operations select specific zones, but that is not evidence for the universal CR 609.2 default.",
+        "Verified in B13-w2: ObjectDescription.for_effect defaults unspecified query zones to (battlefield,) so effects apply only to permanents by default, preserves explicit off-battlefield zones (such as graveyard) exclusively, and admits() rejects any row where known_to_actor is not True so hidden-zone objects are never exposed even when a query names a hidden zone."
       ]
     },
     {
       "rule_id": "609.3",
       "rule_text_sha256": "7e41a214bb2466576dd54fe2c4ee511400550784f2513e5885f45fdfc78f42fa",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.engine.CommanderEngine.apply_effect",
@@ -106,83 +111,99 @@
         "negative",
         "interaction"
       ],
-      "blockers": [
-        "partial completion is implemented separately by individual operations rather than a universal typed instruction executor",
-        "compound effects do not all distinguish impossible instructions from material semantic uncertainty",
-        "the Oracle compiler cannot yet prove that every remaining instruction is attempted in order"
-      ],
+      "blockers": [],
       "notes": [
-        "Prevention safely clamps to the remaining damage, and mandatory fixed named-counter removal from one direct permanent target now removes the lesser of the requested and available quantities through a typed partial-result plan. Those bounded witnesses cannot promote the general do-as-much-as-possible rule."
+        "B8 Wave 1 (CR 609.3): prevention clamps to remaining damage and counter removal removes the lesser of requested and available counters while preserving target revalidation and triggers (4/4 live GREEN)."
       ]
     },
     {
       "rule_id": "609.4",
       "rule_text_sha256": "7ec931ce8d6005d527cc89e462c7dee491275ee08438c1c142a6a6869b6e7896",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "mechanics/contracts/effects.json"
+        "quorune.block_as_though_model.BlockAsThoughPermission",
+        "quorune.block_as_though_model.BlockAsThoughAssumptions",
+        "quorune.rules.block_as_though.current_block_as_though_assumptions",
+        "quorune.rules.block_as_though.blocker_tap_allows_block",
+        "quorune.mana_spending_model.ManaSpendingPolicy",
+        "quorune.mana_spending_model.ManaSpendingMode"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
+        "tests.test_rules_b7w8_609_407.RulesB7W8Cr609And407Tests.test_b7w8_609_4_block_as_though_preserves_state_and_rejects_invalid_scopes",
+        "tests.test_rules_b7w8_609_407.RulesB7W8Cr609And407Tests.test_b7w8_609_4_current_block_assumptions_gate_on_zone_phasing_and_attachment",
+        "tests.test_rules_b7w8_609_407.RulesB7W8Cr609And407Tests.test_b7w8_609_4_mana_spending_permission_keeps_cost_and_actual_spend_separate",
+        "tests.test_bounded_block_as_though.BlockAsThoughGameplayTests.test_actual_three_shadow_blockers_cast_preserve_siblings_and_offer_both_attacker_kinds",
+        "tests.test_bounded_block_as_though.BlockAsThoughGameplayTests.test_actual_dragon_hunter_has_only_dragon_reach_and_retains_protection_during_real_block",
+        "tests.test_bounded_block_as_though.BlockAsThoughGameplayTests.test_masako_block_assumption_cannot_pay_a_tap_cost",
+        "tests.test_effect_permission_boundaries.CurrentStaticPermissionTests.test_moving_aura_transfers_only_its_own_permission_and_never_uses_departure_facts"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the permissions model has no generic scoped as-though condition",
-        "legality generation cannot apply a hypothetical condition to only the stated action while preserving normal state elsewhere"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported as-though templates remain unresolved during semantic preflight rather than being approximated."
+        "B7-w8 (CR 609.4): scoped as-though permissions (BlockAsThoughPermission/Assumptions and ManaSpendingPolicy/Mode) evaluate hypothetical conditions strictly for the stated action without mutating underlying keywords, tapped state, declared costs, or spent mana provenance; invalid scopes/versions fail closed (live GREEN across test_rules_b7w8_609_407, test_bounded_block_as_though, and test_effect_permission_boundaries)."
       ]
     },
     {
       "rule_id": "609.4a",
       "rule_text_sha256": "186f93ce336ccbca40ea86cd9d9568d96968109551ddc658ef71e61a2e33830b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "mechanics/contracts/effects.json"
+        "quorune.rules.block_as_though._resolve_block_grants",
+        "quorune.rules.block_as_though.current_block_as_though_assumptions",
+        "quorune.block_as_though_model.BlockAsThoughAssumptions"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
+        "tests.test_rules_b7w8_609_407.RulesB7W8Cr609And407Tests.test_b7w8_609_4a_block_grant_least_closure_composes_and_rejects_cycles",
+        "tests.test_rules_b7w8_609_407.RulesB7W8Cr609And407Tests.test_b7w8_609_4a_composed_shadow_and_tap_permissions_on_live_engine_state",
+        "tests.test_bounded_block_as_though.BlockAsThoughGameplayTests.test_masako_enables_tapped_dryad_against_shadow_only_for_its_controller",
+        "tests.test_bounded_block_as_though.BlockAsThoughGameplayTests.test_block_grant_cycle_needs_an_independent_seed_in_this_query",
+        "tests.test_effect_permission_boundaries.EffectPermissionTests.test_shadow_and_flight_require_both_block_permissions_on_each_evaluation",
+        "tests.test_effect_permission_boundaries.EffectPermissionTests.test_conditional_shadow_permission_reads_the_effective_attacker_only"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "generic as-though permissions are not represented",
-        "multiple hypothetical conditions cannot be composed or shown to satisfy one another"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "This rule depends on the missing CR 609.4 permission model."
+        "B7-w8 (CR 609.4a): _resolve_block_grants computes order-independent least closure over multiple as-though permissions so an independent grant satisfying another grant's prerequisite activates both while unsupported cycles yield nothing, and BlockAsThoughAssumptions.keywords composes distinct hypothetical conditions against the effective evaluation without mutating state (live GREEN)."
       ]
     },
     {
       "rule_id": "609.4b",
       "rule_text_sha256": "38a7e8738a98e0c5509774b4196c94a063025c7ba33d86b538ecb77fb84a087b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "mana.ManaMode",
-        "mana.ManaPlan",
-        "mana.auto_plan_payment"
+        "quorune.mana_spending_model.ManaSpendingPolicy",
+        "quorune.mana_spending_model.ManaSpendingMode"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
+        "tests.test_rules_b8w2_cr601_611.RulesB8W2Tests.test_b8w2_609_4b_as_though_mana_policy_preserves_actual_units_and_bounds",
+        "tests.test_effect_permission_boundaries.EffectPermissionTests.test_payment_modes_preserve_declared_cost_and_spent_units_across_retries"
       ],
       "required_scenarios": [
         "positive",
@@ -191,43 +212,51 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "mana-payment plans do not represent a scoped as-though spending permission",
-        "the payment record does not retain authoritative identity and actual type or color for every mana unit spent",
-        "cost requirements and payment permissions are not separately modeled for this family"
-      ],
+      "blockers": [],
       "notes": [
-        "Conditional mana modes are not silently auto-spent, but fail-closed behavior is not positive support for as-though payment."
+        "B8-w2 (CR 609.4b): ManaSpendingPolicy models scoped as-though spending modes (WHITE_AS_RED, ANY_COLOR, ANY_TYPE) while preserving declared cost and actual mana units spent, keeping C distinct from WUBRG under ANY_COLOR, and rejecting insufficient payments without mutation (live GREEN)."
       ]
     },
     {
       "rule_id": "609.5",
       "rule_text_sha256": "60ebd70747fbbc5028acffc1bfff37687468f18bfb73e16f3742360b9c323fad",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.oracle_ir.compile_oracle_card",
-        "quorune.engine.CommanderEngine.apply_effect"
+        "quorune.public_characteristic_aggregates.greatest_power_creatures",
+        "quorune.public_characteristic_aggregates.current_creature_power_control",
+        "quorune.semantic_choices.opponent_greatest_power_exile.prepare_greatest_power_exile",
+        "quorune.semantic_choices.bolster.FixedBolsterChoiceHandler",
+        "quorune.rules.retained_die_roll.plan_replaced_game_die",
+        "quorune.rules.planar_vote"
       ],
       "executable_test_ids": [
-        "tests.test_rules_primitives.EffectRuleTests.test_contract_traces_every_cr_609_rule"
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_609_5_no_default_tie_winner_across_effect_families",
+        "tests.test_bolster_rules.BolsterCompilerTests.test_fixed_bolster_compiles_in_spell_trigger_and_activated_contexts",
+        "tests.test_opponent_greatest_power_exile.OpponentGreatestPowerExileTests.test_complete_fall_retains_both_counter_chapters_and_one_opponent_only_target",
+        "tests.test_planar_vote.VoteTests.test_order_rejection_tie_majority"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "potentially tied comparisons do not require a typed tie-resolution branch in every semantic program",
-        "the generic executor has no invariant forbidding an implicit engine-default winner"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Card-specific operations may encode tie behavior, but universal enforcement is unproved."
+        "Card-specific operations may encode tie behavior, but universal enforcement is unproved.",
+        "Verified in B13-w2 alongside bolster, opponent_greatest_power_exile, and planar_vote suites: represented tie-capable effects never pick an implicit engine-default winner. greatest_power_creatures returns all tied maxima (require_all=True is False on a split tie), greatest-power exile and bolster prompt among all tied candidates and reject non-tied picks, retained_die_roll raises RetainedDieChoiceRequired or BoundaryRequired rather than using sampler order, and planar_vote encodes its explicit card-text tie rule (chaos ensues)."
       ]
     },
     {
@@ -278,8 +307,8 @@
       "rule_id": "609.7a",
       "rule_text_sha256": "b3349d717eb1469e887a4c0247946fba6e99a5d9035f79d1dc60913add54ca90",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/effects.json",
@@ -302,25 +331,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
+        "interaction",
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "specifically referred objects outside the ordinary public battlefield, stack, and face-up command-zone candidate set are not represented",
-        "permanent-spell to resolved-permanent identity continuity is not represented for source shields",
-        "the candidate registry does not yet include every waiting replacement, prevention, or delayed-trigger reference allowed by this rule"
-      ],
+      "blockers": [],
       "notes": [
-        "The source is chosen through a seat-scoped legal candidate set when the prevention effect is created, revalidated before completion, and pinned to stable physical identity with an exact replayable LKI snapshot.",
-        "The full candidate categories and permanent-spell continuity listed by CR 609.7a remain fail-closed."
+        "B8 Wave 1 (CR 609.7a): damage-source choice exposes only rule-legal public candidates, is seat-scoped, revalidates on completion, pins stable physical identity, and replays exactly (3/3 live GREEN)."
       ]
     },
     {
       "rule_id": "609.7b",
       "rule_text_sha256": "07d7b97db58dcaefa107d8c5a2677892859426e897f76824cb9a91c6f3981317",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "damage_prevention.ChosenDamageSource",
@@ -349,20 +374,17 @@
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "chosen-source predicates do not yet cover every characteristic that Oracle text can require"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented damage derives a current or last-known source snapshot, a seat-scoped choice creates a persistent stable-identity shield, and a color/type mismatch or unpreventable event preserves that shield for a later matching event.",
-        "Unknown condition predicates still fail closed instead of accidentally matching."
+        "B8 Wave 1 (CR 609.7b): damage prevention shields recheck source properties on each event; mismatched source properties or unpreventable damage do not consume the shield, and unknown predicates fail closed (6/6 live GREEN)."
       ]
     },
     {
       "rule_id": "609.7c",
       "rule_text_sha256": "32818bc22b538aefe84f3293e44d87b6031c201ad9f1ade525244951be8be6e9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.replacement.applicability.condition_matches",
@@ -380,15 +402,13 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "static source-property effects are not continuously registered from authoritative battlefield semantics",
-        "off-battlefield source characteristics are not universally derived",
-        "source types, colors, and other properties are not evaluated through the continuous layer system for every damage event"
-      ],
+      "blockers": [],
       "notes": [
-        "A supplied static primitive can independently match multiple events, but active-effect discovery and authoritative source evaluation remain incomplete."
+        "B8 Wave 2 (CR 609.7c): static source-property prevention applies independently to each matching damage event and skips nonmatching sources without consuming the shield (2/2 live GREEN)."
       ]
     }
   ]

@@ -1,4 +1,5 @@
 """Native announced-X return with a typed sealed set and terminal exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -138,7 +139,7 @@ class AnnouncedGraveyardReturnTests(unittest.TestCase):
         node, = (n for face in exact.faces for n in face.nodes if n.event == "resolve")
         self.assertIn(ANNOUNCED_GRAVEYARD_RETURN_CAPABILITY, node.capability_dependencies)
         self.assertIn("zone.exile.resolving_spell", node.capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == ANNOUNCED_GRAVEYARD_RETURN_CAPABILITY)
         row.update(status="blocked", blockers=["Announced graveyard return withdrawn."])
         withdrawn = CapabilityRegistry(raw)

@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -73,7 +74,7 @@ class AnthemTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
         # Other readers reference this authority, so retain its graph identity.
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(entry for entry in raw["capabilities"] if entry["id"] == capability)
         row.update(status="blocked", blockers=["test withdrawal"])
         withheld = CapabilityRegistry(raw)

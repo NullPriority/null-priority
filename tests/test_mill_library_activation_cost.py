@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -67,7 +68,7 @@ class MillLibraryActivationCostTests(unittest.TestCase):
         for value in (False, 0, 2, None):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 ActivatedAbility.from_dict({**descriptor, "mill_library_cost": value})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "activation.library_mill.fixed_cost").update(
             status="blocked", blockers=["Mill cost deliberately unavailable"])
         registry = CapabilityRegistry(raw)

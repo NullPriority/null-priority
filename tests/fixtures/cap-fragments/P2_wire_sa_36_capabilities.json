@@ -1,0 +1,206 @@
+{
+  "wave": "sa-36",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-36",
+  "branch": "private/sa-36-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-36 (6 newest Commander precon cards; 7 residual nodes wired, Striding Shotcaller face and existing exact nodes preserved)",
+  "cards": [
+    {
+      "name": "Renegade Bull",
+      "oracle_id": "61747805-0c34-4beb-8cbf-97bac7a998d0"
+    },
+    {
+      "name": "Rootha, Mastering the Moment",
+      "oracle_id": "348c67ef-9ccc-4651-9038-efdf1ad1b36a"
+    },
+    {
+      "name": "Spirit of Resilience",
+      "oracle_id": "ddc85b23-113a-46e9-ab09-fae9312c72fa"
+    },
+    {
+      "name": "Stensian Sanguinist // Exsanguinate",
+      "oracle_id": "25877c41-39a4-4cc3-ac4b-8f3dd06d579b"
+    },
+    {
+      "name": "Striding Shotcaller // Run the Play",
+      "oracle_id": "10389ff7-2ea4-4413-90cc-0e3ca268c64d"
+    },
+    {
+      "name": "Tanazir Quandrix",
+      "oracle_id": "73c44cf5-a601-4625-9550-e722fba2ec0b"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack.exile_graveyard_instant_sorcery_copy_free_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "118.9", "118.9d", "603.2", "608.2c", "707.12"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "copy.card.retained_snapshot",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_renegade_bull_faces",
+        "quorune.rules.p2_sa_36.RenegadeBullAttackResult",
+        "quorune.rules.p2_sa_36.resolve_renegade_bull_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_renegade_bull_attack_copy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.begin_combat.if_cast_instant_sorcery_create_x_elemental",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.3", "202.3", "603.2", "603.4", "702.9", "702.10"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.attack.haste",
+        "combat.block.flying",
+        "quantity_expression.cast_spell_mana_value",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_rootha_faces",
+        "quorune.rules.p2_sa_36.RoothaCombatResult",
+        "quorune.rules.p2_sa_36.RoothaTokenSpec",
+        "quorune.rules.p2_sa_36.resolve_rootha_combat_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_rootha_combat_token"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.leave_graveyard.counter_optional_copy_artifact_or_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.2c", "608.2c", "707.2", "707.5"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "copy.card.retained_snapshot",
+        "counter.producer.fixed_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_spirit_of_resilience_faces",
+        "quorune.rules.p2_sa_36.SpiritOfResilienceResult",
+        "quorune.rules.p2_sa_36.resolve_spirit_of_resilience_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_spirit_of_resilience_batch_copy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.target_deathtouch_delayed_combat_damage_prepare",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.7", "702.2", "723.2b", "723.3a", "723.3c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "card.preparation.source_result",
+        "combat.damage.assignment.deathtouch",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_stensian_sanguinist_faces",
+        "quorune.rules.p2_sa_36.StensianAttackResult",
+        "quorune.rules.p2_sa_36.StensianDelayedPrepareResult",
+        "quorune.rules.p2_sa_36.resolve_stensian_sanguinist_attack_trigger",
+        "quorune.rules.p2_sa_36.resolve_stensian_delayed_prepare"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_stensian_delayed_prepare"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.each_opponent_loses_x_life_gain_life_lost",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "119.3", "119.4", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.change.effect",
+        "quantity_expression.scalar_effect_amount"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_exsanguinate_faces",
+        "quorune.rules.p2_sa_36.ExsanguinateResult",
+        "quorune.rules.p2_sa_36.resolve_exsanguinate_spell"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_exsanguinate_multiplayer"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.up_to_x_targets_counter_flying_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "115.1", "115.1a", "121.1", "122.1a", "608.2c", "702.9"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "counter.producer.fixed_effect",
+        "target.revalidate_resolution",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_run_the_play_faces",
+        "quorune.rules.p2_sa_36.RunThePlayResult",
+        "quorune.rules.p2_sa_36.resolve_run_the_play_spell"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_run_the_play_targets_and_draw"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.may_set_other_creatures_base_pt_to_source",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "608.2c", "613.1f", "613.4b", "613.7"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.resolution.derived_base_power_toughness",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_36.compile_tanazir_quandrix_faces",
+        "quorune.rules.p2_sa_36.TanazirAttackResult",
+        "quorune.rules.p2_sa_36.resolve_tanazir_quandrix_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_36.P2WireSA36CompilerTests.test_p2_wire_sa_36_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_36.P2WireSA36RulesTests.test_p2_wire_sa_36_ruling_tanazir_snapshot_base_pt"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Auto-discovered via quorune/compiler/p2_wire_sa_36.py P2_FACE_HANDLERS. Preserves Striding Shotcaller face and existing exact nodes on Renegade Bull (front:n1, front:n2) and Tanazir Quandrix (front:n1, front:n2) untouched."
+}

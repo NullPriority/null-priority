@@ -1,4 +1,5 @@
 """CR 106.6 and 605.3. Keep activation and spend gates independent."""
+from quorune.rules.capabilities import read_capability_registry_document
 from pathlib import Path
 import tempfile
 import unittest
@@ -48,7 +49,7 @@ class ShrineTests(InheritedNativeFixture, unittest.TestCase):
                                    for key in node.capability_closure})
 
         # Other capabilities depend on this row. Withdraw trust without dangling edges.
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(entry for entry in raw["capabilities"] if entry["id"] == capability)
         self.assertEqual("trusted", row["status"])
         row["status"] = "tested"

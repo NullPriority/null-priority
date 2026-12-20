@@ -158,6 +158,8 @@ def _restore_payment(seat, frame, quote):
 
 
 def _validate_payment_frame(host, frame, actors):
+    from .master_warcraft import effective_block_chooser
+
     combat = host.state.combat
     required = {'schema_version', 'defender', 'chooser', 'blocks', 'turn_sequence', 'blocker_cursor'}
     if (combat is None or not isinstance(frame, Mapping) or set(frame) != required
@@ -165,7 +167,7 @@ def _validate_payment_frame(host, frame, actors):
             or type(frame['turn_sequence']) is not int or frame['turn_sequence'] != host.state.turn_sequence
             or type(frame['blocker_cursor']) is not int or frame['blocker_cursor'] != combat.blocker_cursor
             or actors != [frame['defender']] or frame['defender'] == frame['chooser']
-            or chooser(host.state, frame['defender']) != frame['chooser']
+            or effective_block_chooser(host.state, frame['defender']) != frame['chooser']
             or not isinstance(frame['blocks'], Mapping)):
         raise GameRuleError('Delegated block payment lost its exact original defender and assignment')
 

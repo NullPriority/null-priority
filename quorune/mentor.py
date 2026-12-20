@@ -276,24 +276,111 @@ def mentor_trigger_stack_item(
 MENTOR_RESOLVED_EVENT = "creature.mentors"
 
 
-def dispatch_resolved_mentor(host, item: StackItem) -> None:
+@dataclass(frozen=True, slots=True)
+class MentorResolvedOccurrence:
+    """CR 702.134c. Typed successful Mentor resolution occurrence."""
+
+    source_ref: str
+    source_logical_object_id: str
+    target_ref: str
+    controller: str
+    resolved_ability: str
+    schema_version: int = 1
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != 1:
+            raise AttackTransitionError(
+                "Unsupported Mentor resolved occurrence schema version"
+            )
+        _identity(self.source_ref, field="Mentor resolved source reference")
+        _identity(
+            self.source_logical_object_id,
+            field="Mentor resolved source logical identity",
+        )
+        _identity(self.target_ref, field="Mentor resolved target reference")
+        _identity(self.controller, field="Mentor resolved controller")
+        _identity(
+            self.resolved_ability, field="Mentor resolved ability reference"
+        )
+
+    def to_event_payload(self) -> dict[str, Any]:
+        return {
+            "card": self.source_ref,
+            "card_object_identity": self.source_logical_object_id,
+            "target": self.target_ref,
+            "controller": self.controller,
+            "resolved_ability": self.resolved_ability,
+        }
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "schema_version": self.schema_version,
+            **self.to_event_payload(),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> "MentorResolvedOccurrence":
+        expected = {
+            "schema_version",
+            "card",
+            "card_object_identity",
+            "target",
+            "controller",
+            "resolved_ability",
+        }
+        if not isinstance(value, Mapping) or set(value) != expected:
+            raise AttackTransitionError(
+                "Mentor resolved occurrences have a closed field set"
+            )
+        return cls(
+            schema_version=value["schema_version"],
+            source_ref=value["card"],
+            source_logical_object_id=value["card_object_identity"],
+            target_ref=value["target"],
+            controller=value["controller"],
+            resolved_ability=value["resolved_ability"],
+        )
+
+    @classmethod
+    def from_stack_item(cls, item: StackItem) -> "MentorResolvedOccurrence | None":
+        if item.semantic_key != MENTOR_TRIGGER_SEMANTIC_KEY:
+            return None
+        occurrence = MentorTriggerOccurrence.from_dict(
+            item.context.get("mentor_trigger")
+        )
+        is_copy = item.kind == "triggered_ability_copy" or (
+            isinstance(item.context, Mapping) and bool(item.context.get("copied_from_stack"))
+        )
+        if (
+            item.source_object_id != occurrence.source.object_id
+            or (item.controller != occurrence.controller and not is_copy)
+            or len(item.targets) != 1
+        ):
+            raise AttackTransitionError("Resolved Mentor lost its source or target")
+        target = _identity(item.targets[0], field="Mentor target")
+        return cls(
+            source_ref=occurrence.source.reference,
+            source_logical_object_id=occurrence.source.logical_object_id,
+            target_ref=target,
+            controller=item.controller,
+            resolved_ability=item.ref,
+        )
+
+
+def dispatch_resolved_mentor(
+    host, item: StackItem
+) -> MentorResolvedOccurrence | None:
     """CR 702.134c. Called only at successful completion, independent of counters."""
-    if item.semantic_key != MENTOR_TRIGGER_SEMANTIC_KEY:
-        return
-    occurrence = MentorTriggerOccurrence.from_dict(item.context.get("mentor_trigger"))
-    if (item.source_object_id != occurrence.source.object_id
-            or item.controller != occurrence.controller or len(item.targets) != 1):
-        raise AttackTransitionError("Resolved Mentor lost its source or target")
-    target = _identity(item.targets[0], field="Mentor target")
+    resolved = MentorResolvedOccurrence.from_stack_item(item)
+    if resolved is None:
+        return None
     if host.semantics.programs_for_event(MENTOR_RESOLVED_EVENT):
         host._dispatch_semantic_event(
             MENTOR_RESOLVED_EVENT,
-            {"card": occurrence.source.reference,
-             "card_object_identity": occurrence.source.logical_object_id,
-             "target": target, "controller": occurrence.controller,
-             "resolved_ability": item.ref},
+            resolved.to_event_payload(),
             sources=host._semantic_event_sources(zones={"battlefield"}),
         )
+    return resolved
 
 
 def mentor_counter_effect() -> dict[str, Any]:
@@ -307,9 +394,12 @@ def mentor_counter_effect() -> dict[str, Any]:
 
 
 __all__ = [
+    "MENTOR_RESOLVED_EVENT",
     "MENTOR_TRIGGER_SEMANTIC_KEY",
+    "MentorResolvedOccurrence",
     "MentorTriggerOccurrence",
     "derive_mentor_trigger_occurrences",
+    "dispatch_resolved_mentor",
     "mentor_counter_effect",
     "mentor_trigger_stack_item",
 ]

@@ -1,4 +1,5 @@
 """Pinned CR608.2h/120.4: independent resolution counts, simultaneous damage."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import json,unittest
 from types import SimpleNamespace as Row
@@ -380,7 +381,7 @@ class PerPlayerQueryDamageNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_bound_effect_programs import record
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in (CAP,'quantity_expression.public_query_effect_amount','damage.batch.fixed_set'):
             raw=deepcopy(original);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['Per-player batch authority withdrawn'])

@@ -35,6 +35,18 @@ from ..random_discard import RandomDiscardIntent
 from ..rules.graveyard_card_targets import GraveyardReturnScope
 from ..rules.random_graveyard_returns import RandomGraveyardReturnIntent
 from .graveyard_recycling import GraveyardRecyclingIntent
+from .random_hand_look import LookRandomHandCardIntent
+from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
+from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
+from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
+from .goad_draw_mana import GoadDrawAddRedIntent
+from .permanent_goad_control import PermanentGoadControlIntent
+from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
+from .target_become_prepared import TargetBecomePreparedIntent
+from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
+from .ghost_vacuum import ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent
+from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorIntent
+from .graveyard_adventure import GrantGraveyardAdventureIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from ..temporary_cast_rule_model import TemporaryCastRestrictionIntent
@@ -79,6 +91,9 @@ from ..affected_permanents import AffectedPermanentSetSpec
 from ..rules.destruction_result_model import DestructionFollowup
 from ..rules.artifact_destruction_treasure import ArtifactDestructionTreasure
 from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
+from ..rules.destroy_nonbasic_land_damage import DestroyNonbasicLandDamage
+from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw
+from ..rules.destroy_subtype_toughness_life import DestroySubtypeToughnessLife
 from ..rules.destroyed_creature_copy import DestroyedCreatureCopy
 from ..rules.nonbasic_land_source_untap import NonbasicLandSourceUntap
 from ..rules.target_controller_library_reveal import TargetControllerLibraryReveal
@@ -172,6 +187,7 @@ class SetPermanentTappedIntent:
     logical_object_id: str | None = None
     untap_restraint: PendingSourceUntapRestraint | None = None
     activation_lock_source_id: str | None = None
+    add_colorless_mana_value: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -228,7 +244,8 @@ class DestroyPermanentIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     followup: (
         ArtifactDestructionTreasure | NonbasicLandSourceUntap | DestroyedCreatureCopy
-        | DestroyedCreatureToughnessLife | TargetControllerLibraryReveal | None
+        | DestroyedCreatureToughnessLife | DestroyNonbasicLandDamage | DestroyOtherDiedDraw | DestroySubtypeToughnessLife
+        | TargetControllerLibraryReveal | None
     ) = None
 
     def __post_init__(self) -> None:
@@ -243,7 +260,7 @@ class DestroyPermanentIntent:
         if self.followup is not None and (
             not isinstance(self.followup, (
                 ArtifactDestructionTreasure, NonbasicLandSourceUntap, DestroyedCreatureCopy,
-                DestroyedCreatureToughnessLife, TargetControllerLibraryReveal,
+                DestroyedCreatureToughnessLife, DestroyNonbasicLandDamage, DestroyOtherDiedDraw, DestroySubtypeToughnessLife, TargetControllerLibraryReveal,
             ))
             or self.regeneration_prohibited
         ):
@@ -347,7 +364,8 @@ class DestroyPermanentTargetsIntent:
         if self.followup is not None and (
             not isinstance(self.followup, (AnnouncedDestructionControllerTokens, ControlledDestructionSourceCounters))
             or self.regeneration_prohibited or isinstance(self.followup, AnnouncedDestructionControllerTokens)
-            and self.followup.requires_graveyard and len(self.object_refs) > 3
+            and ((self.followup.requires_graveyard and len(self.object_refs) > 3)
+                 or (self.followup.uses_targeted_controllers and len(self.object_refs) > 1))
         ):
             raise ValueError("Destruction rewards require a typed ordinary target-set result")
         object.__setattr__(self, "object_refs", tuple(self.object_refs))
@@ -1200,6 +1218,7 @@ class CounterStackIntent:
     replacement_selections: tuple[str | FrozenMap, ...] = ()
     source_controller: str | None = None
     ability_source_loss: SemanticSourceContext | None = None
+    ability_source_destroy: SemanticSourceContext | None = None
     activation_prohibition: CounterActivationProhibition | None = None
 
     def __post_init__(self) -> None:
@@ -1207,12 +1226,21 @@ class CounterStackIntent:
             from ..stack_counter import CounterActivationProhibition
 
             if (not isinstance(self.activation_prohibition, CounterActivationProhibition)
-                    or self.ability_source_loss is not None or self.counter_destination is not None):
+                    or self.ability_source_loss is not None
+                    or self.ability_source_destroy is not None
+                    or self.counter_destination is not None):
                 raise ValueError("The resolved activation prohibition requires one ordinary counter instruction")
         if self.ability_source_loss is not None and (
-            not isinstance(self.ability_source_loss, SemanticSourceContext) or self.counter_destination is not None
+            not isinstance(self.ability_source_loss, SemanticSourceContext)
+            or self.ability_source_destroy is not None
+            or self.counter_destination is not None
         ):
             raise ValueError("Countered ability source loss requires a typed plain-counter source")
+        if self.ability_source_destroy is not None and (
+            not isinstance(self.ability_source_destroy, SemanticSourceContext)
+            or self.counter_destination is not None
+        ):
+            raise ValueError("Countered ability source destruction requires a typed plain-counter source")
         if self.source_controller is not None and (type(self.source_controller) is not str or not self.source_controller):
             raise ValueError("Counter source controller must be a player identity")
         if self.counter_destination is not None:
@@ -1601,6 +1629,19 @@ SemanticIntent: TypeAlias = (
     | RandomDiscardIntent
     | RandomGraveyardReturnIntent
     | GraveyardRecyclingIntent
+    | LookRandomHandCardIntent
+    | AnnouncedUnblockablePower2Intent
+    | DamageTargetAndControllerDrawXIntent
+    | ScheduleTurnGraveyardLossIntent
+    | GoadDrawAddRedIntent
+    | PermanentGoadControlIntent
+    | RollD4TreasuresPassRightIntent
+    | TargetBecomePreparedIntent
+    | MultiZoneArtifactCopyIntent
+    | ExileGraveyardCardForGhostVacuumIntent
+    | ReturnGhostVacuumCreaturesIntent
+    | MassSacrificeReanimatePriorIntent
+    | GrantGraveyardAdventureIntent
     | TargetLandTypeSettingIntent
     | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | NoMaximumForGameIntent

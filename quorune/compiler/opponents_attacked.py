@@ -27,6 +27,16 @@ def attack_amount_result(binding, body, *, card_name, effect_template):
         return None
     normalized = " ".join(body.split()).casefold()
     if binding.variant == "controller_attack_batch" and normalized == (
+        "surveil x, where x is the number of opponents being attacked."
+    ):
+        def fixed_surveil(text):
+            return effect_template(text.rstrip(".") + ".", card_name=card_name)
+
+        return declared_effect_amount_template(
+            "Surveil X, where X is the number of opponents being attacked.",
+            source_name=card_name, compile_fixed=fixed_surveil, being_attacked=True,
+        )
+    if binding.variant == "controller_attack_batch" and normalized == (
         "put a +1/+1 counter on each of up to x target creatures you control" + _SUFFIX
     ):
         return battle_target_result(goad=False)

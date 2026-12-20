@@ -1,4 +1,5 @@
 """CR107.1/120.4/608.2h: each current life total, one simultaneous batch."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 import json
 from types import SimpleNamespace as Row
@@ -389,7 +390,7 @@ class PerPlayerLifeDamageNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'); known = set(discover_tests(ROOT).values())
         for missing in (CAP, 'quantity_expression.current_player_value', 'damage.batch.fixed_set'):
             changed = deepcopy(raw); next(c for c in changed['capabilities'] if c['id'] == missing).update(status='blocked', blockers=['Life-fraction owner withdrawn'])

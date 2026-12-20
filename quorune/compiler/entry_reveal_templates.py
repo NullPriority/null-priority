@@ -14,11 +14,26 @@ from .static_runtime_nodes import runtime_handler_node
 def entry_reveal_spec(text,*,source_name):
     source=rf'(?:this land|{SourceReferenceSpec(source_name).regex_pattern})'
     match=re.fullmatch(rf"As {source} enters, you may reveal (?:a|an) (?P<quality>.+?) card from your hand\. If you don['’]t, {source} enters tapped\.",text,re.I)
-    if match is None:return None
-    qualities=tuple(sorted(match['quality'].casefold().split(' or ')))
-    if not 1<=len(qualities)<=2 or len(set(qualities))!=len(qualities):return None
-    if any(value not in {'forest','island','mountain','plains','swamp'} and canonical_creature_subtype(value)!=value for value in qualities):return None
-    return EntryRevealSpec(ObjectQuerySpec(zones=('hand',),owner='$actor',known_to_actor=True,subtypes_any=qualities))
+    if match is not None:
+        qualities=tuple(sorted(match['quality'].casefold().split(' or ')))
+        if not 1<=len(qualities)<=2 or len(set(qualities))!=len(qualities):return None
+        if any(value not in {'forest','island','mountain','plains','swamp'} and canonical_creature_subtype(value)!=value for value in qualities):return None
+        return EntryRevealSpec(ObjectQuerySpec(zones=('hand',),owner='$actor',known_to_actor=True,subtypes_any=qualities))
+    controlled=re.fullmatch(
+        rf"As {source} enters, you may reveal (?:a|an) (?P<quality>.+?) card from your hand\. "
+        rf"{source} enters tapped unless you revealed (?:a|an) (?P<revealed>.+?) card this way or you control (?:a|an) (?P<controlled>.+?)\.",
+        text,re.I,
+    )
+    if controlled is None:return None
+    subtype=controlled['quality'].casefold()
+    if (controlled['revealed'].casefold()!=subtype or controlled['controlled'].casefold()!=subtype
+            or canonical_creature_subtype(subtype)!=subtype):
+        return None
+    return EntryRevealSpec(
+        ObjectQuerySpec(zones=('hand',),owner='$actor',known_to_actor=True,subtypes_any=(subtype,)),
+        schema_version=2,
+        unless_controls_subtype=True,
+    )
 
 
 def entry_reveal_node(*,node_id,line,material_line,span,source_name,capability_registry,capability_profile,residuals):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json,unittest
 from dataclasses import replace
@@ -140,7 +141,7 @@ class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
         from test_qualified_zone_event_queries import query_record
         record=query_record('You may have this creature enter as a copy of any creature on the battlefield, except it has haste and dethrone.')
         caps=load_default_capability_registry();self.assertEqual('exact',compile_oracle_card(record,capability_registry=caps).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('zone.entry.fixed_copy','combat.attack.haste','activation.tap_untap_cost.haste','counter.producer.dethrone'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['omitted copy child authority'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -163,7 +164,7 @@ class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
         spec = entry_copy_spec(text, source_name="Generic Copier")
         self.assertEqual(("klingon", "spy"), spec.exception.add_subtypes)
         self.assertEqual(("Menace",), spec.exception.add_keywords)
-        registry = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(item for item in registry["capabilities"] if item["id"] == "combat.block.menace").update(
             status="blocked", blockers=["omitted copied keyword authority"]
         )

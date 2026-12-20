@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -52,7 +53,7 @@ class SagaChapterGrantCompilerTests(unittest.TestCase):
         self.assertEqual(("saga_chapter",), tuple(row.kind for row in ir.material_residuals))
 
     def test_missing_grant_capability_blocks_chapter_with_exact_child(self):
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != SAGA_CHAPTER_GRANT_CAPABILITY]
         raw["aggregates"] = [
             {**row, "capabilities": [key for key in row["capabilities"] if key != SAGA_CHAPTER_GRANT_CAPABILITY]}

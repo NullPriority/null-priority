@@ -1,4 +1,5 @@
 """Behavioral witnesses for a token, a committed mill, and a source-scoped repeat."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -223,7 +224,7 @@ class TokenMillRepeatTests(unittest.TestCase):
             self.assertIsNone(fixed_token_mill_repeat_template(invalid, card_name=SOURCE))
         binding, _ = register_card(self.db, self.registry, SOURCE)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         ids = set(discover_tests(ROOT).values())
         for capability in (TOKEN_MILL_REPEAT_CAPABILITY, *TOKEN_MILL_REPEAT_DEPENDENCIES):

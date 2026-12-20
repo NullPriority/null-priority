@@ -18,6 +18,7 @@ class Placement:
     payload: dict
     affected_object = None
     kind = "counter.place"
+    applied_effects = ()
 
 
 class TeamScopes(unittest.TestCase):

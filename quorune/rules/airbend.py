@@ -148,9 +148,16 @@ def airbend_effect_payload_dependencies(effect):
         return ()
     targeted = TARGETED_FIELD in effect
     field = TARGETED_FIELD if targeted else FIELD
-    from .owner_cast_exile import OWNER_VERSION, owner_payload_dependencies
+    from .owner_cast_exile import (
+        OWNER_VERSION,
+        SOUL_PARTITION_VERSION,
+        owner_payload_dependencies,
+        soul_partition_payload_dependencies,
+    )
     if targeted and effect[field] == OWNER_VERSION:
         return owner_payload_dependencies(effect)
+    if targeted and effect[field] == SOUL_PARTITION_VERSION:
+        return soul_partition_payload_dependencies(effect)
     if targeted and effect[field] == OTHER_CREATURE_VERSION:
         expected, capability = airbend_other_creature_effect(), OTHER_CREATURE_CAPABILITY
     elif targeted and effect[field] == TARGETED_CREATURE_VERSION:
@@ -174,9 +181,16 @@ def _targeted_airbend_dependencies(effect, target_schema, cost_schema):
     if cost_schema is not None or not isinstance(target_schema, Mapping):
         return ()
     version = effect.get(TARGETED_FIELD)
-    from .owner_cast_exile import OWNER_VERSION, owner_node_dependencies
+    from .owner_cast_exile import (
+        OWNER_VERSION,
+        SOUL_PARTITION_VERSION,
+        owner_node_dependencies,
+        soul_partition_node_dependencies,
+    )
     if version == OWNER_VERSION:
         return owner_node_dependencies(effect, target_schema)
+    if version == SOUL_PARTITION_VERSION:
+        return soul_partition_node_dependencies(effect, target_schema)
     if version == MODAL_CONTROLLED_CREATURE_VERSION:
         if (type(target_schema.get("count")) is not int
                 or FrozenMap(target_schema) != FrozenMap(airbend_modal_controlled_creature_schema())):
@@ -285,8 +299,18 @@ def airbend_creature_set_program_dependencies(program):
     if not any(uses_airbend_creature_set(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
     required = airbend_node_capabilities(program.effects, program.target_schema, program.cost_schema)
-    from .owner_cast_exile import OWNER_CAPABILITY, owner_program_dependencies
+    from .owner_cast_exile import OWNER_CAPABILITY, SOUL_PARTITION_VERSION, owner_program_dependencies
     if OWNER_CAPABILITY in required or OWNER_CAPABILITY in program.capability_dependencies:
+        if (
+            len(program.effects) == 1
+            and program.effects[0].get(TARGETED_FIELD) == SOUL_PARTITION_VERSION
+            and (program.event, program.active_zone) == ("resolve", "stack")
+            and program.ability_id.startswith("spell:")
+            and not program.handlers
+            and program.cost_schema is None
+            and program.event_condition is None
+        ):
+            return required
         return owner_program_dependencies(program, required)
     targeted_entry = ({TARGETED_CAPABILITY, SINGLE_CREATURE_CAPABILITY, OTHER_CREATURE_CAPABILITY}
                       .intersection(required)
@@ -324,8 +348,10 @@ def _excluded_incarnation(host, item, actor):
 
 
 def _targeted_airbend_cards(host, item, body, *, actor):
+    from .owner_cast_exile import SOUL_PARTITION_VERSION
+
     kinds = ({"spell", "spell_copy"} if body.get(TARGETED_FIELD) in {
-        SINGLE_NONLAND_DRAW_VERSION, MODAL_CONTROLLED_CREATURE_VERSION,
+        SINGLE_NONLAND_DRAW_VERSION, MODAL_CONTROLLED_CREATURE_VERSION, SOUL_PARTITION_VERSION,
     } else {"triggered_ability"})
     if item.kind not in kinds or item.context.get("targets_revalidated") is not True:
         raise ValueError("Selected Airbend requires its original resolving stack kind and revalidated targets")
@@ -528,9 +554,9 @@ def apply_airbend_creature_set(host, effect, *, actor, reason):
         cards = _airbend_resolution_cards(host, effect, actor=actor)
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
-    from .owner_cast_exile import OWNER_VERSION
+    from .owner_cast_exile import OWNER_VERSION, SOUL_PARTITION_VERSION
     from ..zone_transitions import ZoneTransitionOwner
-    if effect.get(TARGETED_FIELD) == OWNER_VERSION:
+    if effect.get(TARGETED_FIELD) in {OWNER_VERSION, SOUL_PARTITION_VERSION}:
         changes = [(card.object_id, "exile") for card in cards]
         if not changes:
             return ()
@@ -538,10 +564,13 @@ def apply_airbend_creature_set(host, effect, *, actor, reason):
             changes, reason=reason, log=True, replacement_selections=tuple(effect.get("_replacement_selections", ())),
         )
         exiled = tuple(card for card in moved if card.zone == "exile")
-        from .owner_cast_exile import OWNER_VERSION, grant_owner_cast
-        if effect.get(TARGETED_FIELD) == OWNER_VERSION:
-            for card in exiled:
-                if card.is_card_object and not card.face_down:
+        from .owner_cast_exile import grant_owner_cast, grant_soul_partition_play
+        is_partition = effect.get(TARGETED_FIELD) == SOUL_PARTITION_VERSION
+        for card in exiled:
+            if card.is_card_object and not card.face_down:
+                if is_partition:
+                    grant_soul_partition_play(card, caster=actor)
+                else:
                     grant_owner_cast(card)
         return tuple(card.ref for card in exiled)
     batch = AirbendBatch.select(host.state, actor=actor, permanents=cards)

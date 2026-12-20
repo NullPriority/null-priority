@@ -37,6 +37,39 @@ def is_basic_land_payment(effect):
     )
 
 
+def _reserved_mandatory_entry_life(batch, effects):
+    """Reserve unapplied non-optional entry_life_payment effects on simultaneous entrants."""
+    mandatory = []
+    for effect in effects:
+        if effect.optional or effect.event_kind != "zone.change" or is_basic_land_payment(effect):
+            continue
+        added = sum(
+            operation.amount
+            for operation in effect.operations
+            if isinstance(operation, AddAmount) and operation.field == "entry_life_payment" and operation.amount > 0
+        )
+        if added > 0:
+            mandatory.append((effect, added))
+    if not mandatory:
+        return Counter()
+    from .applicability import condition_matches
+    from .composition_scope import replacement_condition_event
+
+    reserved = Counter()
+    for event in batch.events:
+        if event.kind != "zone.change" or event.payload.get("destination") != "battlefield":
+            continue
+        controller = event.payload.get("destination_controller")
+        if controller is None:
+            continue
+        for effect, added in mandatory:
+            if effect.effect_id in event.applied_effects:
+                continue
+            if condition_matches(effect.conditions, replacement_condition_event(event, effect)):
+                reserved[controller] += added
+    return reserved
+
+
 def available_basic_land_payments(batch, effects):
     payments = tuple(effect for effect in effects if is_basic_land_payment(effect))
     if not payments:
@@ -47,6 +80,7 @@ def available_basic_land_payments(batch, effects):
         if event.kind == "zone.change" and event.payload.get("destination") == "battlefield":
             by_ref[event.payload.get("object_ref")] = event
             committed[event.payload.get("destination_controller")] += event.payload.get("entry_life_payment", 0)
+    committed.update(_reserved_mandatory_entry_life(batch, effects))
     substitutions = {}
     for effect in payments:
         event = by_ref.get(effect.source_id)

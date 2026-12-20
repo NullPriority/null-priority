@@ -95,6 +95,10 @@ def combat_defending_player_runtime_dependencies(program):
 
     if artifact_damage := artifact_damage_dependencies(program):
         return artifact_damage
+    from .defending_equipped_damage import runtime_dependencies as equipped_damage_dependencies
+
+    if equipped_damage := equipped_damage_dependencies(program):
+        return equipped_damage
     from .counter_scaled_annihilator import counter_scaled_annihilator_program_dependencies
 
     if annihilator := counter_scaled_annihilator_program_dependencies(program):
@@ -132,7 +136,13 @@ def combat_defending_player_runtime_dependencies(program):
     if any(_uses_defending_player_untap(effect) for effect in nested_effects(program.effects)):
         return _defending_creature_untap_dependencies(program)
     if _uses_defending_poison_recipient(program.effects):
-        from .event_player_result_shapes import unblocked_defender_poison_program_capabilities
+        from .event_player_result_shapes import (
+            attached_attack_defender_rad_program_capabilities,
+            unblocked_defender_poison_program_capabilities,
+        )
+        rad = attached_attack_defender_rad_program_capabilities(program)
+        if rad:
+            return rad
         poison = unblocked_defender_poison_program_capabilities(program)
         if not poison:
             raise ValueError("Defending-player poison requires one exact intrinsic unblocked occurrence")
@@ -142,6 +152,18 @@ def combat_defending_player_runtime_dependencies(program):
     if not _uses_defending_player(program.effects):return ()
     if program.active_zone!='battlefield' or not _event_player_reference_is_closed(program,'$context.defending_player'):
         raise ValueError('Combat defending-player result lacks its closed attacker occurrence scope')
+    if program.event == 'creature.unblocked':
+        from ..unblocked_attacker_model import (
+            UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES,
+            intrinsic_unblocked_player_condition,
+            unblocked_defender_life_one_no_damage_effects,
+        )
+        if (
+            program.target_schema is None
+            and program.event_condition == intrinsic_unblocked_player_condition()
+            and tuple(program.effects) == unblocked_defender_life_one_no_damage_effects()
+        ):
+            return UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES
     if {'afflict','fixed-keyword-event-effect'} <= set(program.coverage):
         # Afflict already owns this same life-loss instruction. Reuse its
         # complete typed shape rather than requiring the prose-result marker.

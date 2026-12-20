@@ -163,8 +163,15 @@ def subject_entry_counter_fields(host, card, destination, controller, characteri
         tags = conditional_counter_entry_types(
             host, entrant, controller, entry_face=getattr(entrant, "active_face", None),
         )
+    raw_colors = characteristics.get("colors") if isinstance(characteristics, Mapping) else None
+    object_colors = (
+        tuple(sorted({str(c).upper() for c in raw_colors if str(c).upper() in {"W", "U", "B", "R", "G"}}))
+        if isinstance(raw_colors, (list, tuple, set, frozenset))
+        else None
+    )
     return {
         "object_types": tags,
+        "object_colors": object_colors,
         "entry_time_counter_types": prospective_impending_entry_types(
             host, card, destination, controller, characteristics, tags, counters,
         ),
@@ -310,6 +317,9 @@ def zone_change_snapshot_event(
     has_linked_graveyard_exile = any(
         effect.effect_id.startswith(REPLACEMENT_HANDLER + ":") for effect in snapshot.effects
     )
+    has_object_colors = any(
+        "object_colors" in effect.conditions for effect in snapshot.effects
+    )
     return ReplaceableEvent(
         event_id=_zone_change_snapshot_event_id(snapshot, subject),
         kind="zone.change",
@@ -339,6 +349,8 @@ def zone_change_snapshot_event(
             "object_kind": "card" if subject.is_card_object else "noncard",
             "object_ref": subject.object_ref,
             "object_types": list(subject.object_types),
+            **({"object_colors": list(subject.object_colors)}
+               if has_object_colors and subject.object_colors is not None else {}),
             **({BATTLEFIELD_ENTRY_COUNTER_SCOPE: True}
                if any(counter.additional for counter in subject.effect_entry_counters) else {}),
             **({ENTRY_TIME_COUNTER_TYPES_FIELD: subject.entry_time_counter_types.to_dict()}
@@ -380,11 +392,11 @@ def snapshot_entry_scope(snapshot: ZoneChangeReplacementSnapshot) -> EntryReplac
 def zone_change_snapshot_events(snapshot: ZoneChangeReplacementSnapshot) -> tuple[ReplaceableEvent, ...]:
     from dataclasses import replace
     from ..replacement.amplify import AmplifyEntryOperation
-    from .entry_cost_preparation import has_entry_land_discard
+    from .entry_cost_preparation import has_entry_land_discard, has_entry_land_sacrifice
 
     events = tuple(zone_change_snapshot_event(snapshot, subject) for subject in snapshot.subjects)
     from ..replacement.operations import CreateNestedEvent
-    if not has_entry_land_discard(snapshot) and not any(isinstance(operation, (AmplifyEntryOperation, CreateNestedEvent))
+    if not has_entry_land_discard(snapshot) and not has_entry_land_sacrifice(snapshot) and not any(isinstance(operation, (AmplifyEntryOperation, CreateNestedEvent))
         for effect in snapshot.effects for operation in (*effect.operations, *effect.decline_operations)):
         return events
     scope = snapshot_entry_scope(snapshot)
@@ -415,6 +427,33 @@ def source_zone_replacement_context(host, source, descriptor):
     return None
 
 
+def _destination_allows_source_local_inspection(host, card, subject) -> bool:
+    """CR 400.6: inspect a moving object's own replacements only when viewable in its destination."""
+    from ..zone_object_state import face_down_exile_viewers
+    from ..zone_transition_model import PUBLIC_ZONES
+
+    destination = subject.destination
+    if destination not in PUBLIC_ZONES:
+        return False
+    if not getattr(card, "face_down", False):
+        return True
+    owner = subject.owner
+    if destination == "battlefield":
+        # CR 400.6 / CR 708.5: on the battlefield a face-down permanent is
+        # viewable by its destination controller, not by a non-controlling owner.
+        return subject.destination_controller == owner
+    if destination == "exile":
+        # CR 400.6 / CR 406.3: face-down exile requires an explicit live owner look grant.
+        if host is None or getattr(host, "state", None) is None:
+            return False
+        return owner in face_down_exile_viewers(host.state, card)
+    # Ordinary moves from the battlefield to another public non-exile zone turn
+    # the card face-up in that destination zone so its owner can look at it.
+    if subject.origin == "battlefield" and destination != subject.origin:
+        return True
+    return False
+
+
 def source_local_zone_replacement_effects(host, registry, record, card, subject, programs):
     """Collect only the current affected card's independently owned replacements."""
     from ..card_program_faces import program_matches_face
@@ -423,11 +462,21 @@ def source_local_zone_replacement_effects(host, registry, record, card, subject,
     from .self_entry_counters import program_static_component_is_applicable
     from .self_graveyard_exile import SELF_GRAVEYARD_REPLACEMENT_HANDLERS
 
+    if not _destination_allows_source_local_inspection(host, card, subject):
+        return ()
     accepted = {*SELF_GRAVEYARD_REPLACEMENT_HANDLERS, MADNESS_REPLACEMENT_HANDLER_ID, OPPONENT_DISCARD_ENTRY_HANDLER}
+    prospective_kwargs = (
+        {
+            "prospective_zone": "battlefield",
+            "prospective_controller": subject.destination_controller,
+        }
+        if subject.destination == "battlefield" and not getattr(card, "face_down", False)
+        else {}
+    )
     effects = []
     for program in programs:
         if (not program_matches_face(record, program, card)
-                or not program_static_component_is_applicable(host, program, card)):
+                or not program_static_component_is_applicable(host, program, card, **prospective_kwargs)):
             continue
         for index, descriptor in enumerate(program.handlers):
             if descriptor.get("handler_id") in accepted:

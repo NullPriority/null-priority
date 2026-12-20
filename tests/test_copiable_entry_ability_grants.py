@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -234,7 +235,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
                 binding=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
                 self.assertEqual(raw['name'] in expected,binding['strict_capability_ready'],binding['blockers'])
         for capability in ('zone.entry.fixed_copy','permanent.return.owner_hand'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==capability).update(status='blocked',blockers=['required copied ability owner omitted'])
             registry=CapabilityRegistry(raw)
             program=compile_best_available_card_program(self.db,self.db.lookup('Mercurial Pretender'),

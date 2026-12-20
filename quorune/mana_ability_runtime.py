@@ -16,7 +16,11 @@ from .land_mana_potential import LandManaPotential, land_mana_potential_output
 from .land_play_mana_model import land_play_mana_output
 from .mana import ManaMode, ManaModePrice
 from .mana_spend_rules import (
-    DRAGON_LIFE_GAIN_MANA_RESTRICTION, CommanderEntryCounterMana, CommanderScryMana, DragonLifeGainMana,
+    DRAGON_LIFE_GAIN_MANA_RESTRICTION,
+    BarracksGnomeTriggerMana,
+    CommanderEntryCounterMana,
+    CommanderScryMana,
+    DragonLifeGainMana,
     CommanderSpendScryMana,
     bind_mana_spend_rule, is_source_bound_cast_mana,
 )
@@ -183,6 +187,11 @@ def activated_mana_spending_rule(ability: ActivatedAbility, source: Any, control
         return CommanderEntryCounterMana(controller, source.object_id, source.logical_object_id).encode()
     if ability.mana_spend_restriction == DRAGON_LIFE_GAIN_MANA_RESTRICTION:
         return DragonLifeGainMana(controller, source.object_id, source.logical_object_id).encode()
+    if ability.mana_spend_restriction is None and ability.color_set_mana_output is None:
+        from .rules.thousand_moons_smithy import is_barracks_of_the_thousand
+
+        if is_barracks_of_the_thousand(source):
+            return BarracksGnomeTriggerMana(controller, source.object_id, source.logical_object_id).encode()
     return bind_mana_spend_rule(ability.mana_spend_restriction, source)
 
 
@@ -222,7 +231,9 @@ def mana_modes_for_ability(
         )
     from .mana_source_counter_payment_model import exact_mana_source_counter_payment
     counter_cost=ability.source_counter_removal_cost
-    from .rules import storage_mana
+    from .rules import paid_x_combination_mana, storage_mana
+    if paid_x_combination_mana.is_ability(ability):
+        return ()
     if pair := storage_mana.colors(ability):
         if not exact_mana_source_counter_payment(host.state):
             return ()
@@ -578,6 +589,7 @@ def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
     if colors(ability):
         return True
     from .fixed_mana_abilities import (
+        supports_fixed_mana_price,
         supports_paid_distinct_planeswalker_mana, supports_paid_five_color_combination,
         supports_sacrifice_distinct_color_mana,
     )
@@ -585,7 +597,8 @@ def has_ordinary_mana_mode_price(ability: ActivatedAbility) -> bool:
     from .fixed_mana_results import doubles_unspent_mana
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
 
-    if (is_exert_mana(ability)
+    if (supports_fixed_mana_price(ability)
+            or is_exert_mana(ability)
             or doubles_unspent_mana(ability)
             or supports_paid_five_color_combination(ability)
             or supports_paid_distinct_planeswalker_mana(ability)
@@ -668,7 +681,11 @@ def mana_output_for_ability(
     source_information=None,
 ) -> dict[str, int]:
     """Validate the submitted output against the advertised mode set."""
-    from .rules import storage_mana
+    from .rules import paid_x_combination_mana, storage_mana
+    if paid_x_combination_mana.is_ability(ability):
+        if "mana_choice" in response:
+            raise GameRuleError("Specify a paid-X mana split only once")
+        return paid_x_combination_mana.split(response.get("x"), response.get("mana_output", {}))
     if pair := storage_mana.colors(ability):
         if "mana_choice" in response:
             raise GameRuleError("Specify a storage split only once")

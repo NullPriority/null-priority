@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -263,7 +264,7 @@ class AnnouncedXPitchAlternativeTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (FIXED_PUBLIC_ALTERNATIVE_COST_CAPABILITY, HAND_EXILE):

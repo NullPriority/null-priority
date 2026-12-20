@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -124,7 +125,7 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 witness()
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         blocked = next(row for row in raw["capabilities"] if row["id"] == SPELL_PAYMENT_GRANT_CAPABILITY)
         blocked.update(status="blocked", blockers=["Withdraw spell payment grant authority"])
         registry = CapabilityRegistry(raw)
@@ -155,10 +156,16 @@ class CastingPaymentKeywordCompilerTests(unittest.TestCase):
         for malformed in ({"turn_sequence": True}, {"kinds": ["convoke", "convoke"]}, {"kinds": ["trample"]}):
             with self.assertRaises(ValueError):
                 NextSpellPaymentWindow.from_dict({**valid, **malformed})
-        with mock.patch("quorune.compiler.temporary_player_rule_templates.temporary_player_rule_template", return_value=None):
+        with (
+            mock.patch(
+                "quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE",
+                None,
+            ),
+            mock.patch("quorune.compiler.temporary_player_rule_templates.temporary_player_rule_template", return_value=None),
+        ):
             with self.assertRaises(AssertionError):
                 witness()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == NEXT_SPELL_PAYMENT_CAPABILITY)
         owner.update(status="blocked", blockers=["Withdraw next spell payment authority"])
         altered = CapabilityRegistry(raw)

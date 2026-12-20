@@ -64,6 +64,15 @@ def _chosen_creature_type_result_template(text: str):
     from _quorune_rules_native import native_chosen_creature_type_result
 
     normalized = " ".join(text.casefold().replace("’", "'").split())
+    signed = re.fullmatch(
+        r"creatures of the creature type of your choice get (?P<power>[+-]\d+)/(?P<toughness>[+-]\d+) until end of turn\.?",
+        normalized,
+    )
+    if signed is not None:
+        power, toughness = int(signed["power"]), int(signed["toughness"])
+        if (power or toughness) and -99 <= power <= 99 and -99 <= toughness <= 99 and (power != toughness or power < 0):
+            result = ChosenCreatureTypeModifier(power, False, toughness=toughness)
+            return "chosen-type-temporary-modifier-v2", (result.choice_effect(),), None, ("cr-611-continuous-effects",)
     parsed = native_chosen_creature_type_result(normalized)
     if parsed is None:
         return None
@@ -523,7 +532,7 @@ def _fixed_characteristic_modifiers(
                       or loyalty_land_animation_template(text)
                       or _untap_then_animate_land_template(text) or _optional_artifact_animation_template(text)):
         return fixed_form
-    if source_is_permanent is True and (other := other_creature_stats(text, entry=False)):
+    if source_is_permanent is True and (other := other_creature_stats(text, entry=False) or other_creature_stats(text, entry=True)):
         return other
     from ..native_rules import native
 
@@ -561,7 +570,7 @@ def _fixed_characteristic_modifiers(
     if any(value in normalized.casefold() for value in ('"','where',' if ',' when ','copy')):
         return None
     if "all creature types" in normalized.casefold() and not re.fullmatch(
-        r"This land becomes a \d+/\d+ creature with all creature types "
+        r"This land becomes a \d+/\d+ creature with (?:.+? and )?all creature types "
         r"until end of turn\. It's still a land\.",
         normalized, re.I,
     ):
@@ -652,9 +661,13 @@ def _compile_base_stats_and_animation(animation, base, removes, retains, source_
         description=(animation['description'] or animation['base_description']).strip()
         tail=animation['tail'].strip()
         description=(description+' '+tail).strip()
-        all_types = retains and description.casefold() == "creature with all creature types"
-        if all_types:
-            description = "creature"
+        all_types_match = (
+            re.fullmatch(r"creature with (?:(?P<kw>.+?) and )?all creature types", description, re.I)
+            if retains else None
+        )
+        all_types = all_types_match is not None
+        if all_types_match is not None:
+            description = f"creature with {all_types_match['kw']}" if all_types_match["kw"] else "creature"
         keyword_tail=re.search(r" (?:with|and gains?) (?P<keywords>.+)$",description,re.I)
         if keyword_tail is not None:
             keywords=_keyword_list(keyword_tail['keywords'],extended=True)

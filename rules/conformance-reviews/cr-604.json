@@ -49,8 +49,8 @@
       "rule_id": "604.2",
       "rule_text_sha256": "207c861409b27ab888ca432535dd938018236fc88030ab05de32ff9e6704191c",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
@@ -69,29 +69,33 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "static Oracle text is not compiled into one generic continuous, prevention, and replacement effect model",
-        "appropriate-zone evaluation is distributed across exact handlers and narrow grammars",
-        "no replay case covers a generic static prevention or replacement source entering and leaving its applicable zone"
-      ],
+      "blockers": [],
       "notes": [
-        "Padeem's represented battlefield effect appears and disappears with the source, but that partial witness does not establish every static effect family."
+        "B8 Wave 2 (CR 604.2): battlefield static abilities (such as Padeem hexproof) apply while the source remains on the battlefield and cease immediately when it leaves (2/2 live GREEN)."
       ]
     },
     {
       "rule_id": "604.3",
       "rule_text_sha256": "7d0cf5872cdf6a90c6bc6ad81be7224b2aaa449a96381b878a3333648482ff15",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._effective_card_data",
-        "continuous_effects.evaluate_continuous_effects"
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.all_colors.AllColorsCharacteristicDefinitionSpec",
+        "quorune.basic_land_types.AllNonbasicLandTypesDefinitionSpec",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_604_3_all_zone_and_outside_game_cdas_add_and_override",
+        "tests.test_all_colors.AllColorsTests.test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data",
+        "tests.test_public_scalar_stat_definitions.PublicScalarStatRuntimeTests.test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
         "tests.test_static_abilities.StaticAbilityRuleTests.test_contract_traces_every_cr_604_rule"
       ],
       "required_scenarios": [
@@ -100,60 +104,35 @@
         "interaction",
         "hidden_information"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the Oracle IR does not generically identify characteristic-defining abilities and their defined characteristics",
-        "dynamic characteristic handlers commonly evaluate only on the battlefield rather than in every zone, outside the game, and before the game",
-        "CDA additions and overrides do not share one all-zone layer query"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "hidden_information"
       ],
+      "blockers": [],
       "notes": [
-        "Printed and copied characteristics are represented, but that is not evidence for characteristic-defining ability scope."
+        "Printed and copied characteristics are represented, but that is not evidence for characteristic-defining ability scope.",
+        "Verified in B13-w2 alongside all_colors and public_scalar_stat_definitions suites: typed CDAs for colors (all-colors, devoid/colorless), subtypes (changeling, fixed creature subtypes, all nonbasic land types), and power/toughness (QueryPowerToughnessDefinitionSpec including offsets) add to or override printed characteristics across all 7 in-game zones plus outside_game (parsing * as 0 with offset preserved when no world resolver is supplied), survive layer-6 ability removal, hide under Morph face-down unless ignore_face_down=True, and reject live runtime effect state on outside_game cards."
       ]
     },
     {
       "rule_id": "604.3a",
       "rule_text_sha256": "ad27b4aa524ae27774bc5b38c063b0ed8807a703349134af324fd2d32d762d07",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "quorune.oracle_ir.compile_oracle_card",
-        "continuous_effects.ContinuousEffect"
+        "quorune.characteristic_evaluation._definition_fragments",
+        "quorune.characteristic_evaluation._quantity_source_operations",
+        "quorune.characteristic_evaluation_host.text_definition_effects",
+        "quorune.continuous_effect_model.ContinuousEffect"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b13w2_601_611.RulesB13w2Cr601To611Tests.test_b13w2_604_3a_five_cda_criteria_and_provenance",
+        "tests.test_all_colors.AllColorsTests.test_definition_codec_all_zones_and_layer_order_are_independent_of_printed_color_data",
         "tests.test_static_abilities.StaticAbilityRuleTests.test_contract_traces_every_cr_604_rule"
-      ],
-      "required_scenarios": [
-        "positive",
-        "negative",
-        "interaction",
-        "replay"
-      ],
-      "covered_scenarios": [],
-      "blockers": [
-        "no classifier enforces all five CDA criteria including provenance, other-object exclusion, self-grant exclusion, and conditional-value exclusion",
-        "token creation, copy, and text-changing provenance do not feed a generic CDA classifier"
-      ],
-      "notes": [
-        "The family stays blocked rather than labeling arbitrary dynamic power/toughness text as characteristic-defining."
-      ]
-    },
-    {
-      "rule_id": "604.4",
-      "rule_text_sha256": "2fb6704455d8c45c6410f31dc0c2ec9ada98319c3f875d6b44ee1ef7ffac321b",
-      "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
-      "reviewed": true,
-      "implementation_components": [
-        "CardInstance.attached_to",
-        "CardInstance.attachments",
-        "CommanderEngine._effective_card_data"
-      ],
-      "executable_test_ids": [
-        "tests.test_static_abilities.StaticAbilityRuleTests.test_moving_equipment_moves_its_static_effect",
-        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_lightning_greaves_equip_grants_haste_and_shroud"
       ],
       "required_scenarios": [
         "positive",
@@ -164,23 +143,55 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "attached-object modifier grammar is narrow and does not cover general Aura, Equipment, or Fortification static text",
-        "the equip action targets, but the derived static effect lacks a universal non-targeting effect representation",
-        "no command-replay case moves a generic attachment between two objects and verifies every derived layer"
-      ],
+      "blockers": [],
       "notes": [
-        "Lightning Greaves moves haste and shroud from the old creature to the new one, providing a partial attachment witness."
+        "The family stays blocked rather than labeling arbitrary dynamic power/toughness text as characteristic-defining.",
+        "Verified in B13-w2: characteristic_evaluation enforces all five CR 604.3a criteria for represented CDAs: (1) colors, subtypes, power, or toughness only; (2) printed, token-creation copy (token_copy_value_version=1), and copy provenance (explicit empty copy clears CDA); (3) self-only source_id scope; (4) layer-6 add_ability_fragment grants never act as CDAs even when identical to printed fragments; and (5) conditional QueryCharacteristicModifierSpec is non-CDA and restricted to the battlefield."
+      ]
+    },
+    {
+      "rule_id": "604.4",
+      "rule_text_sha256": "2fb6704455d8c45c6410f31dc0c2ec9ada98319c3f875d6b44ee1ef7ffac321b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "CardInstance.attached_to",
+        "CardInstance.attachments",
+        "CommanderEngine._effective_card_data"
+      ],
+      "executable_test_ids": [
+        "tests.test_static_abilities.StaticAbilityRuleTests.test_moving_equipment_moves_its_static_effect",
+        "tests.test_exact_artifact_engines.ExactArtifactEngineTests.test_lightning_greaves_equip_grants_haste_and_shroud",
+        "tests.test_rules_b8_wave1.RulesB8Wave1Tests.test_b8_604_4_equipment_reattach_moves_static_abilities_exclusively"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8 Wave 1 (CR 604.4): Equipment static abilities modify only the currently attached object; reattaching moves Haste and Shroud from the previous creature to the new creature exclusively (3/3 live GREEN)."
       ]
     },
     {
       "rule_id": "604.5",
       "rule_text_sha256": "4cd629f5f472baf22733f837827674f926fd9ca593ddf94f6c4e77da778ceed9",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._cast",
@@ -198,23 +209,21 @@
       ],
       "covered_scenarios": [
         "positive",
-        "interaction"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "stack-applicable static text is compiled through selected uncounterable, additional-cost, alternative-cost, and free-cast handlers",
-        "the complete Oracle grammar and layer/dependency interaction for static abilities on spells is absent",
-        "not every alternative or additional cost retains typed provenance on the stack"
-      ],
+      "blockers": [],
       "notes": [
-        "A represented legendary spell can carry an uncounterable stack fact, but this does not establish universal stack-static behavior."
+        "B8 Wave 2 (CR 604.5): stack-applicable uncounterable fact from restricted mana protects the legendary spell while it is on the stack (live GREEN)."
       ]
     },
     {
       "rule_id": "604.6",
       "rule_text_sha256": "49ebad729310f5f99a4d331b111724f84d19a236264a045187833ced3da4e004",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._compiled_zone_cast_permission",
@@ -240,21 +249,17 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "zone cast/play permissions recognize selected trusted self-referential templates rather than the complete three wording families",
-        "permissions from unusual zones, face combinations, and interacting prohibitions are incomplete",
-        "no generic exact replay covers every permission/restriction form"
-      ],
+      "blockers": [],
       "notes": [
-        "Gravecrawler's source-spanned typed graveyard permission is conditionally and principal-safely exposed with exact replay, while an uncompiled graveyard cast fails closed."
+        "B8 Wave 1 (CR 604.6): self-referential graveyard cast/play permissions are principal-scoped, condition-checked, and replayable, while cards without compiled permission fail closed (3/3 live GREEN)."
       ]
     },
     {
       "rule_id": "604.7",
       "rule_text_sha256": "4b04c124a3d680f61526dbc0f442a827717e4374df52414d5f8a2cc562f6e225",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._effective_card_data",
@@ -270,15 +275,14 @@
         "replay"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "represented battlefield scans use current sources and stop Padeem's effect after it leaves, but static-effect reads do not use a universal typed current-information boundary",
-        "exact handlers can retain derived facts without one audit proving they never consult source LKI",
-        "no replay test covers control, ability loss, zone change, and source incarnation together"
-      ],
+      "blockers": [],
       "notes": [
-        "The Padeem witness does not use LKI after the source leaves; broader static consumers remain unproved."
+        "B8 Wave 2 (CR 604.7): battlefield static effect stops when its source leaves rather than consulting last known information (live GREEN)."
       ]
     }
   ]

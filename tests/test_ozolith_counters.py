@@ -72,10 +72,12 @@ class OzolithCounterCompilerTests(unittest.TestCase):
             self.assertEqual(expected, card.oracle_text[node.span.start:node.span.end])
 
     def test_removing_either_capability_or_original_binding_fails_closed(self):
-        source = DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf8")
+        from copy import deepcopy
+        from quorune.rules.capabilities import read_capability_registry_document
+        source = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for capability in (COPY, MOVE):
             with self.subTest(withdrawn=capability):
-                raw = json.loads(source)
+                raw = deepcopy(source)
                 row = next(row for row in raw["capabilities"] if row["id"] == capability)
                 row.update(status="blocked", blockers=["Withdraw the exact counter family"])
                 blocked = CapabilityRegistry(raw)

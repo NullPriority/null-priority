@@ -40,8 +40,23 @@ def exploration_links(host, source_object_id, source_logical_object_id):
 
 
 def exploration_program_dependencies(program):
+    from .linked_exile_play import LINKED_EXILE_PLAY_FIELD, LINKED_EXILE_PLAY_HANDLER
+    from ..semantic_runtime.draw_exile_play import LINKED_DRAW_EXILE_PLAY_HANDLER_ID
+
     if (not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD,EXPLORE_SETTLE_FIELD))
             and not {EXPLORE_EXILE_CAPABILITY,EXPLORE_SETTLE_CAPABILITY}.intersection(program.capability_dependencies)):
+        return ()
+    if (
+        EXPLORE_SETTLE_CAPABILITY not in program.capability_dependencies
+        and not any(marker in effect for effect in program.effects for marker in (EXPLORE_EXILE_FIELD, EXPLORE_SETTLE_FIELD))
+        and (
+            any(LINKED_EXILE_PLAY_FIELD in effect for effect in program.effects)
+            or any(
+                row.get("handler_id") in (LINKED_EXILE_PLAY_HANDLER, LINKED_DRAW_EXILE_PLAY_HANDLER_ID)
+                for row in program.handlers
+            )
+        )
+    ):
         return ()
     if (program.active_zone != "battlefield" or program.target_schema is not None
             or program.handlers or program.cost_schema is not None or len(program.effects) != 1):

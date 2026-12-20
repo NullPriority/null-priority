@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.96: the paid text variant is target-free and resolves live."""
 
@@ -125,7 +126,7 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
         self.assertIsNotNone(normal.target_schema)
         self.assertIsNone(paid.target_schema)
         self.assertNotEqual(normal.effects, paid.effects)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (OVERLOAD_CAPABILITY, 'damage.amount.positive', 'target.revalidate_resolution'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['Overload body owner withdrawn'])
@@ -156,7 +157,7 @@ class FixedOverloadModelCompilerTests(unittest.TestCase):
                 self.assertTrue(self.compile(replace(record, oracle_text=record.oracle_text.replace(before, after))).material_residuals)
         with mock.patch("quorune.compiler.public_exile_followup_templates._exile_land_search_compensation", return_value=None):
             self.assertTrue(self.compile(record).material_residuals)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(item for item in raw["capabilities"] if item["id"] == EXILE_LAND_SEARCH_CAPABILITY)
         row.update(status="blocked", blockers=["test exile-controller search capability withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -637,7 +638,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         expected = {'Mind Rake', 'Scale Up', 'Stirring Address', 'Mizzium Mortars', 'Dynacharge',
                     'Electrickery', 'Dragonshift', "Mizzix's Mastery", 'Blustersquall', 'Cyclonic Rift',
                     'Damn', 'Downsize', 'Mizzium Skin', 'Vandalblast', 'Weapon Surge', 'March of Progress',
-                    'Eldritch Immunity', 'Winds of Abandon'}
+                    'Eldritch Immunity', 'Winds of Abandon', 'Spectacular Showdown'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards'] if 'Overload' in r.get('keywords', ())]
         self.assertEqual(27, len(rows))
         session = self.session(70296008)
@@ -648,7 +649,9 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                     capability_registry=self.registry, capability_profile='commander_review')
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
-                if row['name'] in expected:
+                if row['name'] in expected and row['name'] != 'Spectacular Showdown':
+                    # Spectacular Showdown is admitted via p2_wire_b42 (exact, non-lowerable)
+                    # rather than a paired :spell:front overload program.
                     source = self.add(session.engine, row['name'], zone='hand', ref='overload-original-table-'+record.oracle_id)
                     self.assert_closed(session, source)
                     from quorune.rules.casting.overload_costs import normal_overload_program, select_overload_cast_program

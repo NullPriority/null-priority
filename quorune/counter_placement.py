@@ -21,6 +21,7 @@ from .counter_state import (
 from .replacement_effects import (
     ReplaceableEvent,
     ReplacementChoiceRequired,
+    ReplacementClass,
     ReplacementEffect,
     ReplacementSelection,
 )
@@ -493,26 +494,32 @@ def prepare_counter_placement_specs(
     try:
         permissions = collect_counter_permissions(host, sources=sources, source_zones=source_zones)
         from .team import TeamLedger
-        ledger = TeamLedger.read(host.state)
+        ledger = TeamLedger.read(getattr(host, "state", None))
         events = tuple(apply_counter_permissions(event, permissions, ledger=ledger)
                        for event in events)
     except ValueError as exc:
         raise CounterPlacementError(str(exc)) from exc
     if for_cost and any(counter_event_is_prohibited(event) for event in events):
         raise CounterPlacementError('A prohibited counter placement cannot pay a cost')
-    if all(counter_event_is_prohibited(event) for event in events):
-        if selections:
-            raise CounterPlacementError('Replacement choices were supplied for prohibited placements')
-        return PreparedCounterPlacements(events=events, effects=(), journal=())
+    # CR 614.17c: a prohibited event cannot be modified by non-self replacement
+    # or prevention effects, but self-replacement effects may still apply.
+    all_prohibited = all(counter_event_is_prohibited(event) for event in events)
     effects = collect_counter_placement_replacement_effects(
         host,
         sources=sources,
         source_zones=source_zones,
     )
+    if all_prohibited:
+        effects = tuple(
+            effect for effect in effects
+            if effect.replacement_class is ReplacementClass.SELF_REPLACEMENT
+        )
     if not effects:
         if selections:
             raise CounterPlacementError(
-                "Replacement selections were supplied without an applicable "
+                'Replacement choices were supplied for prohibited placements'
+                if all_prohibited
+                else "Replacement selections were supplied without an applicable "
                 "counter replacement"
             )
         return PreparedCounterPlacements(
@@ -615,7 +622,7 @@ def plan_prepared_counter_placement_commit(
                 "Counter placement commits require resolved placement leaves"
             )
         from .counter_permission_events import apply_counter_permissions
-        event = apply_counter_permissions(event)
+        event = apply_counter_permissions(event, effects=prepared.effects)
         name, requested, amount = _resolved_amount(event)
         target_kind = str(event.payload.get("target_kind") or "")
         if target_kind == "player":

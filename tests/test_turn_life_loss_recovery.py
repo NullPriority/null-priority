@@ -1,4 +1,5 @@
 """Pinned Children/Sigil rulings: actual loss, all players, current resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError,replace
 import json,unittest
 from types import SimpleNamespace as Row
@@ -349,7 +350,7 @@ class TurnLifeLossRecoveryNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_bound_effect_programs import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Global actual loss total withdrawn'])
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))

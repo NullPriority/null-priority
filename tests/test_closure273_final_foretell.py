@@ -38,10 +38,10 @@ class TerminalTests(unittest.TestCase):
         _commit_terminal(host, ("B",), reason="duplicate")
         for state in (host.state, GameState.from_dict(host.state.to_dict())):
             events = list(state.events)[start:]
-            self.assertEqual(["game.draw", "card.reveal", "card.reveal"],
+            self.assertEqual(["card.reveal", "card.reveal", "game.draw"],
                              [event.code for event in events])
             self.assertEqual(
                 [("A", ["F3", "F2"]), ("B", ["F1"])],
                 [(event.actor, [card["ref"] for card in event.details["cards"]])
-                 for event in events[1:]],
+                 for event in events[:2]],
             )

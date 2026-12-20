@@ -9,7 +9,10 @@ from .pricing import payable_activation_mana_options
 from .x_costs import activation_requirements
 from ...crew import CrewAbilityError, activation_power_tap_cost, available_crew_power
 from ...haste import summoning_sickness_prohibits_tap_or_untap_cost
-from ...mana_restrictions import ability_mana_spend_context
+from ...mana_restrictions import (
+    ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+    ability_source_colors_if_relevant,
+)
 from ...paid_activation_card_types import has_bounded_sacrifice
 from ..chosen_color_draw_price import draw_spend_context
 from ...station import (
@@ -120,6 +123,11 @@ def activation_availability(
     life_payment = current_commander_identity_life(host, seat, ability)
     if life_payment is None:
         return "unavailable", "commander_identity_life_unavailable"
+    if life_payment and not ability.mana_ability:
+        from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+        if cast_activate_life_payment_prohibited(host, seat):
+            return "unpayable", "life_payment_prohibited"
     if life_payment and available_life_for_payment(host, seat) < life_payment:
         return "unpayable", "insufficient_life"
     if ability.ticket_payment:
@@ -145,7 +153,7 @@ def activation_availability(
     if ability.source_counter_placement_cost is not None:
         from .counter_costs import source_counter_placement_is_payable
 
-        if not source_counter_placement_is_payable(host, seat, card):
+        if not source_counter_placement_is_payable(host, seat, card, cost=ability.source_counter_placement_cost):
             return "unpayable", "source_counter_placement_prohibited"
     if ability.source_counter_removal_cost is not None:
         cost = ability.source_counter_removal_cost
@@ -209,10 +217,20 @@ def _activation_mana_availability(host, seat, card, ability):
         spend_context = draw_spend_context(host, card, ability, ability_mana_spend_context(
             str(host._effective_card_data(card).get("type_line") or ""), source_zone=card.zone,
             activation_id=ability.ability_id, payer=seat,
+            source_colors=ability_source_colors_if_relevant(host, seat, card),
+            has_x=ability_has_x_if_relevant(host, seat, ability),
+            has_c=ability_has_c_if_relevant(host, seat, ability),
         ))
         from ..class_level_restricted_mana import class_level_context
         spend_context=class_level_context(host,card,ability,spend_context)
-        if sum(requirements.values()) and not host._cost_is_affordable(
+        from ..casting.optional_life_costs import black_life_activation_options, payable_black_life_activation_options
+        if black_life_activation_options(host, seat, requirements):
+            if not payable_black_life_activation_options(
+                host, seat, card, ability, requirements,
+                exclude_sources=excluded, spend_context=spend_context,
+            ):
+                return "unpayable", "insufficient_mana"
+        elif sum(requirements.values()) and not host._cost_is_affordable(
             seat,
             requirements,
             exclude_sources=excluded,

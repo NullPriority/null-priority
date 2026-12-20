@@ -36,7 +36,9 @@ from ..target_controller_information import (
 
 from ..unblocked_attacker_model import (
     UNBLOCKED_ATTACKER_CAPABILITY, UNBLOCKED_ATTACKER_EVENT, UNBLOCKED_DEFENDER_POISON_CAPABILITY,
-    UNBLOCKED_DEFENDER_POISON_MECHANIC, intrinsic_unblocked_condition,
+    UNBLOCKED_DEFENDER_POISON_MECHANIC, UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES,
+    UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, intrinsic_unblocked_condition,
+    intrinsic_unblocked_player_condition, unblocked_defender_life_one_no_damage_effects,
     unblocked_defender_poison_effect, UNBLOCKED_PLAYER_ATTACK_EVENT, UNBLOCKED_ATTACKER_PLAYER,
     unblocked_player_attack_condition, unblocked_source_control_effects,
 )
@@ -160,6 +162,38 @@ def unblocked_defender_poison_program_capabilities(program):
     required = unblocked_defender_poison_node_capabilities(program.effects, program.target_schema)
     if (required and program.event == UNBLOCKED_ATTACKER_EVENT and program.active_zone == "battlefield"
             and FrozenMap(program.event_condition or {}) == FrozenMap(intrinsic_unblocked_condition())):
+        return required
+    return ()
+
+
+def attached_attack_defender_rad_node_capabilities(effects, target_schema):
+    from ..rad_counter_model import RAD_CAPABILITY, is_defending_player_rad_effect
+
+    if target_schema is not None or len(effects) != 1 or not is_defending_player_rad_effect(effects[0]):
+        return ()
+    return (
+        EVENT_PLAYER_RESULT_CAPABILITY,
+        "counter.producer.fixed_player_effect",
+        RAD_CAPABILITY,
+        "attachment.reference.current_or_lki",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+    )
+
+
+def attached_attack_defender_rad_program_capabilities(program):
+    from ..replacement.immutable import FrozenMap
+
+    required = attached_attack_defender_rad_node_capabilities(program.effects, program.target_schema)
+    expected = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
+    if (
+        required
+        and (program.event, program.active_zone) == ("creature.attacks", "battlefield")
+        and program.cost_schema is None
+        and not program.handlers
+        and program.trigger_limit is None
+        and FrozenMap(program.event_condition or {}) == FrozenMap(expected)
+    ):
         return required
     return ()
 
@@ -544,11 +578,17 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
     if EVENT_PLAYER_RESULT_MECHANIC in mechanic_ids and "cr-122-counters" in mechanic_ids:
         if poison := _damaged_player_poison_capabilities(effects, target_schema):
             return poison
+        if rad := attached_attack_defender_rad_node_capabilities(effects, target_schema):
+            return rad
     unblocked_control = _unblocked_source_control_capabilities(effects, target_schema, mechanic_ids)
     if unblocked_control:
         return unblocked_control
     if UNBLOCKED_DEFENDER_POISON_MECHANIC in mechanic_ids:
         return unblocked_defender_poison_node_capabilities(effects, target_schema)
+    if UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC in mechanic_ids:
+        if target_schema is None and tuple(effects) == unblocked_defender_life_one_no_damage_effects():
+            return UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES
+        return ()
     if any(uses_damaged_player_artifact_treasures(effect) for effect in effects):
         return _damaged_player_artifact_treasure_capabilities(effects, target_schema)
     from .combat_damaged_player_metrics import FIELD, node_dependencies
@@ -591,7 +631,7 @@ def fixed_event_player_result_node_capabilities(*,effects,target_schema,mechanic
                 if (gain.get('op') != 'life' or gain.get('player') != '$controller'
                         or type(gain.get('delta')) is not int or gain['delta'] <= 0):
                     return ()
-        if (set(effect)!=fields or not occurrence and player not in ('$controller','$context.player','$context.target','$context.defending_player','$context.previous_controller','$context.controller')
+        if (set(effect)!=fields or not occurrence and player not in ('$controller','$context.player','$context.target','$context.defending_player','$context.previous_controller','$context.controller','$context.owner')
                 or extra is None or HALF_LIFE_CAPABILITY in extra and HALF_LIFE_MECHANIC not in set(mechanic_ids)
                 or effect['op']=='draw' and effect['private'] is not True):return ()
         capabilities.update((capability,*extra))
@@ -607,7 +647,12 @@ def fixed_event_player_result_covered_mechanics(supplied):
 
     payment = {ENTRY_PLAYER_COUNTER_PAYMENT_MECHANIC} if ENTRY_PLAYER_COUNTER_PAYMENT_CAPABILITY in supplied else set()
     poison = {UNBLOCKED_DEFENDER_POISON_MECHANIC} if UNBLOCKED_DEFENDER_POISON_CAPABILITY in supplied else set()
-    return payment | poison | ({EVENT_PLAYER_RESULT_MECHANIC} if EVENT_PLAYER_RESULT_CAPABILITY in supplied else set()) | mill_covered_mechanics(supplied) | (
+    life_one = (
+        {UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC, "cr-119-life", "combat-damage-steps"}
+        if set(UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES) <= set(supplied)
+        else set()
+    )
+    return payment | poison | life_one | ({EVENT_PLAYER_RESULT_MECHANIC} if EVENT_PLAYER_RESULT_CAPABILITY in supplied else set()) | mill_covered_mechanics(supplied) | (
         {EVENT_PLAYER_DAMAGE_MECHANIC} if EVENT_PLAYER_DAMAGE_CAPABILITY in supplied else set())
 
 
@@ -621,12 +666,24 @@ def is_closed_fixed_event_player_result_program(program):
     if _damaged_player_poison_capabilities(program.effects, program.target_schema):
         required = _damaged_player_poison_dependencies(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
+    if attached_attack_defender_rad_node_capabilities(program.effects, program.target_schema):
+        required = attached_attack_defender_rad_program_capabilities(program)
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     if program.event == UNBLOCKED_PLAYER_ATTACK_EVENT:
         required = unblocked_source_control_program_capabilities(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
     if UNBLOCKED_DEFENDER_POISON_MECHANIC in program.coverage:
         required = unblocked_defender_poison_program_capabilities(program)
         return bool(required) and set(required) <= set(program.capability_dependencies)
+    if UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC in program.coverage:
+        return (
+            program.event == UNBLOCKED_ATTACKER_EVENT
+            and program.active_zone == "battlefield"
+            and FrozenMap(program.event_condition or {}) == FrozenMap(intrinsic_unblocked_player_condition())
+            and program.target_schema is None
+            and tuple(program.effects) == unblocked_defender_life_one_no_damage_effects()
+            and set(UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES) <= set(program.capability_dependencies)
+        )
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not required or not set(required).issubset(program.capability_dependencies):return False
@@ -764,17 +821,30 @@ def attack_occurrence_controller_runtime_dependencies(program):
     return (*required, QUALIFIED_ATTACK_CAPABILITY, 'trigger.event.normalized_public_action') if required else ()
 
 
+def _blocking_counterpart_event_is_closed(program):
+    return (program.event == 'creature.becomes_blocked_by' and program.active_zone == 'battlefield'
+            and program.target_schema is None and 'one_or_more_event_batch' not in program.coverage)
+
+
 def blocking_controller_runtime_dependencies(program):
-    if not _blocking_controller_event_is_closed(program) or len(program.effects) != 1:
+    from ..block_characteristic_model import BLOCK_CHARACTERISTIC_CAPABILITY
+
+    counterpart = _blocking_counterpart_event_is_closed(program)
+    if not counterpart and (not _blocking_controller_event_is_closed(program) or len(program.effects) != 1):
         return ()
-    effect, = program.effects
+    if counterpart and len(program.effects) not in (1, 2):
+        return ()
+    effect = program.effects[0]
     damage = effect.get('op') == 'damage'
     if (not is_occurrence_controller_reference(effect.get('target' if damage else 'player'))
-        or damage and type(effect.get('amount')) is not int):
+        or damage and (len(program.effects) != 1 or type(effect.get('amount')) is not int)):
         return ()
     mechanics = {EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC} if damage else {EVENT_PLAYER_RESULT_MECHANIC}
     required = fixed_event_player_result_node_capabilities(effects=program.effects, target_schema=None, mechanic_ids=mechanics)
-    return (*required, 'trigger.event.normalized_public_action') if required else ()
+    if not required:
+        return ()
+    extra = (BLOCK_CHARACTERISTIC_CAPABILITY, 'trigger.event.block_pair_counterpart') if counterpart else ()
+    return (*required, 'trigger.event.normalized_public_action', *extra)
 
 
 def _equipped_combat_hand_count_runtime_dependencies(program):
@@ -805,6 +875,12 @@ def event_player_damage_runtime_dependencies(program):
             raise ValueError("Noncreature spell damage lost its event-player authority")
         return (*required, "trigger.event.normalized_spell_cast", "trigger.placement.apnap")
 
+    from .etb_discard_draw_nonland_tokens import dependencies as pyro_etb_dependencies
+    if required := pyro_etb_dependencies(program):
+        return required
+    from .minus_counter_death import runtime_dependencies as minus_counter_death_dependencies
+    if required := minus_counter_death_dependencies(program):
+        return required
     from .source_death_power_rad import runtime_dependencies as source_death_power_rad_dependencies
 
     if required := source_death_power_rad_dependencies(program):
@@ -869,9 +945,14 @@ def event_player_damage_runtime_dependencies(program):
     if OTHER_LAND_ARRIVAL_COVERAGE in program.coverage or uses_other_land_arrival_condition(program.event_condition):
         return _opponent_other_land_arrival_dependencies(program)
     if program.event == LAND_MANA_TAP_EVENT:
+        from .opponent_mana_tap_lands import opponent_mana_tap_lands_runtime_dependencies
         from .tap_state_capability_shapes import mana_tapped_land_untap_runtime_dependencies
+        from ..triggered_mana_model import land_mana_tap_return_runtime_dependencies
 
-        return mana_tapped_land_untap_runtime_dependencies(program) or _land_mana_tap_damage_dependencies(program)
+        return (mana_tapped_land_untap_runtime_dependencies(program)
+                or opponent_mana_tap_lands_runtime_dependencies(program)
+                or land_mana_tap_return_runtime_dependencies(program)
+                or _land_mana_tap_damage_dependencies(program))
     if any(uses_equipped_combat_hand_count(effect) for effect in nested_effects((program.effects, program.handlers))):
         return _equipped_combat_hand_count_runtime_dependencies(program)
     required=set();has_marker=EVENT_PLAYER_DAMAGE_MECHANIC in program.coverage
@@ -905,6 +986,7 @@ def _opponent_other_land_arrival_dependencies(program):
     from ..land_entry_condition_model import (
         OTHER_LAND_ARRIVAL_COVERAGE, OTHER_LAND_ARRIVAL_EVENT, opponent_other_land_arrival_condition,
         other_land_arrival_damage_effect, other_land_arrival_leaf_is_closed,
+        other_land_arrival_return_effect_is_closed,
     )
     from ..public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
     from ..replacement.immutable import thaw_value
@@ -914,16 +996,31 @@ def _opponent_other_land_arrival_dependencies(program):
             or not {OTHER_LAND_ARRIVAL_COVERAGE, "intervening_condition"} <= set(program.coverage)
             or condition != opponent_other_land_arrival_condition()
             or not other_land_arrival_leaf_is_closed(condition["all"][1])
-            or len(program.effects) != 1 or thaw_value(program.effects[0]) != other_land_arrival_damage_effect()
-            or type(program.effects[0].get("amount")) is not int
+            or len(program.effects) != 1
             or program.target_schema is not None or program.cost_schema is not None or program.handlers):
-        raise ValueError("Opponent land entry history requires the original committed other arrival and fixed damage")
-    damage = fixed_event_player_damage_node_capabilities(
-        effects=program.effects, target_schema=None,
-        mechanic_ids={EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC},
-    )
-    return (*damage, PUBLIC_HISTORY_QUERY_CAPABILITY, "trigger.condition.fixed_public_state",
-            "trigger.event.normalized_zone_change")
+        raise ValueError("Opponent land entry history requires the original committed other arrival and fixed result")
+    raw_effect = thaw_value(program.effects[0])
+    if raw_effect == other_land_arrival_damage_effect() and type(raw_effect.get("amount")) is int:
+        damage = fixed_event_player_damage_node_capabilities(
+            effects=program.effects, target_schema=None,
+            mechanic_ids={EVENT_PLAYER_RESULT_MECHANIC, EVENT_PLAYER_DAMAGE_MECHANIC},
+        )
+        return (*damage, PUBLIC_HISTORY_QUERY_CAPABILITY, "trigger.condition.fixed_public_state",
+                "trigger.event.normalized_zone_change")
+    if other_land_arrival_return_effect_is_closed(raw_effect):
+        from ..compiler.fixed_entry_return_requirements import FIXED_ENTRY_RETURN_MECHANIC
+        from .entry_return_capability_shapes import fixed_entry_return_node_capabilities
+
+        base = fixed_entry_return_node_capabilities(
+            effects=({**raw_effect, "players": ["$controller"]},),
+            target_schema=None, mechanic_ids=(FIXED_ENTRY_RETURN_MECHANIC,),
+        )
+        if not base:
+            raise ValueError("Opponent land entry return requires the closed land return capability")
+        return (*base, PUBLIC_HISTORY_QUERY_CAPABILITY, "trigger.condition.fixed_public_state",
+                "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+                "zone.change.destination_replacement")
+    raise ValueError("Opponent land entry history requires the original committed other arrival and fixed result")
 
 
 def _source_mana_tap_token_dependencies(program):
@@ -1074,11 +1171,13 @@ def _occurrence_player_reference_is_closed(event,condition,coverage,player):
 
         if event == LIBRARY_SEARCHED_EVENT:
             return condition == OPPONENT_OWN_LIBRARY_SEARCH_CONDITION
-        return event in {LAND_PLAY_EVENT, "spell.cast", "card.drawn", "player.scried", "player.surveilled"}
+        return event in {LAND_PLAY_EVENT, "spell.cast", "card.drawn", "card.second_draw", "player.scried", "player.surveilled"}
     if player=='$context.previous_controller':return event in OCCURRENCE_CONTROLLER_GRAVEYARD_EVENTS | {
         'card.discarded', 'creature.dies.self', 'permanent.sacrificed',
     }
     if player=='$context.controller':return event in {'land.enter','creature.enter','permanent.enter','artifact.enter','enchantment.enter'}
+    if player=='$context.owner':
+        return event=='permanent.graveyard' and condition=={'field':'owner','op':'ne','value':'$source.controller'}
     if player == '$context.target':
         from ..native_rules import native
         return native.DamageEventBindings.player_recipient(event, condition) == player

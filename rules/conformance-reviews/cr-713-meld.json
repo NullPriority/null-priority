@@ -1,0 +1,550 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 713 — Meld Cards",
+  "cases": [
+    {
+      "rule_id": "713.1",
+      "rule_text_sha256": "823b9daaa66d479a8b506ad5e95364394e70d6d4a34fcc9b351fc74efba681ec",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_meld_heading",
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines meld cards as distinct from double-faced cards."
+      ]
+    },
+    {
+      "rule_id": "713.1a",
+      "rule_text_sha256": "afd192ef3cc74b5da3a88fc46204c97f872dd5647fcfd1c102e3cdc0d4154f69",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart",
+        "tests.test_meld_pair.MeldPairTests.test_only_the_original_pair_can_supply_a_combined_face"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Meld pair exiles both counterparts and returns them combined as a single permanent."
+      ]
+    },
+    {
+      "rule_id": "713.1b",
+      "rule_text_sha256": "36ff2923aa7b78eb1dccad8d227c148dcde1354d1af96f9ef643f40e6e48742e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_outside_and_nonbattlefield_fronts_never_supply_combined_values",
+        "tests.test_meld_pair.MeldPairTests.test_only_the_original_pair_can_supply_a_combined_face"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Meld back faces apply only when melded on the battlefield."
+      ]
+    },
+    {
+      "rule_id": "713.1c",
+      "rule_text_sha256": "2cf6cbb269b78f7ae330fbec6831694cceb27a554dbd540cfdc774df1649096a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_meld"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Meld cards cannot be transformed or converted."
+      ]
+    },
+    {
+      "rule_id": "713.3",
+      "rule_text_sha256": "0c949ee8fa47098b2aa911683fdde53c447bdaf175385702dfb113232d5d61a0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_private_face_inspection.FaceInspectionTests.test_private_double_face_definitions",
+        "tests.test_meld_pair.MeldPairTests.test_meld_front_manifest_is_anonymous_through_paid_resolution_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Players allowed to look at a meld card may look at both sides."
+      ]
+    },
+    {
+      "rule_id": "713.4",
+      "rule_text_sha256": "c14e2e4d0bb142fa70dabaf0c9e702a1408ff2a470e52d3329d605d6b7158cf3",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_meld_heading"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Tabletop sleeve/substitute card privacy rule for meld cards in hidden zones."
+      ]
+    },
+    {
+      "rule_id": "713.5",
+      "rule_text_sha256": "e5ba403fba04d716d60b667ea51b00ac0faadc044e555ba065692a312cd91b31",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_meld_heading",
+        "tests.test_meld_pair.MeldDeclarationTests.test_all_printed_pairs_match_the_independent_rule_index"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines separate characteristic sets for front faces and combined meld back face."
+      ]
+    },
+    {
+      "rule_id": "713.5a",
+      "rule_text_sha256": "8700f4c70d41b8446e71382f032b4fb6f52ee694e7ceaf8bcf6fe9052208746e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_outside_and_nonbattlefield_fronts_never_supply_combined_values"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Outside the battlefield, a meld card has only its front-face characteristics."
+      ]
+    },
+    {
+      "rule_id": "713.5b",
+      "rule_text_sha256": "c0175d2c6720cf2c2abb0ead23dd2f5909411dccc9b786e3b40676c79e3330f1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_garrison_spell_and_entering_front_keep_their_own_values"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "On the battlefield with front face up, a meld card has only its front-face characteristics."
+      ]
+    },
+    {
+      "rule_id": "713.5c",
+      "rule_text_sha256": "dfb59e40cb842594cfe209304e46ced5894aef221fa4962f5a15776d6ee26b91",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart",
+        "tests.test_meld_pair.MeldPairTests.test_temporary_set_copies_combined_face_without_meld_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Melded permanent uses combined back-face characteristics with summed front-face mana value; copies have MV 0."
+      ]
+    },
+    {
+      "rule_id": "713.6",
+      "rule_text_sha256": "f7139833c7e7f11cfea64e06f36d44e09af7ce9f62e7144ef432c6792ed75aa3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_real_pair_enters_as_one_combined_permanent_and_physical_cards_depart"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [],
+      "notes": [
+        "Meld pair enters the battlefield as one permanent with back faces up."
+      ]
+    },
+    {
+      "rule_id": "713.7",
+      "rule_text_sha256": "6a1fc9a317406bdfee94053c4084660dfbee15626231b5750c6b42a48872a11f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_meld_front_manifest_is_anonymous_through_paid_resolution_and_replay",
+        "tests.test_meld_pair.MeldPairTests.test_status_uses_both_meld_fronts_and_physical_dfc_under_copy_history"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Meld permanents cannot turn face down on the battlefield; face-down cast/entry keeps hidden face-down values."
+      ]
+    },
+    {
+      "rule_id": "713.8",
+      "rule_text_sha256": "29559233c5a6292aff9fe43985a5f1e5b690332b9548ea217e857cf5653476ae",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_meld_and_ordinary_departure_distinguish_two_permanents_from_three_cards"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Leaving the battlefield counts as one permanent leaving and two cards entering the destination zone."
+      ]
+    },
+    {
+      "rule_id": "713.8a",
+      "rule_text_sha256": "8b9999217d99dc0531a7c4ad55e33b31a1feea9faf98ba402cce8bbd26030913",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_meld_owner_controls_bottom_order_and_observers_cannot_see_it"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Owner orders melded cards entering graveyard/library, keeping library order private."
+      ]
+    },
+    {
+      "rule_id": "713.8b",
+      "rule_text_sha256": "a69163df65367c22d5a3223f295b0abf4ee6aff2336e4d3d0f0c47af5b5a5a5a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_meld_exiler_controls_both_timestamps_and_only_original_exiles_return"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Exiler chooses relative timestamp order for the two cards when exiling a melded permanent."
+      ]
+    },
+    {
+      "rule_id": "713.8c",
+      "rule_text_sha256": "5073eeec8071fc2fbb736e5d68bcb3b587634fe822d7c6db73f4d44460140142",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_optional_target_is_one_meld_then_delayed_return_uses_both_front_types"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Zone-change tracking effects find both cards and apply the same action to each."
+      ]
+    },
+    {
+      "rule_id": "713.8d",
+      "rule_text_sha256": "2a39dd880f330a249952e9b47122bc74923972cba36055624843279711c5991c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_one_competing_replacement_redirects_the_entire_meld_before_exile_order"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Applying one departure replacement effect applies it to both cards (subject to commander exemptions)."
+      ]
+    },
+    {
+      "rule_id": "713.8e",
+      "rule_text_sha256": "0a2ee3d3246a34b5fbf00d03f89c14dbcc5f0afb40ae5e919291edca6f9082f0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_meld_pair.MeldPairTests.test_meld_and_ordinary_departure_distinguish_two_permanents_from_three_cards"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Counts melded permanent as one object or two cards depending on the effect."
+      ]
+    },
+    {
+      "rule_id": "713.9",
+      "rule_text_sha256": "ebb13318e174429867504fa1813b8209e2fd12d42d42135ba8653e8ac2bd559a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.meld_model",
+        "quorune.meld_entry",
+        "quorune.meld_resolution",
+        "quorune.melded_composition"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr7xx_wave4.Wave4CR7xxTests.test_cr7w4_713_9_meld_combined_back_face_name_is_individually_choosable"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "A meld pair's combined back-face name is individually selectable via OracleNameChoice; joined names are rejected."
+      ]
+    }
+  ]
+}

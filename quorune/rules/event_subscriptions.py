@@ -197,6 +197,8 @@ COMBAT_PARTICIPANT_DAMAGE_EVENT_CAPABILITIES = (
 GRAVEYARD_DEPARTURE_LOOKBACK_EVENT = "card.leave_graveyard.lookback.v1"
 GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE = "fixed-counter-graveyard-creature-transitions-v1"
 GRAVEYARD_CREATURE_TRANSITIONS_VARIANT = "graveyard_creature_transitions_damage"
+CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE = "fixed-counter-creature-death-or-library-graveyard-v1"
+CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT = "creature_dies_or_library_creature_to_graveyard"
 GRAVEYARD_DEPARTURE_LOOKBACK_CAPABILITY = "trigger.event.normalized_zone_change"
 _GRAVEYARD_CREATURE_TRANSITION_CAPABILITIES = (
     GRAVEYARD_DEPARTURE_LOOKBACK_CAPABILITY, "trigger.subscription.fixed_multi_event",
@@ -563,6 +565,20 @@ def graveyard_creature_transition_damage_effect() -> dict[str, Any]:
     return {"op": "damage_fixed_set", "source": "$source", "amount": 1, **group.to_dict()}
 
 
+def creature_death_or_library_graveyard_condition() -> dict[str, Any]:
+    return fixed_event_subscription_condition((
+        FixedEventSubscription("creature.dies"),
+        FixedEventSubscription("card.enter_graveyard", {"all": [
+            {"field": "from", "op": "eq", "value": "library"},
+            {"field": "types", "op": "contains_any", "value": ["creature"]},
+        ]}),
+    ))
+
+
+def creature_death_or_library_graveyard_loss_effect() -> dict[str, Any]:
+    return {"op": "lose_life_each_opponent", "amount": 1}
+
+
 def graveyard_creature_transition_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from .grouped_graveyard_departure import (
@@ -859,6 +875,12 @@ def public_state_intervening_actual(
         from .attached_greatest_power_condition import (
             AttachedGreatestPowerCondition, current_attached_greatest_power_holds, is_attached_greatest_power,
         )
+        from .attached_attack_power_unblockable import (
+            current_attached_power_at_most_holds, is_attached_power_at_most,
+        )
+        from .end_step_total_toughness import (
+            current_total_toughness_holds, is_total_toughness_condition,
+        )
         from .named_creature_entry_condition import (
             NamedCreatureEntryCondition, is_named_creature_entry_condition, named_creature_entry_holds,
         )
@@ -871,6 +893,10 @@ def public_state_intervening_actual(
         if is_attached_greatest_power(raw_condition):
             AttachedGreatestPowerCondition.from_dict(raw_condition)
             return current_attached_greatest_power_holds(host, source)
+        if is_attached_power_at_most(raw_condition):
+            return current_attached_power_at_most_holds(host, source, raw_condition, context)
+        if is_total_toughness_condition(raw_condition):
+            return current_total_toughness_holds(host, source, raw_condition)
         if is_upkeep_hand_condition(raw_condition):
             hand_condition = UpkeepParticipantHandCondition.from_dict(raw_condition)
             return upkeep_hand_condition_holds(host.state, context, hand_condition)
@@ -1102,13 +1128,14 @@ def _land_entry_intervening_recheck(host, program, context, controller):
     return None
 
 
-def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
-    """Recheck a condition whose source occurrence carries the relevant facts."""
+def _recheck_priority_event_conditions(host, program, *, context, controller, source_object_id):
     from .spell_cast_events import (
-        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY, recheck_off_turn_cast_damage,
+        OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_CAST_DRAW_FIELD, OFF_TURN_OPPONENT_TOKEN_CAPABILITY,
+        recheck_off_turn_cast_damage,
     )
 
-    if {OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies):
+    if ({OFF_TURN_CAST_DAMAGE_CAPABILITY, OFF_TURN_OPPONENT_TOKEN_CAPABILITY}.intersection(program.capability_dependencies)
+            or any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects)):
         try:
             return recheck_off_turn_cast_damage(host.state, context)
         except (TypeError, ValueError) as exc:
@@ -1133,6 +1160,16 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
             return recheck_repeat_plains_search_entry(host, program, context, controller)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    return None
+
+
+def source_event_intervening_recheck(host, program, *, context, controller, source_object_id):
+    """Recheck a condition whose source occurrence carries the relevant facts."""
+    priority = _recheck_priority_event_conditions(
+        host, program, context=context, controller=controller, source_object_id=source_object_id,
+    )
+    if priority is not None:
+        return priority
     from ..other_spell_history_model import OTHER_SPELL_CAST_MECHANIC
     from .attached_greatest_power_condition import attached_greatest_power_event_condition, recheck_attached_greatest_power
     from .combat_damage_entry_history import COMBAT_DAMAGE_ENTRY_COVERAGE, recheck_combat_damage_entry
@@ -1160,7 +1197,7 @@ def source_event_intervening_recheck(host, program, *, context, controller, sour
     try:
         from .treasure_paid_cast import CAPABILITY as TREASURE_PAID_CAST_CAPABILITY, recheck_treasure_paid_cast
 
-        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies:
+        if TREASURE_PAID_CAST_CAPABILITY in program.capability_dependencies and program.event == "spell.cast":
             return recheck_treasure_paid_cast(program, context, controller)
         if COUNTER_END_STEP_BLINK_CAPABILITY in program.capability_dependencies:
             return recheck_counter_end_step_blink(host.state.cards, context,
@@ -1338,6 +1375,9 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             return recheck_original_entry_haste(host, program, context)
         except (KeyError, TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    if (isinstance(program.event_condition, Mapping)
+            and program.event_condition.get("field") == "other_creatures_on_battlefield_at_least"):
+        return other_creatures_on_battlefield_at_least_holds(host, program.event_condition, context, controller=controller)
     if "cast_from_nonhand_entry_intervening" in program.coverage:
         from .entry_cast_information import nonhand_entrant_was_cast_by
 
@@ -1354,11 +1394,31 @@ def _recheck_attack_or_entry_occurrence(host, program, *, context, controller, s
             return source_entry_cast_value(host, context, controller=controller,
                 source=ContinuousObjectIdentity(source_object_id, context.get('source_logical_object_id')),
                 spent_color=program.event_condition.get("spent_color"),
+                paid_treasure=program.event_condition.get("paid_treasure") is True,
                 minimum_other_creatures=program.event_condition.get("minimum_other_creatures"),
+                graveyard_subtype_minimum=program.event_condition.get("graveyard_subtype_minimum"),
                 origin=program.event_condition.get('origin'), any_caster=program.event_condition.get('caster')=='any')
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
     return None
+
+
+def other_creatures_on_battlefield_at_least_holds(host, condition, context, *, controller):
+    from ..errors import GameRuleError
+    from ..object_query import query_objects
+    from .qualified_destruction import OTHER_CREATURES_SET
+
+    if (not isinstance(condition, Mapping)
+            or set(condition) != {"field", "op", "value", "minimum"}
+            or condition["field"] != "other_creatures_on_battlefield_at_least"
+            or condition["op"] != "eq" or condition["value"] is not True
+            or type(condition["minimum"]) is not int or condition["minimum"] < 1):
+        raise GameRuleError("Other-creatures entry condition requires a positive integer minimum")
+    entrant_id = context.get("card_object_identity") or context.get("logical_object_id")
+    if type(entrant_id) is not str or not entrant_id:
+        raise GameRuleError("Other-creatures entry condition lost the entering creature identity")
+    rows = query_objects(host.affected_permanent_object_rows(controller), OTHER_CREATURES_SET.query)
+    return sum(row.logical_object_id != entrant_id for row in rows) >= condition["minimum"]
 
 
 __all__ = [

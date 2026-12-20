@@ -113,7 +113,11 @@ fn visit_creatures<'py>(
             return None;
         }
         let controller = row.getattr(controller).ok()?;
-        let controller = controller.cast_exact::<PyString>().ok()?.to_str().ok()?;
+        let controller = if controller.is_none() {
+            None
+        } else {
+            Some(controller.cast_exact::<PyString>().ok()?.to_str().ok()?)
+        };
         for name in auxiliary {
             let values = row.getattr(name).ok()?;
             if !values
@@ -132,7 +136,7 @@ fn visit_creatures<'py>(
         }
         let observed_zone = row.getattr(zone).ok()?;
         let phased_out = row.getattr(phased).ok()?;
-        if selected_controller.is_some_and(|selected| selected != controller)
+        if selected_controller.is_some_and(|selected| controller != Some(selected))
             || observed_zone.cast_exact::<PyString>().ok()?.to_str().ok()? != selected_zone
             || phased_out.cast_exact::<PyBool>().ok()?.is_true()
             || !creature

@@ -93,6 +93,12 @@ _DRAW_PATTERNS = (
         re.IGNORECASE,
     ),
 )
+_MILL_FOR_EACH = re.compile(
+    r"^(?P<subject>target player|target opponent|each opponent|each player) "
+    r"mills? (?P<coefficient>a|an|one|two|three|four|five|[1-9]\d*) cards? "
+    r"for each (?P<quantity>.+?)\.?$",
+    re.IGNORECASE,
+)
 _TOKEN_PATTERN = re.compile(
     r"^Create X (?P<definition>.+? tokens?(?: with .+?)?), where X is the number of "
     r"(?P<quantity>.+?)\.?$",
@@ -248,11 +254,16 @@ def _parsed_candidate(
             recipient = match.group("recipient")
             if index == 1:
                 recipient = "to " + recipient
+            source_subject = (
+                "This permanent"
+                if match.group("source").casefold() == "it"
+                else match.group("source")
+            )
             return (
                 "damage",
                 match.group("quantity"),
                 _coefficient(match.groupdict().get("coefficient")),
-                f"{match.group('source')} deals 2 damage "
+                f"{source_subject} deals 2 damage "
                 f"{recipient}.",
                 index < 2,
             )
@@ -260,6 +271,15 @@ def _parsed_candidate(
         match = pattern.fullmatch(text)
         if match is not None:
             return "draw", match.group("quantity"), 1, "Draw two cards.", index == 1
+    mill = _MILL_FOR_EACH.fullmatch(text)
+    if mill is not None:
+        return (
+            "mill",
+            mill.group("quantity"),
+            _coefficient(mill.group("coefficient")),
+            f"{mill.group('subject')} mills two cards.",
+            False,
+        )
     token = (_TOKEN_PATTERN.fullmatch(text) or _TOKEN_FOR_EACH.fullmatch(text)
              or _TOKEN_FOR_EACH_PREFIX.fullmatch(text) or _TOKEN_COMPLETE_VALUE.fullmatch(text))
     if token is not None:
@@ -346,11 +366,13 @@ _AMOUNT_FIELDS = {
     "damage": "amount",
     "damage_each_opponent": "amount",
     "draw": "count",
+    "mill": "count",
     "scry": "count",
     "surveil": "count",
     "create_token": "quantity",
     "place_counters": "amount",
     "place_player_counters": "amount",
+    "amass": "amount",
 }
 
 
@@ -399,6 +421,10 @@ def public_query_effect_amount_template(
     """Lower one standalone query-derived amount onto an existing fixed op."""
 
     normalized = _TRAILING_REMINDER.sub("", text.strip()).strip()
+    from .target_hand_amount_templates import target_hand_count_draw_template
+
+    if (hand_draw := target_hand_count_draw_template(normalized)) is not None:
+        return hand_draw
     if "type in common" in normalized.casefold():
         from ..native_rules import native
         from ..query_effect_amount_model import maximum_shared_type_amount_spec
@@ -765,6 +791,12 @@ def public_query_amount_program_is_closed(program: Any, *, required_dependencies
     )
     if power_dependencies:
         return set(power_dependencies) <= set(program.capability_dependencies)
+    from ..rules.target_hand_count_shapes import target_hand_count_draw_node_capabilities
+    hand_draw_dependencies = target_hand_count_draw_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, cost_schema=program.cost_schema,
+    )
+    if hand_draw_dependencies:
+        return set(hand_draw_dependencies) <= set(program.capability_dependencies)
     return _query_node_dependencies_are_closed(program, required_dependencies=required_dependencies)
 
 
@@ -810,8 +842,13 @@ def _query_node_dependencies_are_closed(program: Any, *, required_dependencies) 
         return False
     effects, mechanics = context
     required = set(required_dependencies)
-    from ..rules.opponents_attacked import CAPABILITY as attack_history
-    if attack_history in required and (program.event != "creature.attacks" or program.target_schema is not None):
+    from ..rules.opponents_attacked import (
+        BEING_ATTACKED_CAPABILITY as being_attacked_capability,
+        CAPABILITY as attack_history,
+    )
+    if (attack_history in required or being_attacked_capability in required) and (
+        program.event != "creature.attacks" or program.target_schema is not None
+    ):
         return False
     from ..query_effect_amount_model import SOURCE_EQUIPMENT_COUNT_CAPABILITY
     from ..rules.source_equipment_quantity import source_equipment_token_program_is_closed
@@ -928,6 +965,16 @@ def public_query_amount_shape_context(
         if len(effects) == 1 and uses_private_damage_window_to_hand(effects[0]):
             # The library shape owner validates the committed receipt itself.
             if not variable_library_selection_node_capabilities(
+                effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+            ):
+                return None
+            return tuple(effects), set(mechanics)
+        if (len(effects) == 1 and effects[0].get("op") == "offer_optional_counter_placement"
+                and isinstance(effects[0].get("effect"), Mapping)):
+            from ..rules.optional_counter_capability_shapes import (
+                optional_fixed_counter_event_trigger_node_capabilities,
+            )
+            if not optional_fixed_counter_event_trigger_node_capabilities(
                 effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
             ):
                 return None

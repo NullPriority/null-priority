@@ -1,4 +1,5 @@
 """Resolve the printed all-creature self-damage spells through the canonical batch."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from copy import deepcopy
@@ -69,16 +70,30 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
 
     @contextmanager
     def damage_events(self, game, creatures):
+        import quorune.damage as damage_mod
+
         seen = []
         dispatch = game.engine._dispatch_semantic_event
+        commit = damage_mod.commit_damage_result_plan
 
         def observe(event, context, **fields):
             if event == "damage.dealt":
-                marks = tuple(game.state.cards[card.object_id].marked_damage for card in creatures)
-                seen.append((dict(context), marks))
+                # CR 120.4b dispatches damage.dealt before marks commit; record
+                # the batch's simultaneous marks right when the batch commits.
+                seen.append((dict(context), ()))
             return dispatch(event, context, **fields)
 
-        with patch.object(game.engine, "_dispatch_semantic_event", side_effect=observe):
+        def observe_commit(host, plan):
+            committed = commit(host, plan)
+            if host is game.engine:
+                marks = tuple(game.state.cards[card.object_id].marked_damage for card in creatures)
+                for index, (item, prior) in enumerate(seen):
+                    if not prior:
+                        seen[index] = (item, marks)
+            return committed
+
+        with patch.object(game.engine, "_dispatch_semantic_event", side_effect=observe), \
+             patch.object(damage_mod, "commit_damage_result_plan", side_effect=observe_commit):
             yield seen
 
     def _assert_single_own_source_batch(self, events, creatures):
@@ -244,7 +259,7 @@ class SimultaneousCreatureSelfDamageTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         document = deepcopy(raw)

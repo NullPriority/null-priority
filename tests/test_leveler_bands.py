@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -123,9 +124,7 @@ class LevelerBandModelAndCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(

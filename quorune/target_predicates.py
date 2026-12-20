@@ -56,8 +56,10 @@ def _relative_power_matches(
     group: TargetGroup,
     row: Mapping[str, Any],
 ) -> bool:
+    from .selection.target_query import is_face_down_exile
+
     card = row.get("card")
-    if not isinstance(card, CardInstance):
+    if not isinstance(card, CardInstance) or is_face_down_exile(card):
         return False
     try:
         condition = bound_relative_power_condition(group.predicate, group.resolution_condition)
@@ -199,6 +201,7 @@ def _ability_source_target_matches(predicate: str, row: Mapping[str, Any], sourc
         return False
     from .ability_source_information import (
         ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER, ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES,
+        ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
         DIFFERENT_LEGENDARY_NONCOMMANDER_SOURCE_FILTER, ENCHANTMENT_ABILITY_SOURCE_FILTER,
     )
 
@@ -212,6 +215,8 @@ def _ability_source_target_matches(predicate: str, row: Mapping[str, Any], sourc
                     and other.logical_object_id != source_incarnation)
     if predicate == ACTIVATED_PUBLIC_PERMANENT_SOURCE_FILTER:
         return item.kind == "activated_ability" and bool(ACTIVATED_PUBLIC_PERMANENT_SOURCE_TYPES.intersection(source_types))
+    if predicate == ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER:
+        return item.kind in {"activated_ability", "triggered_ability"} and bool({"artifact", "enchantment"}.intersection(source_types))
     if predicate=='activated_artifact_source':
         return item.kind=='activated_ability' and 'artifact' in source_types
     if predicate == 'artifact_ability_source':
@@ -474,6 +479,23 @@ def target_predicate_matches(
         )
     if predicate == "nonblue_spell":
         return row.get("category") == "spell" and "U" not in colors
+    if predicate == "creature_spell_power_or_toughness_le_2":
+        if row.get("zone") != "stack" or row.get("category") != "spell" or "creature" not in types:
+            return False
+        if not isinstance(card, CardInstance):
+            return False
+        effective = host._effective_card_data(card)
+        for stat in ("power", "toughness"):
+            raw = effective.get(stat)
+            if isinstance(raw, bool):
+                continue
+            if type(raw) is int and raw <= 2:
+                return True
+            if isinstance(raw, str):
+                text = raw.strip()
+                if text and (text.isdigit() or (text.startswith("-") and text[1:].isdigit())) and int(text) <= 2:
+                    return True
+        return False
     return _matches_attachment_target_predicate(host, card, group, predicate, row, source_ref)
 
 

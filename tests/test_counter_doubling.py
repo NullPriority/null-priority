@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR701.10e: place existing counts at this instruction, before replacements."""
 
@@ -80,7 +81,7 @@ class CounterDoublingCompilerTests(unittest.TestCase):
                         {'kind':EXISTING_COUNTER_AMOUNT,'schema_version':1,'extra':True}):
             self.assertEqual((),fixed_counter_placement_node_capabilities(effects=({**effects[0],'amount':changed},),
                 target_schema=schema,mechanic_ids=mechanics))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         blocked=next(r for r in raw['capabilities'] if r['id']=='counter.producer.named_doubling')
         blocked.update(status='blocked',blockers=['Constructed unavailable named-count owner'])
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Double the number of +1/+1 counters on target creature.'),type_line='Instant'),

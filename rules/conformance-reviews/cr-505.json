@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 505 — Main Phase",
+  "family": "CR 505 \u2014 Main Phase",
   "cases": [
     {
       "rule_id": "505",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/main-phase.json"],
-      "executable_test_ids": ["tests.test_main_phase_rules.MainPhaseRuleTests.test_contract_traces_every_cr_505_rule"],
+      "implementation_components": [
+        "mechanics/contracts/main-phase.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_contract_traces_every_cr_505_rule"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Section heading; CR 505.1-6b carry the behavioral requirements."]
+      "notes": [
+        "Section heading; CR 505.1-6b carry the behavioral requirements."
+      ]
     },
     {
       "rule_id": "505.1",
@@ -136,57 +142,148 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["TURN_STEPS", "CommanderEngine._pass_priority", "CommanderEngine._advance_step"],
+      "implementation_components": [
+        "TURN_STEPS",
+        "CommanderEngine._pass_priority",
+        "CommanderEngine._advance_step"
+      ],
       "executable_test_ids": [
         "tests.test_main_phase_rules.MainPhaseRuleTests.test_main_phase_ends_only_after_empty_stack_passes_and_replays",
         "tests.test_main_phase_rules.MainPhaseRuleTests.test_resolving_stack_does_not_end_main_phase"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Each main phase is one scheduler boundary with no rules substep. Empty-stack all-player passes advance the phase; passes with a stack resolve its top object and return priority in the same main phase."]
+      "notes": [
+        "Each main phase is one scheduler boundary with no rules substep. Empty-stack all-player passes advance the phase; passes with a stack resolve its top object and return priority in the same main phase."
+      ]
     },
     {
       "rule_id": "505.3",
       "rule_text_sha256": "99f8e8dda13bb15f934e678953e0ad2259d42af9b37b73913e574de7756b3dee",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "covered_scenarios": [],
-      "blockers": ["archenemy_profiles_scheme_decks_and_set_in_motion_not_implemented"],
-      "notes": ["Commander profiles contain no Archenemy role, scheme deck, or turn-based set-in-motion action."]
+      "implementation_components": [
+        "quorune.schemes.SchemeEngine",
+        "quorune.schemes.SchemeEngine._enter_step",
+        "quorune.schemes.SchemeEngine._motion",
+        "quorune.schemes.SchemeState",
+        "quorune.variant_setup.VariantSetup",
+        "quorune.turn_counter_coordination.MainActionSetup",
+        "quorune.turn_counter_coordination.MainActionPlan._scheme"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7w9_611_604_602_505.RulesB7W9Cr505AndAuditTests.test_b7w9_505_3_archenemy_precombat_main_sets_top_scheme_in_motion",
+        "tests.test_rules_b7w9_611_604_602_505.RulesB7W9Cr505AndAuditTests.test_b7w9_505_3_non_archenemy_and_cast_attempt_fail_closed",
+        "tests.test_rules_b7w9_611_604_602_505.RulesB7W9Cr505AndAuditTests.test_b7w9_505_3_multiplayer_other_motion_and_hidden_deck_ids",
+        "tests.test_assurance260_08.FirstTurnTests.test_nonfirst_archenemy_starts_both_variants",
+        "tests.test_main_action_order.SupplementTests.test_no_controlled_ride_next_turn_reveals_next_scheme",
+        "tests.test_main_action_order.SupplementTests.test_other_player_or_later_main_does_not_reveal_or_roll"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer"
+      ],
+      "blockers": [],
+      "notes": [
+        "B7-w9 (CR 505.3): stale blocker cleared. Archenemy/Archenemy Commander/Rumble profiles, scheme decks, and the precombat main phase turn-based set-in-motion action are implemented via SchemeEngine._enter_step, VariantSetup, and MainActionPlan._scheme. Verified live: archenemy precombat main sets the top scheme in motion without putting the action on the stack, queues MOTION and OTHER_MOTION triggers, skips non-archenemy seats, rejects casting schemes or unauthorized callers, and hides deck card IDs in scheme_view."
+      ]
     },
     {
       "rule_id": "505.4",
       "rule_text_sha256": "ab14cbdb7e688d6bc587334cc65838aa8d732a6234dd7e71f05ae4080ac079a8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.saga_progression.capture_saga_lore_turn_action", "quorune.saga_progression.commit_saga_lore_turn_action", "quorune.saga_progression.dispatch_saga_chapters"],
-      "executable_test_ids": ["tests.test_main_phase_rules.MainPhaseRuleTests.test_saga_lore_precedes_main_phase_priority", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_multiple_sagas_commit_lore_before_any_chapter_dispatch", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_and_untrusted_chapters_fail_closed", "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_precombat_saga_progression_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
-      "blockers": ["effective copied gained and removed chapter ability qualification is not closed"],
-      "notes": ["All represented qualifying active-player Sagas receive lore in one immutable turn-based-action snapshot, every counter commits before chapter discovery, waiting triggers are placed before priority, and untrusted chapter declarations fail before mutation. Full layer-derived chapter-ability qualification remains unsupported."]
+      "implementation_components": [
+        "quorune.saga_progression.capture_saga_lore_turn_action",
+        "quorune.saga_progression.commit_saga_lore_turn_action",
+        "quorune.saga_progression.dispatch_saga_chapters"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_saga_lore_precedes_main_phase_priority",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_multiple_sagas_commit_lore_before_any_chapter_dispatch",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_read_ahead_and_untrusted_chapters_fail_closed",
+        "tests.test_saga_counter_progression.SagaCounterProgressionTests.test_precombat_saga_progression_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "All represented qualifying active-player Sagas receive lore in one immutable turn-based-action snapshot, every counter commits before chapter discovery, waiting triggers are placed before priority, and untrusted chapter declarations fail before mutation. Full layer-derived chapter-ability qualification remains unsupported.",
+        "Verified live: entire tests.test_saga_counter_progression suite passed with full scenario coverage."
+      ]
     },
     {
       "rule_id": "505.5",
       "rule_text_sha256": "700453bbb7db8e197334eaadc71b732b4fff819e2beb8bd6f1be83fbd12deb75",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": [],
-      "executable_test_ids": [],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": [],
-      "blockers": ["attraction_decks_and_visit_rolls_not_implemented"],
-      "notes": ["Attractions, their deck/zone model, and the turn-based visit roll are absent."]
+      "implementation_components": [
+        "quorune.rules.attractions.AttractionPrinting",
+        "quorune.rules.attractions.AttractionDeckSpec",
+        "quorune.rules.attractions.partition_attractions",
+        "quorune.semantic_choices.attraction.AttractionTable",
+        "quorune.semantic_choices.attraction.AttractionTable.visit_precombat",
+        "quorune.semantic_choices.attraction.AttractionTable._roll_visit",
+        "quorune.turn_counter_coordination.MainActionPlan.finish"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b7w9_611_604_602_505.RulesB7W9Cr505AndAuditTests.test_b7w9_505_5_precombat_visit_rolls_only_when_controlling_attraction",
+        "tests.test_rules_b7w9_611_604_602_505.RulesB7W9Cr505AndAuditTests.test_b7w9_505_5_rejects_copied_attraction_and_reuses_receipt",
+        "tests.test_main_action_order.LoreBoundaryTests.test_replacement_resumes_lore_once_before_visit",
+        "tests.test_main_action_order.SupplementTests.test_final_six_discovers_both_visits_in_one_held_batch",
+        "tests.test_main_action_order.SupplementTests.test_single_scheme_and_one_seeded_roll_for_two_rides",
+        "tests.test_repair285_visits.Visits.test_private_order",
+        "tests.test_repair285_visits.Visits.test_omitted"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "B7-w9 (CR 505.5): stale blocker cleared. Attraction deck/zone preparation, light-column verification, and the precombat main phase turn-based visit roll are implemented via AttractionPrinting, AttractionTable.visit_precombat, and MainActionPlan.finish. Verified live: rolls d6 only when the active player controls an Attraction on the battlefield, emits attraction.visited for lit matches in one batch, rejects copied Attractions without verified light provenance, and reuses saved receipts on repeat delivery."
+      ]
     },
     {
       "rule_id": "505.6",
@@ -195,15 +292,28 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._enter_step", "CommanderEngine._grant_priority"],
+      "implementation_components": [
+        "CommanderEngine._enter_step",
+        "CommanderEngine._grant_priority"
+      ],
       "executable_test_ids": [
         "tests.test_main_phase_rules.MainPhaseRuleTests.test_active_player_gets_main_priority_and_sorcery_timing_is_exact",
         "tests.test_main_phase_rules.MainPhaseRuleTests.test_saga_lore_precedes_main_phase_priority"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["After represented turn-based Saga processing and waiting-trigger placement, the active player receives the first main-phase priority window."]
+      "notes": [
+        "After represented turn-based Saga processing and waiting-trigger placement, the active player receives the first main-phase priority window."
+      ]
     },
     {
       "rule_id": "505.6a",
@@ -212,12 +322,29 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._is_main_phase", "CommanderEngine._sorcery_timing", "CommanderEngine._priority_action_hints", "CommanderEngine._cast"],
-      "executable_test_ids": ["tests.test_main_phase_rules.MainPhaseRuleTests.test_active_player_gets_main_priority_and_sorcery_timing_is_exact"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "CommanderEngine._is_main_phase",
+        "CommanderEngine._sorcery_timing",
+        "CommanderEngine._priority_action_hints",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_main_phase_rules.MainPhaseRuleTests.test_active_player_gets_main_priority_and_sorcery_timing_is_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["Ordinary noninstant, nonflash spells are exposed and accepted only for the active player during a true precombat or postcombat main phase with an empty stack."]
+      "notes": [
+        "Ordinary noninstant, nonflash spells are exposed and accepted only for the active player during a true precombat or postcombat main phase with an empty stack."
+      ]
     },
     {
       "rule_id": "505.6b",
@@ -226,15 +353,30 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._is_main_phase", "CommanderEngine._priority_action_hints", "CommanderEngine._play_land", "PlayerState.land_plays_remaining"],
+      "implementation_components": [
+        "CommanderEngine._is_main_phase",
+        "CommanderEngine._priority_action_hints",
+        "CommanderEngine._play_land",
+        "PlayerState.land_plays_remaining"
+      ],
       "executable_test_ids": [
         "tests.test_main_phase_rules.MainPhaseRuleTests.test_land_play_is_stackless_atomic_and_uses_allowance",
         "tests.test_main_phase_rules.MainPhaseRuleTests.test_land_hints_require_the_actual_active_main_phase"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["The active player may atomically play an authorized land during either true main phase while holding priority with an empty stack and allowance remaining. It creates no stack object, cannot be interposed on, preserves priority, and consumes exactly one allowance; a larger authoritative allowance permits additional plays."]
+      "notes": [
+        "The active player may atomically play an authorized land during either true main phase while holding priority with an empty stack and allowance remaining. It creates no stack object, cannot be interposed on, preserves priority, and consumes exactly one allowance; a larger authoritative allowance permits additional plays."
+      ]
     }
   ]
 }

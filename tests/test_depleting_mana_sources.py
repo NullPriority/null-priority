@@ -1,4 +1,5 @@
 """CR 605.3b/608.2c: counter depletion is a post-mana resolution result."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -126,7 +127,7 @@ class DepletingManaNativeTests(unittest.TestCase):
         self.finish(s,private)
 
     def test_depletion_capability_blocker_and_omitted_result_mutant_are_detected(self):
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in data['capabilities'] if row['id']==CAP).update(status='blocked',blockers=['missing result owner'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         ir=compile_oracle_card(self.db.lookup('Gemstone Mine',fuzzy=False),capability_registry=registry)

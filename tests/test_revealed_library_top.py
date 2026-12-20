@@ -1,4 +1,5 @@
 """Pinned CR 121.2c, 605.1a, 701.20 and 712.8a for public top-card results."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
@@ -68,7 +69,7 @@ class RevealedLibraryTopCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == REVEAL_TOP_CAPABILITY)
         capability.update(status="blocked", blockers=["Public top-card results withdrawn"])
         registry = CapabilityRegistry(raw)

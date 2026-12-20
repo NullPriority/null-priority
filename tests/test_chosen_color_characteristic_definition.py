@@ -1,4 +1,5 @@
 """Native evidence for a source definition using the color chosen on entry."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -124,7 +125,7 @@ class ChosenColorCharacteristicDefinitionTests(InheritedNativeFixture, unittest.
                 replace(card, oracle_text=text), capability_registry=self.registry, capability_profile="commander_review",
             ).status)
         for dependency in (CHOSEN_COLOR_DEFINITION_CAPABILITY, ENTRY_DESIGNATION_CAPABILITY):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == dependency).update(
                 status="blocked", blockers=["Withhold chosen-color definition authority"],
             )

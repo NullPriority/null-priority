@@ -1,0 +1,481 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 731 — Merging with Permanents",
+  "cases": [
+    {
+      "rule_id": "731.1",
+      "rule_text_sha256": "22770063e3116b1aaf98b612dfe6b2b52c6a73b9669443f505940961da9c4a8a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_731"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Pointer rule referencing CR 702.140 Mutate as the keyword action that merges objects."
+      ]
+    },
+    {
+      "rule_id": "731.2a",
+      "rule_text_sha256": "c66a78187424b62b394a5f34073b593be937d2c2135a0f8b39771ec2312a5841",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load",
+        "tests.test_repair275_merge.MergeTests.test_repair275_merge_MergeTests_recopy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Merged permanent has only its topmost component's characteristics unless modified by the merge effect."
+      ]
+    },
+    {
+      "rule_id": "731.2b",
+      "rule_text_sha256": "f59351f32f0c60dacf6a4257f4d634313b1e537701e982c0e95ec0abe19901fd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_blink_invalidates_incarnation_and_mutating_spell_enters_under_spell_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Merging does not cause the resulting permanent to enter the battlefield."
+      ]
+    },
+    {
+      "rule_id": "731.2c",
+      "rule_text_sha256": "4ca10c22514cc32f227475803b6c62767e52c8292854e950e72a0f64516f89ee",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Merged permanent remains the same object with existing control and continuous effects."
+      ]
+    },
+    {
+      "rule_id": "731.2d",
+      "rule_text_sha256": "20d88caecee96171445958679e2cf555fdbe1914568646d13ca6974f31011094",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_countered_original_still_has_a_legal_mutating_copy_that_becomes_the_top_token"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "A merged permanent is a token only if its topmost component is a token."
+      ]
+    },
+    {
+      "rule_id": "731.2e",
+      "rule_text_sha256": "57f9051a8c9e6255bd5b3a90ae7840c57e098eab655e96e7146f18105b1d7411",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_merge.MergeTests.test_hidden",
+        "tests.test_repair287_face.Merged.test_checkpoint_and_owner_sweep"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Topmost component determines face-up/face-down status without counting merge as turning face up."
+      ]
+    },
+    {
+      "rule_id": "731.2f",
+      "rule_text_sha256": "ca71263a4391f30868fba67dcb102c8f6cdb055f5160ab1c9b5becf94d173c93",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_merge.MergeTests.test_hidden",
+        "tests.test_repair287_face.Merged.test_checkpoint_and_owner_sweep"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turning a merged permanent face down or face up turns all corresponding components."
+      ]
+    },
+    {
+      "rule_id": "731.2g",
+      "rule_text_sha256": "ef883232c57ed1f03b78070d72e87fe97a0a1e8212721b6f656559f34b83f3cd",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_731_2g_face_down_merged_permanent_with_instant_refuses_turn_up_and_reveals"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Face-down merged permanent containing an instant/sorcery refuses turn-up, reveals components to all players, and remains face down."
+      ]
+    },
+    {
+      "rule_id": "731.2h",
+      "rule_text_sha256": "82aeed29849fee3b6e7c7adece64250a7288e4946ce3cc46b85c040771945a1d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_merged.GroupTests.test_flip_retry"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A flip-card component uses its alternative characteristics when the merged permanent is flipped."
+      ]
+    },
+    {
+      "rule_id": "731.2i",
+      "rule_text_sha256": "1846584d163e2a165e3d20a23372d832f3b9f2c30fbb1864d4033d9747bf41df",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair287_face.Merged.test_checkpoint_and_owner_sweep",
+        "tests.test_repair283_transforms.FaceTests.test_repair283_transforms_FaceTests_copy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Merged permanent is not a DFC, but transforming/converting it turns each transformable DFC component."
+      ]
+    },
+    {
+      "rule_id": "731.2j",
+      "rule_text_sha256": "28cccc8031bf168c45c34dd48ea3de8db74be09eab8b38f5259a85414e727efb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr7xx_wave3.Wave3CR7xxTests.test_cr7w3_731_2j_face_up_merged_permanent_with_dfc_refuses_turn_face_down"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Face-up merged permanent containing a DFC component returns False from commit_face_down_status and stays face up."
+      ]
+    },
+    {
+      "rule_id": "731.3a",
+      "rule_text_sha256": "4909a20db8a5157e317816c2d1add2ed39f5874fb48657aef05342a6a12d0e15",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_merged_fixed_library_placement_uses_controller_then_private_owner_order",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_merged_library_shuffle_moves_every_surviving_original_component"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Owner orders merged components entering graveyard or library, keeping library order private."
+      ]
+    },
+    {
+      "rule_id": "731.3b",
+      "rule_text_sha256": "ed5794fc7cdae6d4bdb1734225491c3e8231051410005b319d0144aee3dfe429",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_merged_exile_rejects_changed_principal_before_either_component_moves",
+        "tests.test_repair275_merge.MergeTests.test_repair275_merge_MergeTests_departure"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Exiler chooses relative timestamp order of merged components on exile."
+      ]
+    },
+    {
+      "rule_id": "731.3c",
+      "rule_text_sha256": "688bdfa31c2eb71a5c17aaf14a77791813eb7e738a71699f9448da877acb412e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_merge.MergeTests.test_repair275_merge_MergeTests_departure",
+        "tests.test_repair283_merged.GroupTests.test_incomplete_group"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effects tracking a departing merged permanent find and act upon all resulting component objects."
+      ]
+    },
+    {
+      "rule_id": "731.3d",
+      "rule_text_sha256": "abef0d87ab54270bb24497f731f4fe59dde46bbb3c625fb30141832830a8984c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair283_merged.GroupTests.test_redirect_binding",
+        "tests.test_repair275_merge.MergeTests.test_repair275_merge_MergeTests_departure"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Applying one departure replacement effect applies to all components of the merged permanent."
+      ]
+    },
+    {
+      "rule_id": "731.3e",
+      "rule_text_sha256": "205a7adb75b7a196d8512988a257d9e69950f1af57ccec22164403bd6827898e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.composition_storage",
+        "quorune.composition_characteristics",
+        "quorune.composition_departure_commit",
+        "quorune.composition_face_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_graveyard_exile_replacements.GraveyardExileGameplayTests.test_actual_whole_and_card_only_replacements_preserve_token_carrier_component_scope"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Card-only replacement effects preserve exact whole-vs-card-component scope for token-carrier merged permanents."
+      ]
+    }
+  ]
+}

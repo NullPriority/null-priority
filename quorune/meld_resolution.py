@@ -112,3 +112,47 @@ def resolve_meld_instruction(host, item, effect, *, actor, reason):
     entry = prepare_meld_entry(host, *parts, result, actor=actor)
     return commit_meld_entry(ZoneTransitionOwner(host), entry, reason=reason,
                              replacement_selections=tuple(effect.get("_replacement_selections") or ()))
+
+
+def resolve_triggered_exile_and_meld(
+    host, source, partner, *, actor, spec: MeldPairSpec, reason: str,
+    tapped: bool | None = None, attacking_recipient=None, replacement_selections=(),
+) -> tuple[str, ...]:
+    """Simultaneously exile a verified physical pair and meld them into their combined face."""
+    from .zone_transitions import ZoneTransitionOwner
+
+    if (source.object_id == partner.object_id
+            or source.zone != "battlefield" or partner.zone != "battlefield"
+            or source.phased_out or partner.phased_out
+            or source.owner != actor or source.controller != actor
+            or partner.owner != actor or partner.controller != actor
+            or source.is_token or partner.is_token
+            or not source.is_card_object or not partner.is_card_object
+            or _printed_meld_front(host, source, spec.source_name) is None
+            or _printed_meld_front(host, partner, spec.partner_name) is None):
+        return ()
+    owner = ZoneTransitionOwner(host)
+    originals = (source.object_id, partner.object_id)
+    moved = owner.move_cards_simultaneously(
+        ((source.object_id, "exile"), (partner.object_id, "exile")),
+        reason=reason,
+        replacement_selections=tuple(replacement_selections),
+    )
+    exiled = {card.object_id: card for card in moved if card.zone == "exile" and card.is_card_object and not card.is_token}
+    if len(moved) != 2 or set(exiled) != set(originals):
+        return ()
+    committed = [
+        {"object_id": part, "logical_object_id": exiled[part].logical_object_id}
+        for part in originals
+    ]
+    parts = _find_original_meld_pair(host, committed, actor, spec)
+    if not parts:
+        return ()
+    result = host.card_db.lookup(spec.result_name, fuzzy=False)
+    entry = prepare_meld_entry(host, *parts, result, actor=actor)
+    return commit_meld_entry(
+        owner, entry, reason=reason,
+        replacement_selections=tuple(replacement_selections),
+        tapped=tapped,
+        attacking_recipient=attacking_recipient,
+    )

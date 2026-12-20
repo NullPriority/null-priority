@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -106,7 +107,7 @@ class PowerUpCompilerTests(unittest.TestCase):
         forged=replace(program,capability_dependencies=dependencies,capability_closure=registry.closure(dependencies,profile='commander_review').to_dict())
         binding=bind_semantic_program_runtime(forged,capability_registry=registry,profile='commander_review')
         self.assertIn('capability:undeclared_runtime_dependency:activation.power_up.entered_turn_cost',binding['blockers'])
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='activation.power_up.entered_turn_cost':row.update(status='blocked',blockers=['independent Power-up owner unavailable'])
         ir=compile_oracle_card(record,capability_registry=CapabilityRegistry(value),capability_profile='commander_review')

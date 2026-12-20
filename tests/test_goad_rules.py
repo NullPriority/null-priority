@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -87,7 +88,7 @@ class AttachedGoadCompilerTests(unittest.TestCase):
             with self.subTest(change=change), self.assertRaises(SemanticNodeError):
                 AttachedGoadFragmentHandler().validate(invalid)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in (ATTACHED_GOAD_CAPABILITY, "combat.declaration.typed_components"):
             blocked = deepcopy(raw)
             row = next(item for item in blocked["capabilities"] if item["id"] == capability)
@@ -666,7 +667,7 @@ class GoadRuleTests(unittest.TestCase):
             self.assertEqual((),fixed_goad_node_capabilities(effects=(bad,),target_schema=None,mechanic_ids=compiled[3]))
         card=replace(self.db.lookup('Island'),oracle_id='fixture:goad-mutation',name='Generic Goad',
             type_line='Sorcery',oracle_text="Goad all creatures you don't control.")
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         for row in raw['capabilities']:
             if row['id']==GOAD_CAPABILITY:row['status']='blocked';row['blockers']=['fixture dependency withdrawal']
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)
@@ -695,9 +696,11 @@ class GoadRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def make_combat_session(self, seed: int, *, players: int = 4):
@@ -708,6 +711,7 @@ class GoadRuleTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine

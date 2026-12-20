@@ -8,6 +8,7 @@ from ..rules.captured_counter_keyword_grant import (
     CAPTURED_COUNTER_KEYWORD_CAPABILITY, CAPTURED_COUNTER_KEYWORD_GRANT_FIELD,
     CAPTURED_COUNTER_KEYWORD_OPERATION, CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION,
     CAPTURED_COUNTER_UNTAP_VERSION,
+    CAPTURED_COUNTER_TRAMPLE_VERSION,
     decode_captured_counter_keyword_instruction,
 )
 from ..semantic_runtime.intents import PlaceCountersIntent, SetPermanentsTappedIntent
@@ -97,11 +98,14 @@ class CapturedCounterKeywordGrantHandler:
             announcement = f"Grant {effect['keyword'].casefold()} to the same captured creatures"
         elif version == CAPTURED_COUNTER_UNTAP_VERSION:
             announcement = "Untap the same captured creatures after placing counters"
+        elif version == CAPTURED_COUNTER_TRAMPLE_VERSION:
+            announcement = "Grant trample to the same captured creatures"
         if rows:
             references = tuple(row.ref for row in rows)
+            counter_amount = 3 if version == CAPTURED_COUNTER_TRAMPLE_VERSION else 1
             intents = (PlaceCountersIntent(
                 actor=actor, object_refs=references,
-                counter_name="+1/+1", amount=1, reason=context.stack_label, source_ref=context.source_ref,
+                counter_name="+1/+1", amount=counter_amount, reason=context.stack_label, source_ref=context.source_ref,
             ),)
             if version == CAPTURED_COUNTER_UNTAP_VERSION:
                 return SemanticChoicePreparation(

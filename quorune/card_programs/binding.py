@@ -314,6 +314,22 @@ def bind_semantic_program_runtime(
     for descriptor in program.handlers:
         handler_id = str(descriptor.get("handler_id") or "")
         registered = component_handlers.get(handler_id)
+        if registered is None and capability_registry is not None:
+            from ..bestow import VARIABLE_BESTOW_CAPABILITY_ID, VARIABLE_BESTOW_HANDLER_ID
+            if handler_id == VARIABLE_BESTOW_HANDLER_ID and capability_registry.capability(VARIABLE_BESTOW_CAPABILITY_ID) is not None:
+                from ..semantic_runtime.bestow import bestow_registry_for_capabilities
+                registered = bestow_registry_for_capabilities(capability_registry).describe(handler_id)
+            from ..rules.cast_activation_life_prohibition import (
+                CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY,
+                CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER,
+                CastActivateLifeProhibitionHandler,
+            )
+            if (
+                registered is None
+                and handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER
+                and capability_registry.capability(CAST_ACTIVATE_LIFE_PROHIBITION_CAPABILITY) is not None
+            ):
+                registered = CastActivateLifeProhibitionHandler().describe()
         if registered is None:
             # SemanticProgram construction already rejects this. Retain the
             # fail-closed blocker for callers binding untrusted objects.
@@ -330,8 +346,11 @@ def bind_semantic_program_runtime(
             from ..activation_x import CONTROLLED_LAND_RETURN_X_COST, activation_x_capabilities
             from ..rules.cycling_activation_x import variable_cycling_payment_program_dependencies
             from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
+            from ..rules import paid_x_combination_mana
 
             ability = descriptor["ability"]
+            if ability.get("dynamic_mana_output") == paid_x_combination_mana.OUTPUT:
+                required.add(paid_x_combination_mana.CAPABILITY)
             try:
                 scoped = (variable_cycling_payment_program_dependencies(program)
                           or paid_graveyard_copy_program_dependencies(program))

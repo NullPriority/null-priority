@@ -1,4 +1,5 @@
 """CR113.6m/113.8/400.7: optional source returns from its graveyard."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -25,7 +26,7 @@ class GraveyardSelfReturnCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Source return authority withdrawn'])
         registry=CapabilityRegistry(raw);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -67,6 +68,81 @@ class GraveyardSelfReturnCompilerTests(unittest.TestCase):
             capability_registry=load_default_capability_registry(), capability_profile='commander_review')
         self.assertEqual('exact', ir.status, ir.material_residuals)
         self.assertNotIn(CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
+
+    def test_ordinal_third_and_fourth_draw_graveyard_return_and_total_toughness_threshold(self):
+        from quorune.compiler.public_characteristic_aggregates import public_creature_power_threshold
+        from quorune.continuous_conditions import (
+            FixedPublicStateConditionError,
+            FixedPublicStateConditionKind,
+            FixedPublicStateConditionSpec,
+        )
+        from quorune.public_characteristic_aggregate_model import (
+            CONTROLLED_CREATURES_POWER_QUERY,
+            PublicCharacteristicAggregateSpec,
+        )
+
+        registry = load_default_capability_registry()
+        snacker = replace(
+            query_record(
+                "Flying\n"
+                "When you draw your third card in a turn, "
+                "return this card from your graveyard to the battlefield tapped."
+            ),
+            name="Sneaky Snacker",
+            type_line="Creature — Faerie Rogue",
+            keywords=("Flying",),
+        )
+        ir = compile_oracle_card(snacker, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        trig = next(n for n in ir.faces[0].nodes if n.event == "card.drawn")
+        self.assertEqual("graveyard", trig.active_zone)
+        self.assertEqual(
+            {
+                "all": [
+                    {"field": "player", "op": "eq", "value": "$source.owner"},
+                    {"field": "draw_ordinal", "op": "eq", "value": 3},
+                ]
+            },
+            trig.event_condition,
+        )
+        self.assertTrue(trig.effects[0]["tapped"])
+        self.assertIn("zone.return.triggered_self_graveyard_battlefield", trig.capability_dependencies)
+        self.assertIn("trigger.event.normalized_card_draw", trig.capability_dependencies)
+
+        # Negative: unsupported ordinal must fail closed
+        bad_ord = query_record(
+            "When you draw your sixth card in a turn, return this card from your graveyard to the battlefield tapped."
+        )
+        self.assertNotEqual(
+            "exact",
+            compile_oracle_card(bad_ord, capability_registry=registry, capability_profile="commander_review").status,
+        )
+
+        # Total toughness threshold positive + distinct_count negative guard
+        spec = public_creature_power_threshold("creatures you control have total toughness 10 or greater")
+        self.assertIsNotNone(spec)
+        self.assertEqual(("toughness", "sum", 10), (spec.aggregate.characteristic, spec.aggregate.reduction, spec.amount))
+        orysa = replace(
+            query_record(
+                "This spell costs {3} less to cast if creatures you control have total toughness 10 or greater.\n"
+                "When Orysa enters, draw two cards."
+            ),
+            name="Orysa, Tide Choreographer",
+            mana_cost="{4}{U}",
+            type_line="Legendary Creature — Merfolk Wizard",
+        )
+        orysa_ir = compile_oracle_card(orysa, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", orysa_ir.status, orysa_ir.material_residuals)
+        with self.assertRaises(FixedPublicStateConditionError):
+            FixedPublicStateConditionSpec(
+                FixedPublicStateConditionKind.PUBLIC_POWER_AGGREGATE_AT_LEAST,
+                amount=3,
+                schema_version=9,
+                aggregate=PublicCharacteristicAggregateSpec(
+                    "toughness", "maximum", "source_controller",
+                    CONTROLLED_CREATURES_POWER_QUERY, schema_version=1,
+                ),
+            )
 
 
 class GraveyardSelfReturnModelTests(unittest.TestCase):
@@ -332,3 +408,352 @@ class GraveyardSelfReturnNativeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertIsNone(self.resolve(s));self.assertEqual('hand',s.state.cards[squee.object_id].zone)
                 self.assertEqual('graveyard',s.state.cards[conditional.object_id].zone)
                 self.replay(s,load=True)
+
+    def test_sneaky_snacker_triggers_only_on_third_draw_returns_tapped_and_replays(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import json
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "snacker.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1,
+                "source": "Pinned Sneaky Snacker witness",
+                "cards": [
+                    {
+                        "oracle_id": "test-sneaky-snacker-oracle",
+                        "name": "Sneaky Snacker",
+                        "mana_cost": "{U}{B}",
+                        "cmc": 2.0,
+                        "type_line": "Creature — Faerie Rogue",
+                        "oracle_text": (
+                            "Flying\n"
+                            "When you draw your third card in a turn, "
+                            "return this card from your graveyard to the battlefield tapped."
+                        ),
+                        "power": "2",
+                        "toughness": "1",
+                        "colors": ["B", "U"],
+                        "color_identity": ["B", "U"],
+                        "keywords": ["Flying"],
+                        "produced_mana": [],
+                        "layout": "normal",
+                        "released_at": "2024-06-14",
+                        "legalities": {"commander": "legal"},
+                    },
+                    {
+                        "oracle_id": "test-snacker-cmd",
+                        "name": "Snacker Cmd",
+                        "mana_cost": "{U}{B}",
+                        "cmc": 2.0,
+                        "type_line": "Legendary Creature — Faerie",
+                        "oracle_text": "",
+                        "power": "1",
+                        "toughness": "1",
+                        "colors": ["B", "U"],
+                        "color_identity": ["B", "U"],
+                        "keywords": [],
+                        "produced_mana": [],
+                        "layout": "normal",
+                        "released_at": "2024-06-14",
+                        "legalities": {"commander": "legal"},
+                    },
+                    {
+                        "oracle_id": "test-snacker-island",
+                        "name": "Island",
+                        "mana_cost": "",
+                        "cmc": 0.0,
+                        "type_line": "Basic Land — Island",
+                        "oracle_text": "({T}: Add {U}.)",
+                        "colors": [],
+                        "color_identity": ["U"],
+                        "keywords": [],
+                        "produced_mana": ["U"],
+                        "layout": "normal",
+                        "released_at": "2024-06-14",
+                        "legalities": {"commander": "legal"},
+                    },
+                ],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "snacker.sqlite3"
+            build_fixture_database([fixture], db_path)
+            old_db, old_deck = self.db, self.deck
+            db = CardDatabase(db_path)
+            try:
+                self.__class__.db = db
+                self.__class__.deck = DeckDefinition("Snacker", [
+                    DeckEntry("Snacker Cmd", 1, "commander"),
+                    DeckEntry("Island", 30),
+                ], ["Snacker Cmd"])
+                s = self.session(113600301)
+                snacker = self.add(s.engine, "Sneaky Snacker", zone="graveyard")
+                self.assert_closed(s, snacker)
+                self.prepare(s)
+                # Draws 1 and 2 must NOT trigger Sneaky Snacker
+                s.engine.draw("A", 1)
+                s.engine.draw("A", 1)
+                self.assertEqual(0, len(s.state.pending_trigger_batches))
+                self.assertEqual("graveyard", s.state.cards[snacker.object_id].zone)
+                # Draw 3 MUST queue exactly 1 trigger; draw 4 must NOT queue another
+                s.engine.draw("A", 1)
+                self.assertEqual(1, len(s.state.pending_trigger_batches))
+                s.engine.draw("A", 1)
+                self.assertEqual(1, len(s.state.pending_trigger_batches))
+                from quorune.trigger_processing import begin_pending_trigger_batch
+                begin_pending_trigger_batch(s.engine)
+                self.assertEqual(1, sum(i.source_object_id == snacker.object_id for i in s.state.stack))
+                self.checkpoint(s)
+                self.assertIsNone(self.resolve(s))
+                card = s.state.cards[snacker.object_id]
+                self.assertEqual("battlefield", card.zone)
+                self.assertTrue(card.tapped)
+                self.assertEqual("A", card.controller)
+                self.replay(s, load=True)
+            finally:
+                self.__class__.db, self.__class__.deck = old_db, old_deck
+                db.close()
+
+    def test_master_of_death_and_old_one_eye_compile_closed_and_replay(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import json
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+        from scripts.build_test_database import build_fixture_database
+
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "paid_gy_returns.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1,
+                "source": "Pinned Master of Death and Old One Eye witnesses",
+                "cards": [
+                    {
+                        "oracle_id": "fixture:master-of-death",
+                        "name": "Master of Death",
+                        "mana_cost": "{1}{U}{B}", "cmc": 3.0, "type_line": "Creature — Zombie Wizard",
+                        "oracle_text": (
+                            "When this creature enters, surveil 2.\n"
+                            "At the beginning of your upkeep, if this card is in your graveyard, "
+                            "you may pay 1 life. If you do, return it to your hand."
+                        ),
+                        "power": "3", "toughness": "1", "loyalty": None, "defense": None,
+                        "colors": ["B", "U"], "color_identity": ["B", "U"], "keywords": ["Surveil"],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2021-06-18",
+                    },
+                    {
+                        "oracle_id": "fixture:old-one-eye",
+                        "name": "Old One Eye",
+                        "mana_cost": "{5}{G}", "cmc": 6.0, "type_line": "Legendary Creature — Tyranid",
+                        "oracle_text": (
+                            "Trample\n"
+                            "Other creatures you control have trample.\n"
+                            "When Old One Eye enters, create a 5/5 green Tyranid creature token.\n"
+                            "Fast Healing — At the beginning of your first main phase, you may discard two cards. "
+                            "If you do, return this card from your graveyard to your hand."
+                        ),
+                        "power": "6", "toughness": "6", "loyalty": None, "defense": None,
+                        "colors": ["G"], "color_identity": ["G"], "keywords": ["Trample"],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2022-10-07",
+                    },
+                ],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "paid_gy_returns.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                class NoRulings:
+                    def rulings(self, card): return ()
+                for name, expected_kind in (("Master of Death", "life"), ("Old One Eye", "discard")):
+                    with self.subTest(name=name):
+                        rec = db.lookup(name, fuzzy=False)
+                        ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                        self.assertEqual("exact", ir.status, ir.material_residuals)
+                        program = _compile_best_available_card_program_from_ir(
+                            NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                            capability_registry=self.registry, capability_profile="commander_review",
+                        )
+                        bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                        trigger, = (a for a in program.abilities if a.event == "step.begin")
+                        self.assertEqual("graveyard", trigger.active_zone)
+                        self.assertEqual(expected_kind, trigger.effects[0]["payment"]["kind"])
+                # Negative: non-upkeep / wrong payment fails closed.
+                bad = replace(
+                    db.lookup("Master of Death", fuzzy=False),
+                    oracle_text="At the beginning of your end step, if this card is in your graveyard, you may pay 1 life. If you do, return it to your hand.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review").status)
+                # Runtime Master of Death: accept pays 1 life and returns to hand, replay matches.
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Paid GY return witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    for accept in (False, True):
+                        with self.subTest(accept=accept):
+                            s = self.session(94827440 + int(accept))
+                            mod = self.add(s.engine, "Master of Death", zone="graveyard", ref="mod-gy")
+                            self.assert_closed(s, mod)
+                            self.enter_owner_upkeep(s)
+                            before_life = s.state.players["A"].life
+                            self.assertEqual(1, sum(item.source_object_id == mod.object_id for item in s.state.stack))
+                            pending = self.resolve(s)
+                            self.assertEqual("semantic.choice", pending.kind)
+                            s = self.replay(s, load=True)
+                            res = s.act("pilot:A", {"action_id": "choose", "pay": accept})
+                            self.assertTrue(res.ok, res.summary)
+                            self.assertIsNone(self.resolve(s))
+                            self.assertEqual("hand" if accept else "graveyard", s.state.cards[mod.object_id].zone)
+                            self.assertEqual(before_life - (1 if accept else 0), s.state.players["A"].life)
+                            self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
+
+    def test_blood_operative_surveil_return_and_replay(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        import json
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+        from scripts.build_test_database import build_fixture_database
+
+        with TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "blood_operative.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1,
+                "source": "Pinned Blood Operative witness",
+                "cards": [
+                    {
+                        "oracle_id": "fixture:blood-operative",
+                        "name": "Blood Operative",
+                        "mana_cost": "{1}{B}{B}", "cmc": 3.0,
+                        "type_line": "Creature — Vampire Assassin",
+                        "oracle_text": (
+                            "Lifelink\n"
+                            "When this creature enters, you may exile target card from a graveyard.\n"
+                            "Whenever you surveil, if this card is in your graveyard, "
+                            "you may pay 3 life. If you do, return this card to your hand."
+                        ),
+                        "power": "3", "toughness": "1", "loyalty": None, "defense": None,
+                        "colors": ["B"], "color_identity": ["B"], "keywords": ["Lifelink"],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2018-10-05",
+                    },
+                    {
+                        "oracle_id": "fixture:test-surveil-1",
+                        "name": "Test Surveil One",
+                        "mana_cost": "{U}", "cmc": 1.0,
+                        "type_line": "Instant",
+                        "oracle_text": "Surveil 1.",
+                        "power": None, "toughness": None, "loyalty": None, "defense": None,
+                        "colors": ["U"], "color_identity": ["U"], "keywords": [],
+                        "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                        "released_at": "2024-01-01",
+                    },
+                ],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "blood_operative.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                class NoRulings:
+                    def rulings(self, card): return ()
+                rec = db.lookup("Blood Operative", fuzzy=False)
+                ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), rec, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                trigger, = (a for a in program.abilities if a.event == "player.surveilled")
+                self.assertEqual("graveyard", trigger.active_zone)
+                self.assertEqual("life", trigger.effects[0]["payment"]["kind"])
+                self.assertEqual(3, trigger.effects[0]["payment"]["amount"])
+
+                # Negative: non-surveil event fails closed.
+                bad = replace(
+                    rec,
+                    oracle_text=(
+                        "Whenever you scry, if this card is in your graveyard, "
+                        "you may pay 3 life. If you do, return this card to your hand."
+                    ),
+                )
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(bad, capability_registry=self.registry, capability_profile="commander_review").status,
+                )
+
+                # Runtime: opponent surveil does NOT trigger; owner surveil triggers and pay=True/False work.
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Blood Operative witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    for accept in (False, True):
+                        with self.subTest(accept=accept):
+                            s = self.session(94827510 + int(accept))
+                            op = self.add(s.engine, "Blood Operative", zone="graveyard", ref="bo-gy")
+                            opp_surveil = self.add(s.engine, "Test Surveil One", seat="B", zone="hand", ref="opp-surv")
+                            own_surveil = self.add(s.engine, "Test Surveil One", seat="A", zone="hand", ref="own-surv")
+                            self.assert_closed(s, op)
+                            self.assert_closed(s, opp_surveil)
+                            self.assert_closed(s, own_surveil)
+                            # Opponent surveils -> must NOT trigger A's Blood Operative.
+                            self.prepare(s, mana={"U": 1})
+                            s.state.players["B"].mana_pool["U"] = 1
+                            self.checkpoint(s)
+                            self.priority(s, "B")
+                            self.cast(s, "B", opp_surveil, [])
+                            pending = self.resolve(s)
+                            self.assertEqual("semantic.choice", pending.kind)
+                            b_top = [s.state.cards[s.state.players["B"].zones["library"][-1]].ref]
+                            res = s.act("pilot:B", {"action_id": "choose", "cards": {"top": b_top, "graveyard": []}})
+                            self.assertTrue(res.ok, res.summary)
+                            self.assertIsNone(self.resolve(s))
+                            self.assertEqual("graveyard", s.state.cards[op.object_id].zone)
+                            # Owner surveils -> triggers Blood Operative.
+                            self.priority(s, "A")
+                            self.cast(s, "A", own_surveil, [])
+                            pending = self.resolve(s)
+                            self.assertEqual("semantic.choice", pending.kind)
+                            a_top = [s.state.cards[s.state.players["A"].zones["library"][-1]].ref]
+                            res = s.act("pilot:A", {"action_id": "choose", "cards": {"top": a_top, "graveyard": []}})
+                            self.assertTrue(res.ok, res.summary)
+                            before_life = s.state.players["A"].life
+                            pending = self.resolve(s)
+                            self.assertEqual("semantic.choice", pending.kind)
+                            self.assertEqual(1, sum(item.source_object_id == op.object_id for item in s.state.stack))
+                            s = self.replay(s, load=True)
+                            res = s.act("pilot:A", {"action_id": "choose", "pay": accept})
+                            self.assertTrue(res.ok, res.summary)
+                            self.assertIsNone(self.resolve(s))
+                            self.assertEqual("hand" if accept else "graveyard", s.state.cards[op.object_id].zone)
+                            self.assertEqual(before_life - (3 if accept else 0), s.state.players["A"].life)
+                            self.replay(s, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

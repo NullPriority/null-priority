@@ -16,6 +16,7 @@ from .mana_source_counter_payment_model import LAND_MANA_TAP_VERSION, LAND_MANA_
 from .native_rules import native as _quorune_rules_native
 from .triggered_mana_model import (
     CHOSEN_TRIGGERED_MANA_CAPABILITY,
+    FIXED_TRIGGERED_MANA_CAPABILITY,
     FIXED_TRIGGERED_MANA_EVENT,
     LAND_MANA_TAP_EVENT,
     MANA_LAND_SUBTYPES,
@@ -29,6 +30,77 @@ from .triggered_mana_model import (
     fixed_triggered_mana_spec,
 )
 from .util import normalize_mana_bundle
+
+
+# CR 605.1b: Trigger events caused by the activation or resolution of an
+# activated mana ability or by mana being added to a player's mana pool.
+TRIGGERED_MANA_EVENTS = frozenset({
+    FIXED_TRIGGERED_MANA_EVENT,
+    LAND_MANA_TAP_EVENT,
+    SOURCE_MANA_TAP_EVENT,
+})
+
+_MANA_PRODUCING_OPS = frozenset({
+    "mana",
+    "add_mana",
+})
+
+
+@dataclass(frozen=True, slots=True)
+class TriggeredManaClassification:
+    """Typed CR 605.1b classification for one triggered ability program."""
+
+    is_mana_ability: bool
+    reason: str
+    event: str
+    has_target: bool
+    produces_mana: bool
+    output_kind: str | None = None
+
+
+def _program_mana_output_kind(program: Any) -> str | None:
+    try:
+        spec = fixed_triggered_mana_spec(program)
+    except (TypeError, ValueError, AttributeError):
+        spec = None
+    if spec is not None:
+        if spec.capability == SOURCE_CHOSEN_TRIGGERED_MANA_CAPABILITY:
+            return "source_chosen_color"
+        if spec.capability == CHOSEN_TRIGGERED_MANA_CAPABILITY:
+            return "chosen_output"
+        if spec.capability == FIXED_TRIGGERED_MANA_CAPABILITY:
+            return "fixed_output"
+        return "triggered_mana"
+    effects = getattr(program, "effects", ()) or ()
+    if any(isinstance(effect, Mapping) and effect.get("op") in _MANA_PRODUCING_OPS for effect in effects):
+        return "effect_mana"
+    return None
+
+
+def classify_triggered_mana_ability(program: Any) -> TriggeredManaClassification:
+    """Classify whether a semantic program satisfies all three CR 605.1b criteria.
+
+    1. It doesn't require a target (target_schema is None).
+    2. It triggers from the activation/resolution of an activated mana ability
+       or from mana being added to a player's mana pool.
+    3. It could add mana to a player's mana pool when it resolves.
+    """
+    event = str(getattr(program, "event", "") or "")
+    has_target = getattr(program, "target_schema", None) is not None
+    output_kind = _program_mana_output_kind(program)
+    produces_mana = output_kind is not None
+    if has_target:
+        return TriggeredManaClassification(False, "requires_target", event, True, produces_mana, output_kind)
+    if event not in TRIGGERED_MANA_EVENTS:
+        return TriggeredManaClassification(False, "non_mana_trigger_event", event, False, produces_mana, output_kind)
+    if not produces_mana:
+        return TriggeredManaClassification(False, "does_not_add_mana", event, False, False, None)
+    return TriggeredManaClassification(True, "cr_605_1b_triggered_mana", event, False, True, output_kind)
+
+
+def is_triggered_mana_ability(program: Any) -> bool:
+    """Return True iff the semantic program is a triggered mana ability under CR 605.1b."""
+    return classify_triggered_mana_ability(program).is_mana_ability
 
 
 @dataclass(frozen=True, slots=True)

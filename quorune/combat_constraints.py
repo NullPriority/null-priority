@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from itertools import combinations
-from typing import Iterable, Literal, Mapping, Sequence, get_args
+from typing import Any, Iterable, Literal, Mapping, Sequence, get_args
 
 DeclarationSelection = str | tuple[str,...]
 
@@ -16,6 +16,7 @@ RequirementKind = Literal[
     "choose_option",
     "choose_option_in",
     "option_used",
+    "option_used_in",
 ]
 RestrictionKind = Literal[
     "minimum_variable_selections",
@@ -52,6 +53,8 @@ class DeclarationRequirement:
             return any(option in self.options for option in selected_options(declaration.get(str(self.variable))))
         if self.kind == "option_used":
             return any(self.option in selected_options(value) for value in declaration.values())
+        if self.kind == "option_used_in":
+            return any(option in self.options for value in declaration.values() for option in selected_options(value))
         raise DeclarationConstraintError(
             f"Unknown declaration requirement {self.kind!r}"
         )
@@ -199,6 +202,7 @@ class DeclarationProblem:
     costed_options: frozenset[tuple[str, str]] = frozenset()
     max_search_states: int = 200_000
     capacities: Mapping[str, int] | None = None
+    conditional_attack_groups: tuple[Any, ...] = ()
 
     def __post_init__(self) -> None:
         if self.max_search_states < 1:
@@ -207,6 +211,36 @@ class DeclarationProblem:
             variable not in self.domains or type(capacity) is not int or capacity < 1
             for variable,capacity in self.capacities.items()):
             raise ValueError('Declaration capacities require positive exact counts for eligible objects')
+        if self.conditional_attack_groups or any(
+            not isinstance(item, DeclarationRequirement) for item in self.requirements
+        ):
+            from .rules.wars_toll_attack_rule import ConditionalAllOrNothingAttackGroup
+
+            clean_requirements: list[DeclarationRequirement] = []
+            carried_groups: list[ConditionalAllOrNothingAttackGroup] = []
+            for item in self.requirements:
+                if isinstance(item, DeclarationRequirement):
+                    clean_requirements.append(item)
+                elif isinstance(item, ConditionalAllOrNothingAttackGroup):
+                    carried_groups.append(item)
+                else:
+                    raise TypeError(
+                        "DeclarationProblem.requirements entries must be "
+                        f"DeclarationRequirement or ConditionalAllOrNothingAttackGroup, got {type(item).__name__}"
+                    )
+            explicit_groups: list[ConditionalAllOrNothingAttackGroup] = []
+            for group in self.conditional_attack_groups:
+                if not isinstance(group, ConditionalAllOrNothingAttackGroup):
+                    raise TypeError(
+                        "DeclarationProblem.conditional_attack_groups entries must be "
+                        f"ConditionalAllOrNothingAttackGroup, got {type(group).__name__}"
+                    )
+                explicit_groups.append(group)
+            merged_groups = tuple(explicit_groups) + tuple(carried_groups)
+            if len({group.group_id for group in merged_groups}) != len(merged_groups):
+                raise ValueError("Conditional attack group ids must be unique")
+            object.__setattr__(self, "requirements", tuple(clean_requirements))
+            object.__setattr__(self, "conditional_attack_groups", merged_groups)
         if len({item.requirement_id for item in self.requirements}) != len(
             self.requirements
         ):
@@ -345,6 +379,15 @@ class DeclarationProblem:
             for option in selected_options(value)
             if (variable,option) in self.costed_options
         )
+        restriction_errors = self.restriction_errors(canonical)
+        if self.conditional_attack_groups:
+            from .rules.wars_toll_attack_rule import evaluate_conditional_all_or_nothing_attack
+
+            restriction_errors = restriction_errors + evaluate_conditional_all_or_nothing_attack(
+                self,
+                canonical,
+                self.conditional_attack_groups,
+            )
         return DeclarationEvaluation(
             satisfied=satisfied,
             unmet=tuple(
@@ -355,7 +398,7 @@ class DeclarationProblem:
             maximum=self.maximum_satisfied_requirements(
                 enabled_costed_options=enabled_costed_options,
             ),
-            restriction_errors=self.restriction_errors(canonical),
+            restriction_errors=restriction_errors,
         )
 
     def projection(self) -> dict[str, object]:
@@ -374,6 +417,10 @@ class DeclarationProblem:
         }
         if self.capacities and any(value>1 for value in self.capacities.values()):
             result['capacities']={variable:self.capacities.get(variable,1) for variable in sorted(self.domains)}
+        if self.conditional_attack_groups:
+            result["conditional_attack_groups"] = [
+                group.to_dict() for group in self.conditional_attack_groups
+            ]
         return result
 
 

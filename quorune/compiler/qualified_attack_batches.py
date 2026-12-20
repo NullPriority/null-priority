@@ -30,14 +30,14 @@ def _batch_query(subject):
             TargetNumericCharacteristic(numeric['stat'].casefold()),TargetNumericComparison.AT_LEAST if numeric['bound'].casefold()=='greater' else TargetNumericComparison.AT_MOST,int(numeric['n']))),query[1])
     parsed=fixed_characteristic_battlefield_query_subject(subject+' you control')
     if parsed is None:
-        terms=tuple(part.strip() for part in re.split(r',?\s+or\s+|,\s*',subject,flags=re.I))
+        terms=tuple(part.strip() for part in re.split(r',?\s+(?:and/)?or\s+|,\s*',subject,flags=re.I))
         if terms and all(canonical_creature_subtype_surface(term) is not None for term in terms):
             parsed=fixed_characteristic_battlefield_query_subject(' or '.join(canonical_creature_subtype_surface(term) for term in terms)+' creatures you control')
     if parsed is None:
         # Counter-qualified public sets print their controller before the qualifier.
         controlled=re.sub(r'^(creatures)( with .+)$',r'\1 you control\2',subject,flags=re.I)
         parsed=fixed_characteristic_battlefield_query_subject(controlled)
-    if parsed is None or parsed[0]!='source_controller':return None
+    if parsed is None or parsed[0]!='source_controller' or parsed[1].any_of:return None
     return replace(parsed[1],types_all=tuple(sorted(set(parsed[1].types_all)|{'creature'}))),parsed[2]
 
 

@@ -1,5 +1,6 @@
 """CR 509.3a/c: unqualified source block events, independent of blocker count."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -137,7 +138,7 @@ class SourceBlockPairGrammarTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from test_qualified_zone_event_queries import query_record
         record = query_record('Whenever this creature blocks or becomes blocked, it gets +2/+2 until end of turn.')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         registry = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
         changed = deepcopy(raw)

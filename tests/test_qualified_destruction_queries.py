@@ -1,4 +1,5 @@
 """CR701.8/608.2h/903.3: fixed qualified simultaneous destruction sets."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from quorune.compiler.destruction_templates import fixed_affected_permanent_query,mass_destruction_effect_template
 from quorune.oracle_ir import compile_oracle_card
@@ -81,7 +82,7 @@ class QualifiedDestructionCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.rules.capabilities import capability_dependencies_for_node
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         template=mass_destruction_effect_template('Destroy all nonwhite creatures.')
         self.assertIn('permanent.destroy.qualified_fixed_set',capability_dependencies_for_node(

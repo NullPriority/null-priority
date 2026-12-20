@@ -1,4 +1,5 @@
 """Time travel choices are independent, with a single simultaneous commit."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -230,7 +231,7 @@ class TimeTravelTests(unittest.TestCase):
         self._time_withdraw(CAPABILITY, (SPELL, "All of History, All at Once"))
 
     def _time_withdraw(self, capability, names):
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in value["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["withdrawn time travel"], dependency_fail_closed_status="not_run",
         )

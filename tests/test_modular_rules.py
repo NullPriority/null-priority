@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -181,8 +182,8 @@ class ModularCompilerTests(unittest.TestCase):
         entries = [node for node in ir.faces[0].nodes if node.event == "zone.change"]
         self.assertEqual(1, len(entries))
         self.assertEqual((spec.entry_handler_descriptor(),), entries[0].handlers)
-        self.assertFalse(entries[0].exact)
-        self.assertTrue(ir.material_residuals)
+        self.assertTrue(entries[0].exact)
+        self.assertEqual((), ir.material_residuals)
         self.assertEqual(
             [spec.departure_effect_descriptor()],
             [effect for node in ir.faces[0].nodes for effect in node.effects],
@@ -220,7 +221,7 @@ class ModularCompilerTests(unittest.TestCase):
             "offer_modular_counter_transfer",
             VALID_EFFECT_OPERATIONS,
         )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

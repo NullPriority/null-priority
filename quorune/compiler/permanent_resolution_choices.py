@@ -1,7 +1,9 @@
 """Lower closed resolution-time choices without announcing targets."""
 
 from ..counter_placement_targets import (
-    controlled_creature_shield_counter_choice_effect, controlled_creature_vigilance_counter_choice_effect,
+    controlled_creature_menace_counter_choice_effect,
+    controlled_creature_shield_counter_choice_effect,
+    controlled_creature_vigilance_counter_choice_effect,
 )
 from ..rules.permanent_resolution_choices import (
     COUNTER_KEYWORDS_MECHANICS, TYPE_DESTRUCTION_MECHANICS,
@@ -39,6 +41,15 @@ def permanent_resolution_choice_template(text):
         if native_optional_counter_then_stats(normalized):
             return ("optional-controlled-counter-then-fixed-stats-v1", optional_counter_then_stats(),
                     None, ("cr-122-counters", "cr-611-continuous-effects", FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
+    if normalized == "destroy target creature. put a menace counter on a creature you control.":
+        from .destruction_templates import targeted_destruction_effect_template
+
+        destroy = targeted_destruction_effect_template("Destroy target creature.")
+        if destroy is None:
+            return None
+        effects = (*destroy.effects, controlled_creature_menace_counter_choice_effect())
+        mechanics = (*destroy.mechanics, "cr-122-counters", "menace", FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC)
+        return "fixed-destroy-then-menace-counter-choice-v1", effects, destroy.target_schema, mechanics
     if normalized.startswith("put a shield counter "):
         from _quorune_rules_native import native_controlled_creature_shield_counter_text
 

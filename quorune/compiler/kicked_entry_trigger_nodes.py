@@ -21,6 +21,10 @@ _KICKED_DESTRUCTION = re.compile(
     r"If it was kicked, destroy all (?P=subject) instead\.?",
     re.I,
 )
+_KICKED_ENTRY_LIFE = re.compile(
+    r"When (?P<source>.+?) enters, you gain (?P<amount>[1-9][0-9]*) life for each time (?:it|he|she) was kicked\.?",
+    re.I,
+)
 
 
 def fixed_source_entry_or_step_trigger_node(**kwargs: Any) -> OracleNode | None:
@@ -69,7 +73,8 @@ def fixed_kicked_entry_trigger_node(
     from ..multikicker_model import MULTIKICKER_CAPABILITY
     entry_return = material == TEXT
     destruction = _KICKED_DESTRUCTION.fullmatch(material)
-    match = destruction or _TRIGGER.fullmatch(material)
+    kicked_life = _KICKED_ENTRY_LIFE.fullmatch(material)
+    match = destruction or kicked_life or _TRIGGER.fullmatch(material)
     if not entry_return and (match is None or not (
         source_self_permanent_type(match['source']) is not None
         or SourceReferenceSpec(card_name).matches(match['source'])
@@ -84,6 +89,17 @@ def fixed_kicked_entry_trigger_node(
         effects, target_schema, result_mechanics = (spec.effect(),), None, ("destroy", "destroy-fixed-set")
         event_condition = None
         template_id = "fixed-kicked-entry-destruction-v1"
+    elif kicked_life is not None:
+        from ..rules.paired_kicker_entry_life import (
+            PAIRED_KICKER_ENTRY_LIFE_TEMPLATE,
+            paired_kicker_entry_life_effect,
+        )
+
+        effects = (paired_kicker_entry_life_effect(int(kicked_life["amount"])),)
+        target_schema = None
+        result_mechanics = ("kicker", "cr-119-life")
+        event_condition = {'field': 'cast_option', 'op': 'eq', 'value': 'kicked'}
+        template_id = PAIRED_KICKER_ENTRY_LIFE_TEMPLATE
     else:
         body = match['body']
         if re.match(r'it (?:deals|gets|gains) ', body, re.I):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2h and 701.9b: payment is mandatory, random and server owned."""
 
@@ -193,7 +194,7 @@ class SpellRandomDiscardCostTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.rules.random_discard_additional_cost import RANDOM_SPELL_COST_CAPABILITY as cap
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(value):
             registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=declarations,discovered_test_ids=known)

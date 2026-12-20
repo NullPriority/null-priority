@@ -1,4 +1,5 @@
 """The original opposing player chooses one current, untargeted counter recipient."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -124,7 +125,7 @@ class TargetOpponentCounterChoiceTests(InheritedNativeFixture, unittest.TestCase
                      row.oracle_text.replace("deathtouch counter", "flying counter"),
                      row.oracle_text.replace("on a creature they control", "on a creature you control")):
             self.assertNotEqual("exact", compile_card(replace(row, oracle_text=text), self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owned = next(x for x in raw["capabilities"] if x["id"] == OPPONENT_CREATURE_COUNTER_CHOICE_CAPABILITY)
         owned.update(status="blocked", blockers=["Withdraw the exact opponent counter-choice authority."])
         registry = CapabilityRegistry(raw)

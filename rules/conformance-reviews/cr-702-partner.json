@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.124 — Typed Commander pairing declarations",
+  "family": "CR 702.124 \u2014 Typed Commander pairing declarations",
   "cases": [
     {
       "rule_id": "702.124",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; four fine-grained setup capabilities cover the bounded ordinary Partner, Partner with, Choose a Background, and Doctor's companion declarations."]
+      "notes": [
+        "Keyword heading; four fine-grained setup capabilities cover the bounded ordinary Partner, Partner with, Choose a Background, and Doctor's companion declarations."
+      ]
     },
     {
       "rule_id": "702.124a",
@@ -139,12 +145,38 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander.commander_damage_key", "quorune.commander.initial_commander_state", "quorune.rules.casting.costs._initial_options", "quorune.rules.casting.proposal._cast_program_and_cost", "quorune.rules.casting.commit._commit_cast_costs_and_stack", "quorune.commander.commander_damage_losers"],
-      "executable_test_ids": ["tests.test_command_zone_commander_return.CommandZoneReturnGameplayTests.test_countered_partner_alone_costs_two_more_in_either_order", "tests.test_command_zone_commander_return.CommandZoneReturnGameplayTests.test_same_owner_partners_track_combat_damage_separately", "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba", "tests.test_commander_pairing.CommanderPairingTests.test_partner_pair_is_designated_in_four_player_public_state_and_round_trips"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "quorune.commander.commander_damage_key",
+        "quorune.commander.initial_commander_state",
+        "quorune.rules.casting.costs._initial_options",
+        "quorune.rules.casting.proposal._cast_program_and_cost",
+        "quorune.rules.casting.commit._commit_cast_costs_and_stack",
+        "quorune.commander.commander_damage_losers"
+      ],
+      "executable_test_ids": [
+        "tests.test_command_zone_commander_return.CommandZoneReturnGameplayTests.test_countered_partner_alone_costs_two_more_in_either_order",
+        "tests.test_command_zone_commander_return.CommandZoneReturnGameplayTests.test_same_owner_partners_track_combat_damage_separately",
+        "tests.test_commander_damage_identity.CommanderDamageIdentityTests.test_same_named_commanders_remain_separate_and_drive_four_player_sba",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_pair_is_designated_in_four_player_public_state_and_round_trips"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Countering and returning either partner leaves the other first cast unchanged. Both orders verify actual balances and replay. Damage checks use two partners with one owner and a separate same-name control."]
+      "notes": [
+        "Countering and returning either partner leaves the other first cast unchanged. Both orders verify actual balances and replay. Damage checks use two partners with one owner and a separate same-name control."
+      ]
     },
     {
       "rule_id": "702.124e",
@@ -205,12 +237,32 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander_pairing.validate_commander_pair", "quorune.commander_pairing.commander_pairing_declaration", "quorune.commander_pairing.tagged_partner_kinds_match"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_partner_with_pair_is_designated_and_requires_reciprocal_names", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation", "tests.test_tagged_partner.TaggedPartnerTests.test_four_closed_tags_form_only_identical_distinct_legendary_pairs", "tests.test_tagged_partner.TaggedPartnerTests.test_pairing_permissions_cannot_be_combined_across_kinds", "tests.test_tagged_partner.TaggedPartnerTests.test_real_six_form_native_hundred_card_pairs_and_reject_mixed_variants"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.commander_pairing.commander_pairing_declaration",
+        "quorune.commander_pairing.tagged_partner_kinds_match"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_pair_is_designated_and_requires_reciprocal_names",
+        "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_four_closed_tags_form_only_identical_distinct_legendary_pairs",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_pairing_permissions_cannot_be_combined_across_kinds",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_real_six_form_native_hundred_card_pairs_and_reject_mixed_variants"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["All eight typed declarations resolve independently. Every ordered cross-kind pair fails without changing the registry. Reciprocal names and matching tags provide positive controls. Selection among multiple declarations on one card remains separate."]
+      "notes": [
+        "All eight typed declarations resolve independently. Every ordered cross-kind pair fails without changing the registry. Reciprocal names and matching tags provide positive controls. Selection among multiple declarations on one card remains separate."
+      ]
     },
     {
       "rule_id": "702.124g",
@@ -265,12 +317,35 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander_pairing.validate_commander_pair", "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node", "quorune.commander.initial_commander_state"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations", "tests.test_commander_pairing.CommanderPairingTests.test_partner_pair_is_designated_in_four_player_public_state_and_round_trips", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation", "tests.test_commander_pairing.CommanderPairingTests.test_pairing_program_and_compiler_mutations_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node",
+        "quorune.commander.initial_commander_state"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_pair_is_designated_in_four_player_public_state_and_round_trips",
+        "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation",
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_program_and_compiler_mutations_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Both distinct legendary creature cards require one current exact ordinary Partner declaration in their canonical CardPrograms."]
+      "notes": [
+        "Both distinct legendary creature cards require one current exact ordinary Partner declaration in their canonical CardPrograms."
+      ]
     },
     {
       "rule_id": "702.124i",
@@ -279,12 +354,33 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node", "quorune.commander_pairing.validate_commander_pair", "quorune.commander_pairing.commander_pairing_declaration", "quorune.commander_pairing.tagged_partner_kinds_match"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation", "tests.test_tagged_partner.TaggedPartnerTests.test_current_canonical_tag_declaration_rejects_missing_ambiguous_and_stale_authority", "tests.test_tagged_partner.TaggedPartnerTests.test_four_closed_tags_form_only_identical_distinct_legendary_pairs", "tests.test_tagged_partner.TaggedPartnerTests.test_real_six_form_native_hundred_card_pairs_and_reject_mixed_variants"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
+      "implementation_components": [
+        "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node",
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.commander_pairing.commander_pairing_declaration",
+        "quorune.commander_pairing.tagged_partner_kinds_match"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations",
+        "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_current_canonical_tag_declaration_rejects_missing_ambiguous_and_stale_authority",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_four_closed_tags_form_only_identical_distinct_legendary_pairs",
+        "tests.test_tagged_partner.TaggedPartnerTests.test_real_six_form_native_hundred_card_pairs_and_reject_mixed_variants"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
       "blockers": [],
-      "notes": ["All four printed identities are checked in both orders with distinct legal cards. Mismatched tags, duplicate cards, nonlegendary cards in either position and stale declarations are rejected."]
+      "notes": [
+        "All four printed identities are checked in both orders with distinct legal cards. Mismatched tags, duplicate cards, nonlegendary cards in either position and stale declarations are rejected."
+      ]
     },
     {
       "rule_id": "702.124j",
@@ -293,12 +389,38 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.commander_pairing_nodes.partner_with_keyword_nodes", "quorune.commander_pairing.validate_commander_pair", "quorune.selection.searching.HiddenSearchOwnerMixin", "quorune.zone_transitions.ZoneTransitionOwner"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_partner_with_compiles_exact_pairing_and_entry_search", "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_pair_is_designated_and_requires_reciprocal_names", "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_shape_dependencies_and_variants_fail_closed", "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_target_search_is_private_revalidates_and_replays", "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_entry_triggers_follow_current_ability_and_apnap", "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_pairing_and_compiler_mutations_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "quorune.compiler.commander_pairing_nodes.partner_with_keyword_nodes",
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.selection.searching.HiddenSearchOwnerMixin",
+        "quorune.zone_transitions.ZoneTransitionOwner"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_compiles_exact_pairing_and_entry_search",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_pair_is_designated_and_requires_reciprocal_names",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_shape_dependencies_and_variants_fail_closed",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_target_search_is_private_revalidates_and_replays",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_entry_triggers_follow_current_ability_and_apnap",
+        "tests.test_commander_pairing.CommanderPairingTests.test_partner_with_pairing_and_compiler_mutations_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The exact declaration lowers to separate typed setup and self-entry search abilities; setup requires reciprocal names, while the targeted search uses the canonical private search, replacement-aware zone transition, APNAP, current-ability, and replay owners."]
+      "notes": [
+        "The exact declaration lowers to separate typed setup and self-entry search abilities; setup requires reciprocal names, while the targeted search uses the canonical private search, replacement-aware zone transition, APNAP, current-ability, and replay owners."
+      ]
     },
     {
       "rule_id": "702.124k",
@@ -307,12 +429,35 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander_pairing.validate_commander_pair", "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node", "quorune.characteristic_evaluation.type_parts"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations", "tests.test_commander_pairing.CommanderPairingTests.test_choose_a_background_and_doctors_companion_accept_exact_type_pairs", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation", "tests.test_commander_pairing.CommanderPairingTests.test_pairing_program_and_compiler_mutations_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations",
+        "tests.test_commander_pairing.CommanderPairingTests.test_choose_a_background_and_doctors_companion_accept_exact_type_pairs",
+        "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation",
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_program_and_compiler_mutations_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The companion declaration must be current and exact; the other card must be a legendary enchantment with the Background subtype."]
+      "notes": [
+        "The companion declaration must be current and exact; the other card must be a legendary enchantment with the Background subtype."
+      ]
     },
     {
       "rule_id": "702.124m",
@@ -321,26 +466,83 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander_pairing.validate_commander_pair", "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node", "quorune.characteristic_evaluation.type_parts"],
-      "executable_test_ids": ["tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations", "tests.test_commander_pairing.CommanderPairingTests.test_choose_a_background_and_doctors_companion_accept_exact_type_pairs", "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation", "tests.test_commander_pairing.CommanderPairingTests.test_pairing_program_and_compiler_mutations_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
+      "implementation_components": [
+        "quorune.commander_pairing.validate_commander_pair",
+        "quorune.compiler.commander_pairing_nodes.commander_pairing_keyword_node",
+        "quorune.characteristic_evaluation.type_parts"
+      ],
+      "executable_test_ids": [
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_keywords_compile_as_exact_typed_setup_declarations",
+        "tests.test_commander_pairing.CommanderPairingTests.test_choose_a_background_and_doctors_companion_accept_exact_type_pairs",
+        "tests.test_commander_pairing.CommanderPairingTests.test_unsupported_or_mismatched_pairings_fail_closed_without_mutation",
+        "tests.test_commander_pairing.CommanderPairingTests.test_pairing_program_and_compiler_mutations_fail_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The companion must itself be a legendary creature; the other card must have exactly the Time Lord and Doctor creature subtypes."]
+      "notes": [
+        "The companion must itself be a legendary creature; the other card must have exactly the Time Lord and Doctor creature subtypes."
+      ]
     },
     {
       "rule_id": "702.124n",
       "rule_text_sha256": "928930a6eebe3d3994381d48c5c692c35d13888ee7552ca0829c44bc17d8d1cd",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.commander_pairing.validate_commander_pair"],
-      "executable_test_ids": [],
-      "required_scenarios": [],
-      "covered_scenarios": [],
-      "blockers": ["runtime effects that refer to pairing abilities by specific or aggregate name are not yet represented"],
-      "notes": ["Setup capability IDs remain distinct and do not authorize cross-variant fallback."]
+      "implementation_components": [
+        "quorune.commander_pairing.PartnerReference",
+        "quorune.commander_pairing.partner_effect_matches",
+        "quorune.commander_pairing.printed_partner_effect_matches",
+        "quorune.commander_pairing.effective_partner_effect_matches",
+        "quorune.rules.partner_references.PartnerReferenceSpec",
+        "quorune.rules.partner_references.parse_partner_reference_phrase",
+        "quorune.rules.partner_references.lower_partner_reference_clause",
+        "quorune.rules.partner_references.compile_partner_reference_effect",
+        "quorune.rules.partner_references.live_card_partner_effect_matches",
+        "quorune.rules.partner_references.rose_noble_cast_triggers",
+        "quorune.rules.partner_references.unearthly_child_reveal_matches",
+        "quorune.rules.partner_references.akroma_has_partner_bonus",
+        "quorune.rules.akroma_vision_of_ixidor.count_akroma_keywords",
+        "quorune.rules.akroma_vision_of_ixidor.resolve_akroma_combat_trigger",
+        "quorune.compiler.p2_wire_kw_beam_partner._compile_akroma_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc4_702b.RulesRc4PartnerReferenceTests.test_rc4_partner_reference_matching_exact_and_aggregate_matrix",
+        "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11PartnerAndListenerAuditTests.test_b14w11_partner_with_name_matching_and_exclusions",
+        "tests.test_rules_rw702_rest.Rw702RestTests.test_rw702_rest_partner_effect_matching_semantics",
+        "tests.test_rules_kw_beam_partner.RulesKwPartnerReferenceTests.test_kw_bp_partner_reference_lowering_all_eight_kinds",
+        "tests.test_rules_kw_beam_partner.RulesKwPartnerReferenceTests.test_kw_bp_partner_reference_cards_compile_via_p2_registry",
+        "tests.test_rules_kw_beam_partner.RulesKwPartnerReferenceTests.test_kw_bp_partner_reference_live_4p_matrix",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_akroma_multi_keyword_pump_and_partner_variants_4p"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.124n keyword mechanism (Rose Noble, An Unearthly Child, Akroma, Vision of Ixidor).",
+        "Out of scope: The Playful Winners (5f0000d2-2d3b-48fb-8845-f6bbaf0d8bd7) is an un-set/playtest card with commander=not_legal in candidate287.",
+        "Akroma, Vision of Ixidor's full 14-keyword beginning-of-combat pump trigger is now implemented in quorune/rules/akroma_vision_of_ixidor.py with duplicate/variant deduplication (protection/hexproof), CR 702.124n unqualified partner matching, and resolution-time bonus lock (2020-11-10 ruling). Gated on trigger.combat.akroma_multi_keyword_pump (KW2_beam_partner_mt_capabilities.json)."
+      ]
     }
   ]
 }

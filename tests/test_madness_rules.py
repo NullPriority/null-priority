@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -169,9 +170,7 @@ class MadnessCompilerTests(unittest.TestCase):
                     )
                 )
 
-        value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for capability_id in (
             MADNESS_CAPABILITY_ID,
             MADNESS_DISCARD_CAPABILITY_ID,
@@ -519,9 +518,18 @@ class MadnessRuntimeTests(unittest.TestCase):
         cleanup.state.players["A"].max_hand_size = (
             len(cleanup.state.players["A"].zones["hand"]) - 1
         )
+        cleanup.state.active_player = "A"
+        cleanup.state.phase = "ending"
+        cleanup.state.step = "cleanup"
+        cleanup.state.priority_player = None
+        offered_hand = [
+            {"id": cleanup.state.cards[oid].ref}
+            for oid in cleanup.state.players["A"].zones["hand"]
+        ]
         cleanup.engine._complete_cleanup_discard(
             SimpleNamespace(
                 actors=("A",),
+                payload_by_actor={"A": {"count": 1, "hand": offered_hand}},
                 responses={"A": {"cards": [cleanup_card.ref]}},
             )
         )

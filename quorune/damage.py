@@ -936,6 +936,7 @@ def prepare_damage_batch(
     )
     from .rules.combat_prevention_draw import combat_prevention_draw_replacements
     from .semantic_runtime.target_combat_damage_multiplier import collect_target_combat_damage_multipliers
+    from .effect_runtime.replacement_shields import mirror_strike_replacement_effects
 
     permission = collect_damage_prevention_permissions(host,sources=sources,source_zones=source_zones)
     nonzero = tuple(replace(proposal,unpreventable=proposal.unpreventable or permission.unpreventable(
@@ -951,6 +952,7 @@ def prepare_damage_batch(
         *collect_shield_counter_effects(host),
         *combat_prevention_draw_replacements(host, nonzero),
         *collect_target_combat_damage_multipliers(host),
+        *mirror_strike_replacement_effects(host, nonzero),
     )
     scoped_redirection_ids = frozenset(
         redirect.effect_id for redirect in current_modifiers.redirections
@@ -1605,12 +1607,16 @@ def _commit_damage_batch(host, prepared, log_replacements, collect_excess, disco
 
 
 def _collect_dealt_damage_triggers(host, context, *, sources, source_zones, trigger_batch):
-    from .trigger_processing import collect_watched_combat_draw_triggers
+    from .trigger_processing import (
+        collect_combat_damage_controller_reflection_triggers,
+        collect_watched_combat_draw_triggers,
+    )
 
     host._dispatch_semantic_event("damage.dealt", context, sources=sources,
         source_zones=source_zones, trigger_batch=trigger_batch)
     if host._semantic_pause_annotation() is None:
         collect_watched_combat_draw_triggers(host, context, trigger_batch)
+        collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch)
 
 
 def _discover_dealt(host, result, trigger_sources, trigger_source_zones, trigger_batch):
@@ -1829,4 +1835,6 @@ def resolve_damage_batch(
                 trigger_batch=trigger_batch, dealt_collected=True,
             )
         enqueue_trigger_batch(host, trigger_batch)
+        from .effect_runtime.replacement_shields import apply_eye_for_an_eye_reflections
+        apply_eye_for_an_eye_reflections(host, result.events)
     return result

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -62,7 +63,7 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
         for subject in ('chosen creature', 'creature with flying', 'double-faced creature'):
             self.assertIsNone(_qualified_damage_singular_spec(
                 'Whenever a ' + subject + ' you control deals combat damage to a player, draw a card.'))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.event.qualified_damage_singular').update(
             status='blocked', blockers=['singular damage authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=CapabilityRegistry(raw)).status)
@@ -71,9 +72,9 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
 
     def test_explicit_trigger_sources_use_canonical_order_independent_of_card_dict_insertion(self):
         from quorune.trigger_discovery import _ordered_event_sources
-        first = SimpleNamespace(zone_timestamp=1, object_id='b', logical_object_id='b@1')
-        second = SimpleNamespace(zone_timestamp=2, object_id='a', logical_object_id='a@0')
-        tie = SimpleNamespace(zone_timestamp=1, object_id='a', logical_object_id='a@1')
+        first = SimpleNamespace(zone_timestamp=1, object_id='b', logical_object_id='b@1', zone='battlefield')
+        second = SimpleNamespace(zone_timestamp=2, object_id='c', logical_object_id='c@0', zone='battlefield')
+        tie = SimpleNamespace(zone_timestamp=1, object_id='a', logical_object_id='a@1', zone='battlefield')
         host = SimpleNamespace(state=SimpleNamespace(), _semantic_event_sources=lambda: [second, first, tie])
         expected = [tie, first, second]
         self.assertEqual(expected, _ordered_event_sources(host, None))
@@ -119,7 +120,7 @@ class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
                 f'Whenever one or more {subject} you control deal combat damage to a player, draw a card.'))
         with patch('quorune.compiler.fixed_public_action_event_bindings._qualified_damage_batch_spec', return_value=None):
             with self.assertRaises(AssertionError):self.test_qualified_damage_batch_keeps_subtype_and_per_player_aggregation()
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('trigger.event.qualified_damage_batch', 'trigger.event.normalized_damage'):
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked', blockers=['qualified damage test'])
@@ -729,7 +730,7 @@ class CombatSourcePowerCompilerTests(unittest.TestCase):
             with self.subTest(neighboring=neighboring):
                 self.assertNotEqual('exact', compile_oracle_card(query_record(neighboring), capability_registry=registry,
                                                                 capability_profile='commander_review').status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(value for value in raw['capabilities'] if value['id']==ABOVE_BASE_POWER_CAPABILITY).update(
             status='blocked', blockers=['combat source comparison withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(query_record(text), capability_registry=CapabilityRegistry(raw),

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -85,7 +86,7 @@ class CastingActivationMetadataCompilerTests(unittest.TestCase):
         import copy,json
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         for cap in ('casting.zone.self_graveyard.controlled_subtype','continuous.characteristics.fixed_public_state'):
             changed=copy.deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['self-zone permission dependency withdrawal'])

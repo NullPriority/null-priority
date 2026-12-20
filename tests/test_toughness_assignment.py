@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -34,7 +35,7 @@ class ToughnessAssignmentCompilerTests(unittest.TestCase):
         self.assertEqual(rule,continuous_journal_effect_from_dict(rule.to_dict()))
         for changed in ({'timestamp':True},{'locked_objects':[]},{'duration':'while_source_present'},{'extra':0}):
             with self.assertRaises(ValueError):ResolvedToughnessAssignmentRule.from_dict({**rule.to_dict(),**changed})
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='combat.damage.assignment.toughness':row.update(status='blocked',blockers=['independent assignment owner unavailable'])
         for text,types in (('Each creature assigns combat damage equal to its toughness rather than its power.','Creature'),

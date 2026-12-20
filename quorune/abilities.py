@@ -32,7 +32,8 @@ from .activation_condition_model import (
 )
 from .activation_restriction_composition import activation_restriction_from_effect
 from .activated_ability_descriptor import (
-    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS, SOURCE_COUNTER_PLACEMENT_COST,
+    ABILITY_LOCAL_MANA_REDUCTION_FIELD, ACTIVATED_ABILITY_DESCRIPTOR_FIELDS,
+    SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST,
     SOURCE_COUNTER_PLACEMENT_FIELD, SOURCE_COUNTER_PLACEMENT_OFFER_FIELD,
     SOURCE_HAND_RETURN_FIELD, SOURCE_HAND_RETURN_OFFER, source_hand_return_mana_price,
     SOURCE_LIBRARY_BOTTOM_FIELD, SOURCE_LIBRARY_BOTTOM_OFFER,
@@ -835,7 +836,27 @@ def _normalize_and_validate_ability_descriptors(
 
 def _validate_ability_closed_vocabulary(ability: ActivatedAbility) -> None:
     cost = ability.source_counter_placement_cost
-    if cost is not None and (
+    if cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST:
+        if (
+            not ability.mana_ability
+            or ability.zones != ("battlefield",)
+            or ability.target_schema is not None
+            or ability.loyalty_delta is not None
+            or ability.activation_limit is not ActivationLimit.ONCE_PER_TURN
+            or any(ability.mana.values())
+            or any((ability.complex_symbols, ability.mana_cost_options,
+                    ability.tap_source, ability.untap_source, ability.discard_source,
+                    ability.sacrifice_source, ability.exile_source, ability.life_payment,
+                    ability.energy_payment, ability.ticket_payment, ability.random_discard_payment, ability.waterbend,
+                    ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
+                    ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
+                    ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
+                    ability.crew_threshold is not None, ability.saddle_threshold is not None,
+                    ability.activation_conditions, ability.sorcery_speed, ability.power_up,
+                    ability.boast, ability.forecast, ability.reconfigure))
+        ):
+            raise ValueError("The -0/-1 source counter price requires a once-per-turn mana ability")
+    elif cost is not None and (
         cost != SOURCE_COUNTER_PLACEMENT_COST
         or ability.zones != ("battlefield",)
         or ability.target_schema is not None
@@ -1009,13 +1030,19 @@ def _ability_zones(
     # CR 113.6m includes movement instructed by a delayed trigger.
     # Match only known prefixes that cannot put the source in that zone.
     # A sacrifice, blink or departure of an enchanted object stays outside
-    # this inference. Paying life or sacrificing another object is harmless.
-    if not re.search(r"\b(?:sacrifice(?! another\b)|exile|put|return|discard|destroy)\b", lower_cost):
+    # this inference. Paying life or sacrificing/exiling another object from
+    # your graveyard is harmless.
+    if not re.search(
+        r"\b(?:sacrifice(?! (?:another|a|an)\b| (?:one|two|three|four|five|six|seven|eight|nine|ten|\d+) (?:other )?(?:basic )?lands?\b| (?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) foods?\b)"
+        r"|exile(?! (?:another|(?:two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other) [a-z][a-z -]* cards? from your graveyard\b)"
+        r"|put|return|discard|destroy)\b",
+        lower_cost,
+    ):
         origin = re.match(
             r"\s*(?:(?:you gain \d+ life|draw a card|scry \d+|you lose \d+ life|create a treasure token"
             r"|add (?:\{[wubrgc]\})+|untap target creature)(?:\. (?:then )?|, then ))*"
             r"(?:at the beginning of (?:your next upkeep|the next end step|your next end step|the next upkeep|the next combat phase), )?"
-            r"(?:you may )?(?:(?:return|put) this card from (?:your (graveyard)|(exile)) "
+            r"(?:you may )?(?:(?:return|put) this card from (?:your (graveyard|hand)|(exile)) "
             r"(?:onto the battlefield|to (?:the battlefield|your hand|its owner[\x27’]s hand)|into your hand)"
             r"|exile this card from your (graveyard)"
             r"|shuffle this card from your (graveyard) into your library"
@@ -1024,6 +1051,12 @@ def _ability_zones(
         )
         if origin:
             required.add(next(group for group in origin.groups() if group))
+        elif re.match(
+            r"\s*put (?:this card|(?!target\b|a\b|an\b|each\b|all\b|any\b|your\b|up to\b)[a-z0-9 ,'\u2019-]+) "
+            r"onto the battlefield from the command zone\.\s*$",
+            lower_line.partition(":")[2],
+        ):
+            required.add("command")
     if required:
         # All source payments must be possible from the same origin.
         if len(required) != 1:
@@ -1295,7 +1328,21 @@ def _activation_cost_clauses(actual_cost: str, card_name: str) -> list[str]:
     joined = re.fullmatch(r'(?P<removal>Remove .+?) and sacrifice it', actual_cost.strip(), re.I)
     if joined is not None and _source_counter_removal_cost(joined['removal'], card_name=card_name) is not None:
         return [joined['removal'], 'Sacrifice this permanent']
-    return _split_cost_clauses(actual_cost)
+    clauses: list[str] = []
+    for clause in _split_cost_clauses(actual_cost):
+        compound = re.fullmatch(
+            r"(?P<self>Sacrifice this (?:artifact|creature|enchantment|land|permanent))\s+and\s+"
+            r"(?P<rest>(?:two|three|four|five|six|seven|eight|nine|ten|thirteen|[2-9]|1[0-9]|20)\s+"
+            r"(?:Blood|Clue|Food|Treasure)\s+tokens)",
+            clause.strip(),
+            re.I,
+        )
+        if compound is not None:
+            clauses.append(compound.group("self"))
+            clauses.append(f"Sacrifice {compound.group('rest')}")
+            continue
+        clauses.append(clause)
+    return clauses
 
 
 _TICKET_CLAUSE = re.compile(r"(?:Pay )?\{TK([1-9][0-9]*)\}", re.I)
@@ -1674,6 +1721,9 @@ def _parse_activated_line(
     # A solved Case grants its child through the Case lifecycle only.
     if re.match(r"^Solved\s*[—-]", raw, re.I):
         return ()
+    # A CR 123 sticker-sheet slot prefix ({TK}+ — ...) is not an activated ability cost.
+    if re.match(r"^(?:\{TK\})+\s*[—-]\s*", raw, re.I):
+        return ()
     line, keyword_override = _normalized_ability_line(raw)
     if not line or ":" not in line:
         return ()
@@ -1691,6 +1741,9 @@ def _parse_activated_line(
     effect_text = effect_text.strip()
     if not effect_text:
         return ()
+    from .rules.sticker_ability_grants import UNGLUED_DINOSAUR_SLOT0_TEXT, normalize_sticker_mana_ability_text
+    if effect_text == UNGLUED_DINOSAUR_SLOT0_TEXT.split(": ", 1)[1]:
+        effect_text = normalize_sticker_mana_ability_text(UNGLUED_DINOSAUR_SLOT0_TEXT).split(": ", 1)[1]
     actual_cost, keyword_prefix = _strip_keyword_prefix(left.strip())
     prefix = (keyword_override or keyword_prefix or "").casefold()
     parsed_cost, forecast = forecast_cost_without_source_reveal(prefix, actual_cost)

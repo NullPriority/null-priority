@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -139,7 +140,7 @@ class OrderedGraveyardReanimationCompilerTests(unittest.TestCase):
         self.assertNotEqual("exact", mutated.status)
         self.assertTrue(mutated.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(value for value in raw["capabilities"] if value["id"] == "zone.graveyard.ordered_simultaneous_arrival")
         row.update(status="blocked", blockers=["withdrawn for the ordered graveyard dependency witness"])
         from quorune.rules.evidence import validate_capability_evidence_index

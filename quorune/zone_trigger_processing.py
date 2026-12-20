@@ -25,6 +25,7 @@ from .rules.event_subscriptions import (
     OWNED_ZONE_EXILE_CAPABILITY, OWNED_ZONE_EXILE_EVENT, event_has_capability_subscriber,
 )
 from .zone_trigger_events import (
+    VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT,
     ZoneChangeOccurrence,
     ZoneTransitionKind,
     normalized_zone_trigger_events,
@@ -96,8 +97,10 @@ def _entry_facts(departure: ZoneDepartureSnapshot, destination: str) -> dict[str
         "cast_option": departure.cast_option if resolving else None,
         "paid_entry_copy": departure.paid_entry_copy if resolving else None,
         "multikicker_paid": departure.multikicker_paid if resolving else None,
+        "paired_kicker_paid": departure.paired_kicker_paid if resolving else None,
         "declared_cast_costs": departure.declared_cast_costs if resolving else None,
         "putting_player": departure.putting_player if entry else None,
+        "exiling_controller": departure.exiling_controller if destination == "exile" else None,
     }
 
 
@@ -114,6 +117,39 @@ def _committed_entry_facts(host, card, departure):
                                        if getattr(host, "semantics", None) is not None else None),
         "paid_alternative_entry_information": information_for_paid_entry(host, card, departure),
     }
+
+
+def _origin_visible_to_all(
+    host: ZoneTriggerProcessingHost,
+    card: CardInstance,
+    departure: ZoneDepartureSnapshot,
+    destination: str,
+) -> bool | None:
+    """Capture CR 603.10a pre-move all-player visibility for hand/library arrivals."""
+    if (
+        destination not in {"hand", "library"}
+        or departure.origin == destination
+        or not _has_visible_object_to_hand_or_library_subscriber(host)
+    ):
+        return None
+    if departure.origin not in {"battlefield", "graveyard", _EXILE_ZONE, "stack", "command"}:
+        return False
+    sources = departure.trigger_sources.sources
+    prior = next(
+        (
+            source for source in sources
+            if source.object_id == card.object_id
+            and source.logical_object_id == departure.logical_object_id
+        ),
+        None,
+    )
+    if prior is None:
+        return False
+    if getattr(prior, "face_down", False):
+        return False
+    if departure.origin == "command" and not may_observe(host, prior, departure.origin):
+        return False
+    return True
 
 
 def build_zone_change_occurrence(
@@ -161,6 +197,9 @@ def build_zone_change_occurrence(
         **_committed_entry_facts(owner.host, card, departure),
         discard_effect_origin=discard_effect_origin,
         discard_was_revealed=discard_was_revealed,
+        origin_visible_to_all=_origin_visible_to_all(
+            owner.host, card, departure, destination or card.zone,
+        ),
     )
 
 
@@ -250,7 +289,7 @@ def _visible_observers(host, candidates, source_zones, *, include_static, skip_p
     from .phasing_model import PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION
 
     zones = source_zones or {}
-    check_phasing = getattr(host.state, "phasing_lifecycle_version", None) in (
+    check_phasing = getattr(getattr(host, "state", None), "phasing_lifecycle_version", None) in (
         PHASING_TRIGGER_SOURCE_VISIBILITY_VERSION, PREPARED_PHASE_IN_VERSION,
     )
     unique = {}
@@ -350,7 +389,7 @@ def capture_zone_trigger_snapshot(
 
     # Only pre-event capture consults live identity. Later discovery must
     # still see a detached observer that has since left or changed control.
-    cards = getattr(host.state, "cards", None)
+    cards = getattr(getattr(host, "state", None), "cards", None)
     if isinstance(cards, Mapping):
         candidates = tuple(candidates)
         for source in candidates:
@@ -384,6 +423,14 @@ def _has_owned_zone_exile_subscriber(host):
     return event_has_capability_subscriber(host, OWNED_ZONE_EXILE_EVENT, OWNED_ZONE_EXILE_CAPABILITY)
 
 
+def _has_visible_object_to_hand_or_library_subscriber(host) -> bool:
+    semantics = getattr(host, "semantics", None)
+    return semantics is not None and bool(
+        semantics.programs_for_event(VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT)
+        or semantics.programs_for_event(f"{VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT}.self")
+    )
+
+
 def batch_needs_departure_observer_facts(host, changes) -> bool:
     origins = {host.state.cards[object_id].zone for object_id, _ in changes}
     return _needs_departure_observer_facts(host, origins)
@@ -391,11 +438,18 @@ def batch_needs_departure_observer_facts(host, changes) -> bool:
 
 def _needs_departure_observer_facts(host, origins: set[str]) -> bool:
     """Use one pre-mutation snapshot policy for single and simultaneous moves."""
-    return bool(origins.intersection(("battlefield", "stack"))) or (
-        "graveyard" in origins
-        and (_has_graveyard_departure_lookback(host) or _has_owned_zone_exile_subscriber(host)
-             or (getattr(host, "semantics", None) is not None
-                 and any(host.semantics.programs_for_event("card.leave_graveyard"))))
+    return (
+        bool(origins.intersection(("battlefield", "stack")))
+        or (
+            "graveyard" in origins
+            and (_has_graveyard_departure_lookback(host) or _has_owned_zone_exile_subscriber(host)
+                 or (getattr(host, "semantics", None) is not None
+                     and any(host.semantics.programs_for_event("card.leave_graveyard"))))
+        )
+        or (
+            bool(origins.intersection(("graveyard", _EXILE_ZONE, "command")))
+            and _has_visible_object_to_hand_or_library_subscriber(host)
+        )
     )
 
 
@@ -476,14 +530,41 @@ def _damage_source_characteristics(host, source):
 
 def dispatch_committed_discard_groups(host, occurrences, *, trigger_batch):
     """Collect one group notification for each player that actually discarded."""
-    counts = Counter(occurrence.owner for occurrence in occurrences
+    from .characteristic_evaluation import type_parts
+    from .rules.discarded_card_exile import DISCARD_PLAY_CAPABILITY
+
+    discarded = tuple(
+        occurrence for occurrence in occurrences
         if occurrence.transition_kind is ZoneTransitionKind.DISCARD
-        and occurrence.origin == 'hand' and occurrence.destination != 'hand')
+        and occurrence.origin == 'hand' and occurrence.destination != 'hand'
+    )
+    counts = Counter(occurrence.owner for occurrence in discarded)
     if not counts or not event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_BATCH_CAPABILITY):
         return
+    track_nonland = event_has_capability_subscriber(host, DISCARD_BATCH_EVENT, DISCARD_PLAY_CAPABILITY)
+    nonland_counts: Counter[str] = Counter()
+    public_nonlands: dict[str, list[dict[str, object]]] = {}
+    if track_nonland:
+        for occurrence in discarded:
+            types, _, _ = type_parts(str(occurrence.previous_characteristics.get("type_line") or ""))
+            if "land" in types:
+                continue
+            nonland_counts[occurrence.owner] += 1
+            # Hidden-information safety: expose ONLY public graveyard arrivals,
+            # never concealed-zone discards (e.g. Library of Leng to library top).
+            if occurrence.destination == "graveyard" and occurrence.card_object:
+                public_nonlands.setdefault(occurrence.owner, []).append({
+                    "object_id": occurrence.object_id,
+                    "ref": occurrence.card_ref,
+                    "owner": occurrence.owner,
+                    "zone_change_counter": occurrence.zone_change_counter,
+                })
     for player, count in counts.items():
-        _dispatch_live_event(host, DISCARD_BATCH_EVENT,
-            {'previous_controller': player, 'discard_count': count}, trigger_batch, player)
+        context = {'previous_controller': player, 'discard_count': count}
+        if track_nonland:
+            context['nonland_discard_count'] = nonland_counts.get(player, 0)
+            context['nonland_discard_graveyard_cards'] = list(public_nonlands.get(player, ()))
+        _dispatch_live_event(host, DISCARD_BATCH_EVENT, context, trigger_batch, player)
 
 
 def _same_counter_facts(sealed, original):
@@ -492,20 +573,29 @@ def _same_counter_facts(sealed, original):
     )
 
 
-def _validate_arrival(card, occurrence, *, host=None, committed_reveals=()):
+def _validate_arrival(card, occurrence, *, host=None, committed_reveals=(), superseded_arrival_of=None):
     from .errors import StateInvariantError
 
     cards = getattr(getattr(host, "state", None), "cards", None)
-    if isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
+    if superseded_arrival_of is not None:
+        if (isinstance(cards, Mapping) and cards.get(card.object_id) is not superseded_arrival_of) or (
+            superseded_arrival_of.zone_change_counter <= card.zone_change_counter
+        ):
+            raise StateInvariantError("Mismatched committed zone event")
+    elif isinstance(cards, Mapping) and cards.get(card.object_id) is not card:
         raise StateInvariantError("Mismatched committed zone event")
     # A valid destination alone cannot establish which incarnation left.
     # Stack-to-battlefield retains its identifier in reset_zone_change, and
     # CR 701.20d revealed self-graveyard shuffles advance once more on reorder.
     step = 2 if (
         occurrence.destination == "library"
-        and any(row.object_id == card.object_id
-                and row.logical_object_id == occurrence.previous_logical_object_id
-                for row in committed_reveals)
+        and card.is_card_object
+        and (
+            occurrence.discard_was_revealed
+            or any(row.object_id == card.object_id
+                   and row.logical_object_id == occurrence.previous_logical_object_id
+                   for row in committed_reveals)
+        )
     ) else 1
     if (isinstance(card, CardInstance) and isinstance(occurrence, ZoneChangeOccurrence)
             and occurrence.composition is None and occurrence.origin != occurrence.destination
@@ -582,6 +672,9 @@ def dispatch_committed_batch_zone_events(
 
     dispatch_grouped_library_arrivals(host, occurrences, trigger_batch=trigger_batch)
     dispatch_grouped_owned_land_arrivals(host, occurrences, trigger_batch=trigger_batch)
+    from .rules.hero_exile_batch import dispatch_hero_exile_batches
+
+    dispatch_hero_exile_batches(host, occurrences, trigger_batch=trigger_batch)
 
 
 def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch):
@@ -602,6 +695,7 @@ def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch)
             cast_option=occurrence.cast_option,
             paid_entry_copy=occurrence.paid_entry_copy,
             multikicker_paid=occurrence.multikicker_paid,
+            paired_kicker_paid=occurrence.paired_kicker_paid,
             declared_cast_costs=occurrence.declared_cast_costs,
             departure_sources=sources.sources,
             departure_source_zones=sources.source_zones,
@@ -653,6 +747,12 @@ def _committed_entry_context(host, context, card, occurrence):
     context = capture_group(host, context, occurrence)
     context = {**dict(context), **tribute_entry_context(card, occurrence),
                **devour_entry_context(card, occurrence.current_logical_object_id)}
+    from .gift_card_model import GIFT_CARD_PROMISE_FIELD, GiftCardPromise
+
+    if raw_gift := card.annotations.get(GIFT_CARD_PROMISE_FIELD):
+        gift = GiftCardPromise.from_dict(raw_gift)
+        if gift.recipient is not None:
+            context = {**context, "gift_cost_paid": True, "gift_recipient": gift.recipient}
     return capture_tapped_entry_fact(host, context, card, occurrence)
 
 
@@ -714,12 +814,18 @@ def dispatch_zone_change_occurrence(
     trigger_batch: list[StackItem] | None = None,
     history_pre_recorded: bool = False,
     composition_departures: Sequence[ZoneChangeOccurrence] = (),
+    committed_reveals: Sequence[Any] = (),
+    superseded_arrival_of: CardInstance | None = None,
 ) -> None:
     """Detect represented events from immutable facts, then use CR 603.3."""
 
     # Batch dispatch already validated every arrival against its committed reveals.
     if occurrence.composition is None and not history_pre_recorded:
-        _validate_arrival(card, occurrence, host=host)
+        _validate_arrival(
+            card, occurrence, host=host,
+            committed_reveals=committed_reveals,
+            superseded_arrival_of=superseded_arrival_of,
+        )
     owns_trigger_batch = trigger_batch is None
     pending = trigger_batch if trigger_batch is not None else []
     events = normalized_zone_trigger_events(occurrence)
@@ -742,9 +848,18 @@ def dispatch_zone_change_occurrence(
             break
         if event.kind == OWNED_ZONE_EXILE_EVENT and not _has_owned_zone_exile_subscriber(host):
             continue
+        if (
+            event.kind == VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT
+            and not _has_visible_object_to_hand_or_library_subscriber(host)
+        ):
+            continue
         context = event.context
         if event.kind == "card.leave_graveyard":
             _dispatch_graveyard_departure_lookback(host, occurrence, context, departure, pending)
+        if event.kind == "card.enter_graveyard":
+            from .semantic_runtime.turn_graveyard_loss import collect_turn_opponent_graveyard_losses
+
+            collect_turn_opponent_graveyard_losses(host, context, pending)
         if event.kind == "card.discarded":
             from .rules.sacrifice_battlefield_return import capture_discard_graveyard_arrival
 
@@ -782,6 +897,10 @@ def dispatch_zone_change_occurrence(
                                                        permanent_graveyard=True)
             context = small_creature_death_context(host, context, occurrence, composition_departures)
             collect_target_graveyard_triggers(host, occurrence, composition_departures, pending)
+        if event.kind == "creature.dies":
+            from .rules.departure_counter_copy import departure_counter_copy_context
+
+            context = departure_counter_copy_context(host, event.kind, context, occurrence)
         if event.kind == "permanent.leave":
             from .aura.runtime import collect_reanimating_aura_departure
             from .counter_snapshot import permanent_counter_snapshot
@@ -903,6 +1022,14 @@ def record_zone_change_history(
                 subtype for event in normalized if event.kind == "permanent.enter"
                 for subtype in event.context.get("subtypes", ())
             })
+        from .turn_history import record_food_entry_history, stack_departure_treasure_mana_spent
+
+        entry_treasure_spent = stack_departure_treasure_mana_spent(
+            history,
+            occurrence.origin,
+            occurrence.previous_logical_object_id,
+            token=bool(occurrence.token),
+        )
         host._record_turn_history(
             "permanent_entered",
             actor=occurrence.current_controller,
@@ -912,8 +1039,8 @@ def record_zone_change_history(
             types=current_types,
             token=occurrence.token if getattr(history, "permanent_entry_token_history_version", None) == 1 else None,
             creature_subtypes=entry_subtypes,
+            treasure_mana_spent=entry_treasure_spent,
         )
-        from .turn_history import record_food_entry_history
 
         for event in normalized:
             if event.kind == "permanent.enter":

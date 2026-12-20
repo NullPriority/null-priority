@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2/702.33c-e/400.7d: repeated fees and linked prospective counters."""
 
@@ -167,7 +168,7 @@ class MultikickerCompilerTests(unittest.TestCase):
     def test_dependency_and_compiler_omissions_fail_closed(self):
         from quorune.compiler import multikicker_nodes
         card = self.db.lookup('Gnarlid Pack')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (MULTIKICKER_CAPABILITY, MULTIKICKER_ENTRY_CAPABILITY, 'counter.placement.quantity_replacement'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['omitted'])

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -96,10 +97,12 @@ class DiscardedCardExileCompilerTests(unittest.TestCase):
                     DISCARD_EXILE_CAPABILITY in node.capability_dependencies
                     for node in ir.faces[0].nodes if node.exact
                 ))
-        base = DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
+        from copy import deepcopy
+        from quorune.rules.capabilities import read_capability_registry_document
+        base = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for capability in DISCARD_EXILE_DEPENDENCIES:
             with self.subTest(capability=capability):
-                registry_data = json.loads(base)
+                registry_data = deepcopy(base)
                 row = next(row for row in registry_data["capabilities"] if row["id"] == capability)
                 row["status"] = "blocked"
                 row["blockers"] = ["focused discard-exile dependency withdrawal"]
@@ -155,7 +158,7 @@ class DiscardedCardExileCompilerTests(unittest.TestCase):
                 self.assertEqual((), discarded_card_exile_node_capabilities(
                     effects=effects, target_schema=None, mechanics=(DISCARD_EXILE_MECHANIC,), cost_schema=None,
                 ))
-        data = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        data = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in data["capabilities"] if row["id"] == DISCARD_PLAY_CAPABILITY)
         row.update(status="blocked", blockers=["withdrawn scoped discard play"])
         registry = CapabilityRegistry(data)

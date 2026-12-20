@@ -1,0 +1,135 @@
+{
+  "wave": "sa-33",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-33",
+  "branch": "private/sa-33-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-33 (6 newest Commander precon cards; 5 residual cards wired, Entrancing Melody already exact and left untouched)",
+  "cards": [
+    {"name": "Entrancing Melody", "oracle_id": "f9f82958-a7c6-4161-b0d8-fdbf7a3dd911", "already_exact": true},
+    {"name": "Eriette of the Charmed Apple", "oracle_id": "f43f5855-f297-4433-984b-18263b734cfc"},
+    {"name": "Expansion Algorithm", "oracle_id": "afbc348a-7b27-4577-8c24-cd6d5b894dc1"},
+    {"name": "Fateful Tempest", "oracle_id": "9d2f02f7-adcd-4d23-a051-ebca70f22ba5"},
+    {"name": "Forum Filibuster", "oracle_id": "6a9cc11b-a223-46f0-bf58-c1e08ad1253d"},
+    {"name": "Furygale Flocking", "oracle_id": "943fc88d-c281-46bb-9dc7-1052f789362b"}
+  ],
+  "capabilities": [
+    {
+      "id": "static.aura_enchanted_cant_attack_controller_or_planeswalkers",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "508.1c", "611.3a", "613.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.public_state_restriction",
+        "attachment.aura.simple_object",
+        "combat.declaration.bound_static_rules"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_33",
+        "quorune.rules.p2_sa_33.eriette_prevents_attack",
+        "quorune.rules.p2_sa_33.eriette_end_step_drain_amount"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_33.P2WireSA33RulesTests.test_p2_wire_sa_33_ruling_eriette_aura_attack_and_drain"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.proliferate_x_times",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "608.2c", "701.34", "701.34a", "701.34b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.proliferate",
+        "quantity_expression.declared_effect_amount"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_33",
+        "quorune.rules.p2_sa_33.resolve_expansion_algorithm_proliferate"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_33.P2WireSA33RulesTests.test_p2_wire_sa_33_ruling_expansion_algorithm_proliferate"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.councils_dilemma_past_mill_burn_present_impulse",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["120.1", "202.3", "202.3e", "207.2c", "701.13a", "701.17a", "701.38", "701.38a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "choice.public.planar_vote",
+        "zone.impulse_access.declared_count",
+        "zone.impulse_access.next_end_step"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_33",
+        "quorune.rules.p2_sa_33.resolve_fateful_tempest"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_33.P2WireSA33RulesTests.test_p2_wire_sa_33_ruling_fateful_tempest_councils_dilemma"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.upkeep.create_inkling_reflexive_return_aura_or_equipment",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "301.5c", "303.4f", "603.12", "603.12a", "702.9a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.action.controlled_aura_or_equipment",
+        "attachment.action.optional_entry_aura_reattachment",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_33",
+        "quorune.rules.p2_sa_33.resolve_forum_filibuster_upkeep",
+        "quorune.rules.p2_sa_33.resolve_forum_filibuster_reflexive"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_33.P2WireSA33RulesTests.test_p2_wire_sa_33_ruling_forum_filibuster_reflexive"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.per_opponent_create_two_elementals_flying_attack_if_able_haste",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1c", "508.1d", "508.1e", "601.2f", "702.9a", "702.10b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "combat.declaration.opponent_forced_attack_token_end_step",
+        "combat.requirement.resolved_attack_this_turn"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_33",
+        "quorune.rules.p2_sa_33.furygale_flocking_total_cost_generic",
+        "quorune.rules.p2_sa_33.create_furygale_flocking_tokens",
+        "quorune.rules.p2_sa_33.evaluate_furygale_token_attack_legality"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_33.P2WireSA33CompilerTests.test_p2_wire_sa_33_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_33.P2WireSA33RulesTests.test_p2_wire_sa_33_ruling_furygale_flocking_cost_and_attacks"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Entrancing Melody is already 100% exact in oracle_ir and has no handler registered. Eriette's front:n2 (end-step drain) and Furygale Flocking's front:n1 (self cost reduction) are already exact/lowerable and preserved untouched. Auto-discovered via quorune/compiler/p2_wire_sa_33.py."
+}

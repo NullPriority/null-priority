@@ -1,4 +1,5 @@
 """Event-time quota, source incarnation and immutable look-back contracts."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
 from pathlib import Path
@@ -141,7 +142,7 @@ class DepartureTriggerLimitOwnerTests(unittest.TestCase):
         ir=compile_oracle_card(death,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertEqual(2,ir.faces[0].nodes[0].trigger_limit['schema_version'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==DEPARTURE_TRIGGER_LIMIT_CAPABILITY).update(
             status='blocked',blockers=['Departure incarnation authority withdrawn'])
         blocked=CapabilityRegistry(raw)

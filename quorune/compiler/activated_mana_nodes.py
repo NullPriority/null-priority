@@ -115,6 +115,9 @@ def fixed_activated_mana_node(
     from .activated_counter_costs import storage_node
     if storage := storage_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
         return storage
+    from ..rules.paid_x_combination_mana import compile_node as paid_x_combination_node
+    if paid_x := paid_x_combination_node(ability, node_id, line, span, capability_registry, capability_profile, residuals):
+        return paid_x
     custom=token_tap_mana_node(ability,node_id,line,span,capability_registry,capability_profile,residuals)
     if custom is not None:return custom
     spec = compile_fixed_activated_mana_ability(ability, source_name=source_name)
@@ -421,6 +424,16 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     'prohibit_casting_until_end_of_turn',
     'return_random_graveyard_cards',
     'recycle_graveyards_into_libraries',
+    'look_random_hand_card',
+    'grant_announced_unblockable_power2_eot',
+    'damage_target_creature_and_controller_draw_x',
+    'schedule_turn_opponent_graveyard_life_loss',
+    'goad_target_draw_and_add_red',
+    'roll_d4_treasures_and_pass_control_right',
+    'target_creature_become_prepared',
+    'create_multi_zone_artifact_token_copies',
+    'exile_graveyard_card_for_ghost_vacuum',
+    'return_ghost_vacuum_creatures_as_spirits',
     "copy_stack_item",
     'create_role_token',
     "gain_control",
@@ -478,11 +491,13 @@ _CAPABILITY_SHAPED_EFFECT_OPERATIONS = frozenset({
     "variable_library_selection",
     "grant_cast_cascade",
     "next_spell_uncounterable",
+    "protect_stack_spell_from_counter",
     "grant_declaration_restriction_until_end_of_turn",
     "grant_opponent_block_control_this_turn",
     "offer_draw",
     "offer_optional_effect", "offer_optional_mana_payment",
     "proliferate",
+    "time_travel",
     "populate",
     "regenerate",
     REANIMATE_OPERATION,
@@ -736,6 +751,8 @@ def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
                 "emblem-then-tapped-land-type-search",
                 "fixed-draw-then-command-emblem",
                 "fixed-extra-turn-after-current",
+                "fixed-scheduled-turn-skip",
+                "time-travel",
                 "fixed-end-turn-exile-and-cleanup",
                 "fixed-resolution-public-condition",
                 "closed-effect-program", "fixed-target-hand-inspection", "temporary-target-interaction", "linked-exile-return",
@@ -847,9 +864,19 @@ def _activated_effect_dependency_gate(
 
 def _shape_based_activation_gate(effects, active_zone, capability_profile, capability_registry, cost_schema, mechanics, target_schema, trusted_mechanics):
     from ..rules.crew_capability_shapes import (
-        VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC, vehicle_animation_node_capabilities,
+        SELF_VEHICLE_ANIMATION_MECHANIC, VEHICLE_ANIMATION_CAPABILITY, VEHICLE_ANIMATION_MECHANIC,
+        self_vehicle_animation_node_capabilities, vehicle_animation_node_capabilities,
     )
 
+    if SELF_VEHICLE_ANIMATION_MECHANIC in mechanics:
+        required = self_vehicle_animation_node_capabilities(
+            effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return DependencyGate(blockers=("capability:continuous.resolution.fixed_characteristics_until_end_of_turn",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
     if VEHICLE_ANIMATION_MECHANIC in mechanics:
         required = vehicle_animation_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -950,13 +977,33 @@ def _shape_based_activation_gate(effects, active_zone, capability_profile, capab
             required, capability_registry=capability_registry, capability_profile=capability_profile,
         )
 
+    from ..phasing_model import ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT
+    from ..rules.battlefield_phase_hold import (
+        BATTLEFIELD_PHASE_HOLD_CAPABILITY, activated_battlefield_phase_hold_capabilities,
+    )
+
+    if (active_zone == "battlefield" and len(effects) == 2
+            and effects[1].get("subject") == ACTIVATED_BATTLEFIELD_PHASE_OUT_SUBJECT):
+        required = activated_battlefield_phase_hold_capabilities(effects, target_schema, cost_schema=cost_schema)
+        if not required:
+            return DependencyGate(blockers=(f"capability:{BATTLEFIELD_PHASE_HOLD_CAPABILITY}",))
+        return explicit_capabilities_gate(
+            required, capability_registry=capability_registry, capability_profile=capability_profile,
+        )
+
     capability_shaped_effect = (
-        len(effects) == 1
-        and (
-            str(effects[0].get("op") or "") in _CAPABILITY_SHAPED_EFFECT_OPERATIONS
-            or is_forced_block_status_effect(effects[0])
-            or effects[0] == delayed_source_owner_hand_effect()
-            or effects[0] == {"op": "manifest_card", "player": "$controller", "mode": "top"}
+        (
+            len(effects) == 1
+            and (
+                str(effects[0].get("op") or "") in _CAPABILITY_SHAPED_EFFECT_OPERATIONS
+                or is_forced_block_status_effect(effects[0])
+                or effects[0] == delayed_source_owner_hand_effect()
+                or effects[0] == {"op": "manifest_card", "player": "$controller", "mode": "top"}
+            )
+        )
+        or (
+            len(effects) == 2
+            and effects[0] == effects[1] == {"op": "copy_stack_item", "stack": "$target.0"}
         )
     )
     closed_prevention_effect = (
@@ -1034,6 +1081,12 @@ def _activated_effect_material(ability: ActivatedAbility, *, source_name=None) -
     """Normalize a bound source pronoun or an already represented restriction."""
 
     material = ability.effect_text.strip()
+    if (
+        ability.zones == ("battlefield",)
+        and re.search(r"\bfrom this creature\b", ability.cost_text, re.I)
+        and re.fullmatch(r"It (?:gets [+-]\d+/[+-]\d+|gains [A-Za-z ]+) until end of turn\.?", material, re.I)
+    ):
+        material = "This creature " + material[3:]
     if ability.sacrifice_source and ability.zones == ("battlefield",):
         damage_and_removal = native.source_sacrifice_damage_and_removal_text(material)
         if damage_and_removal is not None:
@@ -1158,6 +1211,7 @@ def _compiled_activated_effect(
     *,
     card_name: str,
     effect_template: Callable[..., tuple[Any, ...]],
+    source_is_creature: bool = False,
 ) -> tuple[Any, ...]:
     if re.fullmatch(r"Target creature['’]s owner shuffles it into their library[.]", " ".join(text.split()), re.I):
         from .fixed_owner_zone_move_templates import (
@@ -1206,7 +1260,24 @@ def _compiled_activated_effect(
         return harness
     if rotation := directional_control_template(text, source_name=card_name):
         return rotation
-    return _activated_search_and_sequence_effect(text, card_name=card_name, effect_template=effect_template)
+    if re.fullmatch(
+        r"Exile the top card of each opponent['’]s library\. "
+        r"Until end of turn, you may play one of those cards without paying its mana cost\.?",
+        " ".join(text.split()),
+        re.I,
+    ):
+        from ..opponent_library_exile_model import FREE_ONE_TURN_PLAY_MECHANIC, free_one_turn_play_effect
+
+        return (
+            "each-opponent-top-exile-free-one-turn-play-v1",
+            (free_one_turn_play_effect(),),
+            None,
+            (FREE_ONE_TURN_PLAY_MECHANIC,),
+        )
+    return _activated_search_and_sequence_effect(
+        text, card_name=card_name, effect_template=effect_template,
+        source_is_creature=source_is_creature,
+    )
 
 
 def _activated_search_and_sequence_effect(
@@ -1214,12 +1285,14 @@ def _activated_search_and_sequence_effect(
     *,
     card_name: str,
     effect_template: Callable[..., tuple[Any, ...]],
+    source_is_creature: bool = False,
 ) -> tuple[Any, ...]:
     from .token_mill_repeat_templates import fixed_token_mill_repeat_template
     from .library_bottom_result_templates import library_bottom_creature_result_template
     from .fixed_damage_life_sequences import fixed_damage_life_sequence_template
     from .finite_damage_redirection_nodes import finite_damage_redirection_template
     from ..rules.chosen_damage_redirection import (
+        CONTROLLER_REDIRECTION_TEMPLATE, CONTROLLER_REDIRECTION_VERSION,
         MECHANIC as CHOSEN_REDIRECTION_MECHANIC, TEMPLATE as CHOSEN_REDIRECTION_TEMPLATE,
         chosen_damage_redirection_instruction, chosen_damage_redirection_target,
     )
@@ -1266,6 +1339,16 @@ def _activated_search_and_sequence_effect(
         return (
             CHOSEN_REDIRECTION_TEMPLATE, (chosen_damage_redirection_instruction(),),
             chosen_damage_redirection_target(), (CHOSEN_REDIRECTION_MECHANIC,),
+        )
+    if text.strip().removesuffix(".").casefold() == (
+        "the next time a source of your choice would deal damage to you this turn, "
+        "that damage is dealt to target creature you control instead"
+    ):
+        return (
+            CONTROLLER_REDIRECTION_TEMPLATE,
+            (chosen_damage_redirection_instruction(version=CONTROLLER_REDIRECTION_VERSION),),
+            chosen_damage_redirection_target(version=CONTROLLER_REDIRECTION_VERSION),
+            (CHOSEN_REDIRECTION_MECHANIC,),
         )
     if copy := temporary_self_copy_template(text, source_name=card_name):
         return copy
@@ -1326,6 +1409,13 @@ def _activated_search_and_sequence_effect(
         return effect_template(f"{shared_subject[1]}. This creature {shared_subject[2]}", card_name=card_name)
     damage = activated_source_damage_effect_template(text)
     compiled = declaration or creature_power or damage
+    if source_is_creature:
+        text = re.sub(
+            r"^(?:He|She) gains (?=(?:flying|first strike|double strike|deathtouch|haste|hexproof|indestructible|lifelink|menace|reach|trample|vigilance|ward|defender|shroud)\b)",
+            "This creature gains ",
+            text,
+            flags=re.I,
+        )
     return (
         compiled.compiled()
         if compiled is not None
@@ -1344,6 +1434,10 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
     source_is_land = "land" in type_line.casefold().partition("—")[0].split()
     from ..rules.all_player_basic_search import template as collective_search_template
 
+    if ability.zones == ("battlefield",) and not ability.mana_ability and public_timing is not None and public_timing.opponents_only:
+        from ..rules.opponents_only_activations import compile_result as compile_opponents_only
+        if (opp_result := compile_opponents_only(ability.effect_text, public_timing=public_timing)) is not None:
+            return ability, *opp_result, ()
     if source_is_land and public_timing is None and (result := collective_search_template(ability)):
         return ability, *result, ()
 
@@ -1361,21 +1455,46 @@ def _compiled_activation_payload(ability, *, card_name, type_line, effect_templa
             return ability, template, effects, targets, mechanics, ()
 
     material = _activated_effect_material(ability, source_name=card_name)
+    if (ability.source_counter_removal_cost is not None
+            and "from this creature" in ability.cost_text.casefold()
+            and material.casefold() == "regenerate it."):
+        material = "Regenerate this creature."
     from .event_optional_draw_results import activated_table_draw_life_template
+    from .scheduled_turn_skip_templates import self_destroy_then_turn_skip_template
     from .token_creation_reflexive_templates import guarded_loyalty_token_damage
 
     if draw_life := activated_table_draw_life_template(ability, material, public_timing=public_timing):
         template, effects, targets, mechanics = draw_life
         return ability, template, effects, targets, mechanics, ()
+    if (
+        ability.zones == ("battlefield",)
+        and not ability.mana_ability
+        and (destroy_skip := self_destroy_then_turn_skip_template(material, type_line=type_line))
+    ):
+        template, effects, targets, mechanics = destroy_skip
+        return ability, template, effects, targets, mechanics, ()
+    if " ".join(material.casefold().split()) == (
+        "you draw a card and lose 1 life. then if your library has no cards in it, you win the game."
+    ) and ability.zones == ("battlefield",) and not ability.mana_ability and not ability.sorcery_speed and not ability.activation_conditions and public_timing is None:
+        from ..rules.activated_draw_loss_empty_library_win import (
+            MECHANICS as EMPTY_WIN_MECHANICS,
+            TEMPLATE as EMPTY_WIN_TEMPLATE,
+            draw_loss_empty_library_win_effects,
+        )
+        return ability, EMPTY_WIN_TEMPLATE, draw_loss_empty_library_win_effects(draw_count=1, life_loss=1), None, EMPTY_WIN_MECHANICS, ()
     guarded = guarded_loyalty_token_damage(
         material, ability, source_name=card_name,
         compile_effect=lambda body: effect_template(body, card_name=card_name),
     )
+    source_is_creature = "creature" in type_line.casefold().partition("—")[0].split()
     template, effects, target_schema, mechanics = guarded or hand_or_top_reveal_activation(
         ability, material, public_timing=public_timing,
     ) or compile_activation_result(
         ability, source_name=card_name, text=material, public_timing=public_timing,
-        compile_fixed=lambda text: _compiled_activated_effect(text, card_name=card_name, effect_template=effect_template),
+        compile_fixed=lambda text: _compiled_activated_effect(
+            text, card_name=card_name, effect_template=effect_template,
+            source_is_creature=source_is_creature,
+        ),
     )
     return ability, template, effects, target_schema, mechanics, ()
 
@@ -1472,8 +1591,11 @@ def activated_oracle_node(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    gate = activated_result_dependency_gate(**effect_scope) or _activated_effect_dependency_gate(
-        **effect_scope, trusted_mechanics=trusted_mechanics,
+    from ..rules.opponents_only_activations import activation_gate as opponents_only_gate
+    gate = (
+        opponents_only_gate(**effect_scope)
+        or activated_result_dependency_gate(**effect_scope)
+        or _activated_effect_dependency_gate(**effect_scope, trusted_mechanics=trusted_mechanics)
     )
     gate = _activated_cost_dependency_gate(
         ability,

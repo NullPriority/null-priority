@@ -74,7 +74,8 @@ class JoinCommit(unittest.TestCase):
         from quorune.disturb_model import MORE_THAN_MEETS_THE_EYE_COST_ID
         from quorune.rules.casting import disturb_costs
 
-        proposal = SimpleNamespace(face="Back", origin="hand", cost_option_id="wrapped")
+        proposal = SimpleNamespace(seat="A", face="Back", origin="hand", cost_option_id="wrapped",
+                                   type_line="Creature")
         details = {"selected_cost_option": {"kind": "alternate", "id": "wrapped"}}
         with patch.object(commit, "prospective_cast_card", return_value=object()), \
                 patch.object(commit, "underlying_cast_cost_option_id", return_value=MORE_THAN_MEETS_THE_EYE_COST_ID), \

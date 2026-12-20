@@ -1,4 +1,5 @@
 """Pinned library-to-battlefield partition and entry transaction contracts."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -78,7 +79,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertTrue(compile_oracle_card(altered, **opts).material_residuals)
         with self.assertRaises(ValueError):
             validate_entry_trigger({**outer.effects[0], "maximum": 2})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == RETURN_ENTRY).update(
             status="blocked", blockers=["Entry grant withdrawn"])
         withdrawn = CapabilityRegistry(raw)
@@ -118,8 +119,11 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual([c.object_id for c in cards[take:]], game.state.players["A"].zones["library"])
             if accept:
                 self.assertEqual("battlefield", game.state.cards[cards[0].object_id].zone)
+                game.engine.permissions.invalidate_current()
+                game.state.pending_decision = None
                 game.state.phase_index = TURN_STEPS.index(("ending", "end_step"))
                 game.engine._enter_step()
+                game.engine.pump()
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("hand", game.state.cards[cards[0].object_id].zone)
 
@@ -161,7 +165,7 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.library_battlefield_templates._LAND_COUNT_CREATURE") as generic:
             generic.fullmatch.return_value = None
             self.assertTrue(compile_oracle_card(record, **binding_options).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == LAND_COUNT_CREATURE_ENTRY_CAPABILITY)
         capability.update(status="blocked", blockers=["Scoped land-count reveal withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)
@@ -563,7 +567,7 @@ class BattlefieldLibraryChoiceTests(unittest.TestCase):
         registry=load_default_capability_registry()
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,[(row.kind,row.reason,row.blockers) for row in ir.material_residuals])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('library.select.battlefield_controller','library.select.fixed_controller'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn for focused mutation']

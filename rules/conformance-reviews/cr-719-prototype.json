@@ -1,0 +1,267 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 719 — Prototype Cards",
+  "cases": [
+    {
+      "rule_id": "719.1",
+      "rule_text_sha256": "63ce5650be6e7a894ebb723b92aa89001b623b201a94e319ecbf4195feda3792",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_719"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical inset-frame definition for Prototype cards."
+      ]
+    },
+    {
+      "rule_id": "719.2a",
+      "rule_text_sha256": "4703dcbf48b4e36eedc936b783c4e55f1c5182cb23d0ad27d624020b134d8528",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_normal_and_selected_cast_preserve_definition_through_recopy"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Alternative prototype characteristics are part of the object's copiable values."
+      ]
+    },
+    {
+      "rule_id": "719.3",
+      "rule_text_sha256": "460b0db5607bc8bb73a5f1efae88c137338d1ad48afccde148e0a96284d36879",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_normal_and_selected_cast_preserve_definition_through_recopy",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_offer_cost_color_size_persist_to_battlefield_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Player chooses whether to cast a prototype card normally or prototyped."
+      ]
+    },
+    {
+      "rule_id": "719.3a",
+      "rule_text_sha256": "b32b858e4c27fc9990ebb46bb0563bcc845186013f507ddcefb200a6c9176989",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_selection_boundaries.PrototypeSelectionTests.test_prospective_values_are_detached_and_only_prototype_changes_price",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_model_zone_permission_uses_selected_prototype_color_before_cast_source_check"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Legality of casting a prototyped spell evaluates only its alternative P/T and mana cost."
+      ]
+    },
+    {
+      "rule_id": "719.3b",
+      "rule_text_sha256": "cca502809ba0c5b4c4cfb6deeca6723ec178008d41a06d04ad98a5518a9d36a4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_offer_cost_color_size_persist_to_battlefield_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Prototyped spell and resulting permanent have only alternative P/T, mana cost, and derived colors."
+      ]
+    },
+    {
+      "rule_id": "719.3c",
+      "rule_text_sha256": "e78b6ec8b786b4845cc7e42dc7ebf289e7220978c74f04f3ed9e7f70502d2ab3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_canonical_spell_copy_of_prototype_keeps_selected_values_through_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Copies of a prototyped spell retain its prototyped alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "719.3d",
+      "rule_text_sha256": "07bc6b4922a93d93c21f3a189b5db8001a1fe6f6d77cd40a1deafa1c4b46cd04",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_token_copy_retains_alternate_copiable_values_and_replay",
+        "tests.test_prototype_selection_boundaries.PrototypeSelectionTests.test_permanent_copy_and_original_keep_matching_characteristics_after_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Copies of a permanent that was prototyped retain its alternative characteristics."
+      ]
+    },
+    {
+      "rule_id": "719.4",
+      "rule_text_sha256": "a51e578576f3b1fa36d18f327ddbf86de004781068821aca77507955737c1884",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_prototype_blink_restores_printed_characteristics_and_replays",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_countered_prototype_restores_graveyard_values_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Outside stack/battlefield (or when cast normally), a prototype card has only its normal characteristics."
+      ]
+    },
+    {
+      "rule_id": "719.5",
+      "rule_text_sha256": "88b07669b3cb058fa8647ecf59b4a3d1b0970ef1600327b43001727446255102",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.prototype_model",
+        "quorune.rules.prototype",
+        "quorune.semantic_runtime.prototype"
+      ],
+      "executable_test_ids": [
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_black_prototype_uses_color_cost_reduction_and_preserves_deathtouch",
+        "tests.test_prototype_rules.PrototypeRuntimeTests.test_actual_combat_thresher_keeps_entry_draw_double_strike_and_private_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Characteristics other than power, toughness, mana cost, and color remain unchanged when cast prototyped."
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -74,7 +75,7 @@ class AttackKeywordCompilerTests(unittest.TestCase):
 
         falcon = self.db.lookup("Falcon Abomination")
         self.assertEqual("exact", compile_oracle_card(falcon, capability_registry=self.capabilities).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == capability)
         row.update(status="blocked", blockers=["withdrawn for the dependency test"])
         withdrawn = compile_oracle_card(falcon, capability_registry=CapabilityRegistry(raw))

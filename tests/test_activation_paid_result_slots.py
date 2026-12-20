@@ -1,4 +1,5 @@
 """A sealed paid creature fact feeds only represented fixed result slots."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from pathlib import Path
 import json
@@ -85,7 +86,7 @@ class ActivationPaidResultSlotCompilerTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         owners = [c for c in node.capability_dependencies if c.startswith('token.creation.')]
         self.assertTrue(owners)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in owners:
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id'] == owner).update(
@@ -315,7 +316,7 @@ class LandSubtypePairCompilerTests(unittest.TestCase):
         import re
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == _PAIR_CAPABILITY)
         capability.update(status="blocked", blockers=["Test withdraws the subtype pair authority"])
         blocked = CapabilityRegistry(raw)
@@ -470,3 +471,154 @@ class LandSubtypePairNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(["battlefield", "battlefield"], [session.state.cards[card.object_id].zone for card in swamps])
                 self.assertNotIn(secret.ref, json.dumps(session.packet("pilot:C", full=True)))
                 self.replay(session, load=True)
+
+
+class SusurSecundiLifePaymentStationTests(InheritedNativeFixture, unittest.TestCase):
+    """Verify Susur Secundi's 12+ station gate, 2-life sacrifice cost, LKI draw, and guards."""
+
+    SUSUR_NAME = "Susur Secundi, Void Altar"
+    ELEMENTAL_NAME = "Test Paid Power Creature"
+
+    def _build_env(self, tmp):
+        fixture = Path(tmp) / "susur.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "Pinned Susur Secundi witness",
+            "cards": [
+                {
+                    "oracle_id": "50d6cadc-07e4-479e-90f4-e3a20f769bab",
+                    "name": self.SUSUR_NAME,
+                    "mana_cost": "",
+                    "cmc": 0.0,
+                    "type_line": "Land — Planet",
+                    "oracle_text": (
+                        "This land enters tapped.\n"
+                        "{T}: Add {B}.\n"
+                        "Station (Tap another creature you control: Put charge counters equal to its power on this Planet. Station only as a sorcery.)\n"
+                        "12+ | {1}{B}, {T}, Pay 2 life, Sacrifice a creature: Draw cards equal to the sacrificed creature's power. Activate only as a sorcery."
+                    ),
+                    "power": None, "toughness": None, "loyalty": None, "defense": None,
+                    "colors": [], "color_identity": ["B"], "keywords": ["Station"],
+                    "produced_mana": ["B"], "layout": "normal", "legalities": {"commander": "legal"},
+                    "released_at": "2025-08-01",
+                },
+                {
+                    "oracle_id": "fixture:susur-power-four",
+                    "name": self.ELEMENTAL_NAME,
+                    "mana_cost": "{3}{B}", "cmc": 4.0, "type_line": "Creature — Horror",
+                    "oracle_text": "", "power": "4", "toughness": "2",
+                    "loyalty": None, "defense": None, "colors": ["B"], "color_identity": ["B"],
+                    "keywords": [], "produced_mana": [], "layout": "normal",
+                    "legalities": {"commander": "legal"}, "released_at": "2025-08-01",
+                },
+                {
+                    "oracle_id": "fixture:susur-bounce-permanent",
+                    "name": "Test Bounce Permanent",
+                    "mana_cost": "{U}", "cmc": 1.0, "type_line": "Instant",
+                    "oracle_text": "Return target permanent to its owner's hand.",
+                    "power": None, "toughness": None,
+                    "loyalty": None, "defense": None, "colors": ["U"], "color_identity": ["U"],
+                    "keywords": [], "produced_mana": [], "layout": "normal",
+                    "legalities": {"commander": "legal"}, "released_at": "2025-08-01",
+                },
+            ],
+        }), encoding="utf-8")
+        db_path = Path(tmp) / "susur.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+        db = CardDatabase(db_path)
+        registry = load_default_capability_registry()
+        commander = "Generic Bound Commander"
+        deck = DeckDefinition("Susur Secundi witness", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], [commander])
+        return db, registry, deck
+
+    def test_life_payment_guards_stay_closed_for_default_and_granted_paths(self):
+        from dataclasses import replace
+        from quorune.rules.activation.paid_characteristic_price import activation_creature_sacrifice_choice
+        from quorune.rules.activation.paid_characteristic_results import (
+            _activation_price_matches, _granted_paid_toughness_is_closed,
+        )
+        from quorune.rules.capabilities import load_default_capability_registry
+        from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, _deck = self._build_env(tmp)
+            try:
+                record = db.lookup(self.SUSUR_NAME, fuzzy=False)
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                class NoRulings:
+                    def rulings(self, card): return ()
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile="commander_review",
+                )
+                result = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+                self.assertTrue(result["strict_capability_ready"], result["blockers"])
+                ab4, = (a for a in program.abilities if a.ability_id == "ability:ab4")
+                self.assertEqual(2, ab4.cost_schema["life_payment"])
+                # Default caller rejects life payment; explicit opt-in accepts it.
+                self.assertIsNone(activation_creature_sacrifice_choice(ab4.cost_schema))
+                choice = activation_creature_sacrifice_choice(ab4.cost_schema, allow_life_payment=True)
+                self.assertIsNotNone(choice)
+                for bad in (-1, True, "2"):
+                    mutated = {**dict(ab4.cost_schema), "life_payment": bad}
+                    self.assertIsNone(activation_creature_sacrifice_choice(mutated, allow_life_payment=True))
+                ability = ActivatedAbilityCatalogHandler().validate(ab4.handlers[0])
+                self.assertTrue(_activation_price_matches(ability, ab4, choice, allow_life_payment=True))
+                self.assertFalse(_activation_price_matches(replace(ability, life_payment=0), ab4, choice, allow_life_payment=True))
+                self.assertFalse(_activation_price_matches(replace(ability, life_payment=3), ab4, choice, allow_life_payment=True))
+                self.assertFalse(_granted_paid_toughness_is_closed(ab4, choice))
+            finally:
+                db.close()
+
+    def test_susur_secundi_station_gate_pays_life_draws_sacrificed_power_and_replays(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db, registry, deck = self._build_env(tmp)
+            try:
+                self.db, self.registry, self.deck = db, registry, deck
+                game = self.session(94827112)
+                source = self.add(game.engine, self.SUSUR_NAME, ref="susur-altar")
+                paid = self.add(game.engine, self.ELEMENTAL_NAME, ref="susur-body")
+                foreign = self.add(game.engine, self.ELEMENTAL_NAME, seat="B", ref="susur-foreign")
+                bounce = self.add(game.engine, "Test Bounce Permanent", seat="B", zone="hand")
+                game.state.players["B"].mana_pool["U"] = 1
+                for i in range(4):
+                    self.add(game.engine, "Generic Bound Plains", zone="library", ref=f"susur-draw-{i}")
+                source.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                # Below 12 charge counters: ab4 is NOT legal/offered.
+                source.counters["charge"] = 11
+                self.prepare(game, mana={"C": 1, "B": 1})
+                rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                self.assertFalse(any(row["id"] == f"activate:{source.ref}:ab4" for row in rows))
+                # At 12 charge counters: ab4 becomes active, rejects foreign creature,
+                # pays 2 life + {1}{B} + tap + sac, and draws 4 cards even after source leaves.
+                source.counters["charge"] = 12
+                self.prepare(game, mana={"C": 1, "B": 1})
+                self.checkpoint(game)
+                rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action, = (row for row in rows if row["id"] == f"activate:{source.ref}:ab4")
+                base = authoritative_state_hash(game.state)
+                bad = game.act("pilot:A", {"action_id": action["id"], "cost_objects": [foreign.ref], "pay": "auto"})
+                self.assertFalse(bad.ok)
+                self.assertEqual(base, authoritative_state_hash(game.state))
+                before_life = game.state.players["A"].life
+                before_hand = len(game.state.players["A"].zones["hand"])
+                ok = game.act("pilot:A", {"action_id": action["id"], "cost_objects": [paid.ref], "pay": "auto"})
+                self.assertTrue(ok.ok, ok.summary)
+                self.assertEqual(before_life - 2, game.state.players["A"].life)
+                self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.cast_for(game, "B", bounce, [source.ref])
+                self.resolve_top(game)
+                self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                after_bounce_hand = len(game.state.players["A"].zones["hand"])
+                self.assertEqual(before_hand + 1, after_bounce_hand)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(after_bounce_hand + 4, len(game.state.players["A"].zones["hand"]))
+                self.replay(game, load=True)
+            finally:
+                db.close()

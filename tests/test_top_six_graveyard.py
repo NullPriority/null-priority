@@ -1,4 +1,5 @@
 """Public reveal of six, optional destinations and owner-ordered graveyard."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -163,7 +164,7 @@ class TopSixGraveyardTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         self.assertIn(capability, {key for face in exact.faces for node in face.nodes
                                    for key in node.capability_closure})
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == capability)
         entry.update(status="blocked", blockers=["Test withdraws reviewed authority"])
         withheld = CapabilityRegistry(raw)

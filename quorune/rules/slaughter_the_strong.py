@@ -1,0 +1,51 @@
+"""Slaughter the Strong: each player keeps creatures with total power <= limit and sacrifices the rest."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+
+from ..replacement.immutable import thaw_value
+
+
+CAPABILITY = "sacrifice.mass.each_player_keep_total_power_limit"
+OPERATION = "slaughter_the_strong_keep_power"
+MECHANIC = "each-player-keep-total-power-sacrifice-rest"
+HANDLER_ID = "choice.sacrifice.keep-total-power-limit.v1"
+DEPENDENCIES = (
+    CAPABILITY,
+    "choice.affected_player.fixed_sacrifice",
+    "zone.change.destination_replacement",
+)
+
+
+def effect_spec(*, power_limit: int = 4) -> dict[str, object]:
+    return {
+        "op": OPERATION,
+        "schema_version": 1,
+        "power_limit": power_limit,
+    }
+
+
+def validate_keep_selection(
+    keep_refs,
+    *,
+    creature_powers: Mapping[str, int],
+    power_limit: int,
+) -> tuple[str, ...]:
+    """Validate that kept refs are unique controlled creatures summing to <= power_limit."""
+    if not isinstance(keep_refs, (list, tuple)):
+        raise ValueError("Keep selection must be a list of creature references")
+    seen: set[str] = set()
+    kept: list[str] = []
+    total = 0
+    for ref in keep_refs:
+        if type(ref) is not str or ref not in creature_powers:
+            raise ValueError(f"Creature reference {ref!r} is not controlled by the choosing player")
+        if ref in seen:
+            raise ValueError(f"Duplicate creature reference {ref!r} in keep selection")
+        seen.add(ref)
+        kept.append(ref)
+        total += creature_powers[ref]
+    if total > power_limit:
+        raise ValueError(f"Total power {total} exceeds limit {power_limit}")
+    return tuple(kept)

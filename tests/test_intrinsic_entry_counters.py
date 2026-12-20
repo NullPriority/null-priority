@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -235,10 +236,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
 
     def test_intrinsic_card_form_dependency_fails_closed(self):
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         dependency = next(
             row
             for row in registry_value["capabilities"]

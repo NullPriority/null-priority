@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -447,7 +448,7 @@ class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.finite_damage_redirection import FINITE_DAMAGE_REDIRECTION_CAPABILITY
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        document = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in document["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Fixture: chosen redirection authority withdrawn"])
         registry = CapabilityRegistry(document)
@@ -901,7 +902,7 @@ class ControllerDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase
             self.assertNotEqual("exact", compile_oracle_card(
                 replace(card, oracle_text=text), capability_registry=self.registry,
             ).status)
-        original = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        original = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in original["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["controller redirection authority is unavailable"],
         )
@@ -1111,7 +1112,7 @@ class WatchedDeathRedirectionTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 replace(card, oracle_text=text), capability_registry=self.registry,
             ).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == WATCHED_DEATH_CAPABILITY).update(
             status="blocked", blockers=["watched departure result unavailable"],
         )

@@ -1,4 +1,5 @@
 """Actual shared-type reveal followed by an optional spell or land play."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -192,7 +193,7 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
             self.assertNotEqual("exact",compile_oracle_card(
                 altered, capability_registry=self.registry, capability_profile="commander_review",
             ).status)
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"]==SHARED_TYPE_PLAY_CAPABILITY)
         selected.update(status="blocked",blockers=["Withdraw the reviewed offer authority."])
         registry = CapabilityRegistry(raw)

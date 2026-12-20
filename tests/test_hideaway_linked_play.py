@@ -1,4 +1,5 @@
 """Original Mosswort Bridge through native private choices and exact replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,7 +8,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -467,8 +468,27 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(marker=marker), self.assertRaises(ValueError):
                 validate_hideaway_selection({**expected, "nonland_source": marker}, player="$controller")
 
+    def _registry_without(self, *capability_ids):
+        from quorune.rules.capabilities import CapabilityRegistry
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        excluded = set(capability_ids)
+        while True:
+            dependents = {
+                row["id"] for row in raw["capabilities"]
+                if row["id"] not in excluded and excluded.intersection(row.get("dependencies", ()))
+            }
+            if not dependents:
+                break
+            excluded.update(dependents)
+        raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.registry.evidence_fingerprint)
+        return stripped
+
     def test_hideaway_numbered_keyword_requires_independent_authority(self):
         record = self.db.lookup(NAME)
+        stripped = self._registry_without("trigger.keyword.hideaway_numbered")
         for text in ("Hideaway 5", record.oracle_text.splitlines()[0].replace(
                 "Hideaway 4", "Hideaway 5").replace("top four", "top five")):
             ir = compile_oracle_card(replace(record, oracle_text=text),
@@ -476,8 +496,13 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
             trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
             self.assertEqual(5, trigger.effects[0]["look_count"])
             self.assertIn("trigger.keyword.hideaway_numbered", trigger.capability_dependencies)
-            self.assertFalse(trigger.exact)
-            self.assertTrue(ir.material_residuals)
+            self.assertTrue(trigger.exact)
+            self.assertFalse(ir.material_residuals)
+            stripped_ir = compile_oracle_card(replace(record, oracle_text=text),
+                                              capability_registry=stripped, capability_profile="commander_review")
+            stripped_trigger, = [node for node in stripped_ir.faces[0].nodes if node.event == "permanent.enter.self"]
+            self.assertFalse(stripped_trigger.exact)
+            self.assertTrue(stripped_ir.material_residuals)
         for text in ("Hideaway", "Hideaway 0", "Hideaway 05", "Hideaway X"):
             with self.subTest(text=text):
                 ir = compile_oracle_card(replace(record, oracle_text=text),
@@ -520,10 +545,15 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         record = replace(self.db.lookup(NAME), type_line=type_line, oracle_text=text, produced_mana=())
         ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         trigger, = [node for node in ir.faces[0].nodes if node.event == "permanent.enter.self"]
-        self.assertTrue(ir.material_residuals)
-        self.assertFalse(trigger.exact)
+        self.assertFalse(ir.material_residuals)
+        self.assertTrue(trigger.exact)
         self.assertIn("trigger.keyword.hideaway_nonland", trigger.capability_dependencies)
         self.assertNotIn("trigger.keyword.hideaway", trigger.capability_dependencies)
+        stripped = self._registry_without("trigger.keyword.hideaway_nonland")
+        stripped_ir = compile_oracle_card(record, capability_registry=stripped, capability_profile="commander_review")
+        stripped_trigger, = [node for node in stripped_ir.faces[0].nodes if node.event == "permanent.enter.self"]
+        self.assertTrue(stripped_ir.material_residuals)
+        self.assertFalse(stripped_trigger.exact)
         return trigger
 
     def test_hideaway_nonland_producer_and_payload_minimum_agree(self):
@@ -922,3 +952,71 @@ class HideawayLinkedPlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(selected.printed_name, self.exile_row(game, "B", selected)["n"])
         self.assert_hidden_exile(game, "C", selected)
         self.replay(game, load=True)
+
+    def test_clives_hideaway_legendary_creature_threshold_and_guards(self):
+        from types import SimpleNamespace
+        from quorune.hideaway_model import (
+            HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE,
+            HIDEAWAY_PLAY_CAPABILITY,
+            hideaway_legendary_creatures_effect,
+            validate_hideaway_play_effect,
+        )
+        from quorune.rules.hideaway_play import (
+            _hideaway_qualified,
+            hideaway_play_activation_capabilities,
+        )
+        from quorune.semantic_choices.hideaway_play import HideawayPlayChoiceHandler
+
+        pinned_db = CardDatabase(
+            resolve_pinned_card_db()
+        )
+        record = pinned_db.lookup("Clive's Hideaway", fuzzy=False)
+        ir = compile_oracle_card(
+            record, capability_registry=self.registry, capability_profile="commander_review",
+        )
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        play_node, = (
+            node for node in ir.faces[0].nodes
+            if node.template_id == HIDEAWAY_LEGENDARY_CREATURES_TEMPLATE
+        )
+        self.assertIn(HIDEAWAY_PLAY_CAPABILITY, play_node.capability_dependencies)
+        self.assertIn("minimum_legendary_creatures", HideawayPlayChoiceHandler().continuation_fields)
+
+        effect = hideaway_legendary_creatures_effect("$controller")
+        validate_hideaway_play_effect(effect, player="$controller")
+        for bad in (
+            {**effect, "minimum_legendary_creatures": 3},
+            {**effect, "schema_version": True},
+        ):
+            with self.assertRaises(ValueError):
+                validate_hideaway_play_effect(bad, player="$controller")
+        self.assertEqual(
+            (),
+            hideaway_play_activation_capabilities(
+                effects=(effect,), target_schema=None, active_zone="battlefield",
+                cost_schema={"text": "{G}, {T}"},
+            ),
+        )
+        self.assertTrue(
+            hideaway_play_activation_capabilities(
+                effects=(effect,), target_schema=None, active_zone="battlefield",
+                cost_schema={"text": "{2}, {T}"},
+            )
+        )
+
+        # Runtime qualification: 3 own legendary + 1 nonlegendary + 1 opponent legendary -> False;
+        # 4 own legendary -> True.
+        game = self.session(7027599)
+        engine = game.engine
+        for idx in range(3):
+            self.add(engine, "Isamaru, Hound of Konda", seat="A", ref=f"clive-leg-a-{idx}")
+        self.add(engine, "Grizzly Bears", seat="A", ref="clive-nonleg-a")
+        self.add(engine, "Isamaru, Hound of Konda", seat="B", ref="clive-leg-b")
+        key = "clive:test"
+        item = SimpleNamespace(controller="A", semantic_key=key)
+        original_get = engine.semantics.get
+        with patch.object(engine.semantics, "get",
+                          side_effect=lambda k, *a: SimpleNamespace(effects=(effect,)) if k == key else original_get(k, *a)):
+            self.assertFalse(_hideaway_qualified(engine, item))
+            self.add(engine, "Isamaru, Hound of Konda", seat="A", ref="clive-leg-a-3")
+            self.assertTrue(_hideaway_qualified(engine, item))

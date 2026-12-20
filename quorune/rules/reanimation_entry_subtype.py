@@ -83,7 +83,7 @@ def entry_subtype_reanimation_node_capabilities(effects, target_schema):
                 and effect.get("tapped") is False and thaw_value(effect) == black_zombie_reanimation_effect()):
             return COLORED_DEPENDENCIES
         return ()
-    if thaw_value(target_schema) != TARGET:
+    if thaw_value(target_schema) not in (TARGET, OWN_CREATURE_TARGET):
         return ()
     try:
         expected = entry_subtype_reanimation_effect(effect.get(FIELD))
@@ -97,6 +97,23 @@ def entry_subtype_reanimation_node_capabilities(effects, target_schema):
 def entry_subtype_reanimation_program_dependencies(program):
     if not any(uses_entry_subtype_reanimation(effect) for effect in nested_effects((program.effects, program.handlers))):
         return ()
+    if (
+        len(program.effects) == 1
+        and isinstance(program.effects[0], Mapping)
+        and program.effects[0].get("op") == "offer_optional_mana_payment"
+        and program.effects[0].get("schema_version") == 4
+        and not program.handlers
+        and program.target_schema is None
+    ):
+        from .reflexive_payment_shapes import reflexive_payment_node_capabilities
+
+        required = reflexive_payment_node_capabilities(
+            effects=program.effects,
+            target_schema=program.target_schema,
+            mechanic_ids=program.coverage,
+        )
+        if required:
+            return required
     required = entry_subtype_reanimation_node_capabilities(program.effects, program.target_schema)
     from .reanimation_followup import QUALITY_CAPABILITY
     if QUALITY_CAPABILITY in required:
@@ -129,6 +146,15 @@ def _require_original_source(host, effect, actor, *, colored):
     if colored:
         if item.kind not in {"activated_ability", "activated_ability_copy", "spell", "spell_copy"}:
             raise GameRuleError("A colored entry requires its original resolving loyalty ability")
+    elif item.kind == "triggered_ability" and item.context.get("event") == "trigger.reflexive":
+        dynamic = item.context.get("dynamic_effects")
+        expected_dynamic = entry_subtype_reanimation_effect(effect.get(FIELD))
+        parent_ref = item.context.get("reflexive_parent")
+        if (type(parent_ref) is not str or not parent_ref
+                or not isinstance(dynamic, (list, tuple)) or len(dynamic) != 1
+                or thaw_value(dynamic[0]) != expected_dynamic):
+            raise GameRuleError("A reflexive subtype return requires its original sealed consequence")
+        return source
     elif (item.kind != "triggered_ability" or item.context.get("event") != "step.begin"
           or item.context.get("step") != "upkeep" or item.context.get("player") != actor):
         raise GameRuleError("An upkeep subtype return requires its original resolving trigger")
@@ -159,7 +185,15 @@ def apply_entry_subtype_reanimation(host, effect, *, actor, reason):
     source = _require_original_source(host, effect, actor, colored=colored)
     card = host._resolve_object(actor, effect["card"], zones={"graveyard"})
     types, _, _ = host._type_parts(host._effective_card_data(card)["type_line"])
-    own_only = colored and host.state.stack[-1].kind in {"activated_ability", "activated_ability_copy"}
+    item = host.state.stack[-1]
+    own_only = (
+        (colored and item.kind in {"activated_ability", "activated_ability_copy"})
+        or (
+            not colored
+            and item.context.get("event") == "trigger.reflexive"
+            and (item.context.get("target_schema_override") or {}).get("owner_relation") == "you"
+        )
+    )
     if "creature" not in types or not card.is_card_object or (own_only and card.owner != actor):
         raise GameRuleError("The subtype return requires its current eligible creature card")
     addition = EntryCharacteristicAddition(

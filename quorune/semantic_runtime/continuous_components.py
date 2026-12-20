@@ -312,7 +312,7 @@ class FixedPowerToughnessAnthemHandler:
     ) -> FixedPowerToughnessAnthemNode:
         validate_handler_envelope(self, descriptor, {"condition", "modifier"})
         condition = descriptor["condition"]
-        if not isinstance(condition, Mapping):
+        if type(condition) is not dict and not isinstance(condition, Mapping):
             raise SemanticNodeError(
                 "runtime handler condition must be an object"
             )
@@ -339,7 +339,7 @@ class FixedPowerToughnessAnthemHandler:
                 "fixed anthem requires at least one target subtype"
             )
         modifier = descriptor["modifier"]
-        if not isinstance(modifier, Mapping):
+        if type(modifier) is not dict and not isinstance(modifier, Mapping):
             raise SemanticNodeError(
                 "runtime handler modifier must be an object"
             )
@@ -851,14 +851,37 @@ def _ordinary_fixed_query_keywords(abilities, fragments, condition, predicate):
     )
     ward = tuple(fragment for fragment in fragments if isinstance(fragment, WardSpec))
     ward_labels = tuple(fragment.fixed_query_grant_label for fragment in ward)
-    printed_ward = tuple(ability for ability in abilities if ability.startswith(("Ward {", "Ward—Pay ")))
+    printed_ward = tuple(
+        ability for ability in abilities if ability.startswith(("Ward {", "Ward—Pay ", "Ward—Sacrifice "))
+    )
     if actual_triggered != expected_triggered or None in ward_labels or printed_ward != ward_labels:
         raise SemanticNodeError("Keyword grant fragments must exactly match their typed keyword labels")
     if any(fragment.life_payment is not None for fragment in ward):
         creatures = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
-        if (len(ward) != 1 or abilities != ward_labels or condition["target_controller"] != "source_controller"
-                or condition["exclude_source"] is not True or predicate != creatures):
-            raise SemanticNodeError("Quoted life Ward is a single grant to the controller's other creatures")
+        artifacts = ObjectQuerySpec(zones=("battlefield",), types_all=("artifact",))
+        allowed_life_targets = {
+            ("source_controller", creatures, True),
+            ("source_controller", artifacts, False),
+        }
+        if (
+            len(ward) != 1
+            or abilities != ward_labels
+            or (condition["target_controller"], predicate, condition["exclude_source"])
+            not in allowed_life_targets
+        ):
+            raise SemanticNodeError("Quoted life Ward is a single grant to the controller's other creatures or artifacts")
+    if any(fragment.sacrifice_scope is not None for fragment in ward):
+        from ..trigger_participation import WardSacrificeScope
+
+        permanents = ObjectQuerySpec(zones=("battlefield",))
+        if (
+            len(ward) != 1
+            or abilities != ward_labels
+            or ward[0].sacrifice_scope is not WardSacrificeScope.PERMANENT
+            or (condition["target_controller"], predicate, condition["exclude_source"])
+            != ("source_controller", permanents, False)
+        ):
+            raise SemanticNodeError("Quoted sacrifice Ward is a single permanent-sacrifice grant to the controller's permanents")
     return tuple(ability for ability in abilities if ability != "Protection" and ability not in ward_labels
                  and triggered_keyword_grant(ability) is None)
 

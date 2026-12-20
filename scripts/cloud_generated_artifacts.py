@@ -2,14 +2,19 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import shutil
+import stat
 import subprocess
 import sys
+import time
 from typing import Any, Iterable, Mapping, Sequence
+from urllib.parse import quote
+import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -565,6 +570,137 @@ def stage_bundle(
     return receipt
 
 
+def select_generated_bundle_artifact(
+    value: Any,
+    *,
+    expected_commit: str,
+) -> Mapping[str, Any] | None:
+    """Select the newest live generated-reports bundle bound to one exact commit."""
+    if not isinstance(value, Mapping) or not isinstance(value.get("artifacts"), list):
+        raise CloudGeneratedArtifactError("GitHub artifact response is malformed")
+    expected_name = f"generated-reports-{expected_commit}"
+    candidates = [
+        row
+        for row in value["artifacts"]
+        if isinstance(row, Mapping)
+        and row.get("name") == expected_name
+        and row.get("expired") is False
+        and isinstance(row.get("archive_download_url"), str)
+        and isinstance(row.get("id"), int)
+        and isinstance(row.get("workflow_run"), Mapping)
+        and row["workflow_run"].get("head_sha") == expected_commit
+    ]
+    if not candidates:
+        return None
+    return max(candidates, key=lambda row: row["id"])
+
+
+def _extract_bundle_archive(raw: bytes, destination: Path) -> None:
+    """Safely extract a downloaded generated-reports ZIP below destination."""
+    resolved = destination.resolve()
+    try:
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            for info in archive.infolist():
+                member = info.filename
+                if (
+                    not member
+                    or "\\" in member
+                    or member.startswith("/")
+                    or PureWindowsPath(member).drive
+                    or ".." in Path(member).parts
+                ):
+                    raise CloudGeneratedArtifactError(
+                        f"Unsafe path in generated-reports archive: {member!r}"
+                    )
+                mode = info.external_attr >> 16
+                if stat.S_ISLNK(mode):
+                    raise CloudGeneratedArtifactError(
+                        f"Symlink not allowed in generated-reports archive: {member!r}"
+                    )
+                target = (resolved / member).resolve()
+                try:
+                    target.relative_to(resolved)
+                except ValueError as exc:
+                    raise CloudGeneratedArtifactError(
+                        f"Path escapes bundle directory: {member!r}"
+                    ) from exc
+                if info.is_dir():
+                    target.mkdir(parents=True, exist_ok=True)
+                else:
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with archive.open(info, "r") as source, target.open("wb") as out:
+                        shutil.copyfileobj(source, out)
+    except zipfile.BadZipFile as exc:
+        raise CloudGeneratedArtifactError(
+            "Downloaded generated-reports archive is corrupt"
+        ) from exc
+
+
+def download_bundle(
+    *,
+    repository: str,
+    expected_commit: str,
+    bundle_dir: str,
+    token: str | None = None,
+    write_receipt: bool = True,
+    wait_seconds: int = 0,
+    poll_interval_seconds: int = 15,
+) -> dict[str, Any]:
+    """Download, verify, and install the exact-commit generated-reports bundle."""
+    if not re.fullmatch(r"[0-9a-f]{40}", expected_commit):
+        raise CloudGeneratedArtifactError(
+            f"Expected commit must be a 40-character lowercase SHA: {expected_commit!r}"
+        )
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository):
+        raise CloudGeneratedArtifactError(
+            f"Repository must be owner/name: {repository!r}"
+        )
+    auth_token = (
+        token
+        or os.environ.get("GH_TOKEN")
+        or os.environ.get("GITHUB_TOKEN")
+        or ""
+    ).strip()
+    if not auth_token:
+        raise CloudGeneratedArtifactError(
+            "Downloading generated-reports bundle requires GH_TOKEN or GITHUB_TOKEN"
+        )
+    from scripts.certification_receipt import _github_json, _github_request
+
+    bundle = _safe_stage_directory(bundle_dir)
+    expected_name = f"generated-reports-{expected_commit}"
+    api = os.environ.get("GITHUB_API_URL", "https://api.github.com").rstrip("/")
+    query_url = (
+        f"{api}/repos/{repository}/actions/artifacts"
+        f"?name={quote(expected_name, safe='')}&per_page=100"
+    )
+    deadline = time.monotonic() + max(0, wait_seconds)
+    selected: Mapping[str, Any] | None = None
+    while True:
+        payload = _github_json(query_url, auth_token)
+        selected = select_generated_bundle_artifact(
+            payload, expected_commit=expected_commit
+        )
+        if selected is not None or time.monotonic() >= deadline:
+            break
+        time.sleep(max(1, poll_interval_seconds))
+    if selected is None:
+        raise CloudGeneratedArtifactError(
+            f"No live generated-reports bundle found for exact commit {expected_commit}"
+        )
+    raw = _github_request(str(selected["archive_download_url"]), auth_token)
+    _reset_stage_directory(bundle)
+    _extract_bundle_archive(raw, bundle)
+    result = install_bundle(
+        str(bundle),
+        expected_commit,
+        write_receipt=write_receipt,
+    )
+    result["artifact_id"] = selected["id"]
+    result["artifact_name"] = expected_name
+    return result
+
+
 def install_bundle(
     bundle_dir: str,
     expected_commit: str | None,
@@ -684,6 +820,13 @@ def main() -> int:
     install.add_argument("--bundle-dir", required=True)
     install.add_argument("--expected-commit", required=True)
 
+    download = subparsers.add_parser("download-bundle")
+    download.add_argument("--repository", required=True)
+    download.add_argument("--expected-commit", required=True)
+    download.add_argument("--bundle-dir", required=True)
+    download.add_argument("--no-receipt", action="store_true")
+    download.add_argument("--wait-seconds", type=int, default=0)
+
     args = parser.parse_args()
     try:
         if args.command == "run-owner":
@@ -709,6 +852,14 @@ def main() -> int:
             result = stage_bundle(
                 args.stage_dir,
                 require_owner_receipts=args.require_owner_receipts,
+            )
+        elif args.command == "download-bundle":
+            result = download_bundle(
+                repository=args.repository,
+                expected_commit=args.expected_commit,
+                bundle_dir=args.bundle_dir,
+                write_receipt=not args.no_receipt,
+                wait_seconds=args.wait_seconds,
             )
         else:
             result = install_bundle(args.bundle_dir, args.expected_commit)

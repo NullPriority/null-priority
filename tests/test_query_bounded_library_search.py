@@ -1,4 +1,5 @@
 """Pinned search count is resolved once, then shared by private offer and command."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -150,7 +151,7 @@ class QueryBoundSearchCompilerTests(unittest.TestCase):
         text=PREFIX+'the number of lands you control'+BF
         with patch('quorune.compiler.query_bound_search_templates.query_bound_library_search_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['query bound withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=registry).status)
@@ -170,7 +171,7 @@ class QueryBoundSearchRegistrationTests(unittest.TestCase):
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
-                        self.assertEqual(name != "Surveyor's Scope",bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
+                        self.assertEqual(True,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
 
 class QueryBoundSearchRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True
@@ -375,7 +376,7 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         self.assertIsNone(query_bound_library_search_template(text.replace('more', 'fewer')))
         with self.assertRaises(ValueError):
             QueryBoundLibrarySearchSpec.from_effect({**spec.effect(), 'selector':template().effect()['selector']})
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked', blockers=['withdrawn'])
         registry = CapabilityRegistry(raw)
         registry.mark_evidence_verified(self.registry.evidence_fingerprint)

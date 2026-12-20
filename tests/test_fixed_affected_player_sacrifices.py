@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -56,7 +57,7 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 def current_capabilities() -> CapabilityRegistry:
-    value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    value = read_capability_registry_document(REGISTRY_PATH)
     registry = CapabilityRegistry(value)
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -125,7 +126,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
                                       name='Unrepresented payment choice', type_line='Sorcery',
                                       oracle_id_suffix=701_021_912)
         self.assertNotEqual('exact', self.compile(open_price).status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        value = read_capability_registry_document(REGISTRY_PATH)
         owner = next(row for row in value['capabilities'] if row['id'] == APNAP_OBJECT_PAYMENT_CAPABILITY)
         owner.update(status='blocked', blockers=['Withdrawn for focused mutation'])
         self.assertNotEqual('exact', self.compile(source, registry=CapabilityRegistry(value)).status)
@@ -262,7 +263,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 row = next(
                     item
                     for item in value["capabilities"]
@@ -894,7 +895,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", compile_oracle_card(without_x, **options).status)
         wrong_payment = replace(card, oracle_text=card.oracle_text.replace("nonland permanent", "creature"))
         self.assertNotEqual("exact", compile_oracle_card(wrong_payment, **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def _onyx_loyalty(self, session, onyx, cost):
@@ -924,7 +928,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
             card.oracle_text.replace("may discard a card.", "may discard or sacrifice a permanent."),
         ):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def test_onyx_ultimate_resolves_seven_private_rounds_without_a_sacrifice_window(self):
@@ -1225,3 +1232,34 @@ class GroupedCreatureWalkerHandReturnTests(InheritedNativeFixture, unittest.Test
                     self.assertEqual("hand", game.state.cards[borrowed.object_id].zone)
                 self.assertEqual("graveyard", game.state.cards[old.object_id].zone)
                 self.replay(game, load=True)
+
+    def test_sequential_opponent_nontoken_enchantment_then_creature_sacrifice_compiles_closed(self):
+        from quorune.compiler.affected_player_sacrifice_templates import (
+            fixed_affected_player_sacrifice_effect_template,
+            fixed_affected_player_sacrifice_predicate_is_closed,
+        )
+        from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
+        from quorune.object_predicate import ObjectQuerySpec
+
+        enchantment = ObjectQuerySpec(zones=("battlefield",), types_all=("enchantment",), token=False)
+        creature = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",), token=False)
+        land = ObjectQuerySpec(zones=("battlefield",), types_all=("land",), token=False)
+        self.assertTrue(fixed_affected_player_sacrifice_predicate_is_closed(enchantment.to_dict()))
+        self.assertFalse(fixed_affected_player_sacrifice_predicate_is_closed(land.to_dict()))
+
+        def compile_clause(text):
+            tmpl = fixed_affected_player_sacrifice_effect_template(text)
+            return tmpl.compiled() if tmpl is not None else (None, (), None, ())
+
+        seq = fixed_effect_clause_sequence_template(
+            "Each opponent sacrifices a nontoken enchantment of their choice, "
+            "then sacrifices a nontoken creature of their choice.",
+            compile_clause=compile_clause,
+        )
+        self.assertIsNotNone(seq)
+        first, second = seq.compiled()[1]
+        self.assertEqual("choose_cards_apnap", first["op"])
+        self.assertEqual("choose_cards_apnap", second["op"])
+        self.assertEqual(enchantment.to_dict(), first["predicate"])
+        self.assertEqual(creature.to_dict(), second["predicate"])
+        self.assertIsNone(seq.compiled()[2])

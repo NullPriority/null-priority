@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -196,7 +197,7 @@ class FixedSourceCharacteristicCompilerTests(unittest.TestCase):
         compiled = self.compile(text)
         self.assertEqual("exact", compiled.status, compiled.material_residuals)
         self.assertIn("combat.block.landwalk.basic_type", compiled.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "combat.block.landwalk.basic_type").update(
             status="blocked", blockers=["basic landwalk consumer unavailable"])
         blocked = compile_oracle_card(record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -1316,7 +1317,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
         engine.apply_effect(effect,actor='A')
         current=engine._effective_card_data(source)
         self.assertEqual({'artifact','creature'},engine._type_parts(current['type_line'])[0])
-        self.assertEqual({'bird'},engine._type_parts(current['type_line'])[1])
+        self.assertEqual({'bird','clue'},engine._type_parts(current['type_line'])[1])
         self.assertEqual(('2','2'),(current['power'],current['toughness']))
         self.assertEqual(['W','U'],current['colors'])
 
@@ -1336,7 +1337,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
     def test_fixed_animation_dependency_blocking_and_current_target_revalidation(self):
         # Exact-source capability failure is distinct from a legal target
         # becoming illegal after the cast has committed.
-        blocked=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        blocked=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(value for value in blocked['capabilities'] if value['id']==SOURCE_CAPABILITY)
         row['status']='blocked';row['blockers']=['bounded dependency witness']
         from quorune.rules.capabilities import CapabilityRegistry
@@ -1432,7 +1433,7 @@ class FixedSourceCharacteristicRuntimeTests(unittest.TestCase):
             effective["type_line"]
         )
         self.assertEqual({"artifact", "creature"}, card_types)
-        self.assertEqual({"bird"}, subtypes)
+        self.assertEqual({"bird", "clue"}, subtypes)
         self.assertEqual(["W", "U"], effective["colors"])
         self.assertEqual("2", effective["power"])
         self.assertEqual("2", effective["toughness"])
@@ -2097,7 +2098,7 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(bound["strict"], bound)
         self.assertIn("capability:undeclared_runtime_dependency:" + FIXED_SUBTYPE_BASE_CAPABILITY, bound["blockers"])
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in (FIXED_SUBTYPE_BASE_CAPABILITY, "continuous.resolution.fixed_characteristics_until_end_of_turn",
                            "continuous.resolution.fixed_source_characteristics_until_end_of_turn"):
             with self.subTest(dependency=dependency):
@@ -2918,3 +2919,227 @@ class ResplendentAngelNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         with patch.object(owner.re, "fullmatch", side_effect=without_prefix):
             self.assertNotEqual("exact", compiled(row).status)
+
+    def test_hand_of_the_praetors_infect_cast_trigger_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "f595c7f6-783f-4825-9c1a-e7f8edd380fd",
+                "name": "Hand of the Praetors",
+                "mana_cost": "{3}{B}", "cmc": 4.0,
+                "type_line": "Creature — Phyrexian Zombie",
+                "oracle_text": (
+                    "Infect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)\n"
+                    "Other creatures you control with infect get +1/+1.\n"
+                    "Whenever you cast a creature spell with infect, target player gets a poison counter."
+                ),
+                "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": ["Infect"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2010-10-01",
+            },
+            {
+                "oracle_id": "047e761e-7bbe-403b-86d7-cb9fb0b20b21",
+                "name": "Plague Stinger",
+                "mana_cost": "{1}{B}", "cmc": 2.0,
+                "type_line": "Creature — Phyrexian Insect Horror",
+                "oracle_text": "Flying\nInfect (This creature deals damage to creatures in the form of -1/-1 counters and to players in the form of poison counters.)",
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["B"], "color_identity": ["B"], "keywords": ["Flying", "Infect"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2023-02-10",
+            },
+            {
+                "oracle_id": "fixture:hotp-vanilla-bear",
+                "name": "Test Noninfect Bear",
+                "mana_cost": "{1}{G}", "cmc": 2.0,
+                "type_line": "Creature — Bear",
+                "oracle_text": "",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "hotp.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Hand of the Praetors witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "hotp.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Hand of the Praetors", fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: non-closed cast keyword fails closed, and infect on non-creature fails closed.
+                for bad_text in (
+                    rec.oracle_text.replace("with infect,", "with banding,"),
+                    rec.oracle_text.replace("a creature spell with infect", "a noncreature spell with infect"),
+                ):
+                    with self.subTest(bad_text=bad_text):
+                        self.assertNotEqual("exact", compile_oracle_card(replace(rec, oracle_text=bad_text), **options).status)
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("HotP witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    game = self.session(94828091)
+                    source = self.add(game.engine, "Hand of the Praetors", seat="A", ref="hotp-a")
+                    stinger = self.add(game.engine, "Plague Stinger", seat="A", zone="hand", ref="stinger-a")
+                    bear = self.add(game.engine, "Test Noninfect Bear", seat="A", zone="hand", ref="bear-a")
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"C": 2, "B": 1, "G": 1})
+                    self.checkpoint(game)
+                    # Non-infect creature does not trigger.
+                    cast_bear = game.act("pilot:A", {"action_id": f"cast:{bear.ref}", "pay": "auto"})
+                    self.assertTrue(cast_bear.ok, cast_bear.summary)
+                    self.assertEqual([], self.triggers(game, source))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(0, game.state.players["B"].poison)
+                    # Infect creature triggers and puts a poison counter on target player B.
+                    cast_stinger = game.act("pilot:A", {"action_id": f"cast:{stinger.ref}", "pay": "auto"})
+                    self.assertTrue(cast_stinger.ok, cast_stinger.summary)
+                    self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                    game = self.replay(game, load=True)
+                    choose = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
+                    self.assertTrue(choose.ok, choose.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(1, game.state.players["B"].poison)
+                    self.replay(game, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()
+
+    def test_guru_pathik_shrine_spell_cast_trigger_and_replay(self):
+        from dataclasses import replace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        fixture_cards = [
+            {
+                "oracle_id": "4dcd7b78-ce5a-43eb-a16d-3b9ea411795d",
+                "name": "Guru Pathik",
+                "mana_cost": "{2}{G/U}{G/U}", "cmc": 4.0,
+                "type_line": "Legendary Creature — Human Monk Ally",
+                "oracle_text": (
+                    "When Guru Pathik enters, look at the top five cards of your library. "
+                    "You may reveal a Lesson, Saga, or Shrine card from among them and put it into your hand. "
+                    "Put the rest on the bottom of your library in a random order.\n"
+                    "Whenever you cast a Lesson, Saga, or Shrine spell, put a +1/+1 counter on another target creature you control."
+                ),
+                "power": "2", "toughness": "4", "loyalty": None, "defense": None,
+                "colors": ["G", "U"], "color_identity": ["G", "U"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2025-11-21",
+            },
+            {
+                "oracle_id": "fixture:test-shrine-spell",
+                "name": "Test Shrine Spell",
+                "mana_cost": "{W}", "cmc": 1.0,
+                "type_line": "Enchantment — Shrine",
+                "oracle_text": "",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+            {
+                "oracle_id": "fixture:test-nonshrine-ench",
+                "name": "Test Plain Enchantment",
+                "mana_cost": "{W}", "cmc": 1.0,
+                "type_line": "Enchantment",
+                "oracle_text": "",
+                "power": None, "toughness": None, "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+            {
+                "oracle_id": "fixture:guru-ally",
+                "name": "Test Guru Ally",
+                "mana_cost": "{G}", "cmc": 1.0,
+                "type_line": "Creature — Bear",
+                "oracle_text": "",
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["G"], "color_identity": ["G"], "keywords": [],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "2024-01-01",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "guru_pathik.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Guru Pathik witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "guru_pathik.sqlite3"
+            build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Guru Pathik", fuzzy=False)
+                options = {"capability_registry": self.registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: non-closed subtype in spell-cast trigger fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("or Shrine spell", "or FoobarShrine spell"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = (self.db, self.deck)
+                try:
+                    self.db = db
+                    self.deck = DeckDefinition("Guru witness", [
+                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry("Generic Bound Plains", 30),
+                    ], ["Generic Bound Commander"])
+                    game = self.session(94828102)
+                    source = self.add(game.engine, "Guru Pathik", seat="A", ref="guru-a")
+                    ally = self.add(game.engine, "Test Guru Ally", seat="A", ref="ally-a")
+                    shrine = self.add(game.engine, "Test Shrine Spell", seat="A", zone="hand", ref="shrine-a")
+                    plain_ench = self.add(game.engine, "Test Plain Enchantment", seat="A", zone="hand", ref="plain-ench-a")
+                    self.assert_closed(game, source)
+                    self.prepare(game, mana={"W": 2})
+                    self.checkpoint(game)
+                    # Non-Shrine enchantment does not trigger Guru Pathik.
+                    cast_plain = game.act("pilot:A", {"action_id": f"cast:{plain_ench.ref}", "pay": "auto"})
+                    self.assertTrue(cast_plain.ok, cast_plain.summary)
+                    self.assertEqual([], self.triggers(game, source))
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(0, game.state.cards[ally.object_id].counters.get("+1/+1", 0))
+                    # Shrine spell triggers Guru Pathik and excludes Guru Pathik itself.
+                    cast_shrine = game.act("pilot:A", {"action_id": f"cast:{shrine.ref}", "pay": "auto"})
+                    self.assertTrue(cast_shrine.ok, cast_shrine.summary)
+                    self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                    legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["target_schema"]["legal_refs"]
+                    self.assertIn(ally.ref, legal)
+                    self.assertNotIn(source.ref, legal)
+                    game = self.replay(game, load=True)
+                    choose = game.act("pilot:A", {"action_id": "choose", "targets": [ally.ref]})
+                    self.assertTrue(choose.ok, choose.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(1, game.state.cards[ally.object_id].counters.get("+1/+1", 0))
+                    self.replay(game, load=True)
+                finally:
+                    self.db, self.deck = saved
+            finally:
+                db.close()

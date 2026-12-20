@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR402.2/514.1/613.11: current static adjustments govern private cleanup."""
 
@@ -217,7 +218,7 @@ class HandSizeAdjustmentTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        cap='hand.cleanup.fixed_adjustment';raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        cap='hand.cleanup.fixed_adjustment';raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn current hand-size adjustment owner'])
         registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -231,6 +232,6 @@ class HandSizeAdjustmentTests(unittest.TestCase):
     def test_full_original_compiler_and_current_adjustment_query_omissions_are_killed(self):
         method='test_actual_gnat_miser_changes_only_opponents_and_forces_exact_private_cleanup'
         for owner,omission in (('quorune.compiler.closed_static_nodes.no_maximum_hand_size_node',lambda **kwargs:None),
-                ('quorune.maximum_hand_size.current_hand_size_adjustments',lambda *a:())):
+                ('quorune.maximum_hand_size._current_hand_size_rules',lambda *a:())):
             with patch(owner,omission):
                 with self.assertRaises(AssertionError):getattr(type(self)(method),method)()

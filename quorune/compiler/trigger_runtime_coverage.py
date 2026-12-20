@@ -223,7 +223,9 @@ def trigger_runtime_coverage(binding, *, current_ability, qualified_zone_variant
         values.append('one_or_more_event_batch')
     if binding.variant in multi_event_variants:
         values.append('fixed_multi_event_subscription')
-    if binding.variant == "source_enters_or_attacks" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
+    if binding.variant in {"source_enters_or_attacks"} and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
+        values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
+    if binding.event.value == "creature.dies.self" and result_template_id == FIXED_PROLIFERATE_SEQUENCE_TEMPLATE:
         values.append(FIXED_PROLIFERATE_SEQUENCE_TEMPLATE)
     from ..rules.spell_cast_events import source_kicked_cast_condition_matches
 

@@ -91,6 +91,7 @@ def _typed_participation(text,source_name):
         "If a land entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'land_enters',
         "If a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'creature_dies',
         "If a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'creature_attacks',
+        "If a player drawing a card causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'player_draws_card',
         "If a creature you control attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'controlled_creature_attacks',
         "If a creature you control dealing combat damage to a player causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'controlled_combat_damage_player',
         "If you casting or copying an instant or sorcery spell causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time":'cast_or_copy_instant_sorcery',

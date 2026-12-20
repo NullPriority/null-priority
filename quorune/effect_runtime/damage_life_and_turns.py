@@ -214,6 +214,26 @@ def _apply_damage(
     if ((TARGET_ANNOUNCING_PLAYER_DAMAGE_FIELD in effect or OFF_TURN_CAST_DAMAGE_FIELD in effect)
             and target in host.state.players and target not in host.active_seats):
         return 0
+    if "exact_damage_recipient_v1" in effect:
+        if effect.get("exact_damage_recipient_v1") != 1:
+            raise GameRuleError("Exact-damage recipient followup has a malformed version")
+        kind = effect.get("target_kind")
+        if kind == "player":
+            if target not in host.active_seats:
+                return 0
+        elif kind == "permanent":
+            expected_id = effect.get("target_logical_object_id")
+            if type(expected_id) is not str or not expected_id:
+                raise GameRuleError("Exact-damage permanent recipient lost its sealed object identity")
+            recipient = next(
+                (card for card in host.state.cards.values()
+                 if card.ref == target and card.zone == "battlefield" and not card.phased_out),
+                None,
+            )
+            if recipient is None or recipient.logical_object_id != expected_id:
+                return 0
+        else:
+            raise GameRuleError("Exact-damage recipient requires a player or permanent target kind")
     amount = int(effect.get("amount", 0))
     if amount < 0:
         raise GameRuleError("Damage cannot be negative")
@@ -920,6 +940,10 @@ def _apply_protection_from_everything_until_next_turn(
 ) -> Any:
     from ..errors import GameRuleError
     from ..rules.targeted_opponent_protection import PROTECTION_VERSION, validate_resolving_opponent_protection
+    from ..semantic_runtime.player_target_protection import (
+        PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
+        PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP,
+    )
 
     seat = str(effect.get("player") or actor)
     host._require_seat(seat, in_game=True)
@@ -948,9 +972,9 @@ def _apply_protection_from_everything_until_next_turn(
             validate(host, effect, actor=actor)
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
-    host.state.players[seat].stats[
-        "protection_from_everything_until_next_turn"
-    ] = True
+    stats = host.state.players[seat].stats
+    stats[PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY] = True
+    stats[PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP] = host._next_zone_timestamp()
     host._log(
         actor,
         "player.protection",
@@ -1004,6 +1028,30 @@ def _apply_time_travel(host, effect, *, actor, operation, reason):
         choice.commit(host, actor, effect["decisions"], selections=tuple(selections))
     except (SemanticChoiceError, CounterPlacementError) as exc:
         raise GameRuleError(str(exc)) from exc
+
+
+def _apply_suppress_source_combat_damage(
+    host: Any, effect: Mapping[str, Any], *, actor: str, operation: str, reason: str,
+) -> None:
+    del actor, reason
+    raw_source = effect.get("_runtime_source")
+    clean = {k: v for k, v in effect.items() if k != "_runtime_source"}
+    if operation != "suppress_source_combat_damage" or clean != {
+        "op": "suppress_source_combat_damage", "schema_version": 1,
+    }:
+        raise GameRuleError("Expected closed suppress_source_combat_damage instruction")
+    if not isinstance(raw_source, Mapping):
+        raise GameRuleError("suppress_source_combat_damage requires authoritative source context")
+    object_id = raw_source.get("object_id")
+    logical_id = raw_source.get("logical_object_id")
+    if type(object_id) is not str or type(logical_id) is not str or not logical_id:
+        raise GameRuleError("suppress_source_combat_damage has malformed source identity")
+    card = host.state.cards.get(object_id)
+    if card is None or card.zone != "battlefield" or card.logical_object_id != logical_id:
+        return
+    combat = host.state.combat
+    if logical_id not in combat.no_combat_damage_attackers:
+        combat.no_combat_damage_attackers = sorted({*combat.no_combat_damage_attackers, logical_id})
 
 
 def _apply_end_combat(host: Any, effect: Mapping[str, Any], *, actor: str,
@@ -1307,6 +1355,7 @@ HANDLERS = {
     'heal': _apply_heal,
     'time_travel': _apply_time_travel,
     'end_combat': _apply_end_combat,
+    'suppress_source_combat_damage': _apply_suppress_source_combat_damage,
     'energy': _apply_energy,
     'extra_turn': _apply_extra_turn,
     'grant_ability_marker': _apply_grant_ability_marker,

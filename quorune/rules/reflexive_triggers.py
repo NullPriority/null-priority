@@ -175,6 +175,23 @@ def dynamic_reflexive_effects(host, item):
     from .quest_counter_reflexive import CONTEXT, quest_reflexive_resolution_allowed
 
     effects = list(item.context.get("dynamic_effects") or [])
+    if not effects and item.modes and isinstance(item.context.get("target_schema_override"), dict):
+        modes = item.context["target_schema_override"].get("modes") or {}
+        effects = [
+            deepcopy(effect)
+            for mode_id in item.modes
+            for effect in modes.get(mode_id, {}).get("effects", ())
+        ]
+    elif not effects and item.modes and item.context.get("target_schema_override") is not None:
+        from collections.abc import Mapping
+        override = item.context["target_schema_override"]
+        if isinstance(override, Mapping):
+            modes = override.get("modes") or {}
+            effects = [
+                deepcopy(effect)
+                for mode_id in item.modes
+                for effect in modes.get(mode_id, {}).get("effects", ())
+            ]
     from .narset_discard_reflexive import bind_reflexive_damage
     effects=bind_reflexive_damage(host,item,effects)
     if "reflexive_other_permanent_color" in item.context and not _controls_other_permanent_of_color(
@@ -251,7 +268,14 @@ def enqueue_reflexive_occurrences(host, parent, consequence, occurrences: Reflex
             context['source_logical_object_id'] = source.logical_object_id
         if source.logical_object_id == context['source_logical_object_id'] and 'source_damage_snapshot' not in context:
             from .stack_damage_sources import fixed_damage_source_context
-            context.update(fixed_damage_source_context(host, source, consequence.effects))
+            damage_effects = consequence.effects
+            if not damage_effects and consequence.target_schema is not None and 'modes' in consequence.target_schema:
+                damage_effects = tuple(
+                    eff
+                    for mode in consequence.target_schema['modes'].values()
+                    for eff in mode.get('effects', ())
+                )
+            context.update(fixed_damage_source_context(host, source, damage_effects))
     effects = consequence.to_dict()['effects']
     context.update(event='trigger.reflexive', reflexive_parent=parent.ref,
         dynamic_effects=effects)

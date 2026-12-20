@@ -1,0 +1,258 @@
+{
+  "wave": "P2-wire-sa-16",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-16",
+  "branch": "private/sa-16-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-16: 6 newest Commander precon cards (full exact+trusted, no orphan helpers)",
+  "cards": [
+    {
+      "name": "Fatespinner",
+      "oracle_id": "676935c8-22e0-427f-9566-16778cea0873"
+    },
+    {
+      "name": "Inniaz, the Gale Force",
+      "oracle_id": "b06ebf74-4042-4c8f-a70b-98ba9e74e6ed"
+    },
+    {
+      "name": "Master of Predicaments",
+      "oracle_id": "503447d9-2489-46d7-b5aa-a14bbb22dcc8"
+    },
+    {
+      "name": "Planeswalker's Mischief",
+      "oracle_id": "78e87805-19e3-415b-ad0b-3275183d7297"
+    },
+    {
+      "name": "Psychic Battle",
+      "oracle_id": "79f0d763-5a71-470a-867f-86fc72e9db6d"
+    },
+    {
+      "name": "Shared Fate",
+      "oracle_id": "e23bf5fe-e494-473e-8502-606106ee1820"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.upkeep.opponent_choose_skip_phase_or_step",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "500.1",
+        "500.11",
+        "503.1",
+        "603.2",
+        "614.1",
+        "614.10"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "turn.boundary.scheduled_skip",
+        "turn.step.static_skip"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_16.compile_fatespinner_faces",
+        "quorune.rules.p2_sa_16.FatespinnerChoice",
+        "quorune.rules.p2_sa_16.record_fatespinner_choice",
+        "quorune.rules.p2_sa_16.should_skip_step_or_phase"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_16.P2WireSA16RulingsTests.test_p2_wire_sa_16_ruling_fatespinner_skips_all_instances_and_duplicates"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack_three_flyers.directional_nonland_control_rotation",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "506.4",
+        "508.1",
+        "508.2",
+        "602.2",
+        "603.2",
+        "613.1b",
+        "702.9",
+        "800.4a"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "activation.mana_cost.fixed_complex",
+        "combat.block.flying",
+        "continuous.control.directional_nonland_rotation",
+        "continuous.control.permanent_exchange",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_16.compile_inniaz_faces",
+        "quorune.rules.p2_sa_16.inniaz_pump_bonus",
+        "quorune.rules.p2_sa_16.should_trigger_inniaz_attack",
+        "quorune.rules.p2_sa_16.resolve_inniaz_control_rotation",
+        "quorune.rules.p2_sa_16.apply_player_leave_cleanup"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_16.P2WireSA16RulingsTests.test_p2_wire_sa_16_ruling_inniaz_rotation_and_leave"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.secret_hand_mv_guess_free_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "107.3a",
+        "118.9",
+        "202.3",
+        "202.3e",
+        "510.2",
+        "601.2",
+        "603.2",
+        "709.4b"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "casting.resolution.own_hand_after_source_combat_damage",
+        "combat.block.flying",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_16.compile_master_of_predicaments_faces",
+        "quorune.rules.p2_sa_16.master_of_predicaments_mana_value",
+        "quorune.rules.p2_sa_16.resolve_master_of_predicaments"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_preserves_exact_nodes_untouched",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_16.P2WireSA16RulingsTests.test_p2_wire_sa_16_ruling_master_of_predicaments"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.sorcery.random_opponent_hand_exile_free_cast_return",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "118.9",
+        "406.5",
+        "513.1",
+        "602.2",
+        "602.5d",
+        "603.7",
+        "701.16"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "activation.permission.public_battlefield",
+        "hand.look.random_target_player",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_16.compile_planeswalkers_mischief_faces",
+        "quorune.rules.p2_sa_16.resolve_planeswalkers_mischief_activation",
+        "quorune.rules.p2_sa_16.resolve_mischief_end_step_return"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_16.P2WireSA16RulingsTests.test_p2_wire_sa_16_ruling_planeswalkers_mischief"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.targets_chosen.clash_greatest_mv_change_targets",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "115.7d",
+        "202.3",
+        "202.3e",
+        "603.2",
+        "608.2c",
+        "701.16",
+        "709.4b"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "stack.retarget.mana_value_life_loss",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_16.compile_psychic_battle_faces",
+        "quorune.rules.p2_sa_16.psychic_battle_should_trigger",
+        "quorune.rules.p2_sa_16.resolve_psychic_battle_reveal",
+        "quorune.rules.p2_sa_16.validate_psychic_battle_retarget"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_16.P2WireSA16RulingsTests.test_p2_wire_sa_16_ruling_psychic_battle"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "replacement.draw.exile_opponent_top_face_down_linked_play",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "305.1",
+        "406.3a",
+        "406.5",
+        "601.2f",
+        "614.1",
+        "614.1a",
+        "614.16"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "zone.draw.replacement.linked_exile_turn_play",
+        "zone.exile.linked_library_face_down"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_16.compile_shared_fate_faces",
+        "quorune.rules.p2_sa_16.resolve_shared_fate_draw_replacement",
+        "quorune.rules.p2_sa_16.shared_fate_can_look_or_play",
+        "quorune.rules.p2_sa_16.shared_fate_can_discard_or_cycle"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_16.P2WireSA16CompilerTests.test_p2_wire_sa_16_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_16.P2WireSA16RulingsTests.test_p2_wire_sa_16_ruling_shared_fate"
+      ],
+      "blockers": []
+    }
+  ]
+}

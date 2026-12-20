@@ -1,5 +1,6 @@
 """Pinned CR 702.182a /207.2d: Hero attachment and decorative Equip labels."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -24,7 +25,9 @@ from scripts.build_test_database import build_fixture_database
 EXPECTED = {"Monk's Fist", "Paladin's Arms", "Bard's Bow", "Samurai's Katana",
             "Warrior's Sword", "Dragoon's Lance", "Machinist's Arsenal",
             "Thief's Knife", "Black Mage's Rod", "Sage's Nouliths",
-            "White Mage's Staff", "Red Mage's Rapier", "Dark Knight's Greatsword"}
+            "White Mage's Staff", "Red Mage's Rapier", "Dark Knight's Greatsword",
+            "Astrologian's Planisphere", "Blue Mage's Cane", "Dancer's Chakrams",
+            "Reaper's Scythe"}
 
 
 class JobSelectModelTests(unittest.TestCase):
@@ -57,7 +60,7 @@ class JobSelectModelTests(unittest.TestCase):
         card = replace(query_record('Job select'), type_line='Artifact — Equipment', keywords=('Job select',))
         caps = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(card, capability_registry=caps).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('trigger.keyword.job_select', 'attachment.action.fixed_source', 'token.creation.fixed_definition'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['omitted Job select authority'])

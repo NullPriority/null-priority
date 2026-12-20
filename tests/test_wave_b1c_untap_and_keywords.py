@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -26,7 +27,7 @@ def _load_registry():
     try:
         return load_default_capability_registry(), True
     except CapabilityEvidenceError:
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         return CapabilityRegistry(raw), False
 
 
@@ -264,13 +265,27 @@ class GrantedKeywordEventWaveB1cTests(unittest.TestCase):
                 result = mod.compile_granted_keyword_event_nodes(**common, material_line=text)
                 self.assertTrue(result is None or len(calls) == 1, (text, calls))
 
-    def test_frenzy_and_poisonous_remain_non_exact_without_registry_entries(self):
-        for text in (
-            "Creatures you control have frenzy 1 and frenzy 2.",
-            "Creatures you control have poisonous 1 and poisonous 2.",
+    def test_frenzy_and_poisonous_repeated_grants_compile_exact(self):
+        for body, event in (
+            ("frenzy 1 and frenzy 2", "creature.unblocked"),
+            ("poisonous 1 and poisonous 2", "damage.dealt.self"),
         ):
-            with self.subTest(text=text):
-                self.assertNotEqual("exact", self.compile(text).status, text)
+            with self.subTest(body=body):
+                text = "Creatures you control have " + body + "."
+                ir = self.compile(text)
+                nodes = [n for face in ir.faces for n in face.nodes]
+                inner = [n for n in nodes if n.kind == "granted_triggered_ability"]
+                outer = [n for n in nodes if n.kind == "static_ability"]
+                if self.evidence_verified:
+                    self.assertEqual("exact", ir.status, text)
+                    self.assertEqual([event, event], [n.event for n in inner])
+                    self.assertEqual(2, len(outer))
+                    self.assertEqual(2, len({n.node_id for n in outer}))
+                    self.assertEqual(2, len({n.node_id for n in inner}))
+                    self.assertNotEqual(outer[0].handlers, outer[1].handlers)
+                else:
+                    self.assertNotEqual("exact", ir.status, text)
+                self.assertEqual(ir.faces, self.compile(text).faces)
 
 
 class AdditionalTapCostWaveB1cTests(unittest.TestCase):

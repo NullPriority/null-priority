@@ -235,6 +235,11 @@ def _validate_activation_cost_contract(
         raise ActivationProposalError(
             str(exc), status="unresolved", reason="unresolved_public_activation_permission",
         ) from exc
+    if public_timing is not None and public_timing.opponents_only and request.actor == source.controller:
+        raise ActivationProposalError(
+            "Only an opponent of this permanent's controller may activate this ability",
+            reason="opponents_only_activation",
+        )
     if public_timing is not None and public_timing.has_step_window and not public_timing.permits_step(
         phase=host.state.phase, step=host.state.step,
         actor_is_active=request.actor == host.state.active_player,
@@ -406,6 +411,23 @@ def _collect_activation_payment(host, actor, source, ability, response, targets,
         elif announced_x is not None:
             try: validate_activation_x_payment(host,actor,source,ability,requirements)
             except ValueError as exc: raise ActivationProposalError(str(exc),status='unpayable',reason='activation_x_unpayable') from exc
+        from ..casting.optional_life_costs import (
+            BLACK_LIFE_ACTIVATION_OPTION_PREFIX, black_life_activation_options, select_black_life_activation_option,
+        )
+        requested_option = response.get("cost_option")
+        if black_life_activation_options(host, actor, requirements) and (
+            requested_option is None or (isinstance(requested_option, str) and requested_option.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX))
+        ):
+            try:
+                mana_option = select_black_life_activation_option(
+                    host, actor, source, ability, requirements, requested_option,
+                    exclude_sources={source.object_id} if ability.tap_source else (),
+                )
+            except ValueError as exc:
+                raise ActivationProposalError(
+                    str(exc), status="unpayable", reason="activation_mana_cost_option",
+                ) from exc
+            requirements = dict(mana_option.requirements)
     waterbend_details={}
     from ..token_tap_mana import is_ability as is_token_tap_mana, plan as token_tap_plan
     if is_token_tap_mana(ability):
@@ -775,12 +797,20 @@ def _activation_choice_schema(host, seat, source, ability, hint):
     choices = _activation_intrinsic_choice_schema(host, seat, source, ability, hint)
     if not (hint.get("m") or hint.get("mana_options") or ability.chooses_activation_x):
         return choices
-    from ...mana_restrictions import ability_mana_spend_context
+    from ...mana_restrictions import (
+        ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+        ability_source_colors_if_relevant,
+    )
     from ..hand_artifact_mana import artifact_hand_mana_payment_fields
 
     cost_type = str(host._effective_card_data(source).get("type_line") or "")
     from ..class_level_restricted_mana import class_level_context
-    base_context=ability_mana_spend_context(cost_type,source_zone=source.zone,activation_id=ability.ability_id,payer=seat)
+    base_context = ability_mana_spend_context(
+        cost_type, source_zone=source.zone, activation_id=ability.ability_id, payer=seat,
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+        has_x=ability_has_x_if_relevant(host, seat, ability),
+        has_c=ability_has_c_if_relevant(host, seat, ability),
+    )
     fields = artifact_hand_mana_payment_fields(
         host, seat, spend_context=class_level_context(host,source,ability,base_context),
         exclude_sources={source.object_id} if ability.tap_source or ability.untap_source else set(),
@@ -807,6 +837,11 @@ def _activation_intrinsic_choice_schema(
             "legal_refs": [*sacrifices["legal_refs"], *exile["legal_refs"]],
             "minimum": 3, "maximum": 3, "distinct": True,
         }}
+    from ..paid_x_combination_mana import COLORS as PAID_X_COLORS, is_ability as is_paid_x_mana
+    if is_paid_x_mana(ability):
+        return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
+                                "count_parameter": "x",
+                                "allowed_colors": list(PAID_X_COLORS), "single_color": False}}
     from ..storage_mana import colors as storage_colors
     if pair := storage_colors(ability):
         return {"mana_output": {"type": "mana_bundle", "label": "Distribute X mana",
@@ -839,7 +874,7 @@ def _activation_intrinsic_choice_schema(
         if cost_choice is None or not ability.mana_ability:
             return cost_choice
     else:
-        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat)
+        counter_choice = selected_counter_cost_choice_schema(ability, hint, host=host, actor=seat, source=source)
         from .source_counter_choices import source_counter_cost_choice_schema
 
         cost_choice = counter_choice if counter_choice is not None else source_counter_cost_choice_schema(source, ability)
@@ -1056,8 +1091,28 @@ def _build_priced_activation_offer(
                 offer_price,
             )
         ]
+    else:
+        from ..casting.optional_life_costs import payable_black_life_activation_options
+        from .x_costs import activation_requirements
+
+        try:
+            requirements, _ = activation_requirements(host, seat, source, offer_price)
+            black_options = payable_black_life_activation_options(
+                host, seat, source, offer_price, requirements,
+                exclude_sources={source.object_id} if offer_price.tap_source else (),
+            )
+        except ValueError:
+            black_options = ()
+        if black_options:
+            payload["cost_options"] = [
+                {**option.to_dict(), "label": _activation_mana_option_label(option)}
+                for option in black_options
+            ]
     if selected.mana_ability:
         payload["mana_ability"] = True
+        from ...mana_undo import mana_tag_for_ability
+
+        payload["mana_tag"] = mana_tag_for_ability(selected, state=host.state)
     choice_schema = _activation_choice_schema(
         host, seat, source, offer_price, hint
     )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 509.1b/611.2c: resolved fixed blocker predicates use current blockers."""
 
@@ -603,7 +604,7 @@ class TemporaryBlockerRestrictionTests(unittest.TestCase):
     def test_canonically_verified_owner_withdrawal_leaves_originals_residual(self):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        changed = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        changed = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in changed['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn blocker-predicate authority'])
         registry = CapabilityRegistry(changed)
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
@@ -717,7 +718,7 @@ class SkrelvChosenColorTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(after=after):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 self.assertNotEqual("exact", compile_card(changed).status)
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == CHOSEN_COLOR_TARGET_GRANT_CAPABILITY)
         authority.update(status="blocked", blockers=["Withhold the exact chosen-color grant"])
         registry = CapabilityRegistry(raw)

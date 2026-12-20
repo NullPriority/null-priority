@@ -1,4 +1,5 @@
 """CR613.7a's original Rune example and current recipient-owned static abilities."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -185,7 +186,7 @@ class GrantedStaticCharacteristicCompilerTests(unittest.TestCase):
         for disabled in (CROSS_ZONE_CHOSEN_CREATURE_TYPE_CAPABILITY, "continuous.characteristics.cross_zone_type_addition",
                          "zone.entry.public_designation"):
             with self.subTest(disabled=disabled):
-                registry_data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in registry_data["capabilities"] if row["id"] == disabled)
                 row.update(status="blocked", blockers=["dependency withdrawal witness"])
                 result = compile_oracle_card(source, capability_registry=CapabilityRegistry(registry_data), **settings)
@@ -256,7 +257,7 @@ class GrantedStaticCharacteristicCompilerTests(unittest.TestCase):
         from quorune.semantic_runtime.cross_zone_type_additions import CROSS_ZONE_TYPE_ADDITION_CAPABILITY
 
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CROSS_ZONE_TYPE_ADDITION_CAPABILITY).update(
             status="blocked", blockers=["withdrawn cross-zone type authority"],
         )
@@ -334,7 +335,7 @@ class GrantedStaticCharacteristicCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         text='Commander creatures you own have "Creature tokens you control get +2/+2."'

@@ -1,4 +1,5 @@
 "The original keep-three instructions resolve through one simultaneous sacrifice."
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -282,7 +283,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_both_original_programs_reject_scope_changes_and_missing_authority(self):
         registry_path = ROOT / "quorune/rules/capability-registry.json"
-        value = json.loads(registry_path.read_bytes())
+        value = read_capability_registry_document(registry_path)
         owner = next(row for row in value["capabilities"] if row["id"] == KEEP_THREE_SACRIFICE_CAPABILITY)
         owner.update(status="blocked", blockers=["Withdraw keep-three choice authority for this test."])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

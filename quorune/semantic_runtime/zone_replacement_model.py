@@ -228,6 +228,7 @@ class ZoneChangeSubjectSnapshot:
     multikicker_paid: FrozenMap | None = None
     prospective_subject: bool = False
     counter_permissions: CounterPermissionSnapshot = ALLOW_ALL_COUNTERS
+    object_colors: tuple[str, ...] | None = None
     commander_components: tuple[CommanderZoneComponent,...] = ()
     card_components: tuple[CardZoneComponent,...] = ()
     active_players: tuple[str,...] = ()
@@ -496,6 +497,7 @@ class PreparedZoneChange:
     devour_sacrifices: tuple[PreparedZoneChange,...] = ()
     graveyard_copy_exiles: tuple[PreparedZoneChange,...] = ()
     entry_land_discard: PreparedZoneChange | None = None
+    entry_basic_land_sacrifice: PreparedZoneChange | None = None
     entry_chosen_card_name: str | None = None
     replacement_life: PreparedLifeChangeBatch | None = None
     entry_admission: BattlefieldEntryAdmission | None = None
@@ -646,6 +648,10 @@ class PreparedZoneChange:
             from ..rules.entry_land_discard import require_prepared_discard
 
             require_prepared_discard(self, self.entry_land_discard)
+        if self.entry_basic_land_sacrifice is not None:
+            from ..rules.entry_basic_land_sacrifice import require_prepared_sacrifice
+
+            require_prepared_sacrifice(self, self.entry_basic_land_sacrifice)
         from ..devour import DevourProposal
         selected={}
         for value in self.event.payload.get('devour_proposals',()):

@@ -39,6 +39,7 @@ from quorune.reusable_pieces.generation import (
 from quorune.reusable_pieces.interactions import validate_interaction_test_references
 from quorune.rules.capabilities import (
     load_default_capability_registry,
+    read_capability_registry_document,
 )
 from quorune.util import stable_json
 from scripts.validate_python_runtime import require_supported_python
@@ -97,7 +98,7 @@ def _hash(value: dict) -> str:
 
 def _capability_registry() -> dict:
     registry = load_default_capability_registry()
-    raw = load_json(CAPABILITY_INPUT)
+    raw = read_capability_registry_document(CAPABILITY_INPUT)
     raw["capabilities"] = registry.capabilities()
     return raw
 

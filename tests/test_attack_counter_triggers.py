@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -369,9 +370,7 @@ class AttackCounterTriggerModelAndCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", ir.status)
             self.assertTrue(ir.material_residuals)
 
-        value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         dependency = next(
             row
             for row in value["capabilities"]

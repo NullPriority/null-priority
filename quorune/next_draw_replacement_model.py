@@ -14,6 +14,7 @@ NEXT_DRAW_REPLACEMENT_KIND = "resolved_controller_next_draw_replacement"
 NEXT_DRAW_REPLACEMENT_CAPABILITY = "zone.draw.next_controller_result"
 NEXT_DRAW_REPLACEMENT_MECHANIC = "controller-next-draw-replacement"
 PUBLIC_PERMANENT_RETURN_RESULT = "return_each_players_permanent"
+EXILE_TOP_PLAY_THIS_TURN_RESULT = "exile_top_play_this_turn"
 _SCHEMA_VERSION = 1
 
 
@@ -49,6 +50,10 @@ class NextDrawResult:
         elif self.kind == PUBLIC_PERMANENT_RETURN_RESULT:
             if self.payload:
                 raise ValueError("A scheduled public return always chooses one controlled permanent per player")
+            return
+        elif self.kind == EXILE_TOP_PLAY_THIS_TURN_RESULT:
+            if self.payload:
+                raise ValueError("A scheduled impulse exile always exiles the player's top card with play-this-turn permission")
             return
         else:
             raise ValueError("Unsupported result for the next draw")

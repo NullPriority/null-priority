@@ -1,4 +1,5 @@
 """Native evidence for persistent copying between two announced permanents."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -236,7 +237,7 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(node.target_schema["globally_distinct"])
         for changed in (card.oracle_text.replace("another target","target"), card.oracle_text+" Draw a card."):
             self.assertNotEqual("exact", compiled(replace(card, oracle_text=changed), self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == PERSISTENT_PUBLIC_COPY_CAPABILITY)
         row.update(status="blocked", blockers=["Persistent public copy authority withdrawn."])
         registry = CapabilityRegistry(raw)
@@ -245,7 +246,10 @@ class PersistentPublicCopyTests(InheritedNativeFixture, unittest.TestCase):
                             discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index, registry=registry))
         self.assertNotEqual("exact", compiled(card, registry).status)
-        with patch("quorune.compiler.persistent_public_copy.persistent_public_copy_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.persistent_public_copy.persistent_public_copy_template", return_value=None),
+        ):
             self.assertNotEqual("exact", compiled(card, self.registry).status)
 
 

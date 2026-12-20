@@ -79,6 +79,7 @@ belongs in the changelog or `docs/history/`.
 - [Mechanic capability extension](extension/mechanic-capability.md)
 - [Semantic node extension](extension/semantic-node.md)
 - [Runtime component extension](extension/runtime-component.md)
+- [Declarative P2 wire spec schema](../quorune/compiler/p2_wire_specs/SCHEMA.md)
 
 ## Optional clients
 

@@ -8,8 +8,9 @@ import { queueArtwork } from "./cardArtworkPreload";
 import { ArtworkSession, useArtworkSession } from "./ArtworkSession";
 import type { DeckArtworkRows } from "./deckArtworkWorkspace";
 import { PublicDeckDetail } from "./DeckDiscovery";
+import { PreconBrowser, PreconDetail } from "./PreconLibrary";
 import { bracketLabel, deckFormatLabel, DeckWorkspace } from "./DeckWorkspace";
-import { ARTWORK_GALLERY_PATH, artworkPath, savedDeckPath, shareDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
+import { ARTWORK_GALLERY_PATH, artworkPath, preconsPath, savedDeckPath, shareDeckPath, type DeckRoute, type LobbyNavigationGuard } from "./lobbyRoutes";
 import type { SavedDeckSelection } from "./PlayLibrary";
 import "./deck-library-workspace.css";
 import "./deck-flow.css";
@@ -19,7 +20,7 @@ import { assessBracket } from "./commanderBracket";
 const emptyFilters: DeckDirectoryFilters = { brackets: [], creators: [] };
 type Filters = { commander?: string; alphabetical?: boolean; mostLiked?: boolean; query: string; bracket: string; creator: string };
 const blankFilters: Filters = { query: "", bracket: "", creator: "" };
-type LibrarySection = "Saved" | "Followed" | "Liked" | "Discover";
+type LibrarySection = "Saved" | "Followed" | "Liked" | "Discover" | "Precons";
 type Pane = "discover" | "workspace" | "library";
 const DeckArtwork = lazy(() => import("./DeckArtwork").then(({ DeckArtwork }) => ({ default: DeckArtwork })));
 
@@ -267,7 +268,7 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
       <a className="deck-create" href="#/decks/new" onClick={showWorkspace}>New deck</a>
     </header>
     <div className="deck-rail-library-tabs" role="group" aria-label="Your deck lists">
-      {(["Saved", "Followed", "Liked", "Discover"] as const).map((value) => (discover || value !== "Discover") &&
+      {(["Saved", "Followed", "Liked", "Discover", "Precons"] as const).map((value) => (discover || value !== "Discover") &&
         <button key={value} className="secondary-button" type="button"
         aria-pressed={section === value} onClick={() => {
           if (section !== value) {
@@ -277,10 +278,17 @@ function LibraryRail({ discover, browsing, section, onSection, decks, followed, 
             onSection(value);
             if (value === "Followed" || value === "Liked") showFollowedDecks();
           }
-        }}>{value}{browsing && value !== "Discover" && lists[value] &&
+        }}>{value}{browsing && value !== "Discover" && value !== "Precons" && lists[value] &&
           <span aria-hidden="true">{lists[value]?.length}</span>}</button>)}
     </div>
-    {section === "Discover" ? discover : <>
+    {section === "Discover" ? discover : section === "Precons" ? (
+      <div className="deck-rail-scroll">
+        <p className="precon-subtitle" style={{ padding: "0.5rem 0.25rem" }}>
+          Browse canonical MTGJSON Commander preconstructed decklists.
+        </p>
+        <a className="deck-create" href={preconsPath()} onClick={showWorkspace}>Open Precon Browser</a>
+      </div>
+    ) : <>
     <DeckFilters label={section + " decks"} options={options} value={currentFilters} onChange={next => { setLimit(36); setFilters(next); }} />
     <div className="deck-rail-scroll">
       {loadProblem && <p role="alert">{loadProblem}</p>}
@@ -336,7 +344,10 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
   const [savedStatus, setSavedStatus] = useState<{ id: string; message: string }>();
   const [refresh, setRefresh] = useState(0);
   const [followRefresh, setFollowRefresh] = useState(0);
-  const [section, setSection] = useState<LibrarySection>(meridian && route.kind === "discover-decks" ? "Discover" : "Saved");
+  const [section, setSection] = useState<LibrarySection>(
+    route.kind === "precons" || route.kind === "precon" ? "Precons"
+      : meridian && route.kind === "discover-decks" ? "Discover" : "Saved",
+  );
   const [focused, setFocused] = useState(false);
   const [paneChoice, setPaneChoice] = useState<{ route: DeckRoute; pane: Pane }>();
   const [loaded, setLoaded] = useState<{ id: string; error?: string; deck?: SavedDeckWorkspace; publicOnly?: boolean }>();
@@ -406,6 +417,11 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
   }, [followRefresh, openingLibrary]);
 
   useEffect(() => {
+    if (route.kind === "precons" || route.kind === "precon") {
+      setSection("Precons");
+      setFocused(false);
+      return;
+    }
     if (!meridian) return;
     if (route.kind === "discover-decks" || route.kind === "owned-decks" || route.kind === "new-deck") {
       setSection(route.kind === "discover-decks" ? "Discover" : "Saved");
@@ -496,10 +512,15 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
   }
 
   const isArtwork = route.kind === "deck-artwork";
+  const isPrecons = route.kind === "precons";
+  const isPreconDetail = route.kind === "precon";
   const sharing = route.kind === "deck" && route.share === true;
   const browsing = meridian && (openingLibrary || route.kind === "decks" || route.kind === "discover-decks");
   const discovery = <PublicRail selected={activeOwned} refresh={refresh} showWorkspace={showWorkspace} />;
-  const library = <LibraryRail browsing={browsing} section={section} onSection={setSection} discover={meridian ? discovery : undefined} decks={decks} followed={followed} liked={liked} likedProblem={likedProblem} deckProblem={deckProblem} followedProblem={followedProblem}
+  const library = <LibraryRail browsing={browsing} section={section} onSection={(next) => {
+        setSection(next);
+        if (next === "Precons") navigate(preconsPath());
+      }} discover={meridian ? discovery : undefined} decks={decks} followed={followed} liked={liked} likedProblem={likedProblem} deckProblem={deckProblem} followedProblem={followedProblem}
       selected={activeOwned ?? activePublic} heading={libraryTitle} showWorkspace={showWorkspace}
       showFollowedDecks={() => setFollowRefresh((value) => value + 1)}
       preload={(id) => { void loadWorkspace(id).catch(() => {}); }}
@@ -535,13 +556,23 @@ function DeckLibraryContent({ meridian = false, guest, route, tableSize, navigat
         </button>}
         <a href="#/decks">All decks</a>
         <span aria-hidden="true">/</span>
-        <span>{isArtwork ? "Artwork" : activePublic ? "Public deck" : sharing ? "Share & export" : selected ? "Editor" : activeOwned ? "Deck" : "New deck"}</span>
+        <span>{isPrecons ? "Precons" : isPreconDetail ? "Precon" : isArtwork ? "Artwork" : activePublic ? "Public deck" : sharing ? "Share & export" : selected ? "Editor" : activeOwned ? "Deck" : "New deck"}</span>
       </div> : !isArtwork && <div className="deck-focus-control">
         <button type="button" className="secondary-button" aria-pressed={focused}
           onClick={() => setFocused(!focused)}>{focused ? "Exit focus" : "Focus mode"}</button>
       </div>}
       {status && route.kind === "owned-decks" && <p role="status" className="deck-workspace-status">{status}</p>}
-      {activePublic ? <PublicDeckDetail key={activePublic} deckId={activePublic} followedId={activeFollow?.id}
+      {isPrecons ? <PreconBrowser onSelect={() => showWorkspace()} />
+        : isPreconDetail ? <PreconDetail key={route.preconId} preconId={route.preconId}
+          onCopy={(deck) => {
+            addSaved(deck);
+            setSection("Saved");
+            navigate(savedDeckPath(deck.id));
+          }}
+          onPlay={async (precon) => {
+            await openTable({ id: precon.id, name: precon.name, precon: true, submit: true });
+          }} />
+        : activePublic ? <PublicDeckDetail key={activePublic} deckId={activePublic} followedId={activeFollow?.id}
         onCopy={(deck) => {
           addSaved(deck);
           if (meridian) setSection("Saved");

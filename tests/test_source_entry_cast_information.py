@@ -1,4 +1,5 @@
 """Independent caster, entry-incarnation and controller facts for CR603.4."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -206,7 +207,7 @@ class SourceCastGuardCompilerTests(unittest.TestCase):
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status,[(row.reason,row.blockers) for row in ir.material_residuals])
         self.assertEqual({'field':'source_entry_cast_by_controller','op':'eq','value':True},ir.faces[0].nodes[0].event_condition)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']=='trigger.condition.source_entry_cast')
         cap['status']='blocked';cap['blockers']=['Withdrawn source-entry information owner']
         self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=CapabilityRegistry(changed),
@@ -277,7 +278,7 @@ class SourceCastHandConditionTests(unittest.TestCase):
         ir=compile_oracle_card(source,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status)
         self.assertEqual('hand',ir.faces[0].nodes[0].event_condition['origin'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('trigger.condition.source_entry_cast','trigger.condition.source_entry_cast_hand'):
             changed=deepcopy(raw);cap=next(row for row in changed['capabilities'] if row['id']==dependency)
             cap['status']='blocked';cap['blockers']=['Withdrawn hand-origin guard dependency']

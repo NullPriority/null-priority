@@ -180,6 +180,10 @@ pub fn wire_declaration_restriction<'py>(
     ] {
         wire.set_item(field, restriction.getattr(field)?)?;
     }
+    let cant_transform = intern!(py, "cant_transform");
+    if restriction.getattr(cant_transform)?.is_truthy()? {
+        wire.set_item(cant_transform, true)?;
+    }
     Ok(wire)
 }
 
@@ -195,6 +199,9 @@ pub(crate) fn declaration_wire_can_be_reused(
             || !restriction
                 .getattr(intern!(py, "declarations"))?
                 .is_exact_instance_of::<PyTuple>()
+            || !restriction
+                .getattr(intern!(py, "cant_transform"))?
+                .is_exact_instance_of::<PyBool>()
         {
             return Ok(false);
         }

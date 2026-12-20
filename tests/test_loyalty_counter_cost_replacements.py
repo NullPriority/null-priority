@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -379,10 +380,7 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
             minus.capability_dependencies,
         )
 
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         capability = next(
             row
             for row in registry_value["capabilities"]

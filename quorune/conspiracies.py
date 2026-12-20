@@ -19,6 +19,16 @@ if TYPE_CHECKING:
     from .model import GameState
 
 
+def _allocate_timestamp(state) -> int:
+    """Allocate the next monotonic CR 613.7j timestamp from a GameState clock."""
+    clock = getattr(state, "timestamp_sequence", None)
+    if type(clock) is not int or clock < 0:
+        raise ValueError("Conspiracy timestamp allocation requires a non-negative integer timestamp_sequence")
+    next_value = clock + 1
+    state.timestamp_sequence = next_value
+    return next_value
+
+
 def _zone_for(setup: VariantSetup, owner: str, slot: int) -> CommandZone:
     if type(owner) is str and type(slot) is int:
         for zone in setup.command:
@@ -103,16 +113,64 @@ class ConspiracyGame:
     agenda: ConspiracyAgenda = field(repr=False)
     notes: tuple[Note | ColorNote, ...] = ()
     started: bool = False
+    timestamps: tuple[tuple[tuple[str, int], int], ...] = ()
+    timestamp_sequence: int = 0
+
+    def __post_init__(self) -> None:
+        if type(self.timestamp_sequence) is not int or self.timestamp_sequence < 0:
+            raise ValueError("Invalid conspiracy timestamp sequence")
+        if type(self.timestamps) is not tuple:
+            raise ValueError("Invalid conspiracy timestamps")
+        seen_keys: set[tuple[str, int]] = set()
+        seen_stamps: set[int] = set()
+        for entry in self.timestamps:
+            if type(entry) is not tuple or len(entry) != 2:
+                raise ValueError("Invalid conspiracy timestamp entry")
+            key, stamp = entry
+            if (type(key) is not tuple or len(key) != 2
+                    or type(key[0]) is not str or type(key[1]) is not int or key[1] < 0):
+                raise ValueError("Invalid conspiracy timestamp key")
+            if type(stamp) is not int or stamp < 1:
+                raise ValueError("Invalid conspiracy timestamp")
+            if key in seen_keys or stamp in seen_stamps:
+                raise ValueError("Duplicate conspiracy timestamp")
+            seen_keys.add(key)
+            seen_stamps.add(stamp)
 
     @property
     def setup(self) -> VariantSetup:
         return self.agenda.setup
 
-    def start(self) -> ConspiracyGame:
-        """Host transition after library shuffle and opening procedures."""
+    def start(self, *, state: GameState | None = None) -> ConspiracyGame:
+        """Host transition after library shuffle and opening procedures (CR 613.7j)."""
         if self.started or self.agenda.ended:
             raise ValueError("Opening procedures already closed")
-        return replace(self, started=True)
+        order = self.setup.turn_order
+        start_idx = order.index(self.setup.first)
+        apnap = order[start_idx:] + order[:start_idx]
+        zones = {zone.owner: zone for zone in self.setup.command}
+        seq = self.timestamp_sequence
+        entries: list[tuple[tuple[str, int], int]] = []
+        saved_clock = getattr(state, "timestamp_sequence", None) if state is not None else None
+        try:
+            for seat in apnap:
+                zone = zones.get(seat)
+                if zone is None:
+                    continue
+                for slot in range(len(zone.placed)):
+                    if state is not None:
+                        stamp = _allocate_timestamp(state)
+                        seq = max(seq, stamp)
+                    else:
+                        seq += 1
+                        stamp = seq
+                    entries.append(((seat, slot), stamp))
+        except Exception:
+            if state is not None and type(saved_clock) is int:
+                state.timestamp_sequence = saved_clock
+            raise
+        entries.sort(key=lambda item: item[0])
+        return replace(self, started=True, timestamps=tuple(entries), timestamp_sequence=seq)
 
     def controller(self, owner: str, slot: int) -> str:
         """CR 905.5. Ownership and control derive from the placing zone."""
@@ -146,10 +204,53 @@ class ConspiracyGame:
                     ))
         return tuple(result)
 
-    def reveal(self, actor: str, priority: str | None, slot: int) -> ConspiracyGame:
+    def reveal(
+        self, actor: str, priority: str | None, slot: int, *, state: GameState | None = None,
+    ) -> ConspiracyGame:
         if not self.started:
             raise ValueError("No priority during setup")
-        return replace(self, agenda=self.agenda.reveal_slot(actor, priority, slot))
+        # Validate turn face-up before allocating a CR 613.7j timestamp.
+        agenda = self.agenda.reveal_slot(actor, priority, slot)
+        if state is not None:
+            stamp = _allocate_timestamp(state)
+            next_seq = max(self.timestamp_sequence, stamp)
+        else:
+            stamp = self.timestamp_sequence + 1
+            next_seq = stamp
+        mapping = dict(self.timestamps)
+        mapping[(actor, slot)] = stamp
+        return replace(
+            self,
+            agenda=agenda,
+            timestamps=tuple(sorted(mapping.items())),
+            timestamp_sequence=next_seq,
+        )
+
+    def timestamp_of(self, owner: str, slot: int) -> int:
+        """Return the CR 613.7j timestamp for a placed conspiracy."""
+        if self.agenda.ended:
+            raise ValueError("Unavailable conspiracy")
+        zone = _zone_for(self.setup, owner, slot)
+        if zone.owner in self.agenda.departed:
+            raise ValueError("Unavailable conspiracy")
+        stamp = dict(self.timestamps).get((owner, slot))
+        if type(stamp) is not int or stamp < 1:
+            raise ValueError("Missing conspiracy timestamp")
+        return stamp
+
+    def sources_in_timestamp_order(self, ability: Ability) -> tuple[PlacedConspiracy, ...]:
+        """Return active conspiracy sources ordered ascending by CR 613.7j timestamp."""
+        active = self.sources(ability)
+        seen: set[int] = set()
+        keyed: list[tuple[int, str, int, PlacedConspiracy]] = []
+        for source in active:
+            stamp = self.timestamp_of(source.owner, source.slot)
+            if stamp in seen:
+                raise ValueError("Duplicate conspiracy timestamp")
+            seen.add(stamp)
+            keyed.append((stamp, source.owner, source.slot, source))
+        keyed.sort(key=lambda row: (row[0], row[1], row[2]))
+        return tuple(row[3] for row in keyed)
 
     def depart(self, actor: str) -> ConspiracyGame:
         return replace(self, agenda=self.agenda.depart(actor))
@@ -272,7 +373,13 @@ class ConspiracyTable:
                     or state.active_seats() != list(order)
                     or self._overlaps(state)):
                 raise ValueError("Mismatched draft opening")
-            self._live = sealed.start(), state
+            saved_clock = state.timestamp_sequence
+            try:
+                started = sealed.start(state=state)
+            except Exception:
+                state.timestamp_sequence = saved_clock
+                raise
+            self._live = started, state
             self._sealed = None
             self._retry_commitment = None
         finally:
@@ -307,7 +414,17 @@ class ConspiracyTable:
         game, state = self._current()
         if state.pending_decision is not None or not state.started:
             raise ValueError("No priority during a decision")
-        self._live = game.reveal(actor, state.priority_player, slot), state
+        self._live = game.reveal(actor, state.priority_player, slot, state=state), state
+
+    def timestamp_of(self, owner: str, slot: int) -> int:
+        """Return the CR 613.7j timestamp for a placed conspiracy."""
+        game, _ = self._current()
+        return game.timestamp_of(owner, slot)
+
+    def sources_in_timestamp_order(self, ability: Ability) -> tuple[PlacedConspiracy, ...]:
+        """Return active conspiracy sources ordered ascending by CR 613.7j timestamp."""
+        game, _ = self._current()
+        return game.sources_in_timestamp_order(ability)
 
     def sources(self, ability: Ability, *, linked_ability: str | None = None,
                 chosen_name: str | None = None) -> tuple[PlacedConspiracy, ...]:

@@ -96,6 +96,7 @@ class FixedPublicStateConditionKind(StrEnum):
     CONTROLLER_LIFE_AT_LEAST = "controller_life_at_least"
     CONTROLLER_LIFE_AT_MOST = "controller_life_at_most"
     OPPONENT_LIFE_AT_MOST = "opponent_life_at_most"
+    CONTROLLER_MORE_LIFE_THAN_OPPONENT = "controller_more_life_than_opponent"
     OPPONENT_POISON_COUNTER_AT_LEAST = "opponent_poison_counter_at_least"
     CONTROLLER_IS_MONARCH = "controller_is_monarch"
     CONTROLLER_HAS_CITYS_BLESSING = 'controller_has_citys_blessing'
@@ -103,6 +104,8 @@ class FixedPublicStateConditionKind(StrEnum):
     SOURCE_ENTERED_THIS_TURN = "source_entered_this_turn"
     SOURCE_ENTERED_BEFORE_THIS_TURN = "source_entered_before_this_turn"
     SOURCE_COUNTER_AT_LEAST = "source_counter_at_least"
+    SOURCE_COUNTER_AT_MOST = "source_counter_at_most"
+    SOURCE_TOTAL_COUNTERS_AT_LEAST = "source_total_counters_at_least"
     SOURCE_MATCHES_QUERY = "source_matches_query"
     ATTACHED_MATCHES_QUERY = "attached_matches_query"
     QUERY_COUNT_AT_LEAST = "query_count_at_least"
@@ -116,6 +119,7 @@ class FixedPublicStateFact(StrEnum):
     CONTROLLER_UNLOCKED_ROOM_DOORS = "controller_unlocked_room_doors"
     OPPONENT_HAS_GREATER_METRIC = 'opponent_has_greater_metric'
     OPPONENT_CREATURE_COUNT_MAXIMUM = "opponent_creature_count_maximum"
+    OPPONENT_LAND_COUNT_MAXIMUM = "opponent_land_count_maximum"
     UNIQUE_PLAYER_MAXIMUM = 'unique_player_maximum'
     CONTROLS_A_GREATEST_MANA_VALUE_ARTIFACT = "controls_a_greatest_mana_value_artifact"
     CONTROLS_A_GREATEST_POWER_CREATURE = "controls_a_greatest_power_creature"
@@ -161,6 +165,7 @@ class FixedPublicStateFact(StrEnum):
     ANY_GRAVEYARD_COUNT_AT_LEAST = "any_graveyard_count_at_least"
     OPPONENT_GRAVEYARD_COUNT_AT_LEAST = "opponent_graveyard_count_at_least"
     CONTROLLER_CONTROLS_OWN_COMMANDER = 'controller_controls_own_commander'
+    CONTROLLER_LACKS_RING_BEARER = 'controller_lacks_ring_bearer'
     PERMANENT_COLOR_IS_MOST_COMMON = 'permanent_color_is_most_common'
     CONTROLLER_GRAVEYARD_DISTINCT_CARD_TYPES = (
         "controller_graveyard_distinct_card_types"
@@ -454,6 +459,10 @@ def _validate_public_fact_fields(
         if schema_version != 4 or not 1 <= amount <= 10 or parameter is not None:
             raise FixedPublicStateConditionError("Opponent creature thresholds require a fixed positive creature count")
         return
+    if fact is FixedPublicStateFact.OPPONENT_LAND_COUNT_MAXIMUM:
+        if schema_version != 4 or not 1 <= amount <= 10 or parameter is not None:
+            raise FixedPublicStateConditionError("Opponent land thresholds require a fixed positive land count")
+        return
     if fact in {FixedPublicStateFact.UNIQUE_PLAYER_MAXIMUM,FixedPublicStateFact.OPPONENT_HAS_GREATER_METRIC}:
         from .player_maximum_model import validate_player_maximum_fact
         validate_player_maximum_fact(schema_version=schema_version,amount=amount,parameter=parameter)
@@ -472,6 +481,9 @@ def _validate_public_fact_fields(
     if fact is FixedPublicStateFact.CONTROLLER_CONTROLS_OWN_COMMANDER and (
             schema_version != 4 or amount != 1 or parameter is not None):
         raise FixedPublicStateConditionError('Commander presence requires one boolean current designation fact')
+    if fact is FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER and (
+            schema_version != 4 or amount != 1 or parameter is not None):
+        raise FixedPublicStateConditionError('Ring-bearer absence requires one boolean current designation fact')
     if fact is FixedPublicStateFact.SOURCE_RENOWNED and (
             schema_version != 4 or amount != 1 or parameter is not None):
         raise FixedPublicStateConditionError('Renowned state requires one current source designation fact')
@@ -566,7 +578,8 @@ class FixedPublicStateConditionSpec:
             or self.kind is not FixedPublicStateConditionKind.PUBLIC_POWER_AGGREGATE_AT_LEAST
             or type(self.amount) is not int or self.amount <= 0
             or not isinstance(aggregate, PublicCharacteristicAggregateSpec)
-            or aggregate.characteristic != "power" or aggregate.reduction not in ("sum", "distinct_count")
+            or (aggregate.characteristic != "power" and not (aggregate.characteristic == "toughness" and aggregate.reduction == "sum"))
+            or aggregate.reduction not in ("sum", "distinct_count")
             or aggregate.controller_relation != "source_controller"
             or aggregate.query != CONTROLLED_CREATURES_POWER_QUERY
             or any(value is not None for value in (
@@ -632,6 +645,8 @@ class FixedPublicStateConditionSpec:
             FixedPublicStateConditionKind.OPPONENT_LIFE_AT_MOST,
             FixedPublicStateConditionKind.OPPONENT_POISON_COUNTER_AT_LEAST,
             FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+            FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST,
             FixedPublicStateConditionKind.QUERY_COUNT_AT_LEAST,
             FixedPublicStateConditionKind.QUERY_COUNT_AT_MOST,
             FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
@@ -645,7 +660,10 @@ class FixedPublicStateConditionSpec:
             raise FixedPublicStateConditionError(
                 "This fixed public-state condition cannot carry an amount"
             )
-        if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
+        if self.kind in {
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST,
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+        }:
             if type(self.counter_name) is not str:
                 raise FixedPublicStateConditionError(
                     "A source-counter condition requires a counter name"
@@ -655,13 +673,17 @@ class FixedPublicStateConditionSpec:
             except CounterStateError as exc:
                 raise FixedPublicStateConditionError(str(exc)) from exc
             object.__setattr__(self, "counter_name", canonical)
-            if self.amount == 0:
+            if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST and self.amount == 0:
                 raise FixedPublicStateConditionError(
                     "A source-counter condition requires a positive amount"
                 )
         elif self.counter_name is not None:
             raise FixedPublicStateConditionError(
                 "Only source-counter conditions may carry a counter name"
+            )
+        if self.kind is FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST and self.amount == 0:
+            raise FixedPublicStateConditionError(
+                "A source-counter condition requires a positive amount"
             )
         object_query_kinds = {
             FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
@@ -704,7 +726,9 @@ class FixedPublicStateConditionSpec:
             query = self.predicate
             if (self.schema_version != 5 or query is None or query.numeric_characteristic is None
                     or query.numeric_characteristic.characteristic.value not in {'power', 'toughness'}
+                    or query.exclude_ref not in (None, '$source.zone_object')
                     or query != ObjectQuerySpec(zones=('battlefield',), types_all=('creature',),
+                        exclude_ref=query.exclude_ref,
                         numeric_characteristic=query.numeric_characteristic)):
                 raise FixedPublicStateConditionError('Numeric existence requires one fixed battlefield creature predicate')
         _validate_public_fact_fields(
@@ -883,6 +907,7 @@ class FixedPublicStateConditionSpec:
             FixedPublicStateConditionKind.CONTROLLER_IS_MONARCH,
             FixedPublicStateConditionKind.CONTROLLER_HAS_CITYS_BLESSING,
             FixedPublicStateConditionKind.CONTROLLER_MAX_SPEED,
+            FixedPublicStateConditionKind.CONTROLLER_MORE_LIFE_THAN_OPPONENT,
             FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
         }
         if (
@@ -931,6 +956,11 @@ class FixedPublicStateConditionSpec:
                 life <= int(self.amount)
                 for life in snapshot.opponent_life_totals
             )
+        if self.kind is FixedPublicStateConditionKind.CONTROLLER_MORE_LIFE_THAN_OPPONENT:
+            return any(
+                snapshot.controller_life > life
+                for life in snapshot.opponent_life_totals
+            )
         if (
             self.kind
             is FixedPublicStateConditionKind.OPPONENT_POISON_COUNTER_AT_LEAST
@@ -953,9 +983,14 @@ class FixedPublicStateConditionSpec:
             )
         if self.kind is FixedPublicStateConditionKind.SOURCE_ENTERED_BEFORE_THIS_TURN:
             return 0 <= snapshot.source_entered_battlefield_turn_sequence < snapshot.turn_sequence
+        if self.kind is FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST:
+            return sum(amount for _, amount in snapshot.source_counters) >= int(self.amount)
         if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_LEAST:
             counters = dict(snapshot.source_counters)
             return counters.get(str(self.counter_name), 0) >= int(self.amount)
+        if self.kind is FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST:
+            counters = dict(snapshot.source_counters)
+            return counters.get(str(self.counter_name), 0) <= int(self.amount)
         if self.kind is FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY:
             return snapshot.source_query_matches is True
         if self.kind in {

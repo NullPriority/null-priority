@@ -1,4 +1,5 @@
 """CR122.1/608.2d and original rulings: choose a present kind at resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -173,7 +174,7 @@ class ChosenCounterRemovalCompilerTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         self.assertEqual(record.oracle_text[node.span.start:node.span.end], node.text)
         for missing in (CAPABILITY, 'counter.removal.fixed_effect', 'target.revalidate_resolution'):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['counter choice authority withdrawn'])
             registry = CapabilityRegistry(raw)
             registry.mark_evidence_verified(self.registry.evidence_fingerprint)

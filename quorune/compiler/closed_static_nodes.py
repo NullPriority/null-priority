@@ -113,6 +113,45 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
             material_line=material_line, span=span, capability_registry=capability_registry,
             capability_profile=capability_profile, residuals=residuals):
         return discard_entry
+    from .combat_damage_counters_mill_nodes import combat_damage_counters_mill_node
+    if combat_mill := combat_damage_counters_mill_node(
+        source_name=face_name or record.name, node_id=node_id, line=line,
+        material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return combat_mill
+    from .noncast_creature_entry_exile_nodes import noncast_creature_entry_exile_node
+    if noncast_exile := noncast_creature_entry_exile_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return noncast_exile
+    from .replacement_shield_nodes import (
+        cosmic_intervention_spell_node,
+        eye_for_an_eye_spell_node,
+        mirror_strike_spell_node,
+    )
+    if cosmic := cosmic_intervention_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return cosmic
+    if eye_for_eye := eye_for_an_eye_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return eye_for_eye
+    if mirror_strike := mirror_strike_spell_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        type_line=type_line, capability_registry=capability_registry, capability_profile=capability_profile,
+    ):
+        return mirror_strike
+    from .effect_discard_library_top_nodes import effect_discard_library_top_node
+    if library_discard := effect_discard_library_top_node(
+        node_id=node_id, line=line, material_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    ):
+        return library_discard
     from .self_graveyard_exile_nodes import self_graveyard_exile_node
     source_exile = self_graveyard_exile_node(source_name=face_name or record.name,
         node_id=node_id, line=line, material_line=material_line, span=span,
@@ -183,11 +222,13 @@ def closed_static_card_node(*, record, node_id, line, material_line, span,
 
 
 def _static_mana_retention_node(material_line, node_id, line, span, capability_registry, capability_profile, residuals):
-    from ..rules.step_mana_retention import ALL_PLAYERS, COLORLESS_REPLACEMENT
+    from ..rules.step_mana_retention import ALL_PLAYERS, BLACK_REPLACEMENT, COLORLESS_REPLACEMENT, RED_REPLACEMENT
 
     retention = {
         "players don't lose unspent mana as steps and phases end.": ("all-players", ALL_PLAYERS),
         "if you would lose unspent mana, that mana becomes colorless instead.": ("colorless-replacement", COLORLESS_REPLACEMENT),
+        "if you would lose unspent mana, that mana becomes red instead.": ("red-replacement", RED_REPLACEMENT),
+        "if you would lose unspent mana, that mana becomes black instead.": ("black-replacement", BLACK_REPLACEMENT),
         "you don't lose unspent red mana as steps and phases end.": ("red", "R"),
         "you don't lose unspent green mana as steps and phases end.": ("green", "G"),
     }.get(material_line.casefold().replace("’", "'"))

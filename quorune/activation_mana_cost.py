@@ -8,7 +8,10 @@ from typing import Any, Mapping, Protocol, Sequence
 from .power_up_model import MANA_KEYS as _MANA_KEYS, reduce_ordinary_requirements
 from .replacement.immutable import FrozenMap, thaw_value
 from .printed_mana_cost_model import PrintedSymbol
-from .mana_restrictions import ability_mana_spend_context
+from .mana_restrictions import (
+    ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+    ability_source_colors_if_relevant,
+)
 
 
 _MAX_OPTIONS = 128
@@ -26,8 +29,8 @@ def activation_mana_option_runtime_dependencies(program: Any) -> tuple[str, ...]
             if not isinstance(ability, Mapping):
                 raise ValueError("Cycling requires a typed activation descriptor")
             spec = OrdinaryCyclingAbilitySpec.from_dict(ability)
-            if ("/" in spec.cost_text or spec.cost_text == "Pay 2 life"
-                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment")))):
+            if ("/" in spec.cost_text or spec.cost_text in {"Pay 2 life", "Sacrifice a land"}
+                    or (isinstance(schema, Mapping) and ("mana_cost_options" in schema or schema.get("life_payment") or schema.get("choices")))):
                 from .compiler.activated_costs import activated_ability_cost
 
                 expected = activated_ability_cost(spec.to_activated_ability())
@@ -332,6 +335,9 @@ def payable_activation_mana_options(
     spend_context = ability_mana_spend_context(
         str(host._effective_card_data(source).get("type_line") or ""), source_zone=source.zone,
         activation_id=ability.ability_id, payer=seat,
+        source_colors=ability_source_colors_if_relevant(host, seat, source),
+        has_x=ability_has_x_if_relevant(host, seat, ability),
+        has_c=ability_has_c_if_relevant(host, seat, ability),
     )
     from .rules.class_level_restricted_mana import class_level_context
     spend_context=class_level_context(host,source,ability,spend_context)

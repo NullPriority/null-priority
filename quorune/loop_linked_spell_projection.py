@@ -53,10 +53,36 @@ def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bo
         expected_history = expected_history.note_cast(caster=seat, names=(copy.printed_name,))
     if replace(old_ledger, cast_history=expected_history) != ledger:
         return False
+    mana_sources = {ref: (ability, dict(bundle)) for ref, ability, bundle in plan.mana_actions}
+
+    def _valid_unrestricted_lots(stats, expected_pool):
+        lots = stats.get("mana_provenance_v1")
+        if lots is None:
+            return not any(expected_pool.values())
+        if not isinstance(lots, list):
+            return False
+        totals: Counter[str] = Counter()
+        for lot in lots:
+            if (not isinstance(lot, dict)
+                    or set(lot) != {"bundle", "snow", "restriction", "source_ref", "producer_identity"}
+                    or lot["snow"] is not False or lot["restriction"] is not None
+                    or lot["source_ref"] not in mana_sources
+                    or not isinstance(lot["bundle"], dict) or not lot["bundle"]
+                    or any(type(v) is not int or v <= 0 for v in lot["bundle"].values())):
+                return False
+            totals.update(lot["bundle"])
+        return all(totals.get(color, 0) == count for color, count in expected_pool.items())
+
     for actor, player in state.players.items():
-        if {key: val for key, val in player.stats.items() if key != "decision_optimization"} != {
-            key: val for key, val in before.players[actor].stats.items() if key != "decision_optimization"
-        }:
+        cur_stats = {key: val for key, val in player.stats.items() if key not in {"decision_optimization", "mana_provenance_v1"}}
+        old_stats = {key: val for key, val in before.players[actor].stats.items() if key not in {"decision_optimization", "mana_provenance_v1"}}
+        if cur_stats != old_stats:
+            return False
+        if actor != seat:
+            if player.stats.get("mana_provenance_v1") != before.players[actor].stats.get("mana_provenance_v1"):
+                return False
+        elif (not _valid_unrestricted_lots(before.players[actor].stats, before.players[actor].mana_pool)
+              or not _valid_unrestricted_lots(player.stats, player.mana_pool)):
             return False
 
     # The ordinary allocator can alternate which colors it spends as the
@@ -65,6 +91,25 @@ def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bo
     for _, _, bundle in plan.mana_actions:
         generated.update(dict(bundle))
     pool = dict(state.players[seat].mana_pool)
+    lots = (
+        [{"bundle": dict(lot["bundle"]), **{k: v for k, v in lot.items() if k != "bundle"}}
+         for lot in state.players[seat].stats["mana_provenance_v1"]]
+        if isinstance(state.players[seat].stats.get("mana_provenance_v1"), list)
+        else None
+    )
+    producer_templates = []
+    if lots is not None:
+        for ref, _, bundle in plan.mana_actions:
+            card = next((c for c in state.cards.values() if c.ref == ref and c.zone == "battlefield"), None)
+            if card is None:
+                return False
+            producer_templates.append({
+                "bundle": dict(bundle),
+                "snow": False,
+                "restriction": None,
+                "source_ref": ref,
+                "producer_identity": [card.object_id, card.logical_object_id],
+            })
     for _ in range(extra):
         for phase in phases:
             available = {color: count + generated[color] for color, count in pool.items()}
@@ -76,6 +121,24 @@ def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bo
             gain = dict(phase.gain)
             if any(after[color] - count != gain.get(color, 0) for color, count in pool.items()):
                 return False
+            if lots is not None:
+                lots.extend({"bundle": dict(tpl["bundle"]), **{k: v for k, v in tpl.items() if k != "bundle"}}
+                            for tpl in producer_templates)
+                remaining_pay = Counter({color: amount for color, amount in payment.items() if amount})
+                kept = []
+                for lot in lots:
+                    new_bundle = {}
+                    for color, amount in lot["bundle"].items():
+                        take = min(amount, remaining_pay.get(color, 0))
+                        if take:
+                            remaining_pay[color] -= take
+                        if amount - take > 0:
+                            new_bundle[color] = amount - take
+                    if new_bundle:
+                        kept.append({**lot, "bundle": new_bundle})
+                if any(remaining_pay.values()):
+                    return False
+                lots = kept
             pool = after
 
     cast_history = ledger.cast_history
@@ -90,6 +153,8 @@ def project_linked_spell_repeats(session, before, plan, extra: int, holds) -> bo
             cast_history = cast_history.note_cast(caster=seat, names=(copy.printed_name,))
     state.spell_resolution_name_ledger = replace(ledger, cast_history=cast_history)
     state.players[seat].mana_pool.update(pool)
+    if lots is not None:
+        state.players[seat].stats["mana_provenance_v1"] = lots
     state.timestamp_sequence += timestamp_step * extra
     interval.advance(state, extra)
     if not settle_projected_window(host):

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 723 — Preparation cards and linked copies",
+  "family": "CR 723 \u2014 Preparation cards and linked copies",
   "cases": [
     {
       "rule_id": "723",
@@ -86,7 +86,7 @@
       "rule_id": "723.2a",
       "rule_text_sha256": "eeacf5b3000c9596aba870b1fd6680356f70039b7ba5f5df47605a6b1ace64e1",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
@@ -94,20 +94,21 @@
         "quorune.preparation.become_prepared"
       ],
       "executable_test_ids": [
-        "tests.test_preparation.PreparationRuntimeTests.test_existing_humility_suppresses_entry_but_face_down_or_inset_copies_have_no_prepare_alternative",
-        "tests.test_preparation.PreparationModelCompilerTests.test_missing_alternative_unknown_preparation_and_malformed_links_remain_closed"
+        "tests.test_rules_cr601_603_607_608_wave1.Wave2CR723Tests.test_cr601_608_w2_723_2a_has_prepare_spell_checks_copiable_values_independently_of_designation"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Existing checks cover inset detection but no independent reference selector was verified for an unused alternative."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Partial paths are recorded for navigation. No complete behavioral coverage is asserted."
+        "Wave 2: has_prepare_spell evaluates copiable prepare-spell alternatives independently of the prepared designation, returning False for face-down cards and inset copies (verified live GREEN)."
       ]
     },
     {
@@ -211,27 +212,28 @@
       "rule_id": "723.3b",
       "rule_text_sha256": "6343aef291a11b86daa36df033cc9aaf8ece919d5609576ce74bbda5be11807c",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.preparation.consume_prepared_cast"
       ],
       "executable_test_ids": [
-        "tests.test_preparation.PreparationRuntimeTests.test_countering_accepted_prepare_spell_keeps_the_source_unprepared",
-        "tests.test_preparation.PreparationRuntimeTests.test_pending_inset_mana_replacement_keeps_prepared_until_cast_succeeds"
+        "tests.test_rules_cr601_603_607_608_wave1.Wave2CR723Tests.test_cr601_608_w2_723_3b_clear_prepared_removes_designation_and_ignores_stale_or_phased"
       ],
       "required_scenarios": [
         "positive",
         "negative",
         "interaction"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "Cast consumption is tested. A separate effect removing the designation remains unverified."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "blockers": [],
       "notes": [
-        "Partial paths are recorded for navigation. No complete behavioral coverage is asserted."
+        "Wave 2: clear_prepared removes the prepared designation from the exact present battlefield incarnation, logs permanent.unprepared, and no-ops on stale, phased-out, or already-unprepared sources (verified live GREEN)."
       ]
     },
     {
@@ -284,14 +286,16 @@
       "rule_id": "723.3d",
       "rule_text_sha256": "3b37e2c2e1875520b9d2c99729d2eed59b35f538ef8d64ea1c958f36183990e9",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.preparation._create_prepare_spell_copy",
+        "quorune.preparation.is_prepare_spell",
         "quorune.engine.CommanderEngine._copy_stack_item"
       ],
       "executable_test_ids": [
+        "tests.test_rules_b12w3_isolated.B12w3PrepareSpellCopyTests.test_b12w3_723_3d_copied_prepare_spell_recognized_by_downstream_query",
         "tests.test_preparation.PreparationRuntimeTests.test_stack_copy_keeps_prepare_spell_status_and_source_is_consumed_only_once"
       ],
       "required_scenarios": [
@@ -300,12 +304,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "The spell-copy marker survives and the source is consumed once. Downstream effects recognizing copied prepare spells need an independent witness."
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Partial paths are recorded for navigation. No complete behavioral coverage is asserted."
+        "Verified live in B12-w3: added quorune.preparation.is_prepare_spell(host, subject) and proved via Twincast that both the original prepare spell and its stack copy (and copied CardInstance) are recognized as prepare spells for downstream queries, while physical front faces, non-prepare spells, and face-down objects return False; source is unprepared once and replay matches."
       ]
     },
     {

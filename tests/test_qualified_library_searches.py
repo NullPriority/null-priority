@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 202.3/205/701.23: one exact, actor-private restrictive query."""
 
@@ -108,7 +109,7 @@ class QualifiedLibrarySearchCompilerTests(unittest.TestCase):
         with patch("quorune.compiler.qualified_library_search_templates.qualified_library_search_template", return_value=None):
             self.assertNotEqual("exact", compile(self.registry).status)
         for missing in ("library.search.qualified_card", "library.search.fixed_counted", "zone.change.destination_replacement"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == missing).update(status="blocked", blockers=["qualified owner withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             with self.subTest(missing=missing):self.assertNotEqual("exact", compile(registry).status)

@@ -1,4 +1,5 @@
 """CR 508.7. Change the current attack without another declaration."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -112,7 +113,7 @@ class ReselectionTests(unittest.TestCase):
         self.assertNotEqual("exact", compile_card(near, self.registry).status)
         with patch("quorune.compiler.attack_reselection.reselection_node", return_value=None):
             self.assertNotEqual("exact", compile_card(card, self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == "combat.attack.defender")
         row.update(status="blocked", blockers=["withdrawn for reselection"])
         registry = CapabilityRegistry(raw)

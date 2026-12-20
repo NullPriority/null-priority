@@ -68,8 +68,11 @@ class SchemeText:
     def projection(self, face, name):
         if not self.extra_maximum and self.life_activation is None:
             return None
-        card = OwnerControlledCommandCard(face.source, face.source, self.oracle_id, name,
-                            face.controller, face.controller, "command")
+        card = OwnerControlledCommandCard(
+            face.source, face.source, self.oracle_id, name,
+            face.controller, face.controller, "command",
+            zone_timestamp=0 if face.timestamp is None else face.timestamp,
+        )
         characteristics = {"type_line": "Scheme"}
         if self.life_activation is not None:
             ability = replace(_LIFE, ability_id=self.life_activation)
@@ -83,6 +86,11 @@ class Exposure:
     source: str
     controller: str
     uid: str = field(repr=False)
+    timestamp: int | None = None
+
+    def __post_init__(self) -> None:
+        if self.timestamp is not None and (type(self.timestamp) is not int or self.timestamp < 1):
+            raise ValueError("Invalid scheme timestamp")
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,9 +209,16 @@ class SchemeEngine(CommanderEngine):
                 or placed != {(f.uid, f.controller) for f in scheme.exposed}):
             raise ValueError("Scheme command membership or controller changed")
         projections = set()
+        seen_timestamps: set[int] = set()
         for face in scheme.exposed:
             text = self._texts[face.uid]
             self._validate_face(face, Ability.STATIC)
+            if face.timestamp is not None:
+                if (face.timestamp in seen_timestamps
+                        or type(self.state.timestamp_sequence) is not int
+                        or face.timestamp > self.state.timestamp_sequence):
+                    raise ValueError("Invalid or duplicate scheme timestamp")
+                seen_timestamps.add(face.timestamp)
             if text.extra_maximum or text.life_activation is not None:
                 projections.add(face.source)
         if scheme.sources.intersection(self.state.cards) != projections:
@@ -318,6 +333,7 @@ class SchemeEngine(CommanderEngine):
                     or card.owner != face.controller or card.controller != face.controller
                     or card.object_id != face.source or card.ref != face.source
                     or card.oracle_id != text.oracle_id or card.printed_name != name
+                    or card.zone_timestamp != (0 if face.timestamp is None else face.timestamp)
                     or card.annotations.get("object_characteristics") !=
                     expected.annotations.get("object_characteristics")):
                 raise ValueError("Scheme projection changed")
@@ -397,7 +413,10 @@ class SchemeEngine(CommanderEngine):
         source = self._stable_runtime_id("scheme", self._next_ref("SC"))
         if source in current.sources or source in self.state.cards or source in self._owners:
             raise ValueError("Scheme identity collision")
-        face = Exposure(source, owner, card.uid)
+        timestamp = self._next_zone_timestamp()
+        if type(timestamp) is not int or timestamp < 1:
+            raise ValueError("Invalid scheme timestamp")
+        face = Exposure(source, owner, card.uid, timestamp=timestamp)
         self.schemes = SchemeState(plan, current.exposed + (face,), current.sources | {source})
         text = self._texts[card.uid]
         projection = text.projection(face, card.english_name)
@@ -408,6 +427,28 @@ class SchemeEngine(CommanderEngine):
             player = self.state.players[owner]
             player.zones["command"].append(source)
         self._dispatch_motion(source)
+
+    def scheme_timestamp(self, source: str) -> int:
+        """Return the CR 613.7h timestamp of a face-up scheme exposure."""
+        face = self._face(source, Ability.STATIC)
+        if type(face.timestamp) is not int or face.timestamp < 1:
+            raise ValueError("Missing scheme timestamp")
+        return face.timestamp
+
+    def exposed_in_timestamp_order(self) -> tuple[Exposure, ...]:
+        """Return active face-up scheme exposures ordered ascending by CR 613.7h timestamp."""
+        seen: set[int] = set()
+        validated: list[Exposure] = []
+        for face in self.schemes.exposed:
+            self._validate_face(face, Ability.STATIC)
+            if type(face.timestamp) is not int or face.timestamp < 1:
+                raise ValueError("Missing scheme timestamp")
+            if face.timestamp in seen:
+                raise ValueError("Duplicate scheme timestamp")
+            seen.add(face.timestamp)
+            validated.append(face)
+        validated.sort(key=lambda face: (face.timestamp, face.source))
+        return tuple(validated)
 
     def _activate(self, seat, response):
         source = response.get("source")

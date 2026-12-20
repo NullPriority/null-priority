@@ -1,0 +1,905 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 700 — General terminology, modal, pile, and game-event rules",
+  "cases": [
+    {
+      "rule_id": "700.1",
+      "rule_text_sha256": "dceaf725efde3c0a59d5a8840f119a6da0fd7846fd1ecdfbb2892f47f0ab1f20",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory definition of game events; individual event-matching trigger and replacement rules require separate behavioral evidence."
+      ]
+    },
+    {
+      "rule_id": "700.4",
+      "rule_text_sha256": "7aac2b7f77c5b6d20754e58ea4cf050f683d6ed76f9ed8e78b5d9c06016803c1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneCompilerTests.test_counter_zone_probe_separates_whole_closure_from_leaf_gains",
+        "tests.test_counter_qualified_zone_events.CounterQualifiedZoneCompilerTests.test_counter_occurrence_versions_freeze_both_timings_and_preserve_unknown"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition equating 'dies' with being put into a graveyard from the battlefield; zone-transition and trigger behavior are reviewed under CR 400/603."
+      ]
+    },
+    {
+      "rule_id": "700.6",
+      "rule_text_sha256": "c5f5f97545589b43779e4e1dba17e5066e3c3e433d5282f499814907b1075fc6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_general_qualities.GeneralQualityTests.test_historic_independent_alternatives_and_overlap"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'historic' (legendary supertype, artifact card type, or Saga subtype)."
+      ]
+    },
+    {
+      "rule_id": "700.12",
+      "rule_text_sha256": "b08f007bec1b6af25a13eaaad037e77752493a877f6e462416aab21a1a20e453",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_subtypes_and_inverse"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'outlaw' (Assassin, Mercenary, Pirate, Rogue, and/or Warlock creature types)."
+      ]
+    },
+    {
+      "rule_id": "700.15",
+      "rule_text_sha256": "4766ae83de1b7eb02be826cbf7320ba0b02a3f2dcd4959d43dedd01e4937b5bf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Shorthand terminology definition equating 'enter[s]' with 'enter[s] the battlefield'; ETB semantics are reviewed separately under CR 403/603/614."
+      ]
+    },
+    {
+      "rule_id": "700.16",
+      "rule_text_sha256": "285698a1e4ef530ca58ce567b0a56bc684a5c2b6918cf642435b526c5d7bbea8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_corpus.RulesCorpusTests.test_pinned_parent_700",
+        "tests.test_general_qualities.GeneralQualityTests.test_worthy_requires_all_three_conditions_on_a_creature"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'worthy' (legendary creature that is not a Villain and is red and/or white)."
+      ]
+    },
+    {
+      "rule_id": "700.2c",
+      "rule_text_sha256": "064ef434d94e6f1c972f8ba4a0d80c2b1dcef638e7dfc4df89faf53827e0d35c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_mixed_repeat_uses_only_selected_target_groups"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 passed (task-221): only targets for chosen modes are required."
+      ]
+    },
+    {
+      "rule_id": "700.2d",
+      "rule_text_sha256": "f6ea53418c55c07d07289519aecfd1408b293a88b604de9e93fd9bbdd101b621",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_mixed_repeat_uses_only_selected_target_groups"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 passed (task-221): repeated modes behave as separate sequential mode occurrences with their own targets."
+      ]
+    },
+    {
+      "rule_id": "700.2e",
+      "rule_text_sha256": "62e4eb18db6dfec905b66f929026e10091002413ccebfd3b5f769b8a5697b014",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan",
+        "quorune.rules.delegated_mode_choice.parse_delegated_modal_header",
+        "quorune.rules.delegated_mode_choice.DelegatedModeChoicePlan",
+        "quorune.rules.delegated_mode_choice.prepare_delegated_mode_choice",
+        "quorune.rules.delegated_mode_choice.select_delegated_mode_chooser",
+        "quorune.rules.delegated_mode_choice.submit_delegated_modes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_700_2e_header_parser_and_two_player_direct_delegation",
+        "tests.test_rules_rc5_core13.RulesRc5Core13Tests.test_rc5_700_2e_multiplayer_controller_selects_chooser_and_replay"
+      ],
+      "required_scenarios": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "replay"
+      ],
+      "blockers": [
+        "quorune.rules.delegated_mode_choice is not yet wired into oracle_ir.py and casting/resolution pipelines"
+      ],
+      "notes": [
+        "Added typed, serializable CR 700.2e protocol in quorune/rules/delegated_mode_choice.py covering closed modal headers (e.g. Misfortune 'An opponent chooses one —'), direct delegation when 1 player qualifies, controller chooser-selection when >1 players qualify, team opponent_seats exclusion, 0-eligible unavailable fail-closed state, anti-spoofing, and JSON replay.",
+        "Remains honestly blocked until wired through oracle_ir.py and casting/resolution offers for live CommanderEngine spells."
+      ]
+    },
+    {
+      "rule_id": "700.2f",
+      "rule_text_sha256": "cf88682f9fe8e43ec94512a507c3072274c39aa490978895f6abc22bcd7f4150",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_copy_retarget_keeps_selected_mode_and_excludes_unselected_graveyard"
+      ],
+      "required_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 passed (task-221): retargeting a modal spell/copy preserves the chosen mode."
+      ]
+    },
+    {
+      "rule_id": "700.2g",
+      "rule_text_sha256": "7660be32187278b5f7787d0a4d5b527f7bc5a7c79ff1d761825553ea0a8e3a8f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates.fixed_nonrepeating_modal_template",
+        "quorune.targets.available_modes",
+        "quorune.targets.target_plan"
+      ],
+      "executable_test_ids": [
+        "tests.test_modal_partition_boundaries.ModalCastBoundaries.test_copy_retarget_keeps_selected_mode_and_excludes_unselected_graveyard"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 4 passed (task-221): copying a modal spell preserves the chosen mode(s)."
+      ]
+    },
+    {
+      "rule_id": "700.2h",
+      "rule_text_sha256": "b909d1038fdecc5aa481eefd737a70c04ac67dbb2ce5ca25f7ffe4144584e0d0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates",
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [
+        "tests.test_permanent_control_exchange.PermanentControlExchangeTests.test_actual_spree_uses_each_paid_mode_and_current_controllers_in_printed_order"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5 passed (task-270): Spree per-mode additional costs paid on cast and resolved in printed order."
+      ]
+    },
+    {
+      "rule_id": "700.2i",
+      "rule_text_sha256": "436e105b6bce2f9672ecff0c3f94221f4d7d9ba2a7853142b0c75c695e38b03c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.modal_templates",
+        "quorune.rules.casting"
+      ],
+      "executable_test_ids": [
+        "tests.test_pawprint_modes.PawprintModeTests.test_complete_original_uses_three_closed_bodies_and_the_repeat_budget",
+        "tests.test_pawprint_modes.PawprintModeTests.test_all_printed_budgets_and_quoted_occurrences_agree",
+        "tests.test_pawprint_modes.PawprintModeTests.test_repeated_targeted_modes_keep_two_independent_groups_and_private_draws",
+        "tests.test_pawprint_modes.PawprintModeTests.test_two_and_three_pawprints_use_printed_order_and_keep_the_own_graveyard",
+        "tests.test_pawprint_modes.PawprintModeTests.test_copy_preserves_repeat_instances_and_can_change_each_target"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5 passed (task-270, PawprintModeTests + ExactRepeatableModeTests 24/24 OK): full pawprint budget modal selection, repeats, copies, and replay verified."
+      ]
+    },
+    {
+      "rule_id": "700.3a",
+      "rule_text_sha256": "f18c2d421da34659355e69f053dce8ad413180d668c113d7d499be4644b482e3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
+        "tests.test_impl244_09.TemporaryPileTests.test_missing_pile_omission_duplicate_and_stale_ref_fail_live_and_saved"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-144): every affected object must enter exactly one pile; omissions, duplicates, and stale refs fail live and saved."
+      ]
+    },
+    {
+      "rule_id": "700.3b",
+      "rule_text_sha256": "5c408cb12d2f75a7a9e3dc6259325ce44f38acbd87570a7b0d468c600c81fc3b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities",
+        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-144): each object retains its individual identity across pile splits and reversed submissions."
+      ]
+    },
+    {
+      "rule_id": "700.3c",
+      "rule_text_sha256": "da6fb95d136198d68f08d06de13fa70c2ced76dd8fb334c24b6004316908cfca",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_graveyard_indices_survive_interleaving_and_reverse_submission",
+        "tests.test_impl244_09.TemporaryPileTests.test_searched_routes_validate_membership_and_retain_recorded_order",
+        "tests.test_modal_partition_boundaries.PileIdentityBoundaries.test_reversed_partition_does_not_reorder_or_replace_library_objects"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-144): objects grouped into piles stay in their zone and preserve graveyard/library order."
+      ]
+    },
+    {
+      "rule_id": "700.3d",
+      "rule_text_sha256": "619daec7190f17f4f2cd9990b87c15a09ad85ee61c16980cc4b5a9976951850f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.public_library_piles_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl244_09.TemporaryPileTests.test_all_five_card_splits_round_trip_without_changing_identities"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-144): all 2^5 five-card splits including zero-card empty piles round-trip cleanly."
+      ]
+    },
+    {
+      "rule_id": "700.5",
+      "rule_text_sha256": "d3f5ef790b7948240ac34977f1f240a89cd432ccb463c02a0973e8f01aefc79e",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.devotion"
+      ],
+      "executable_test_ids": [
+        "tests.test_black_devotion_library_search.BlackDevotionLibrarySearchTests.test_closed_source_entry_search_and_life_sequence",
+        "tests.test_black_devotion_library_search.BlackDevotionLibrarySearchTests.test_actual_response_updates_devotion_and_reveals_only_the_selected_card",
+        "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_live_devotion_bounds_private_look_and_random_bottom",
+        "tests.test_devotion_library_win.DevotionLibraryWinNativeTests.test_departed_source_leaves_zero_devotion_and_no_inspection"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 8 passed (task-401, BlackDevotionLibrarySearch 6/6 OK + DevotionLibraryWin 5/5 OK): devotion calculation tracks live mana symbols on controlled permanents through responses, departures, and replay."
+      ]
+    },
+    {
+      "rule_id": "700.5a",
+      "rule_text_sha256": "b5600dc897ff47cf46cf4eacc5b54703ad39e0f2bd9f239a216dd4f722ec68d1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.devotion",
+        "quorune.characteristic_evaluation"
+      ],
+      "executable_test_ids": [
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_original_thassa_devotion_threshold_retains_abilities_counters_and_replays",
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_hybrid_devotion_control_change_and_reentry_keep_new_incarnation",
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_devotion_type_removal_precedes_persistent_ability_loss",
+        "tests.test_static_characteristic_settings.StaticSettingRuntimeTests.test_actual_original_thassa_entry_replacement_and_post_entry_event_use_distinct_devotion"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 9 passed (task-438, StaticSettingRuntimeTests 36/36 OK): devotion calculation applies before type-changing effects (CR 613.10 exception), handles hybrid mana symbols, control changes, re-entry, and replays identically."
+      ]
+    },
+    {
+      "rule_id": "700.7",
+      "rule_text_sha256": "88712161e476ad74c513f58e10435d9593c40d49505ac73d379cbe074f10c36c",
+      "classification": "behavioral",
+      "status": "blocked",
+      "assertion_kind": "unsupported_fail_closed",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.delayed_object_actions"
+      ],
+      "executable_test_ids": [],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [],
+      "blockers": [
+        "generic 'this [characteristic]' identity tracking across arbitrary type, subtype, and zone-free characteristic changes is not universally verified"
+      ],
+      "notes": [
+        "Delayed action bindings preserve identity in bounded families, not across every CR 700.7 wording pattern."
+      ]
+    },
+    {
+      "rule_id": "700.8a",
+      "rule_text_sha256": "a839e9710170b0e1289bc9599eb8a95e56e8b60129b8693e888b5ad086262f5c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b12w2_closure.B12w2PartyMatchingTests.test_b12w2_700_8abc_party_count_matching_and_full_party",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_counts_automatically_from_zero_to_four",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_candidates_require_unique_identities_and_closed_roles",
+        "tests.test_a290_4_test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_full_requires_four_distinct_compatible_creatures"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B12-w2: PartyRoles.for_player(host, seat).size automatically computes 0..4 from effective creature subtypes on the battlefield without player declaration, excluding phased-out permanents and noncreatures."
+      ]
+    },
+    {
+      "rule_id": "700.8b",
+      "rule_text_sha256": "fb9843baf228aca25a4208641fdffbf6fdff4d94551195e5f4115751431b8913",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b12w2_closure.B12w2PartyMatchingTests.test_b12w2_700_8abc_party_count_matching_and_full_party",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_multitype_count_matches_exhaustive_assignments",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_candidates_require_unique_identities_and_closed_roles"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B12-w2: PartyRoles.size bitmask DP assigns each multi-typed creature to at most one role to achieve maximum cardinality, matching exhaustive enumeration across all subtype profiles and orders."
+      ]
+    },
+    {
+      "rule_id": "700.8c",
+      "rule_text_sha256": "e363852a32db241c0ea6d98fe1407d92abc3b1d0fc41c40831eab44b7aef7023",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b12w2_closure.B12w2PartyMatchingTests.test_b12w2_700_8abc_party_count_matching_and_full_party",
+        "tests.test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_counts_automatically_from_zero_to_four",
+        "tests.test_a290_4_test_fixed_spell_cost_reductions.FixedSpellCostReductionRuntimeTests.test_party_full_requires_four_distinct_compatible_creatures"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B12-w2: PartyRoles.full returns True iff PartyRoles.size == 4 across automatic counting, multi-type optimal matching, and capped 5+ creature rosters."
+      ]
+    },
+    {
+      "rule_id": "700.8d",
+      "rule_text_sha256": "81a0f96ff0add55c719752f91367170b937033845c2cb9383e74529975042e73",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.self_cast_reductions.PartyRoles.choose"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b12w3_isolated.B12w3PartyChooseTests.test_b12w3_700_8d_choose_party_validates_roles_and_incarnations"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in B12-w3: PartyRoles.choose(host, seat, choices) validates up to one controlled unphased creature per party role (cleric, rogue, warrior, wizard), omits unfilled roles, rejects duplicate roles/reused creatures/non-creatures/phased-out/opponent creatures/inactive seats/malformed pairs, and returns chosen logical IDs in canonical role order."
+      ]
+    },
+    {
+      "rule_id": "700.9",
+      "rule_text_sha256": "07a98cb0f299c279721113d782740379ff62a409c349b8ecfcb20f97929a5e8a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_affinity_adds_across_providers_and_foreign_enchanted_permanents",
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_draw_checks_each_modified_qualifier_once_and_allows_noncreature_permanents",
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_cast_qualification_ignores_foreign_auras_and_keeps_a_queued_draw_after_blink",
+        "tests.test_modified_aura_cast.ModifiedAuraCastTests.test_actual_bestow_uses_affinity_and_the_chosen_aura_spell_role"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 5 passed (task-270, ModifiedAuraCastTests 6/6 OK): modified permanent checks (counters, equipped, controlled Auras, excluding foreign Auras) verified."
+      ]
+    },
+    {
+      "rule_id": "700.10",
+      "rule_text_sha256": "64bced51d8e55a0a70740ff3da2207dc3c460966966967167442e5ccd454f409",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.activation_usage.permanent_activated_this_turn",
+        "quorune.activation_usage.record_permanent_activation"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave11.ActivatedThisTurnTests.test_follows_incarnation_across_controller_change_and_rejects_future_turn"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 11 passed (5/5 OK): tracks activation history by permanent incarnation across controller changes; rejects future turns and off-battlefield objects."
+      ]
+    },
+    {
+      "rule_id": "700.11",
+      "rule_text_sha256": "4c897ea439352a93227e8c1d426a54bf9e7a765a2b4d6bb58805b3809514675a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.compiler.public_history_conditions.fixed_public_history_condition"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave11.DescendedConditionTests.test_descended_and_counted_descended_compile_permanent_card_graveyard_arrivals"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 11 passed (5/5 OK): compiles 'descended this turn' and counted descent queries to card_arrived_graveyard across all 6 permanent card types."
+      ]
+    },
+    {
+      "rule_id": "700.12a",
+      "rule_text_sha256": "88897954c612aaefcea7c88cb60ea2287c3a8231e33f3e2e645c3d0ff50d4ddb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_object_qualities"
+      ],
+      "executable_test_ids": [
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_public_query_scope_and_direct_parity",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_grants_lower_with_current_controller_and_permanent_scope",
+        "tests.test_general_qualities.GeneralQualityTests.test_outlaw_subtypes_and_inverse"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-144): outlaw-controlled queries enforce permanent scope and current controller parity."
+      ]
+    },
+    {
+      "rule_id": "700.13",
+      "rule_text_sha256": "0bf63139cda710ab3dd4870b6f04978ed43968b882bd109b1b0a7b527e1b6699",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.crime_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_crime.CrimeClassificationTests.test_opponent_target_categories_use_current_control_and_graveyard_membership",
+        "tests.test_crime.CrimeClassificationTests.test_multiple_qualifying_targets_are_one_immutable_occurrence",
+        "tests.test_crime.CrimeClassificationTests.test_spell_and_activated_copies_differ_from_triggered_ability_stack_placement",
+        "tests.test_crime.CrimeClassificationTests.test_unknown_malformed_or_ambiguous_target_roles_reject",
+        "tests.test_crime.CrimeOwnerTests.test_completed_action_records_once_and_publishes_after_history_before_resolution",
+        "tests.test_crime.CrimeOwnerTests.test_retarget_owner_does_not_add_or_erase_a_completed_initial_crime"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-154, all 20 Crime tests OK): crime classification, single occurrence, stack placement, retarget invariance, and history persistence verified."
+      ]
+    },
+    {
+      "rule_id": "700.14",
+      "rule_text_sha256": "fb0dfc7ff102e9faef0959641ca6d2a49f2b6b4da949ce30c23c232dc558bce0",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.expend_model",
+        "quorune.turn_history_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_expend_events.ExpendModelCompilerTests.test_expend_target_corpus_assurance_preserves_event_and_target_body",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_payment_event_codec_and_crossing_truth_table_are_closed",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_history_mode_preserves_old_absence_actor_scope_and_each_turn_reset",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_zero_or_legacy_payment_does_not_fabricate_an_occurrence",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_expend_grammar_keeps_player_and_before_after_predicates_and_complete_bodies",
+        "tests.test_expend_events.ExpendModelCompilerTests.test_verified_expend_dependency_withdrawal_keeps_single_draw_control"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 2 passed (task-154, ExpendModelCompilerTests 6/6 OK): expend threshold-crossing truth table, history turn reset, actor scope, and compiler grammar verified."
+      ]
+    },
+    {
+      "rule_id": "700.17",
+      "rule_text_sha256": "d2dce161fa4f248a6cbe8fee2c87d86d0161a043ac67e09f17f9285083a71efb",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.general_actions.dilemmas_this_turn",
+        "quorune.rules.general_actions.committed_trigger_modes"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr700_701_wave10.DilemmaCountingTests.test_counts_distinct_modal_choices_per_seat_for_current_turn_only",
+        "tests.test_rules_cr700_701_wave10.DilemmaCountingTests.test_rejects_unknown_seat_future_turn_and_missing_stack_identity"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Wave 10 passed (task-504, 8/8 OK): counts distinct modal choices per player per turn, ignores stack copies and prior turns, rejects unknown seats/future turns/missing stack identity."
+      ]
+    }
+  ]
+}

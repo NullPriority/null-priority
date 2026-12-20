@@ -548,6 +548,22 @@ _CARD_TO_DICT = CardInstance.to_dict
 _CARD_TO_DICT_CODE = _CARD_TO_DICT.__code__
 _CARD_BORROW = borrow_checkpoint_card_fields
 _CARD_BORROW_CODE = _CARD_BORROW.__code__
+_IDENTITY_MEMBERS = vars(IdentitySnapshot)
+_IDENTITY_MRO = IdentitySnapshot.__mro__
+_IDENTITY_TO_DICT = IdentitySnapshot.to_dict
+_IDENTITY_TO_DICT_CODE = _IDENTITY_TO_DICT.__code__
+
+
+def _stock_identity_type():
+    if (
+        IdentitySnapshot.__mro__ is _IDENTITY_MRO
+        and "__getattribute__" not in _IDENTITY_MEMBERS
+        and "__getattr__" not in _IDENTITY_MEMBERS
+        and _IDENTITY_MEMBERS.get("to_dict") is _IDENTITY_TO_DICT
+        and _IDENTITY_TO_DICT.__code__ is _IDENTITY_TO_DICT_CODE
+    ):
+        return IdentitySnapshot
+    return None
 
 
 def _checkpoint_card_rows(cards, copy_payload):
@@ -563,7 +579,10 @@ def _checkpoint_card_rows(cards, copy_payload):
         and borrow_checkpoint_card_fields is _CARD_BORROW
         and _CARD_BORROW.__code__ is _CARD_BORROW_CODE
     ):
-        batch = borrow_checkpoint_card_batch(cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT)
+        batch = borrow_checkpoint_card_batch(
+            cards, CardInstance, _CARD_MEMBERS, _CARD_CHECKPOINT_LAYOUT,
+            identity_type=_stock_identity_type(),
+        )
     return finish_checkpoint_card_rows(cards, CardInstance, copy_payload, batch)
 
 
@@ -927,6 +946,9 @@ class DelayedTrigger:
         from .next_creature_cast_entry_model import FIELD as NEXT_CREATURE_CAST_ENTRY, validate_next_creature_cast_entry_trigger
         if isinstance(self.condition, dict) and NEXT_CREATURE_CAST_ENTRY in self.condition:
             validate_next_creature_cast_entry_trigger(self)
+        from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, validate_next_creature_cast_haste_trigger
+        if isinstance(self.condition, dict) and BRYNHILDR_HASTE_FIELD in self.condition:
+            validate_next_creature_cast_haste_trigger(self)
 
         from .life_gain_watcher_model import validate_optional_watcher
 
@@ -978,9 +1000,14 @@ class CombatState:
     ordinary_second_damage_combatants: list[str] = field(
         default_factory=list
     )
+    no_combat_damage_attackers: list[str] = field(default_factory=list)
     blocking_requirements:tuple[ResolvedBlockingRequirement,...]=()
     attack_bands: tuple = ()
     attack_requirements: tuple[ContinuousObjectIdentity, ...] = ()
+    # CR 506.7: Declaration-time snapshot of creatures subject to an attack
+    # requirement, independent of legality or later removal of the effect.
+    required_attackers: tuple[str, ...] = ()
+    required_attacker_identities: tuple[str, ...] = ()
 
     # CR 802.2a / 805.10e, independent of live damage destinations.
     last_attacks: dict[str, dict[str, str]] = field(default_factory=dict)
@@ -1012,6 +1039,33 @@ class CombatState:
             or detached != sorted(set(detached))
         ):
             raise ValueError("Detached blockers require distinct object identities in canonical order")
+        suppressed = self.no_combat_damage_attackers
+        if (
+            type(suppressed) is not list
+            or any(type(object_id) is not str or not object_id for object_id in suppressed)
+            or suppressed != sorted(set(suppressed))
+        ):
+            raise ValueError("No-combat-damage attackers require distinct logical identities in canonical order")
+        for attr, label in (
+            ("required_attackers", "Required attackers require distinct object refs in canonical order"),
+            ("required_attacker_identities", "Required attacker identities require distinct logical identities in canonical order"),
+        ):
+            values = getattr(self, attr)
+            if isinstance(values, list):
+                values = tuple(values)
+            if (
+                type(values) is not tuple
+                or any(type(value) is not str or not value for value in values)
+                or values != tuple(sorted(set(values)))
+            ):
+                raise ValueError(label)
+            setattr(self, attr, values)
+
+    def had_to_attack(self, attacker: str) -> bool:
+        """CR 506.7: whether the given ref or logical identity had to attack."""
+        if type(attacker) is not str or not attacker:
+            raise ValueError("had_to_attack requires a nonempty attacker identity")
+        return attacker in self.required_attackers or attacker in self.required_attacker_identities
 
     def blocker_object_ids(self) -> Iterator[str]:
         """Read all blocking roles, including those without a current pair."""
@@ -1050,6 +1104,16 @@ class CombatState:
             payload.pop("attack_requirements")
         if self.attack_bands:payload['attack_bands']=[value.to_dict() for value in self.attack_bands]
         else:payload.pop('attack_bands')
+        if not self.no_combat_damage_attackers:
+            payload.pop("no_combat_damage_attackers")
+        if self.required_attackers:
+            payload["required_attackers"] = list(self.required_attackers)
+        else:
+            payload.pop("required_attackers")
+        if self.required_attacker_identities:
+            payload["required_attacker_identities"] = list(self.required_attacker_identities)
+        else:
+            payload.pop("required_attacker_identities")
         return payload
 
     @classmethod
@@ -1557,6 +1621,7 @@ class GameState:
     mana_source_counter_payment_version: int | None = 1
     mana_cost_order_version: int | None = 1
     mana_auto_payment_preference_version: int | None = MANA_AUTO_PAYMENT_PREFERENCE_VERSION
+    mana_undo_version: int | None = 2
     ability_source_information_version: int | None = ABILITY_SOURCE_INFORMATION_VERSION
     declare_attack_cast_version: int | None = 1
     upkeep_completed: bool | None = False
@@ -1862,6 +1927,7 @@ class GameState:
             **mana_source_counter_payment_fields(self.mana_source_counter_payment_version),
             **mana_cost_order_fields(self.mana_cost_order_version),
             **mana_auto_payment_preference_fields(self.mana_auto_payment_preference_version),
+            **({"mana_undo_version": self.mana_undo_version} if self.mana_undo_version is not None else {}),
             **({'ability_source_information_version':self.ability_source_information_version} if self.ability_source_information_version is not None else {}),
             **({'declare_attack_cast_version':self.declare_attack_cast_version} if self.declare_attack_cast_version is not None else {}),
             **({"upkeep_completed": self.upkeep_completed}
@@ -2032,6 +2098,7 @@ class GameState:
             treasure_mana_origin_version=treasure_mana_origin_version(data.get(TREASURE_MANA_ORIGIN_VERSION_FIELD)),
             mana_origin_version=origin_version,
             **read_mana_payment_state_versions(data),
+            mana_undo_version=data.get("mana_undo_version"),
             ability_source_information_version=ability_source_information_version(data.get('ability_source_information_version')),
             declare_attack_cast_version=declare_attack_cast_version(data.get('declare_attack_cast_version')),
             upkeep_completed=read_upkeep_completion(data),

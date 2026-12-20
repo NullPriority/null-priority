@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from copy import deepcopy
@@ -161,11 +162,7 @@ class FixedLibrarySearchCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json").read_text(
-                encoding="utf-8"
-            )
-        )
+        cls.registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
 
     def compile(
         self,

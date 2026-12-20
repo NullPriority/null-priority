@@ -7,6 +7,7 @@ import re
 ANNOUNCED_ACTIVATION_X_CAPABILITY = 'activation.mana_cost.announced_x'
 ANNOUNCED_ACTIVATION_X_SACRIFICE_CAPABILITY = 'activation.mana_cost.announced_x_source_sacrifice'
 ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY = 'activation.mana_cost.announced_x_source_discard'
+ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY = 'activation.mana_cost.announced_x_source_exile'
 ANNOUNCED_ACTIVATION_X_FIELD = 'announced_x_symbols'
 CONTROLLED_LAND_RETURN_X_COST = "{X}{W}, Return a land you control to its owner's hand"
 _HYBRID_CREATURE_SACRIFICE = re.compile(
@@ -70,13 +71,21 @@ def validate_activation_x_selected_cost(ability):
 
 def activation_x_symbols(cost_text: str, *, allow_source_sacrifice: bool = False,
         allow_fixed_discard: bool = False, allow_source_discard: bool = False,
-        allow_controlled_land_return: bool = False) -> int | None:
+        allow_controlled_land_return: bool = False, allow_source_exile: bool = False) -> int | None:
     from .native_rules import native
 
     if native.is_graveyard_artifact_copy_price(cost_text):
         return 1
     if allow_controlled_land_return and cost_text == CONTROLLED_LAND_RETURN_X_COST:
         return 1
+    if allow_source_exile:
+        exile_match = re.fullmatch(
+            r"(?P<prefix>.+?), Exile (?:this card from your graveyard|this (?:artifact|battle|creature|enchantment|land|permanent|planeswalker)|[A-Z][^$,:;]*)",
+            cost_text,
+        )
+        if exile_match is not None:
+            cost_text = exile_match["prefix"]
+            allow_source_sacrifice = allow_fixed_discard = allow_source_discard = False
     if allow_source_discard:
         suffix = ', Discard this card'
         if not cost_text.endswith(suffix):
@@ -98,19 +107,24 @@ def activation_x_symbols(cost_text: str, *, allow_source_sacrifice: bool = False
 
 
 def activation_x_capabilities(*, symbols: int | None, sacrifice_source: bool,
-        discard_cards: bool = False, discard_source: bool = False) -> tuple[str, ...]:
+        discard_cards: bool = False, discard_source: bool = False, exile_source: bool = False) -> tuple[str, ...]:
     if symbols is None:
         return ()
     from .activation_x_discard import ANNOUNCED_X_DISCARD_CAPABILITY
     return (ANNOUNCED_ACTIVATION_X_CAPABILITY,) + (
         (ANNOUNCED_ACTIVATION_X_SACRIFICE_CAPABILITY,) if sacrifice_source else ()) + (
         (ANNOUNCED_X_DISCARD_CAPABILITY, 'activation.selected_zone_change.fixed') if discard_cards else ()) + (
-        (ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY,) if discard_source else ())
+        (ANNOUNCED_ACTIVATION_X_SOURCE_DISCARD_CAPABILITY,) if discard_source else ()) + (
+        (ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY,) if exile_source else ())
 
 
 def activation_x_origin_is_supported(ability) -> bool:
     if ability.zones == ('battlefield',):
         return ability.discard_source is False
+    if ability.zones == ('graveyard',):
+        return (ability.exile_source is True and ability.tap_source is False
+            and ability.sacrifice_source is False and ability.discard_source is False
+            and not ability.choices)
     return (ability.zones == ('hand',) and ability.discard_source is True
         and ability.tap_source is False and ability.sacrifice_source is False and not ability.choices)
 
@@ -199,13 +213,19 @@ def validate_activation_x_ability(ability) -> None:
     else:
         ordinary_symbols = activation_x_symbols(ability.cost_text, allow_source_sacrifice=True,
             allow_fixed_discard=True, allow_source_discard=ability.discard_source is True,
-            allow_controlled_land_return=has_controlled_land_return_x_price(ability))
+            allow_controlled_land_return=has_controlled_land_return_x_price(ability),
+            allow_source_exile=ability.exile_source is True)
         if ordinary_symbols != symbols:
             raise ValueError('Announced activation X requires its exact printed symbols')
+    from .rules.paid_x_combination_mana import is_ability as is_paid_x_mana, validate_ability as validate_paid_x_mana
+    paid_x_mana = is_paid_x_mana(ability)
+    if paid_x_mana:
+        validate_paid_x_mana(ability)
     if (type(symbols) is not int or symbols <= 0
-            or not activation_x_origin_is_supported(ability) or ability.mana_ability
+            or not activation_x_origin_is_supported(ability) or (ability.mana_ability and not paid_x_mana)
             or ability.complex_symbols or ability.uncompiled_costs
-            or ability.waterbend is not None or ability.exile_source
+            or ability.waterbend is not None
+            or (ability.exile_source and (ability.sacrifice_source or ability.discard_source))
             or ability.untap_source or ability.life_payment or ability.energy_payment or ability.random_discard_payment
             or ability.loyalty_delta is not None or ability.source_counter_removal_cost is not None):
         raise ValueError('Announced activation X requires a closed ordinary mana cost')

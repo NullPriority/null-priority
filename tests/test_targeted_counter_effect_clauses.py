@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -147,7 +148,7 @@ class StackControllerPaymentCompilerTests(unittest.TestCase):
         import json
         from quorune.rules.capabilities import CapabilityRegistry
 
-        payload = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in payload["capabilities"]:
             if capability["id"] == "stack.counter.controller_payment":
                 capability["status"] = "blocked"
@@ -1644,7 +1645,7 @@ class FixedManaValueCounterCompilerTests(unittest.TestCase):
                      "Counter target activated ability with mana value 2.",
                      "Counter target spell with mana value 2, then draw that many cards."):
             self.assertNotEqual("exact", self.compile(text).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "stack.counter.effect").update(
             status="blocked", blockers=["stack counter authority unavailable"])
         blocked = compile_oracle_card(StackControllerPaymentCompilerTests.record("Counter target spell with mana value 4 or greater."),

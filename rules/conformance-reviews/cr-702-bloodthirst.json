@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.54 — Bloodthirst",
+  "family": "CR 702.54 \u2014 Bloodthirst",
   "cases": [
     {
       "rule_id": "702.54",
@@ -11,21 +11,33 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["compiler.keyword_nodes.bloodthirst_keyword_node", "card_programs.adapters.compile_card_program"],
-      "executable_test_ids": ["tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_fixed_bloodthirst_compiles_with_precise_spans"],
+      "implementation_components": [
+        "compiler.keyword_nodes.bloodthirst_keyword_node",
+        "card_programs.adapters.compile_card_program"
+      ],
+      "executable_test_ids": [
+        "tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_fixed_bloodthirst_compiles_with_precise_spans"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; fixed-value entry-counter behavior and unsupported variants are reviewed in the subrules."]
+      "notes": [
+        "Keyword heading; fixed-value entry-counter behavior and unsupported variants are reviewed in the subrules."
+      ]
     },
     {
       "rule_id": "702.54a",
       "rule_text_sha256": "577f01dc8bc5877ffd5c512d775c522f24b850ebf855026ff5fae658264282cf",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["bloodthirst.BloodthirstSpec", "turn_history.opponent_was_dealt_damage_this_turn", "semantic_runtime.conditional_entry_counters.ConditionalSelfEntryCounterHandler", "semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"],
+      "implementation_components": [
+        "bloodthirst.BloodthirstSpec",
+        "turn_history.opponent_was_dealt_damage_this_turn",
+        "semantic_runtime.conditional_entry_counters.ConditionalSelfEntryCounterHandler",
+        "semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"
+      ],
       "executable_test_ids": [
         "tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_fixed_bloodthirst_compiles_with_precise_spans",
         "tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_bloodthirst_models_and_descriptors_reject_malformed_values",
@@ -38,38 +50,88 @@
         "tests.test_bloodthirst_rules.BloodthirstRuntimeTests.test_four_player_destination_controller_fact_is_scoped_and_replays",
         "tests.test_bloodthirst_rules.BloodthirstRuntimeTests.test_bloodthirst_runtime_mutation_is_killed"
       ],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["zero-valued, granted, copied, removed, and face-down keyword instances are outside the compiled typed fragment", "ambient zone-change and counter-replacement families outside the represented typed owners remain unsupported"],
-      "notes": ["The bounded ordinary printed fixed-value family snapshots whether an opponent of the destination controller was dealt positive damage in the current turn, then creates mandatory replacement-aware +1/+1 counter events before battlefield entry."]
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The bounded ordinary printed fixed-value family snapshots whether an opponent of the destination controller was dealt positive damage in the current turn, then creates mandatory replacement-aware +1/+1 counter events before battlefield entry."
+      ]
     },
     {
       "rule_id": "702.54b",
       "rule_text_sha256": "3bcdd53ed05c3edc1cd74f597cc0fdb2afd202144b5ec28ebc0835a9183aaf9e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["compiler.dependency_gate.keyword_dependency_gate", "compiler.keyword_nodes.bloodthirst_keyword_node"],
-      "executable_test_ids": ["tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_bloodthirst_x_and_invalid_values_remain_material_residuals"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["the X value equal to total damage dealt to all opponents this turn is not represented as a typed entry-counter quantity"],
-      "notes": ["Bloodthirst X is recognized precisely and remains a material residual rather than being miscompiled as the fixed-value family."]
+      "implementation_components": [
+        "quorune.bloodthirst.BloodthirstSpec",
+        "quorune.semantic_runtime.conditional_entry_counters.VariableBloodthirstHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_bloodthirst_x_and_multiple_instances"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: Bloodthirst X parses to its typed 702.54b VariableBloodthirstHandler descriptor and computes entry counters from total opponent damage."
+      ]
     },
     {
       "rule_id": "702.54c",
       "rule_text_sha256": "a7c611ee15eac1bd2e54dcb3a347137b3b7c42f3e2b31273292fc082e45ab727",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["compiler.keyword_nodes.keyword_node_plans", "semantic_runtime.conditional_entry_counters.ConditionalSelfEntryCounterHandler"],
-      "executable_test_ids": ["tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_fixed_bloodthirst_compiles_with_precise_spans", "tests.test_bloodthirst_rules.BloodthirstCompilerAndModelTests.test_multiple_bloodthirst_instances_apply_independently"],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "interaction"],
-      "blockers": ["multiple Bloodthirst X instances and granted or copied keyword instances remain outside the typed fragment"],
-      "notes": ["Multiple fixed positive integral printed instances lower to independent immutable programs and create independent counter events."]
+      "implementation_components": [
+        "quorune.bloodthirst.BloodthirstSpec",
+        "quorune.semantic_runtime.conditional_entry_counters.VariableBloodthirstHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_bloodthirst_x_and_multiple_instances"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: each printed Bloodthirst instance produces an independent descriptor and applies its own entry counter amount."
+      ]
     }
   ]
 }

@@ -34,11 +34,15 @@ _ANOTHER_SACRIFICE = re.compile(
     r"^sacrifice another (?P<quality>[A-Za-z][A-Za-z -]*)$",
     re.IGNORECASE,
 )
+_ANOTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile another (?P<quality>[A-Za-z][A-Za-z -]*) from your graveyard$",
+    re.IGNORECASE,
+)
 _COUNTED_OTHER_SACRIFICE = re.compile(
     r'^sacrifice (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other (?P<quality>[A-Za-z][A-Za-z -]*)$', re.I,
 )
 _NAMED_SIX_CREATURE_COST = re.compile(
-    r"Sacrifice (?:six|6) creatures named (?P<name>[^$,:;.]+)", re.I,
+    r"Sacrifice (?:(?P<single>a) creature|(?P<six>six|6) creatures) named (?P<name>[^$,:;.]+)", re.I,
 )
 _BASIC_LAND_SUBTYPE = "|".join(sorted(BASIC_LAND_TYPES))
 _LAND_SUBTYPE_PAIR = re.compile(
@@ -46,6 +50,22 @@ _LAND_SUBTYPE_PAIR = re.compile(
 )
 _COLORED_OR_ARTIFACT_CREATURE_COST = re.compile(
     r"Sacrifice a (?P<color>white|blue|black|red|green) or artifact creature", re.I,
+)
+
+
+_ANOTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile another (?P<quality>[A-Za-z][A-Za-z -]* card) from your graveyard$",
+    re.IGNORECASE,
+)
+_COUNTED_OTHER_GRAVEYARD_EXILE = re.compile(
+    r"^exile (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) other "
+    r"(?P<quality>[A-Za-z][A-Za-z -]* cards?) from your graveyard$",
+    re.IGNORECASE,
+)
+_COUNTED_OTHER_ARTIFACT_OR_CREATURE_SACRIFICE = re.compile(
+    r"^sacrifice (?P<count>two|three|four|five|six|seven|eight|nine|ten|[2-9]|10) "
+    r"other artifacts and/or creatures$",
+    re.IGNORECASE,
 )
 
 
@@ -62,6 +82,14 @@ def _activation_cost_clause(
     counted_other = _COUNTED_OTHER_SACRIFICE.fullmatch(clause)
     if counted_other is not None:
         return f"Sacrifice {counted_other['count']} {counted_other['quality']}", True
+    counted_exile = _COUNTED_OTHER_GRAVEYARD_EXILE.fullmatch(clause)
+    if counted_exile is not None:
+        return f"Exile {counted_exile['count']} {counted_exile['quality']} from your graveyard", True
+    another_exile = _ANOTHER_GRAVEYARD_EXILE.fullmatch(clause)
+    if another_exile is not None:
+        quality = another_exile.group("quality")
+        article = "an" if quality[0].casefold() in "aeiou" else "a"
+        return f"Exile {article} {quality} from your graveyard", True
     match = _ANOTHER_SACRIFICE.fullmatch(clause)
     if match is None:
         return clause, False
@@ -110,13 +138,16 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
             predicate = ObjectQuerySpec(zones=("hand",), owner="$actor", known_to_actor=True,
                                         supertypes_all=(supertype,))
             return {"operation": DISCARD_ONE_COST, "predicate": predicate.to_dict(), "another": False}
-    if cost_clause.casefold() == "sacrifice two other artifacts and/or creatures":
+    other_art_or_crea = _COUNTED_OTHER_ARTIFACT_OR_CREATURE_SACRIFICE.fullmatch(cost_clause)
+    if other_art_or_crea is not None:
+        from .fixed_numbers import fixed_number
+
         predicate = replace(controlled_permanent_predicate(), types_any=("artifact", "creature"))
         return {
             "operation": SACRIFICE_ONE_COST,
             "predicate": predicate.to_dict(),
             "another": True,
-            "count": 2,
+            "count": fixed_number(other_art_or_crea["count"]),
         }
     pair = _LAND_SUBTYPE_PAIR.fullmatch(cost_clause)
     if pair is not None and not another:
@@ -130,7 +161,7 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
     named = _NAMED_SIX_CREATURE_COST.fullmatch(cost_clause)
     if named is not None and not another and len(named["name"]) <= 200:
         return {
-            "operation": SACRIFICE_ONE_COST, "count": 6,
+            "operation": SACRIFICE_ONE_COST, "count": 1 if named["single"] else 6,
             "predicate": named_creature_sacrifice_predicate().to_dict(),
             "schema_version": NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD: named["name"],
         }
@@ -178,10 +209,21 @@ def fixed_activated_zone_change_cost(
     mana_discard = (ability.mana_ability and len(ability.choices) == 1
                     and ability.choices[0].kind == "discard"
                     and "discard a card" in (clause.strip().casefold() for clause in ability.cost_text.split(",")))
+    source_and_token_sacrifice = (
+        ability.sacrifice_source
+        and not ability.choices
+        and len(ability.uncompiled_costs) == 1
+        and bool(re.fullmatch(
+            r"Sacrifice (?:two|three|four|five|six|seven|eight|nine|ten|thirteen|[2-9]|1[0-9]|20) "
+            r"(?:Blood|Clue|Food|Treasure) tokens",
+            ability.uncompiled_costs[0].strip(),
+            re.I,
+        ))
+    )
     if (
         len(ability.choices) > 1
         or ability.discard_source
-        or (ability.sacrifice_source and not mana_discard)
+        or (ability.sacrifice_source and not mana_discard and not source_and_token_sacrifice)
         or ability.exile_source
     ):
         return ability
@@ -239,7 +281,7 @@ def fixed_activated_zone_change_cost(
         or descriptor.get("schema_version") == LAND_SUBTYPE_PAIR_VERSION
     ):
         return ability
-    another = descriptor.get("another") is True
+    another = descriptor.get("another") is True or source_and_token_sacrifice
     contract = FIXED_ZONE_CHANGE_COST_CONTRACTS.get(operation)
     predicate = descriptor.get("predicate")
     union = descriptor.get("predicate_union")

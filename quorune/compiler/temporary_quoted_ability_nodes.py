@@ -369,8 +369,70 @@ def _temporary_firebending_nodes(*, source_name, **kwargs):
     return paid if paid is not None else _combat_firebending_nodes(**kwargs)
 
 
+_COMBAT_MYRIAD_GRANT = re.compile(
+    r"At the beginning of combat on your turn, (?P<target>(?:another )?target [^.,]+?) "
+    r"gains (?P<keyword>myriad) until end of turn\.",
+    re.IGNORECASE,
+)
+
+
+def _combat_myriad_nodes(*, record, face_id, node_id, line, material_line, span,
+                         capability_registry, capability_profile, residuals):
+    match = _COMBAT_MYRIAD_GRANT.fullmatch(material_line)
+    if match is None:
+        return None
+    from ..rules.capabilities import capability_dependencies_for_node
+    from .fixed_counter_trigger_nodes import fixed_counter_trigger_binding
+    from .myriad_nodes import MYRIAD_MECHANIC_ID, fixed_myriad_keyword_node
+
+    trigger = fixed_counter_trigger_binding(material_line)
+    if trigger is None or trigger.variant != "combat on your turn":
+        return None
+    target = direct_permanent_target_spec(match["target"])
+    if target is None:
+        return None
+    schema = target.to_target_schema()
+    keyword = match["keyword"]
+    offset = line.find(keyword)
+    if offset < 0:
+        return None
+    child_span = SourceSpan(span.start + offset, span.start + offset + len(keyword), span.line)
+    scratch = []
+    inner = fixed_myriad_keyword_node(
+        node_id=node_id + ":granted", line="Myriad", material_line="Myriad", span=child_span,
+        mechanics=(MYRIAD_MECHANIC_ID,), capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=scratch,
+    )
+    if inner is None or not inner.exact or scratch:
+        return None
+    plan = attached_granted_ability_plan(
+        node=inner, quoted_text="Myriad", oracle_id=record.oracle_id, face_id=face_id,
+        source_line=span.line, card_name="Granted creature", keywords=(),
+    )
+    if plan is None or plan.node_kind != "granted_triggered_ability":
+        return None
+    granted = replace(inner, kind=plan.node_kind, active_zone="battlefield")
+    effect = _targeted_grant_effect(plan.fragment)
+    mechanics = (TEMPORARY_QUOTED_GRANT_MECHANIC, "cr-611-continuous-effects", "cr-115-targets")
+    required = capability_dependencies_for_node(effects=(effect,), target_schema=schema, mechanic_ids=mechanics)
+    if TEMPORARY_QUOTED_GRANT_CAPABILITY not in required:
+        return None
+    outer = _temporary_grant_outer_node(
+        node_id=node_id, line=line, span=span, paid=False, template="temporary-combat-myriad-eot-v1",
+        cost=None, effects=(effect,), schema=schema, mechanics=mechanics,
+        dependencies=tuple(sorted({*required, *granted.capability_dependencies})),
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    return (replace(outer, kind="triggered_ability", active_zone=trigger.active_zone,
+                    event=trigger.event.value, event_condition=trigger.event_condition), granted)
+
+
 def _temporary_fixed_attack_keyword_nodes(**scope):
-    return _activated_experience_grant_nodes(**scope) or _temporary_firebending_nodes(**scope)
+    return (
+        _activated_experience_grant_nodes(**scope)
+        or _temporary_firebending_nodes(**scope)
+        or _combat_myriad_nodes(**{k: v for k, v in scope.items() if k != "source_name"})
+    )
 
 
 def _activated_experience_grant_nodes(*, record, face_id, node_id, line, material_line, span, source_name,

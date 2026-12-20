@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
 import copy
@@ -178,7 +179,7 @@ class PredefinedBloodTokenCompilerTests(unittest.TestCase):
             parser.fullmatch.return_value = None
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=registry,
                 capability_profile='commander_review').status)
-        raw = json.loads(CAPABILITY_REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(CAPABILITY_REGISTRY_PATH)
         cap = next(row for row in raw['capabilities'] if row['id'] == 'token.ability.fixed_blood')
         cap.update(status='blocked', blockers=['withdrawn Blood activation producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -260,7 +261,7 @@ class AdditionalPredefinedTokenCompilerTests(unittest.TestCase):
                 mutant['characteristics']['activated_ability_profile'] = 'two_sac_draw_card_v1'
                 self.assertFalse(fixed_token_creation_node_capabilities(effects=(mutant,), target_schema=None,
                     mechanic_ids=template.mechanics))
-                raw = json.loads(CAPABILITY_REGISTRY_PATH.read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(CAPABILITY_REGISTRY_PATH)
                 cap = next(row for row in raw['capabilities'] if row['id'] == 'token.ability.fixed_'+name.lower())
                 cap.update(status='blocked', blockers=['withdrawn predefined activation profile'])
                 withdrawn = CapabilityRegistry(raw)
@@ -500,7 +501,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
         other = token_record("Excluded pair", text.replace("target player", "two target players"), 748219)
         self.assertNotEqual("exact", compile_oracle_card(
             other, capability_registry=self.capabilities, capability_profile="commander_review").status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         dependency = next(row for row in raw["capabilities"] if row["id"] == "target.revalidate_resolution")
         dependency.update(status="blocked", blockers=["excluded creator withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -547,7 +548,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", ir.status)
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         dependency = next(row for row in raw["capabilities"] if row["id"] == FIXED_DISTRIBUTED_TOKEN_CAPABILITY_ID)
         dependency.update(status="blocked", blockers=["focused distributed token withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -957,9 +958,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
             "token.creation.fixed_definition",
         ):
             with self.subTest(capability_id=capability_id):
-                value = json.loads(
-                    CAPABILITY_REGISTRY_PATH.read_text(encoding="utf-8")
-                )
+                value = read_capability_registry_document(CAPABILITY_REGISTRY_PATH)
                 row = next(
                     item
                     for item in value["capabilities"]
@@ -1315,9 +1314,11 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def session(
@@ -1340,6 +1341,9 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=(
+                self._prepared_rules_by_players if card_name is None else None
+            ),
         )
         keep_all(session)
         engine = session.engine
@@ -4574,7 +4578,7 @@ class AuthoredTargetedTokenWithdrawalTests(AuthoredTargetedTokenNativeFixture,un
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         baseline=CapabilityRegistry(raw)
         baseline_index=build_index(registry_value=raw,declaration_source=doc,discovered_test_ids=known)
@@ -5065,7 +5069,7 @@ class EnchantedCopyWithdrawalTests(EnchantedCopyNativeFixture,unittest.TestCase)
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         doc=read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         known=set(discover_tests(ROOT).values())
         def verified(value):
@@ -5336,7 +5340,7 @@ class EventReferentCopyWithdrawalTests(EventReferentCopyNativeFixture, unittest.
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads(CAPABILITY_REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(CAPABILITY_REGISTRY_PATH)
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         tests = set(discover_tests(ROOT).values())
         card = self.db.lookup("Miirym, Sentinel Wyrm")

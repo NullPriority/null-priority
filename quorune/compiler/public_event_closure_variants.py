@@ -4,6 +4,7 @@ from ..crew import FIRST_CREW_COPY_VARIANT, RESOLVED_CREW_VARIANT
 from .qualified_zone_event_bindings import ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT
 from .designation_event_bindings import DESIGNATION_EVENT_VARIANTS
 from ..rules.phase_occurrence_model import PHASE_IN_TOKEN_VARIANT, SPELL_TARGET_PHASE_OUT_VARIANT
+from ..rules.airbend_target_announcement import TARGET_ANNOUNCEMENT_AIRBEND_VARIANT
 from ..rules.event_damage_sources import ATTACHED_COMBAT_DAMAGE_RESULT, COMMANDER_COMBAT_DAMAGE_RESULT
 from ..damage_recipient_model import DAMAGE_PERMANENT_VARIANT
 from ..event_card_return import OTHER_LEGENDARY_HAND_RETURN_VARIANT
@@ -13,7 +14,10 @@ from ..attack_batch_model import DIRECT_PLAYER_ATTACK_VARIANTS
 from ..dungeon_progress import DUNGEON_COMPLETION_TRIGGER_VARIANT
 from ..token_copy_recipient_model import OTHER_NONTOKEN_CREATURE_ENTRY
 from ..rules.opponent_blight import OPPONENT_BLIGHT_ENTRY_VARIANT
-from ..rules.event_subscriptions import COMBAT_PARTICIPANT_DAMAGE_VARIANT, GRAVEYARD_CREATURE_TRANSITIONS_VARIANT
+from ..rules.event_subscriptions import (
+    COMBAT_PARTICIPANT_DAMAGE_VARIANT, CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT,
+    GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+)
 from ..rules.source_power_opponent_damage import SOURCE_POWER_OPPONENT_DAMAGE_VARIANT
 from ..rules.target_announcements import SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT
 
@@ -27,6 +31,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         'source_or_controlled_commander_attacks_alone',
         PHASE_IN_TOKEN_VARIANT,
         SPELL_TARGET_PHASE_OUT_VARIANT,
+        TARGET_ANNOUNCEMENT_AIRBEND_VARIANT,
         "source_transforms_into",
         OTHER_LEGENDARY_HAND_RETURN_VARIANT,
         "controlled_permanent_transforms_into",
@@ -36,6 +41,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         *DIRECT_PLAYER_ATTACK_VARIANTS,
         ATTACHED_PLAYER_CREATURE_ENTRY_VARIANT,
         "controlled_face_down_permanent_enters",
+        "source_enters_from_graveyard",
         "controller_turns_up_permanent",
         "controlled_permanent_turned_face_up",
         "permanent_turned_face_up",
@@ -63,6 +69,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "source_or_controlled_toughness_greater_than_power_entry",
         OPPONENT_BLIGHT_ENTRY_VARIANT,
         "controlled_enchantment_graveyard",
+        "opponent_permanent_graveyard",
         "opponent_controlled_artifact_graveyard",
         "controller_cycles_another",
         "enchanted_creature_damage_an_opponent",
@@ -79,6 +86,7 @@ PUBLIC_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
             for recipient in ("", "_a_player", "_an_opponent")
         },
         "equipped_creature_dies",
+        "source_card_graveyard_to_hand",
         "one_or_more_controller_creature_cards_leave_graveyard",
         "source_or_controlled_creature_or_artifact_dies",
         "this_creature_becomes_blocked_by_creature",
@@ -101,6 +109,7 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         "opponent_sacrifice_or_permanent_discard",
         "qualified_zone_event_pair",
         GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+        CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_VARIANT,
         "source_enters_or_attacks",
         "source_enters_or_dies",
         "source_attacks_or_blocks",
@@ -117,6 +126,7 @@ MULTI_EVENT_BINDING_CLOSURE_VARIANTS = frozenset(
         COMBAT_PARTICIPANT_DAMAGE_VARIANT,
         SOURCE_POWER_OPPONENT_DAMAGE_VARIANT,
         SOURCE_ATTACK_OR_SPELL_TARGET_VARIANT,
+        "source_enters_or_opponent_target",
         "source_attacks_or_blocks_with_controlled_dinosaur",
     }
 )
@@ -189,6 +199,7 @@ PUBLIC_ACTION_VARIANTS = frozenset(
 
 def fixed_public_event_allows_counter_placement(binding, effects, target_schema, *, grouped_departure):
     """Admit only the reviewed counter producers in the typed event result body."""
+    from ..rad_counter_model import is_defending_player_rad_effect
     from ..rules.tap_state_capability_shapes import is_source_untap_counter_sequence
     from ..rules.well_rested_untap import has_instructions as has_granted_untap_instructions
     from ..unblocked_attacker_model import UNBLOCKED_ATTACKER_EVENT, unblocked_defender_poison_effect
@@ -214,6 +225,9 @@ def fixed_public_event_allows_counter_placement(binding, effects, target_schema,
         grouped_departure
         or (binding.event.value == UNBLOCKED_ATTACKER_EVENT
             and tuple(effects) == (unblocked_defender_poison_effect(),))
+        or (binding.event.value == "creature.attacks" and binding.variant in ATTACHED_CREATURE_ATTACK_VARIANTS
+            and target_schema is None and len(effects) == 1
+            and is_defending_player_rad_effect(effects[0]))
         or (binding.variant == "source_public_tap_state_transition"
             and (is_source_untap_counter_sequence(effects, target_schema)
                  or binding.event.value == "permanent.untap" and has_granted_untap_instructions(effects, target_schema)))

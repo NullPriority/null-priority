@@ -825,6 +825,10 @@ def qualified_attack_batch_runtime_dependencies(program):
 
     if required := declared_defender_token_program_dependencies(program):
         return required
+    from .attacker_declared_defender_token import program_dependencies as attacker_declared_defender_token_dependencies
+
+    if required := attacker_declared_defender_token_dependencies(program):
+        return required
     if optional_strike := _optional_attack_batch_strike_dependencies(program):
         return optional_strike
     condition = program.event_condition
@@ -834,6 +838,9 @@ def qualified_attack_batch_runtime_dependencies(program):
     handlers = getattr(program, "handlers", ())
     from .attack_discard import dependencies as attack_discard_dependencies
     if required := attack_discard_dependencies(program):
+        return required
+    from .attack_sacrifice_combat_mana import dependencies as attack_sac_mana_dependencies
+    if required := attack_sac_mana_dependencies(program):
         return required
     if required := _attacking_opponent_draw_program_dependencies(program):
         return required

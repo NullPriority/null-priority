@@ -45,11 +45,33 @@ class ExilePermanentHandler:
             intent_type = SelfLinkedPermanentExileIntent
             options = {"linked_source": source, "linked_pair": pair}
         from ..rules.exile_distributed_copy import MARKER, ExileDistributedCopyIntent
+        from ..rules.exile_unless_subtype_life import (
+            FIELD as SUBTYPE_LIFE_FIELD,
+            ExileUnlessSubtypeLifeIntent,
+            validate_exile_unless_subtype_life,
+        )
+        additional_fields: tuple[str, ...] = ()
         if MARKER in effect:
             if options or type(effect[MARKER]) is not int or effect[MARKER] != 1 or context.source is None:
                 raise SemanticNodeError('Exile copies require their original resolving spell')
             intent_type = ExileDistributedCopyIntent
             options = {'stack_ref': context.source.stack_ref}
+            additional_fields = (MARKER,)
+        elif SUBTYPE_LIFE_FIELD in effect:
+            if options:
+                raise SemanticNodeError('Exile subtype life loss cannot combine with other exile modes')
+            try:
+                subtype = validate_exile_unless_subtype_life(effect, materialized=True)
+            except (TypeError, ValueError) as exc:
+                raise SemanticNodeError(str(exc)) from exc
+            intent_type = ExileUnlessSubtypeLifeIntent
+            options = {
+                'subtype': subtype,
+                'stack_ref': context.source.stack_ref if context.source is not None else None,
+            }
+            additional_fields = (SUBTYPE_LIFE_FIELD,)
+        elif options:
+            additional_fields = (LINKED_SELF_ACTIVATION_RECEIPT,)
         fields = validate_direct_target_effect(
             effect,
             context,
@@ -57,7 +79,7 @@ class ExilePermanentHandler:
             reference_field="card",
             family_label="Permanent-exile",
             allow_replacement_selections=True,
-            additional_allowed_fields=(MARKER,) if MARKER in effect else (LINKED_SELF_ACTIVATION_RECEIPT,) if options else (),
+            additional_allowed_fields=additional_fields,
         )
         return IntentPlan(
             operation=self.operation,

@@ -406,6 +406,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "distinct_controllers",
         "retain_controller",
         "distinct_mana_values",
+        "shared_creature_type",
         "mana_value_total_max",
         "mana_value_total_scope",
     }
@@ -466,6 +467,7 @@ class TargetGroup:
     distinct_controllers: bool = False
     retain_controller: bool = False
     distinct_mana_values: bool = False
+    shared_creature_type: bool = False
     mana_value_total_max: int | None = None
     mana_value_total_scope: str | None = None
     different_from_groups: tuple[str, ...] = ()
@@ -541,6 +543,18 @@ class TargetGroup:
             )
         ):
             raise ValueError("Distinct mana value requires a typed own-graveyard creature group")
+        if type(self.shared_creature_type) is not bool or (
+            self.shared_creature_type
+            and (
+                (self.zones, self.categories, self.owner_relation, self.types_any)
+                != (("graveyard",), ("card",), "you", ("creature",))
+                or self.min_targets != 2
+                or self.max_targets != 2
+                or self.allow_reuse
+                or not self.distinct
+            )
+        ):
+            raise ValueError("Shared creature type requires two distinct own-graveyard creature cards")
         if self.mana_value_total_scope is not None and (
             self.mana_value_total_scope != "own_graveyard" or self.mana_value_total_max is None
         ):
@@ -758,6 +772,7 @@ class TargetGroup:
             "distinct_controllers": raw.get('distinct_controllers',False),
             "retain_controller": raw.get('retain_controller',False),
             "distinct_mana_values": raw.get("distinct_mana_values", False),
+            "shared_creature_type": raw.get("shared_creature_type", False),
             "mana_value_total_max": raw.get("mana_value_total_max"),
             "mana_value_total_scope": raw.get("mana_value_total_scope"),
             "different_from_groups": _strings(raw.get("different_from_groups")),
@@ -793,6 +808,7 @@ class TargetGroup:
             **({'distinct_controllers':True} if self.distinct_controllers else {}),
             **({'retain_controller':True} if self.retain_controller else {}),
             **({"distinct_mana_values": True} if self.distinct_mana_values else {}),
+            **({"shared_creature_type": True} if self.shared_creature_type else {}),
             "different_from_groups": list(self.different_from_groups),
             "legal_refs": list(legal_refs),
         }

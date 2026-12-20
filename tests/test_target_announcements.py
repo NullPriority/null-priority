@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from types import SimpleNamespace
 from copy import deepcopy
@@ -26,15 +27,16 @@ class TargetAnnouncementTests(unittest.TestCase):
         import json
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         record = payment_record('Whenever this creature becomes the target of a spell or ability, you lose 1 life.')
         for id in ('trigger.event.normalized_target_announcement', 'trigger.placement.apnap', 'target.revalidate_resolution'):
             value = deepcopy(raw); cap = next(r for r in value['capabilities'] if r['id'] == id)
             cap.update(status='blocked', blockers=['Independent target occurrence mutation'])
             with self.subTest(dependency=id):
                 self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(value)).status)
-        from quorune.compiler import target_announcement_bindings as owner
-        with mock.patch.object(owner, 'target_announcement_binding_spec', return_value=None):
+        from quorune.compiler import tap_state_event_bindings, target_announcement_bindings as owner
+        with mock.patch.object(owner, 'target_announcement_binding_spec', return_value=None), \
+                mock.patch.object(tap_state_event_bindings, '_LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC', None):
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=load_default_capability_registry()).status)
     def test_target_occurrence_pins_stack_controller_and_each_current_object_once(self):
         rows = [SimpleNamespace(ref=ref, object_id=ref, zone_change_counter=1,

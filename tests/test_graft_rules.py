@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -48,7 +49,7 @@ class GraftCompilerTests(unittest.TestCase):
         trigger = compile_oracle_card(record, capability_registry=registry).faces[0].nodes[1]
         for change in ({'to_identity': True}, {'from_ref': '$target.0'}, {'extra': 1}):
             self.assertFalse(graft_node_capabilities(effects=({**trigger.effects[0], **change},), target_schema=None, mechanic_ids=('graft',)))
-        value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id']=='counter.lifecycle.graft').update(status='blocked', blockers=['omitted movement owner'])
         blocked = CapabilityRegistry(value)
         blocked.mark_evidence_verified(registry.evidence_fingerprint)

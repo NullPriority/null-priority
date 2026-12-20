@@ -3,6 +3,1236 @@
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
   "entries": [
     {
+      "rule_id": "100.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited-play deck construction rule; standalone Commander uses constructed Commander deck rules (CR 903).",
+      "review": "863542859ea148f119e68dbbd38f2229edc31b6f034c8228e06e8a4bec9db837",
+      "text_sha256": "4925cc36a987ed1ec2235c503cbb252da8c5a51e708521ac6c4afce2b55ca092"
+    },
+    {
+      "rule_id": "100.4b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited-play individual sideboard rule; standalone Commander is not limited play.",
+      "review": "647d37b7953d25c7bbd87da494d1910df52783a0fa726708e9803e911ac08e8c",
+      "text_sha256": "eb45713b02b6ef256d573ea6486ddcfad8b3178501718cb4ccb65937b3433404"
+    },
+    {
+      "rule_id": "100.4c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited-play Two-Headed Giant team sideboard rule; excluded from standalone Commander.",
+      "review": "92a29af5312c25b921669acf8e3c797ba4f46ff343773f0f6410e94b2ac3b6ec",
+      "text_sha256": "0fcfc6e980f296c4cb678e0f801869d9ab32a7eb78eb202ecabb5000ee5e1942"
+    },
+    {
+      "rule_id": "100.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited-play multiplayer team sideboard rule; standalone Commander is not a team limited format.",
+      "review": "49945fadad6d3957264335cd82e53c42e07d498f8b373bb0105cda9c356dde4b",
+      "text_sha256": "75e80fb58cd867d049f6fd9d408d6309baa60a0a03e366fffbfee386f17d16b0"
+    },
+    {
+      "rule_id": "100.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Magic Tournament Rules for organized prize tournaments; external to the standalone Commander engine.",
+      "review": "87b9af3f4759f31fc2963a0ffa0d680ae9a40790ba2cbbb1830ce8769e986c5f",
+      "text_sha256": "52a56e948e71c5e301d760d8a115a0f57c99d8942860484906c77dfd2ba81edc"
+    },
+    {
+      "rule_id": "100.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Tournament match structure (best-of-3 / multiplayer match); external to the standalone Commander single-game engine.",
+      "review": "d850d03175375a5cff863f7a3ac7b687dbed982388a83231e875250df89559bf",
+      "text_sha256": "8f76a282e0199d0e007a4d2bea23fb599b2aff76130ec01f8e26333a4bcef450"
+    },
+    {
+      "rule_id": "100.6b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "External Magic Store & Event Locator URL for finding tournaments; no engine rules semantics.",
+      "review": "10f568d8f4fd62e0732e1bb534f4882d7e9bd69c2f0049a806923d2eaba27de1",
+      "text_sha256": "00fe69a26552e7b325adfef14a4dda29ebe226a7cc6ab926915a047fea282fef"
+    },
+    {
+      "rule_id": "100.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Casual Mystery Booster playtest, silver-bordered, and acorn cards not covered by the Comprehensive Rules; excluded from standalone Commander.",
+      "review": "c1aced595c8c7c846472ec424d2d449b990a813c1cd9a169991605560fd78e0c",
+      "text_sha256": "7e7a5f65504eb79464e0f68fbb646391127abb98555db4fa29c3d271a61e44ad"
+    },
+    {
+      "rule_id": "102.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Teammate/opponent definition for multiplayer games between teams; standalone Commander is individual Free-for-All or duel (CR 102.4 remains in-scope).",
+      "review": "b1dfd10c99984a6f7a1bd95a0343970ba7967d2b9e9ffbc6eb6c353c39fc0dc7",
+      "text_sha256": "e503f889f82a037346724165cff2d00f2ac69512be56ed41439693825b50e719"
+    },
+    {
+      "rule_id": "103.1a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Shared team turns starting-team option (CR 805); excluded from standalone Commander.",
+      "review": "ba92d1b898260a2f10b67e37e4dae352043946cab34d40715e0b7f67effffd38",
+      "text_sha256": "c9410377b9f87c36c948427fe5cf8876f7759648743e46957bbff24de30008ff"
+    },
+    {
+      "rule_id": "103.1b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy starting-player override (CR 904); excluded from standalone Commander.",
+      "review": "dd37953f50c23e04dc4c02b83de16a4eab4090bd7d1bb2a9e7b346f8ad12c2ba",
+      "text_sha256": "9397a605d20b5d43ef09bd283335bb34354401790b0e2b7455bfefc5d183097d"
+    },
+    {
+      "rule_id": "103.1c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Power Play is a Conspiracy card (CR 315/905) used only in Conspiracy Draft; excluded from standalone Commander.",
+      "review": "591119b9230415cabcccda8ef4089e13d162294cb76d31989dceb80f6b6071fd",
+      "text_sha256": "f241846810b526de71ce7b7290ac8987d03b614c233028dbf840bf2bc0861ccd"
+    },
+    {
+      "rule_id": "103.2e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy Draft pregame command-zone placement (CR 905); excluded from standalone Commander.",
+      "review": "07a396aa4899cfd794c8df601ad45a9ddc2c366ddf3a6b36eee2681ad5756def",
+      "text_sha256": "753d71a92f5092da47dde589f52e5e27d0f014a8a405bb33ac70349e76797565"
+    },
+    {
+      "rule_id": "103.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant starting life total (CR 810); excluded from standalone Commander.",
+      "review": "f13e4e9a74ab689e87c15df0f1cc2b42dbd035423f750e5b101936a7fd78c5b1",
+      "text_sha256": "64a36e01c6e6ce4306cc3ba0f711e6dd36fd0e92a565aa964ef70d669e555dbb"
+    },
+    {
+      "rule_id": "103.4b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard starting life modifier (CR 902); excluded from standalone Commander.",
+      "review": "95e679a0dfe00f45f15e8e5feb7dd8616554448375ae921eed04af96ae6c54a5",
+      "text_sha256": "96ec64d0febcc681faa15fd482c1e0e6b144e84a24024e8b1691c4ae84508d84"
+    },
+    {
+      "rule_id": "103.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Brawl starting life total (CR 903.12); excluded from standalone Commander.",
+      "review": "ad8c30be8ef04e5e553746c1cb9672673bdfcdd84b9be09549f80f1173ba64bb",
+      "text_sha256": "4b32e7202dbc9ab6a57fc98281502ad548fb024af4c0133c65a4a6f70cbd1f00"
+    },
+    {
+      "rule_id": "103.4e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy starting life total (CR 904); excluded from standalone Commander.",
+      "review": "82c853569a4590a6e148221d263c48348c6e35ac6aed5cb149bcaf2a1ea8e8a9",
+      "text_sha256": "c3d8f54bed58030a3d43eacb67ff49bc04b9dc4564717c464bfd8db81b7dd93b"
+    },
+    {
+      "rule_id": "103.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard starting hand size modifier (CR 902); excluded from standalone Commander.",
+      "review": "1b8daed0233775fc1621b8f50973197523f178085b8abd232239e040f2ba4422",
+      "text_sha256": "509acbdad9fc5b8fd5b4368d23630a3753cfe266ecc7fbbf33a45a7f07c45d87"
+    },
+    {
+      "rule_id": "103.5d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Shared team turns mulligan procedure (CR 805); excluded from standalone Commander.",
+      "review": "7fe801b85b26872741eb31878f4e4640c46e4a2ce7e0bde2f7bc73be2829afeb",
+      "text_sha256": "74697091a99ac9633e24e81425c5724f8f3afa18853a1b1d0f927a2a804636fc"
+    },
+    {
+      "rule_id": "103.6c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Shared team turns pregame action order (CR 805); excluded from standalone Commander.",
+      "review": "7c982ccd7e30fc95423db500a2d47b8f0a85969578885cd141534599cab385c8",
+      "text_sha256": "d72ccd3c049c8c5033c43f4f660a9f71f6e388ca8674f5a872a69206f209cf39"
+    },
+    {
+      "rule_id": "103.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase starting plane setup (CR 901); excluded from standalone Commander.",
+      "review": "fe3bdb13ff95c364590798f3eb58dbe480cc9073022749c6abb80009187906e7",
+      "text_sha256": "d5b726f304f3efabf3ad15be75959eac9c2fc0f290647dc758be1ac9991bfb96"
+    },
+    {
+      "rule_id": "103.8b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant first-turn draw skip (CR 810); excluded from standalone Commander.",
+      "review": "b38efcdbbdc9acfd9acc696dba6f8f82d03d9b0b7c9721e45ec5a8ef3d8cb79e",
+      "text_sha256": "ceab76e730dc2a8c19a309d57386d346898eddcbb371f354ad2479634a5563a3"
+    },
+    {
+      "rule_id": "104.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team-variant win condition; standalone Commander has no teams.",
+      "review": "5616ab9c3ebd7f38576494a69bbd5bbbe58cd73bd689a6d72353237bb6097eb0",
+      "text_sha256": "7c602b36a136b9ed7e6a54d52205594ae1ed14eabfe261426a381c0476898551"
+    },
+    {
+      "rule_id": "104.2d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor variant win condition (CR 809.5); excluded from standalone Commander.",
+      "review": "ec5ddb76ad295dc57f55523c899457548d1cb03d6f93f1394e63893a67b9097e",
+      "text_sha256": "2b9e34208473302be27f266b00f0c2832417f51f643a3c378e12014f21588b82"
+    },
+    {
+      "rule_id": "104.3g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team-variant loss condition; standalone Commander has no teams.",
+      "review": "a6ae03f13b78be13924cba49235c21d6377f3de976a7bf3dfb3896104b2ec522",
+      "text_sha256": "74a2ec6fcd2d7e7ed0b748e95a1cb7d37e948b1c0cb1b5688fd2f51601cde36c"
+    },
+    {
+      "rule_id": "104.3h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited range of influence win replacement (CR 801); excluded from standalone Commander (CR 903.2).",
+      "review": "bbc223ada531d2b3ff13d60709fb3c30defa1a65672314b0243486806ff32556",
+      "text_sha256": "e7493e940d9b740c840d89b634724c0c269b8e678bac7a577c9f7560bfba7e39"
+    },
+    {
+      "rule_id": "104.3i",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor variant loss condition (CR 809.5); excluded from standalone Commander.",
+      "review": "9fc70723cbf4234fea01be5894763403545139b9eebe2008857c3f516b041bd2",
+      "text_sha256": "ea5f93cf70f11922addaa37a025af61cf52c501c8f09df9993cd3a1473ce58d5"
+    },
+    {
+      "rule_id": "104.3k",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Tournament judge penalty loss (CR 100.6); external to standalone Commander.",
+      "review": "4b8e502b805eff2e341f767e527f8e1989e8c1fe6dbddb74f038279641a8f49d",
+      "text_sha256": "b838716954fa1a64934f168eaf2f0625da669be17cdd282e094055090d4211d7"
+    },
+    {
+      "rule_id": "104.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team-variant simultaneous-loss draw; standalone Commander has no teams.",
+      "review": "e3b248b8b36b7978c62d053edc6c5a375cdb9f5add8ce045638d665f0b62fb9c",
+      "text_sha256": "f9f4ac4c3fd7c0c7f5b2eee570460f830587e9bccedb413c30aa6e5a7c1e0337"
+    },
+    {
+      "rule_id": "104.4e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited range of influence draw effect (CR 801); excluded from standalone Commander (CR 903.2).",
+      "review": "9529ef2b20e1326639984104bfda2e9e8dc1dedfa39c63b8dee54c67f3bb4787",
+      "text_sha256": "60713f6fd8bd3d49863e74354e11a412a43a6802319674dd188c29a5edb7292f"
+    },
+    {
+      "rule_id": "104.4f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited range of influence mandatory-loop draw (CR 801); excluded from standalone Commander (CR 104.4b remains in-scope).",
+      "review": "d64cf310f27a79129bc96b28be741cb03b7f5990a84ec059c14a5f01632d01f7",
+      "text_sha256": "2355a77cb338c800c77fd902d8507601dc6a0e8551456c66b56436d168486561"
+    },
+    {
+      "rule_id": "104.4g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team-variant draw condition; standalone Commander has no teams.",
+      "review": "b62bc006b622af166f23f7248a9717906b57934d09edf206b5d258152d7222e9",
+      "text_sha256": "20edc2250b395ae28a73a777dffea0105e5b0bdfd2c22dcae4b291771c06889d"
+    },
+    {
+      "rule_id": "104.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor variant draw condition (CR 809.5); excluded from standalone Commander.",
+      "review": "0e35fd701f40dd373b094a3d3606d425d5e9eecb65600e71b6bf37b90abad0f3",
+      "text_sha256": "e800851b3c95da770ecebc9aabaa0694e09d3fbd3f6d03bf9f4abadcfcfb52ed"
+    },
+    {
+      "rule_id": "104.4i",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Tournament intentional draw (CR 100.6); external to standalone Commander.",
+      "review": "1ca2f68edab0090015f9154e3eeb38181c0512e7d61266b1764670b81206b9da",
+      "text_sha256": "e7d78f89041e92860acb5b364ce3680549114cb2d4a37f158472397f4bf357b5"
+    },
+    {
+      "rule_id": "107.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase planar die {PW} symbol (CR 901); excluded from standalone Commander.",
+      "review": "421cf6171cfb1d6577181911a8a5bb8dd8cddb6d954b4447e932fcae66299825",
+      "text_sha256": "718bc1b34c37009cee2c0bfbbe4e5e33454f8f745c2b767341b71515ec06217b"
+    },
+    {
+      "rule_id": "107.12",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase planar die {CHAOS} symbol (CR 901); excluded from standalone Commander.",
+      "review": "9f87824219950a5ae5c6a5e6df2f4b2a7d86ad3a55cba0486cb5e237ea9553b2",
+      "text_sha256": "6f2766201e98f5b48e8dc665c1ac07fb36b25e96906a1fe545c9891fbf156558"
+    },
+    {
+      "rule_id": "108.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase single planar deck ownership (CR 901.6); excluded from standalone Commander.",
+      "review": "1b9511ad5e4789acc087457e10e08a9a79e2cbe6464207ceebc76a2a5213852d",
+      "text_sha256": "b59c4e38a8cc98a5bfffd4b18772b5156f2c98e5443b1db71a7e58b18ae9f4d3"
+    },
+    {
+      "rule_id": "109.2d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Self-reference wording 'this scheme' for Archenemy scheme cards (CR 314/904); excluded from standalone Commander.",
+      "review": "88164c5b078ebca0caaaa1a957f7af2da5cfcbef0dc92a0cbc96301732eb5fee",
+      "text_sha256": "6b43e136419188133d9edaeb087b7bd062b3f2b69cfbd4c80c628470c16372ba"
+    },
+    {
+      "rule_id": "109.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase planar controller (CR 901.6); excluded from standalone Commander.",
+      "review": "2c16d2ea3dbeba62de1007b2b08eda5b886a90211db961f4c825210fd529d510",
+      "text_sha256": "e9da9194a74d79ba62e9c24578279a31d539c274ac501eeb7aa3c09dafe384c7"
+    },
+    {
+      "rule_id": "109.4e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard card controller (CR 902.6); excluded from standalone Commander.",
+      "review": "c96d85d60a4326d0ad2c7799df36aef911a8e22139c7268006f2ab568388be6e",
+      "text_sha256": "49854eb325bc7ede18d024129dea75e2ad9368cd0a23759e09856ae50ab44002"
+    },
+    {
+      "rule_id": "109.4f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy scheme controller (CR 904.7); excluded from standalone Commander.",
+      "review": "7f86ea8fd0f745558c037b5b0fcf3e7441cdbc79545f7592f319d9d0315f5228",
+      "text_sha256": "8c84be5b2147b087b25f064516af42d6510f33c33a70c56b68470cc08b172d71"
+    },
+    {
+      "rule_id": "109.4g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy card controller (CR 905.5); excluded from standalone Commander.",
+      "review": "31c81598e02cdcda879552f1b1f5de0f8937c7610f2459981b1a81afff1a7107",
+      "text_sha256": "414073287b7515c962f3a9f4f5793f7b52e00ba7ed7e72cdb92de817f5212b98"
+    },
+    {
+      "rule_id": "116.2i",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase rolling the planar die special action (CR 901); excluded from standalone Commander.",
+      "review": "195a83e0ee99194e719e13f76925ef385189d6d2d36e3fb2c21381f53fccc937",
+      "text_sha256": "cab700622db1de6b91bc3298c4328c64144e974c657c3788e6d7e45db9ba2c54"
+    },
+    {
+      "rule_id": "116.2j",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy Draft turning a conspiracy face up special action (CR 905.4a); excluded from standalone Commander.",
+      "review": "71391fc5bb136a840f1ade33a05298b47669e7c8faa4e7f9be7a76660f134f3c",
+      "text_sha256": "645a4b0744cab2f5efc09212c8334a26e0e71bd2837c10d014cbfaf342a01339"
+    },
+    {
+      "rule_id": "117.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Shared team turns team priority (CR 805); excluded from standalone Commander.",
+      "review": "13ee67255eed84fe11a1650c8306f067367f3ea2b6e7afbd7ccb1e905ef0eb6b",
+      "text_sha256": "68fd3143660dfb4e6767690dc652d5cd9b5a32b9f3211b55740d04543b8fe055"
+    },
+    {
+      "rule_id": "119.1a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant starting life total (CR 810); excluded from standalone Commander.",
+      "review": "93d97e2270f250217abd254840f55a3c8a386396692742df81667e720c9f0934",
+      "text_sha256": "3cd6511c49e23ade9c21a96fcdd002f2b8133773957a37c0ba8be2f92d037e33"
+    },
+    {
+      "rule_id": "119.1b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard starting life total (CR 902); excluded from standalone Commander.",
+      "review": "193dc4671de140e93d165473787151cb111e9c9458c0d6d1c836daec113c2990",
+      "text_sha256": "23fbfa0e9deb8a201515796ee0ccf6fd0db9a9ba7c0c5ad92ddf42edb1082588"
+    },
+    {
+      "rule_id": "119.1d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Brawl starting life total (CR 903.12); excluded from standalone Commander.",
+      "review": "aa35177c710751043a10ec946541564f6ab90e996674962dd4c75206d7c174fb",
+      "text_sha256": "be5158017da17d4af767cfd7e35ce899d026b5beffcf6e1173e2487782602fbf"
+    },
+    {
+      "rule_id": "119.1e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy starting life total (CR 904); excluded from standalone Commander.",
+      "review": "48cd1616a9067cd28812a52c67c3a7c25624adad0b3086a1d31fe1b08029d2c8",
+      "text_sha256": "8a7c3fe79b06f6cd43f8d94af7feffcff6449a6c35b29b0e4a14d52bb8e4a9ce"
+    },
+    {
+      "rule_id": "119.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant team life payment (CR 810); excluded from standalone Commander.",
+      "review": "0ea211430ef9fc6939d0bc616743da06fc17f517e9a04f2c1b12b37e9e14dbcc",
+      "text_sha256": "e674aaf1ef99d1b81e4b0abaca32019faacb870c7ab01cc61d4d2b7e8a6087fd"
+    },
+    {
+      "rule_id": "123.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited-play sticker sheet selection; standalone Commander uses constructed sticker rules (CR 123.2a/103.2d).",
+      "review": "afee9d74de43aa28f2fb8580c7f123b7e007e3629e2860ca51579b3cc7f78486",
+      "text_sha256": "ab26fa51bfb5fefd21cb49f6ada93b6c63a93311e3f9f01dfe576c94a1acdf10"
+    },
+    {
+      "rule_id": "205.3n",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planar subtype enumeration for Planechase plane cards (CR 311/901); excluded from standalone Commander.",
+      "review": "04a237bf16d5bbf5d709b414db6e0146289f67387c5b0c9402bed72ecc282bdf",
+      "text_sha256": "7fd4af03b354a975bc1aec18c9aafe79047ca3d81ee9a8595cf27e5237c369cc"
+    },
+    {
+      "rule_id": "205.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Ongoing supertype exemption for Archenemy scheme cards (CR 314/704.6e/904); excluded from standalone Commander.",
+      "review": "dcd5c3cde2f63cb71ed3d2d95c8cdc703f84dcd36e7a03a6b779fc17b0fa96c5",
+      "text_sha256": "3fd1ae41c87f6a33b3042fd3faf8defdc4684ce412f1ef260c115f9bb6c291f1"
+    },
+    {
+      "rule_id": "207.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase chaos symbol on plane cards (CR 901); excluded from standalone Commander.",
+      "review": "d963d48f6a8002909025f70d8a24bce4d73268e40301a6a26bdb1b3db613cbcb",
+      "text_sha256": "cc6a08730da2b24db5143de36d79aea1cbca0cd2a5be83258b8183b73499bc38"
+    },
+    {
+      "rule_id": "211",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard hand modifier section heading (CR 313/902); excluded from standalone Commander.",
+      "review": "dd5fcaead88b2216276f0d04ed24abfb9e54f31362e647db40d8802504375e0f",
+      "text_sha256": "0bedb1fb93f8c0de13010b06a0ad14bc9eae59a74c285541696ff5e511b2386b"
+    },
+    {
+      "rule_id": "211.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard card hand modifier (CR 902); excluded from standalone Commander.",
+      "review": "e19e59eb8bf28e69554a9d5646d2a7ecb500b31d6ace4d5af96f47e3a16fb5df",
+      "text_sha256": "14fe9a704abcc096d9a78c03a55e10d68cceffdfe46235b4ab224d746c510598"
+    },
+    {
+      "rule_id": "212",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard life modifier section heading (CR 313/902); excluded from standalone Commander.",
+      "review": "a06a9be7ef73b8021a1756495b20e2547a8e1579b0e8d30e41f52f4ed4c8c4dd",
+      "text_sha256": "501bb35edb6766cbbe202ad8c8a9e1927f6e658fa7726cf14da24305bcbcdbe5"
+    },
+    {
+      "rule_id": "212.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard card life modifier (CR 902); excluded from standalone Commander.",
+      "review": "f0de7622c49313fe3fd19dc4c65d4a3cd36e49272235fb14134568d068eff5c2",
+      "text_sha256": "0c459b46f29d2ebb399dc67ab40710d635cb360962e212c9bf6c4f206cf916d2"
+    },
+    {
+      "rule_id": "311",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "83003ce092252afe7cace946bbdf479a505de7e93418ee07e8e31f96b80c705d",
+      "text_sha256": "df0f0c71b0eda726d2519f97e5bc0527cc9deda981030015fc2268e3ffe549a6"
+    },
+    {
+      "rule_id": "311.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "eb13168a288233ea5c28620b3835d3e64e39429e7b9558d543aec531ffc426a7",
+      "text_sha256": "02b7c667419e014684728bbd43557634ab45be895b9fc6d6f9dd3a87b720d8f6"
+    },
+    {
+      "rule_id": "311.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "28aa0fae40a86cc9d39616a80fde97b5bde2d1d59eed82dcfe9f37e6b1c8a270",
+      "text_sha256": "3a6552744209feb48dbf657f1369fd951cf0186a24e42d6470c7e2d56bfb1798"
+    },
+    {
+      "rule_id": "311.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "fff22b99352d8ef557b1115d8609241caa68e3df5aabd3ebcde4e7958b903e25",
+      "text_sha256": "f59b610902662aaf539185fcdf09710dacb3c585979b99d0c0372247ae65d771"
+    },
+    {
+      "rule_id": "311.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "2a25a619f83a5e0c544f126529075caeb94f099fa7f0496f33179dd6a6c1cf7a",
+      "text_sha256": "0413a5d40cb797c54b736dd5e9c197cdd7b51143fe23872754414c7f69dd34c9"
+    },
+    {
+      "rule_id": "311.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "fd9cdcd6a556ab52020ac022e689eed670385eb49e7ae95c80e9082ee069d805",
+      "text_sha256": "f82c192c69a2921e2d8369d4c058796cbba912f295acadeded8387c391653c48"
+    },
+    {
+      "rule_id": "311.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "79586c57af4f094bcb614eec60acb8f22f1c19354eb058ff330e890bcb0a0279",
+      "text_sha256": "74d94243610cbaff0ff1e6494e7847dc09a23d1275abfe0f1e7ae9afdad3cc3f"
+    },
+    {
+      "rule_id": "311.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Plane cards are nontraditional cards used only in the Planechase casual variant (CR 311.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "9f50bc53afacb075c727c1a3cde86acd08a693ec0b706535c75d62324c727f64",
+      "text_sha256": "e2445d4ddb9bfb906077c0695c4a3d6ebac18f2fa31db54ec3142623308697be"
+    },
+    {
+      "rule_id": "312",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "b58c6268be94173ef9335141648969a3fef9fce871401b76e44b9d604821b7af",
+      "text_sha256": "e45364b658fdec30c7789e51d2bf990f01a1e131ec2e8de16d80da92957d26ee"
+    },
+    {
+      "rule_id": "312.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "f92b7c20c26088ab177f63d23f570a75b26fbfb803eed2b7e7eebc0fad2052af",
+      "text_sha256": "87a8c826395b55a5674910af21d06a35af5bc058ac7f2e0766e961a86576a2ae"
+    },
+    {
+      "rule_id": "312.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "72e96b58c2d7d1a8d80d1670a51e348c4f01960782e968909857c7a4337c45da",
+      "text_sha256": "121716d2cbbaf7d3d82bee2d0c1ac3a95ecb80b3058febb29f75a6e7ba62f925"
+    },
+    {
+      "rule_id": "312.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "ca90f7a799157747a990d6d1c972d8220fdbc515016eaed7f6feba8979c12ad9",
+      "text_sha256": "d4f4fbf9b15f10998f988869f46d52fbbf1f2b93c87e8bb3df51e5f01e2af298"
+    },
+    {
+      "rule_id": "312.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "660d9dab6b4ed272c9a96d5b31b8b36f14b64805f2cdf5ebb2ad2775c66cf804",
+      "text_sha256": "dad54e5396786edd109328286992186d3dd3c17ac3497bcbded369494d4531ff"
+    },
+    {
+      "rule_id": "312.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "80cdf7dc92c5ca3089dd041258ed102a71b2741ba458315c28e078f959c6eafb",
+      "text_sha256": "f0599b456dfe1f93ec683eaaba47987c159344bfea06c7fd77f03dde15b6c711"
+    },
+    {
+      "rule_id": "312.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "fbf9220a00b0b92990e0aa83d84af9dbacec8fe366dcdcb736d3e70262d7790c",
+      "text_sha256": "d316f7667bbc3b5a9712ebebc8f880ac679007d494e8661b0a507acfabf14f2b"
+    },
+    {
+      "rule_id": "312.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Phenomenon cards are nontraditional cards used only in the Planechase casual variant (CR 312.1, CR 901). Standalone Commander does not provision a planar deck or Planechase variant.",
+      "review": "289800c6002eae86beaad1bbb3cb4eede86a10b6cdb581b35ce0aeac0052df74",
+      "text_sha256": "2e4a7af4abd3b06cc1e30ce2a85be3f2ec1c0f19c7d51bcec8b807fd03e49185"
+    },
+    {
+      "rule_id": "313",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "aa967e5cfd0aa21cae34bcb3bc7d145ac967a03867b76b78c965a27676cf3166",
+      "text_sha256": "acd9bf112c99b3884952d507f657d97ff4c9c11a5414eae5068253fdf93162eb"
+    },
+    {
+      "rule_id": "313.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "24bff02b7932867a3b83a37531b06adfdfc87a1f1a3acf935040922b51bc11a7",
+      "text_sha256": "614cb3cc7c55643af685e5db654e966d6ce016ef96e98149e0f69270bc42605e"
+    },
+    {
+      "rule_id": "313.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "add76cd3fcc5d5004f54ed19745503c7dba4f493054363cd6a160c1ef4b34eb6",
+      "text_sha256": "66a8237b37e21d337d85932e5c11f85d9b3822591da5463fac544a539cde12a6"
+    },
+    {
+      "rule_id": "313.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "d95a857d6724fd4455a52faaa232ad0afba4ef84de3bf5ad683bb7c87b033005",
+      "text_sha256": "a77b07e5fb8807b6391d2f474e732ce2fb44c86851c4a13c31667559659a56fb"
+    },
+    {
+      "rule_id": "313.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "d4559a2e6bbaa04a203d9c147a0ded2cbfbd10e47a39c1cd801c39f3a89a12cb",
+      "text_sha256": "08ec1aa47a1cb86d6944a945d737d74140ecce0e69b8af1ec1a73a14d09107a6"
+    },
+    {
+      "rule_id": "313.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "428d31befe6484781bfebec8970735f8e7e0690808afd9ec1a9f91d56d9d123d",
+      "text_sha256": "6e4aa3dee0dccef92f21d3dd106ff4f2c09fbfcf38a48c1db50e5c014d4a1543"
+    },
+    {
+      "rule_id": "313.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "d7871bf03b5736f6342025e2cceeb5f2f2f9ca2cd033d0d0f26054e86efd19cf",
+      "text_sha256": "20548b1a09cd3fd48b6b9674ac0e874e4e9c88da2f0e67920f14f984c8e0a38f"
+    },
+    {
+      "rule_id": "313.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard cards are nontraditional cards used only in the Vanguard casual variant (CR 313.1, CR 902). Standalone Commander does not assign Vanguard cards.",
+      "review": "f179097fa3d429d7881a2053d71c2e0338d1a562780ab0b17fb34f089e2eacd8",
+      "text_sha256": "badd9f7b146e9af3150e2aa540298c3c001f010fc6ade5a194d99304a5971d89"
+    },
+    {
+      "rule_id": "314",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "e037d73d6f5b9bcf579d9d7f9943788dc5a64fe7716f11b030de1024c7ec1cb7",
+      "text_sha256": "5a06ec82ae256587d7802663c74b36f3c0fd75fc08a8903946c4ed087d956aed"
+    },
+    {
+      "rule_id": "314.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "98412976a5eca6ad7f6da111b7c78643dbb0c11244e47375cb4f43a808b903b0",
+      "text_sha256": "a4ab0719ea3190bf3286a26e037720fbe226468c09e10874b0057bbe871cca6e"
+    },
+    {
+      "rule_id": "314.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "dd9431d17a96c02d582ff2cd2f236e5bec61d4e73d54d416848925f4cc77b791",
+      "text_sha256": "194be315e86afea40968abbad1678c43c06c9cc6d9ca954d5dd740909ec9499a"
+    },
+    {
+      "rule_id": "314.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "e9c34e290f87f26207dd2308b9c3ec4a56e06ca47e7e31853bf71df743f7554e",
+      "text_sha256": "88147d2f60a3061d21d3fdce300cb21aff2dd74578a6f90adf2cd80ab3266105"
+    },
+    {
+      "rule_id": "314.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "3eb4b201dbbb8ad2919d2a53858bd6bfd243c5511df102dd68c601f26a242d48",
+      "text_sha256": "51688bdaaef1e362eadd842948da5882c656e6b0d912c131d247996d8dcc30b1"
+    },
+    {
+      "rule_id": "314.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "3e12aee0e5717f23a75f41ad42d7f60c18052766c04ff9de0c6e618fa110bbdd",
+      "text_sha256": "bd33e412a267129f033d9cebc79685b4ef11496cea4ca00f3f37f934016b9d66"
+    },
+    {
+      "rule_id": "314.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "8a65cd4f439263f855e8bbd940cbfca0fff59d1978cbe2e841121e5ba002f098",
+      "text_sha256": "a546e7262524c42e036a7bdba2846649cff625b9038036a892430185d186832a"
+    },
+    {
+      "rule_id": "314.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Scheme cards are nontraditional cards used only in the Archenemy casual variant (CR 314.1, CR 904). Standalone Commander does not provision a scheme deck or Archenemy variant.",
+      "review": "02d4165b6ef95b10ce70f554c5411738f140ca8dad96ec81a0567f264b5595b4",
+      "text_sha256": "c4aac16031d83ae0a143d6573a07a0382928ed3bffb827c29a2f53a515dd9334"
+    },
+    {
+      "rule_id": "315",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "e89606241b8400a9ae75b8d26bd28bfdd7653b68be5891e7564c496cf2ae35af",
+      "text_sha256": "4ff6baa2ce39ca17dbb435386d1aa66912c2718f2359d9b405ac491bc63d5222"
+    },
+    {
+      "rule_id": "315.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "e65d1807311272a8a841d6c455d802564d1905efac37a70b863f78e64a603e14",
+      "text_sha256": "857e50196d19b768cfb17c78eebbb802a8072f339e578541322ec3f06ca64056"
+    },
+    {
+      "rule_id": "315.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "01778d8bf91766f1bdb95292d637bbe055ab26a44767f98fe8fb43d60c52c594",
+      "text_sha256": "a0404bff7af658f9a2e0cb5997c8df046f06cdd4d5aa5955e271c7618a3e493c"
+    },
+    {
+      "rule_id": "315.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "14667c5894d329192397a4b3cf4aedf39f8bff66887a2fe5a4ddd176321c2ced",
+      "text_sha256": "d15e7e1ab8ea1e9622856cc026bad8427bf3f95e30a22cf2fe9fbcbd3c9fd4cf"
+    },
+    {
+      "rule_id": "315.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "5b041c82e04b85614606d92ebc5222f2b88ae0c32f66da36761729b7491a69fb",
+      "text_sha256": "36737fae57f47fe13f5fab244509117c984368d05dec2aeb2e0914bdd108af89"
+    },
+    {
+      "rule_id": "315.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "f7d67832518935eb360a9612597734ce7bfc27d93ebdda67e02755c401d05ca8",
+      "text_sha256": "b774461f21da7e97a609d1b6ac441ca78b63d159a428f8609ce4cd7db77616d8"
+    },
+    {
+      "rule_id": "315.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "62dfaa80dd22aa1be7ea941e98594fcf001a3282ae25808f35f1cd25442795c1",
+      "text_sha256": "793b35d08e2afc569454358047ea340a9c089464dc1147f651f46eb8c259b21e"
+    },
+    {
+      "rule_id": "315.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "9075398b6ad2e320d8a852db8e2ab0c2a15dc9a924e71c1d4fc7207e0940c71e",
+      "text_sha256": "3cc9c2f11f769376921b526598d802c02a6978d2e5f1e5610cdd2d4c6eba2f86"
+    },
+    {
+      "rule_id": "315.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "cce38fdb8b72142848de8b7445b66616abcbba70e0de01b518390ed94b90e0e9",
+      "text_sha256": "3b524d0cd23d520213672feadbc6d68f15e589aa76d37fc0fcc07c2804e14604"
+    },
+    {
+      "rule_id": "315.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy cards are used only in limited play and the Conspiracy Draft variant, not constructed formats (CR 315.1, CR 905). Standalone Commander excludes Conspiracy cards.",
+      "review": "d3d8d21127372836176861b498c620e3ae041c7c4e3d978d9e690113ea4ef2a6",
+      "text_sha256": "fefb418c19d6a930085e19627f5cb060d9d8d3f62f183172f9be8c0646c862f1"
+    },
+    {
+      "rule_id": "407.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Optional ante variation; forbidden in Tournament Rules and excluded from standalone Commander profiles (CR 407.3 remains in-scope).",
+      "review": "e35fe522cf1ac386945ced3ef08c309cfd333bbf8d8d9c5dc427cb8430ec308b",
+      "text_sha256": "2ea30c28f061111b411f8ae2f6803dee08009c6b6a4b64f7cd322c0af5d953cd"
+    },
+    {
+      "rule_id": "407.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Applies only when playing for ante; standalone Commander never uses an ante zone (CR 407.3 remains in-scope).",
+      "review": "0e8307d3d962e4805618e015b9ae06b7a60f7523f930811411ae95faa9a963b0",
+      "text_sha256": "db855ee533d6dcfc18e6233cc15d2ee4ba905226130093dab93a0a064d6bcc9f"
+    },
+    {
+      "rule_id": "407.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Defines the ante keyword action used only when playing for ante; standalone Commander has no ante zone.",
+      "review": "22235d2ad9b8e10e08242b73654e601911ca25ed3e1fa22c924cd3d89c443077",
+      "text_sha256": "34510eb9918d2ce95f4e99fd0bd54e3536b9477b8eee84cd731c7100121a1bec"
+    },
+    {
+      "rule_id": "613.7i",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard card timestamp (CR 902); excluded from standalone Commander.",
+      "review": "da61a8c651f0754e3f1fab1c9a96f9726f7c211a725efe6541117d6acc478d78",
+      "text_sha256": "01477fe0a6da651d9ce6ab5a8778009340785db20bccd271af234151b39f3184"
+    },
+    {
+      "rule_id": "613.7j",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Conspiracy card timestamp (CR 905); excluded from standalone Commander.",
+      "review": "dc20d6e4758480166c03bee2d92b0519379840966c239a8dc15bb1e5d0c14333",
+      "text_sha256": "d825a3f5cc13e50663d78ceff8dafee971075b50061ec38ebb6d8de55a23c483"
+    },
+    {
+      "rule_id": "701.31",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planeswalk keyword action heading (Planechase, CR 901); excluded from standalone Commander.",
+      "review": "9389e0c9552bb72fd7288f87dca4dbb47999137494a8e9a1269897801f3661d1",
+      "text_sha256": "2bb56d04973824852dfb7f7e4a6778f87325fae54390eb5ee8a8e51b79552039"
+    },
+    {
+      "rule_id": "701.31b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planeswalk procedure: Planechase planar deck only (CR 901); excluded from standalone Commander.",
+      "review": "222142b03c64bd8f5f22dfd957f07e9823c58fda52eb8ea824cf892f484ef7bf",
+      "text_sha256": "19eba77e4893bc541a51a3f1580e6b595753facce430f1662247453119d837d4"
+    },
+    {
+      "rule_id": "701.31c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planeswalk triggers: Planechase games only (CR 901); excluded from standalone Commander.",
+      "review": "68f0777dc4dfd79cef878d0afe3255c5f781cc4764190f98bc5745d9abdc7df5",
+      "text_sha256": "842178e9ab170aa909980b6afe6987d7b429a3bbb8412483ffab66cf8813f662"
+    },
+    {
+      "rule_id": "701.31d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planeswalk terminology: Planechase planes only (CR 901); excluded from standalone Commander.",
+      "review": "7e1aaf60668aee0589c2e63d5eb0b9318656ac1e3045f381d634378e2a3e37e6",
+      "text_sha256": "3aedd3ec11b44b3ee3a2bfe20a7fcd3915f3dad2843c82adbece76f5691ee867"
+    },
+    {
+      "rule_id": "701.32",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Set in Motion keyword action heading (Archenemy, CR 904); excluded from standalone Commander.",
+      "review": "ad80cd5d620780d7ba9e8facc52329eebaa8f39598a5529571624696a4732d85",
+      "text_sha256": "bf47dd04f0b8e7f5093c5647f1755ada3af592b207301e8ac8f1a714de2a1da8"
+    },
+    {
+      "rule_id": "701.32a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Set in Motion restriction: Archenemy scheme cards only (CR 314/904); excluded from standalone Commander.",
+      "review": "1be8558507ac01344cffb2c14930e709962f6bc12df91d9f79f33bba6eff3488",
+      "text_sha256": "0a1f2a738e2a3c0f68a9bc23d047566b2dd33552d598300f88c27056b57fc53c"
+    },
+    {
+      "rule_id": "701.32b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Set in Motion procedure: Archenemy scheme deck only (CR 314/904); excluded from standalone Commander.",
+      "review": "2d4a891feee5b865c5d06903d275805b086756ec46eba5169727039e69691096",
+      "text_sha256": "276b313639a0655f3e02a56dc57cadfbe692f862f031de5af26c916c24d27255"
+    },
+    {
+      "rule_id": "701.32c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Multiple schemes set in motion: Archenemy only (CR 314/904); excluded from standalone Commander.",
+      "review": "587e50b316f0704d34fc70cd2c687131ceb42d325244986e04020aebfbffbdf6",
+      "text_sha256": "ca3178e7e3f93d47e229c9838b931f3692c1f642022c3f0a9b03f2b42e6f7e2a"
+    },
+    {
+      "rule_id": "701.33",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Abandon keyword action heading (Archenemy, CR 904); excluded from standalone Commander.",
+      "review": "6ce568c4d1716168021edb8256a7a2e1cc53e9c238e9c64d608bbb033eb48ce3",
+      "text_sha256": "d09252c46a7b55e632764e08731ef10a6d95a5409873cada88871b4531a6e640"
+    },
+    {
+      "rule_id": "701.33a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Abandon restriction: ongoing scheme cards in Archenemy only (CR 314/904); excluded from standalone Commander.",
+      "review": "fa6f8192ce18186ac5973835645384dd734bf756c2e3d433e724bb57fd207dea",
+      "text_sha256": "b5e3ff22e425c03895866f6252d99f805fc1d6886fafbd167185e346f03745e5"
+    },
+    {
+      "rule_id": "701.33b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Abandon procedure: Archenemy scheme deck only (CR 314/904); excluded from standalone Commander.",
+      "review": "591e7b0e80dc3c7606f21864b9a9b6495d3563940c76b0e0dcfc9c1bbd58e719",
+      "text_sha256": "3f93cec005a463355345e85347e3fd140b5b8e17f8d399a40d8372cd06345996"
+    },
+    {
+      "rule_id": "702.106",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Hidden Agenda keyword ability heading (Conspiracy cards, CR 315/905); excluded from standalone Commander.",
+      "review": "27225b3d3fc427180a9f7f656133bd183003b69cfc064479e27bdedf86711ed3",
+      "text_sha256": "a762f316239b918a4f18a783ba3396253b22a6987d6be9f417e5c2b8a88373d3"
+    },
+    {
+      "rule_id": "702.106a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Hidden Agenda static ability for conspiracy cards (CR 315/905); excluded from standalone Commander.",
+      "review": "61194407b60f1594623a6f8ef8d23c06f7a31cf9745a30ce55707b2738daf0bf",
+      "text_sha256": "a33a3a345099dba84a5e8745bf133043af937e27a76b9ffdf5256591f47aaf94"
+    },
+    {
+      "rule_id": "702.106b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Hidden Agenda secret card name notation for conspiracy cards (CR 315/905); excluded from standalone Commander.",
+      "review": "48dcc7299ba5beaa34e3ac1d525bb79cff922e29414e1fe58083448c1f2e2cfa",
+      "text_sha256": "98c706b3a98e3bcaaa057ba6eb0f31f13644f60994ff8a6d8609bd83a3389575"
+    },
+    {
+      "rule_id": "702.106c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Hidden Agenda special action for face-down conspiracy cards (CR 116.2j/905); excluded from standalone Commander.",
+      "review": "50a23a466db406d5653b87bc1a2e992eb6b38390a080a80c18780d07bc97d89f",
+      "text_sha256": "402d79743829bdb6f5ade7e8fcc8caad68270bd0687cb6229f4ff8b124e3c4f6"
+    },
+    {
+      "rule_id": "702.106d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Hidden Agenda linked ability for conspiracy cards (CR 315/905); excluded from standalone Commander.",
+      "review": "e9748ba57834d162ec652e51173e90bc0ce878ceaafcf218eeb39f894304650e",
+      "text_sha256": "74e2a4eb1a499e740cf8086c8f01c6de61e2edaef8b1a5e758238027c524d2de"
+    },
+    {
+      "rule_id": "702.106e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Hidden Agenda end-of-game reveal for conspiracy cards (CR 315/905); excluded from standalone Commander.",
+      "review": "56c59d22120aae979bb4cbfa3fa491804836d26874c9f414627450d46a5c9e61",
+      "text_sha256": "3a6e4d8c9b094068680ab4118290ddac89828749e505d950b6cb9955e50d04ca"
+    },
+    {
+      "rule_id": "702.106f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Double Agenda variant of Hidden Agenda for conspiracy cards (CR 315/905); excluded from standalone Commander.",
+      "review": "e4bc375792400f672b5a69ffa9a9ee4c83f3aa2ad9db6e0a7d819af7149260fb",
+      "text_sha256": "37cf230c0f2cc101f8cf0b9a60a185dd32045ed5cfa5ca92c4f609c1bdea924e"
+    },
+    {
       "rule_id": "702.124a",
       "scope": "contextual",
       "predicate": "reachable_capability",
@@ -15,6 +1245,1576 @@
       "rationale": "Pairing requires a reachable pairing permission.",
       "review": null,
       "text_sha256": "16700e29fb390237f1e9ef03af986267b4ecb2a34687f928060b0390ab0c22e5"
+    },
+    {
+      "rule_id": "703.4e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy precombat main phase scheme turn-based action (CR 904); excluded from standalone Commander.",
+      "review": "1043bcce9f079780ae26617e1ea383a874c281857b18dac2ca5587d2c8540da9",
+      "text_sha256": "1dced956fbb46c6a5ef65fc406430de16e5c3cec62011934f069c666db88a96f"
+    },
+    {
+      "rule_id": "704.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant 0-life team loss SBA (CR 810); excluded from standalone Commander.",
+      "review": "258f1d33632890e457e2c288647e71b20230d522c7abe73624963b73445abb26",
+      "text_sha256": "232a71b2908b2e02912903947e5831308321526ed0823cb7da4120b70eb17af4"
+    },
+    {
+      "rule_id": "704.6b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant 15-poison team loss SBA (CR 810); excluded from standalone Commander.",
+      "review": "e0a29fcf2c50a0c225badc3f128f25c98dfb79d04477253aaf191476b9812270",
+      "text_sha256": "370d25eeb06dda5ca57f9725b7db928c3e87419c77b44fefcf7e16dcc961c3ff"
+    },
+    {
+      "rule_id": "704.6e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Archenemy non-ongoing scheme SBA (CR 904); excluded from standalone Commander.",
+      "review": "33c0666012d1a3b6665fe0417cce94dd2500821461ad48ef283a8cfa39cc4e82",
+      "text_sha256": "d525eea5875760f772ecd34679014dfa0d7b480191881d67756a43bf361e1858"
+    },
+    {
+      "rule_id": "704.6f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase phenomenon card SBA (CR 901); excluded from standalone Commander.",
+      "review": "4ebb5e4fe289077af15f95a1f315cfc0005c28f3c06a9bf38d94bdd317a20666",
+      "text_sha256": "641a9feec6199764c1274807efa98de56e497abbbcc26d36ddd801a6768eba19"
+    },
+    {
+      "rule_id": "706.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase planar die roll numerical-result exclusion (CR 901); excluded from standalone Commander.",
+      "review": "12bf6e55a78578fc1af417844ee9ce0d90761164b6650a50ca69a3f60205a0fb",
+      "text_sha256": "d51e15b706e090b522a0c7bf3d47f4bbf028211855db919038ab7bc9e9320a04"
+    },
+    {
+      "rule_id": "718.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited-play Attraction deck construction rule; standalone Commander uses constructed rules (CR 718.2a).",
+      "review": "5587db62c148e9dc9d45453d5387d7dd2da9d8bfb5fb30b8f20c22824999d36d",
+      "text_sha256": "2a1dbf477bfd3ce77d52a642bf046056749fa1fb0ad3175ad9b8ed751fa2a324"
+    },
+    {
+      "rule_id": "728.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Limited range of influence game-restart rule (CR 801); excluded from standalone Commander (CR 903.2).",
+      "review": "7dc8cdda8548b4eaf0912156274450126859533121450e862619a7bf0a49d234",
+      "text_sha256": "0a7df15f849995b6699579447b4027646fcbf7c381eb0f86f078d6e2d3603c4f"
+    },
+    {
+      "rule_id": "730.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard subgame command-zone transfer (CR 313/902); excluded from standalone Commander.",
+      "review": "1b44c36a1c699c239129fc8d9a02bda22e1b3dbd6acf5641a1f925b738e4812c",
+      "text_sha256": "c236d081473a0c154f020c582248cbfd1995033685dca5f0c1f633e4af779064"
+    },
+    {
+      "rule_id": "730.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Vanguard subgame return transfer (CR 313/902); excluded from standalone Commander.",
+      "review": "cbb222cfe48b07f959515cea4e1f3b3167feb99b7b2961ef8e0acdd120b3ed28",
+      "text_sha256": "5470fa260e45118a5fdf310a6289a721f2661c536195542677f99eecbca57e68"
+    },
+    {
+      "rule_id": "733.1c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Tournament shortcut rules override (CR 100.6); external to standalone Commander.",
+      "review": "03b83fd3e384f369388714d8524b8dee46e5b897dd9dc760a1c6962ec772cfc7",
+      "text_sha256": "0a7cbedbced1856dda32ac4cb0213377fdf84d21dcf58df9ff89b08bca1d7a9a"
+    },
+    {
+      "rule_id": "800.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "External Magic Tournament Rules for multiplayer tournaments (CR 100.6); excluded from standalone Commander.",
+      "review": "4a8ee937fbfe6a2ca924325b5504dbf38e4f9e93e8df93ac8acdd34065a79eae",
+      "text_sha256": "c8ef465d2efdd44d6d73feb8a9e0f8f65d3018b18e82b574ffbabc1118b0812b"
+    },
+    {
+      "rule_id": "800.4n",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Ante-zone player-exit exception (CR 407); standalone Commander never instantiates an ante zone.",
+      "review": "c0f045c6eda9f454b9a497c1e8bcddd8544549c9c9f8dddecc0e58ea1f1ae65c",
+      "text_sha256": "cbde7d0b8859cf8c7eca976381968c52f5e9b734796c16f53d9a346a2fb47482"
+    },
+    {
+      "rule_id": "800.4p",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Planechase planar-controller exit replacement (CR 311.5/901); excluded from standalone Commander.",
+      "review": "f71412ef2c8c88b6f4ae7364cb899eb355c3f6d9311baba6886277c9a9e9b156",
+      "text_sha256": "b65c11a9925e43b213b9e24f63d281bbad191b98f766eda323186c3037b532ed"
+    },
+    {
+      "rule_id": "801",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "eebc64632d9eb6306ea4b7fbb54954a9fcf0cc9b740b034f89d7ae5d7d4bee24",
+      "text_sha256": "dcbfa0ab10b0d31af9baccede50501b4bb2c65a17f176c89b58049aece92a181"
+    },
+    {
+      "rule_id": "801.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "3ae3c071ddffa5cf63de0fdf7321bda6af3a27f8a212150c292a17347732ef49",
+      "text_sha256": "094996291bd21ac8ed5ed8f90c92ac43bd2d49816ff2f7b3c7cc4b819a57b394"
+    },
+    {
+      "rule_id": "801.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "058adea662ef8079dadf51e9b86bd51e06e494786fa553704dc216af53507b18",
+      "text_sha256": "41e48d3db24f81a84f9fb8b3011234869e10757e11ebf9c4362ab305c5a34080"
+    },
+    {
+      "rule_id": "801.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "dafac7db97ca02353c821d061403cbf0f7dc21db024d6fafc0a2aaef358edd32",
+      "text_sha256": "850bc0ca8d4d22c042f265fe57faa9a26fa709c203b0c12708a8057e25dc2f06"
+    },
+    {
+      "rule_id": "801.12",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "7d6d10fe2bda3c924c332357c15bc7e90a8222bca7bf3827d602b046604a4470",
+      "text_sha256": "238b68b5df01fb2b1491be9ed97aed50178c15445496855aba3167f2b392b3fa"
+    },
+    {
+      "rule_id": "801.13",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "a0f0c001d3f55f8be3dc65608a54da88055f0fd54b3af97e6482fc10515aa237",
+      "text_sha256": "aa74554b21d7e4baa346f5d262a737a292a2bf56a0168e05c7245f16f84d6b6c"
+    },
+    {
+      "rule_id": "801.13a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "694ae03da5a852c32b8e60d11a4112c13fdebc837bd001928161df68a79f67fc",
+      "text_sha256": "79c7bb656105707c50f15b0da1feaa7af27cc2ae0be8a1f1182e3e2407b6b62d"
+    },
+    {
+      "rule_id": "801.13b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "9220696e5e65d9c6b47c573f98393ae9660dc741e4393747398988d74d0730f1",
+      "text_sha256": "4345a79a3143f91af34390ace18f49813da1053c017cc7470104a7be8abc06b5"
+    },
+    {
+      "rule_id": "801.14",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "bd7b4d871a3b04040f7c5e50315e966285a58e3ddfae8d393ad0596e31d89370",
+      "text_sha256": "41ad21f023cf593d5ca1246a989931ebb7c957a04e2f94feefdf8839c0920fff"
+    },
+    {
+      "rule_id": "801.15",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "4b5217bd92d4424a0a87cef08603fb332850ae88369f90ebe48c566f71f54c40",
+      "text_sha256": "9bb6ac586c1f569b1fa87f90f30c90cdd61f3138c7816f7b33a165cd5dbf64a2"
+    },
+    {
+      "rule_id": "801.16",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "f78b3741acf5bb3ab76d2be9e762cdaab33888e0a6e68654b7edb2c63309feba",
+      "text_sha256": "03a3214157c092bba8ec3441aa6be238b4aa97b0c4d5a47a054de179a7637d94"
+    },
+    {
+      "rule_id": "801.17",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "3ee10b1e0fe0d721cd9e71e009cf9c5e7fee6a1245725ba6f63d52c0cf8395c7",
+      "text_sha256": "00ac2c6c0184c5892b0aa0952355ccc94078966abbf153578f6b7b2962f9ebae"
+    },
+    {
+      "rule_id": "801.18",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "655670034d0fa90fb806e582bafa9f73c7504f7780691cc47fe3811393c220d5",
+      "text_sha256": "ac72c814a837a9503d39a35cc8218d5e15699238d6727a46b241324dd67a8581"
+    },
+    {
+      "rule_id": "801.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "b3d58c426dd68d6ec0a0b6599e6fa1a0e6b577a5a0d82e362bd42217f10cb09c",
+      "text_sha256": "236627dd26618f5502d589933aafaee5b8bc4c118714728758a4031354c01ea4"
+    },
+    {
+      "rule_id": "801.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "5bb6b31bf802830ad50de4ebdc38126d1e89b147069e5ff2b4e162cdc227ff0d",
+      "text_sha256": "073db0c7558a90e03c2f7c599eadf1176fdbef42842f52b6823b4cb88e882b62"
+    },
+    {
+      "rule_id": "801.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "98b0dc9fd3186c94fd15f89987498371178c2109348a83e1100613460beabfb3",
+      "text_sha256": "eae3723015d2675f71528f10514b4f4b6dbbaf852f1fa9ca7aae59a0dae4cca7"
+    },
+    {
+      "rule_id": "801.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "18c36d50f5c2ccdf43d11d70fa24b5efc8fb7a7a687a8165b5028c72e86523e1",
+      "text_sha256": "5fec701bd6cb4e66116339a3a517207a38b23c317f0980e16bfe352b00432645"
+    },
+    {
+      "rule_id": "801.2d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "592dc82bbf8ca1a9bddc4559a5b08a17950bb5a917afd5cab7e7cc178b312317",
+      "text_sha256": "480cc43d490fd2e2e0ca021da855fbf2103672e63b36b0bbee2def1a994db4c7"
+    },
+    {
+      "rule_id": "801.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "ff6749d262df0b0150ba3e640d4b23218d8ed849525f313314c93f58541df403",
+      "text_sha256": "1b09a2a01ccb391d8ff3534ae578defe1e3680a8dc04c137b4c3022297934033"
+    },
+    {
+      "rule_id": "801.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "a1387f7e0fcb524915fc7c5b9ec89ce5407b841437861a0df4bd0b6b32896509",
+      "text_sha256": "c5446fdfe8369d60a0386323f45702f9b385357832d869124656ac5592563333"
+    },
+    {
+      "rule_id": "801.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "7d7ea9ba6819f4c73016060c36c9c391f96f9b5af3db175006b76ba0b5c6df38",
+      "text_sha256": "86e98ef076b9198ec91c6fd4d1092dbbb86a96bb8d9ed2f7105fc138fa019d21"
+    },
+    {
+      "rule_id": "801.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "35fc5b84aac230d594e070f8dff352375423835ce5c5dadbb5a939f46edf27a0",
+      "text_sha256": "04764c93b9179e87dbe8142173e0f5665613902ca0e3716668fb1f76870b5ca5"
+    },
+    {
+      "rule_id": "801.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "c1a61030800df9efc2c8bef8a2e3dd20a3fa4faf2f9ab19c0e03a948318dd02c",
+      "text_sha256": "125a270744a54362be201dbc8e086ac8a00b5f28c72e6ba1fe371bfa0694161c"
+    },
+    {
+      "rule_id": "801.5c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "6caca1dff5e7999839fff431dd12c646931498711dcc1c641340f9c2e9f83ed2",
+      "text_sha256": "d4f5d005c2025e9fa19a001aadc71260f473931abecfbe25b5aefc1652986938"
+    },
+    {
+      "rule_id": "801.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "0a6a4a7114574046226f6fb7c1b5ad4dcccb9092609d04670a5e64bbb506cbcb",
+      "text_sha256": "a469b12a535fb2c02fe78bb91e50a58d07dca943f087fd485f47003c71182004"
+    },
+    {
+      "rule_id": "801.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "445bab7344fcfbb3401d410d7de2b59896d1bf64e387956875a9c81abc030ce5",
+      "text_sha256": "e074b75fe0aed22c5712d7b1962d8c649a57b8607b917b813205cfb438f1581e"
+    },
+    {
+      "rule_id": "801.7a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "90a668fcb9b897a3ee7c6d6030e2d0e9671fb65db3916cfa72e1c297b570c5d1",
+      "text_sha256": "b7911b6a0c8ae0c0123f4545f0eca36dd1d96769df5eaa419373345202399ecb"
+    },
+    {
+      "rule_id": "801.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "a20d41cbe699eb685a2f001aa3506197f963b877a948069ceb2ecd33dc70776b",
+      "text_sha256": "234d5efd45dcb24f46aeb57d0ef52327d35b4408e699b9152fd12e6de6bcad9e"
+    },
+    {
+      "rule_id": "801.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All does not enable the optional Limited Range of Influence rule (CR 806.2a). Every player can see and interact with every other player.",
+      "review": "36e2cf91e37699f0c7f97e14b8e32c3c0c9eea937942a54d99b8c078f831e9b2",
+      "text_sha256": "ca25a2eac512c2c6e5b45ebd0953d3763021ee7434ebaa068b95e128382a0e75"
+    },
+    {
+      "rule_id": "803",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "8d61f3c0dbafad39b87216d5ed233e4bbecb25bbdef42bc0b7b650cd9815b626",
+      "text_sha256": "fb8ebc8c18a5bea146185b033a604fe693440cb0bad4abd154c4283fa626850b"
+    },
+    {
+      "rule_id": "803.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "b6e062a29dab4381c58b2a0575b78411191c6a113b7987eaee7a34da5c05c05a",
+      "text_sha256": "247b7e28ffff77dcf728bc70569e1ad5ef4f560cd7f3da1e265dc24c34eaea03"
+    },
+    {
+      "rule_id": "803.1a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "8f0e592a75913bc8fc0333385de91322d7020a156c74609f814ef6257afc4d84",
+      "text_sha256": "bd185f6f3466ce092db333e9b296094e6be4ac25280f40df108b287267afab84"
+    },
+    {
+      "rule_id": "803.1b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander Free-for-All selects the Attack Multiple Players option (CR 802), not Attack Left or Attack Right (CR 806.2b).",
+      "review": "893e360aaf1df8d94c16e51727eb2c824fae186caf074fa9456e59455973e126",
+      "text_sha256": "4211bfc992e75a3a74faeb9358974b3e3014109d66f05c6b24749dea95cfdea0"
+    },
+    {
+      "rule_id": "804",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Deploy Creatures option is not used in the Free-for-All variant (CR 806.2c) and is excluded from standalone Commander.",
+      "review": "64b628b57bfc80448f137a47446d75e67ab43eac6699eace5a670ae5905012d9",
+      "text_sha256": "9649b41fea40da4ec9e8baf833742a4a2499e916d7f810a2782d27b27e67bd27"
+    },
+    {
+      "rule_id": "804.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Deploy Creatures option is not used in the Free-for-All variant (CR 806.2c) and is excluded from standalone Commander.",
+      "review": "ea176ba91063b6540f47fd9af065b02fbb6b76f9cf2b81e877ce5ebb886a8eed",
+      "text_sha256": "3f5725d6caa7ed27998e1353020d3dcca7bb664e10b280e039f55b60d8c4f4c7"
+    },
+    {
+      "rule_id": "804.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Deploy Creatures option is not used in the Free-for-All variant (CR 806.2c) and is excluded from standalone Commander.",
+      "review": "c654640e9bef986f4d65ae0978eaa979caed74f0da2fd4d10d7bd946ce0edaeb",
+      "text_sha256": "5da93083c36c02b161c5931215468d22a558747b1b96c78d4eab69957044a1a7"
+    },
+    {
+      "rule_id": "805",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "1a8faa0eac09e29e5381d763e936d5c4f724f8511a23ae9083f1a54383d14df7",
+      "text_sha256": "f63b70cb59eebdda823676a0e34f5b8b215ac89e21593ba1849e6e2ef403a3b7"
+    },
+    {
+      "rule_id": "805.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "73274cb6186551d435d23f9a2b6026ffa30d5541ced92a1aabb89e7bdc4a41df",
+      "text_sha256": "37b0b2ab10f81f5cf52046bb15a753f2f196ea7668f6ffbfb58abb40e4594d26"
+    },
+    {
+      "rule_id": "805.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "e8c3d72057edbb195f7ebfd58c4dbf13778b0810ab24761c7d423f65d1d7d8d5",
+      "text_sha256": "bc5bdb2bd17cec555a3a11a22a90bc82beeaeaf0dd4f5af1c6cb8538c55c8f0a"
+    },
+    {
+      "rule_id": "805.10a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "ebab89cad57928a9312fd2941facea8d1bc3a7553dd7c4527fe680c0e7b39df9",
+      "text_sha256": "443854bb4bedcff11ac6f8715ba9143b17affc14955189f40effb20ba4b14de1"
+    },
+    {
+      "rule_id": "805.10b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d73509d3cb9c09e46ef9108c1142b43f1a9a143454c2c8fbe25494abe4ac3338",
+      "text_sha256": "94b8545c5083e468dc3f73d6aa88fa9ff5f92fb77285766a771f4f350c2fc23d"
+    },
+    {
+      "rule_id": "805.10c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "da690ce2296a9db3cadbf88fb815718175182579079fc1ae0e80cd5f306b0d87",
+      "text_sha256": "0748aded486c894e380729f53607006902453f3af04c3ce71e3526ec5cf106fb"
+    },
+    {
+      "rule_id": "805.10d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d14a7d1042bd6f3c8a4fdfe70226358cf7f1bd467be85738400f254fa8248a79",
+      "text_sha256": "8e2449728982c296f45e3fe811afad3a24a68d99b2f62631aa2b6037a7dddf3b"
+    },
+    {
+      "rule_id": "805.10e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "085cbec3ada0e5fc89c6636f476ee43ac74189b3f6cc39d3f3110252f83f02bd",
+      "text_sha256": "cda5b01e42266b954e7cca42cfc552fd11dad37f169f75adde12cfae86c7b92b"
+    },
+    {
+      "rule_id": "805.10f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "2bfc54185730ec739adcfab1059a3c7858fa77e49adf63f8a22b14ee30c5749b",
+      "text_sha256": "db8aedd15e7ac195b9fdbae51ef1690ae60e107764cc26758443543abd1a461c"
+    },
+    {
+      "rule_id": "805.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "f88ecf078aa2cca227eca3c00b396205f0dbb936e00bb8af07201e28490fdf03",
+      "text_sha256": "d94e048021d89e98da6c88e73203f2bb73a64a4d1af61ef09a14d03473361d69"
+    },
+    {
+      "rule_id": "805.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "3396cbe9cee4da8f28d03680ad29fee5c1ccac1a527000354652ba16bd01db27",
+      "text_sha256": "834d60ebb0e7f9a51c6f821bca60d699ecc63d2b1102a6aa7548b6585e517a7a"
+    },
+    {
+      "rule_id": "805.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "dc064575c87f194bf49f529c4aea25a483caf13d5ec8bc2298420afa9775f5cd",
+      "text_sha256": "81c2214f4eef9225905b054946544ba3688781036b9577f2241fe56b5e5859c4"
+    },
+    {
+      "rule_id": "805.3b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "be9baec676b8143761d95b5d20175cf4f83632ba59a141463cba71c897e23b09",
+      "text_sha256": "31a9d6fc2e36c9e92656135b7f1d7ca5847c39a40783e7caa26625669fb39640"
+    },
+    {
+      "rule_id": "805.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "71370ada754e6acfebb5f3632c16a6cfc594a46edfbfcd3c45fbd65ce446a218",
+      "text_sha256": "1ba7cef38d35cdf6985f39e3c866be21ffee9894c92e75edb357f98d4a26f7a9"
+    },
+    {
+      "rule_id": "805.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "331d420b4531f98e9e8dc75320704c756d911f23fdf58f47810c192a643de3b0",
+      "text_sha256": "ad5cbd1078f2825573b3a1c282c4af6877b36fe911200fd37a85c39a1cd47960"
+    },
+    {
+      "rule_id": "805.4b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "836575148654cb3d9436713d3cb834c370952561eb287481238418219dbef688",
+      "text_sha256": "13b4a2db65c3ef91c3cdf26560adc3e360fc6ac3968107415ee462500b0d6be3"
+    },
+    {
+      "rule_id": "805.4c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "5fb82fc51dc0249573b964f11d586f3635ff14921898cabe93809ae090740560",
+      "text_sha256": "6a23892f30b5a46e6fc1037f6732f874ba1a82d7b08f5754def481517483c7b2"
+    },
+    {
+      "rule_id": "805.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "afb5023d36ff5d2fe434957613352548b70eea25fd665e8a34a75bc812939c54",
+      "text_sha256": "ca93e43b596d1aed125bcb028dd536e08de63f6ff486e5a8054bbebe9f52fd4e"
+    },
+    {
+      "rule_id": "805.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d291c89c41edbfb483b62644c75672b00cee38449e0d21017de5bfa3d059d8b4",
+      "text_sha256": "09ab4e5d33fff2fee3075bef50d258dbc4bc3a57406c915c45992c1c4e183695"
+    },
+    {
+      "rule_id": "805.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "d491afbe0957edb109088d833ab085de821daf833ea2fce85e2e3c80046c076f",
+      "text_sha256": "1308e4059099855f51743439667ef62eebb364e494a3443c30dad8ee9f10217f"
+    },
+    {
+      "rule_id": "805.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "f3bb66ab9313cb2d6ea637919188f9a34ccdd384838ff4d9093f5120e240cb69",
+      "text_sha256": "2c92e4c02db10771acb9197cdcaf20220065524cfd4ac382313e58743a8072b0"
+    },
+    {
+      "rule_id": "805.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "3648231a147d08d4095b50da2f9e2cac393b297aec0447627f1298c7641b59db",
+      "text_sha256": "3bf4ea22679cc4ffd127a1dea71646e44566d4bac0966f13c0c19922aeb34f92"
+    },
+    {
+      "rule_id": "805.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "464ea27a489eaed761bf31b8cf16b6a884caa6189687631fde2f094b3b134257",
+      "text_sha256": "9298c4dd3bb16cd0842240095c45f98adb798cd0481cada65933904279cce3a9"
+    },
+    {
+      "rule_id": "805.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "8e0647cc960ddef09399a3b261189b0cdb53e26d6ccbe3f1ef37f4237426246d",
+      "text_sha256": "812db176e7e989b2a92a756616db59fa0e9c16fa1fbcb8dea874612fe19cfdf0"
+    },
+    {
+      "rule_id": "805.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "0bcfd7d2e9897b1b163ed9c4bc43740c350deac0f353cfbf14d74659b0d24abc",
+      "text_sha256": "c49b41897cd2f67aeecc3ad609e4838bbcd31cab24f1a38c1aeeda0e9aa6c8a3"
+    },
+    {
+      "rule_id": "805.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "The Shared Team Turns option applies only to team multiplayer games. Standalone Commander is a Free-for-All format where players compete as individuals (CR 806.1, CR 903).",
+      "review": "a19ead00658c6cc400c01ce313a37b3dcd289930b658bfc2bf0d43bf1db1689d",
+      "text_sha256": "a393fa5243b8e7ee6e821e66ac19aae6c9a5875000b31e027a2d45f5f5f698c7"
+    },
+    {
+      "rule_id": "807",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "12459ae8663224e26d91cf9991fc7f6543092d748dc5ebcfc8e055519d0024ce",
+      "text_sha256": "4f25a3f5d988dd90649c610709674864e8094d2bfbaf173c35ff3ac9cd35fb24"
+    },
+    {
+      "rule_id": "807.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "18b59cc90845b3bb5ac562333e2b2976874c02d8768205e7a62de4996266d44c",
+      "text_sha256": "fa70fc4f20812fb2b387fb03b43a35cfa606002ef9a300bd6882ad4588552d6a"
+    },
+    {
+      "rule_id": "807.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "a240fd40b6b1bfcc537cc1f2df9e96aa5e51a58331e25d080a0e0342cfb12606",
+      "text_sha256": "96a62a27d225af8bfa046d49c81cc05b89b71697643ad8e52ec41c2006d4c945"
+    },
+    {
+      "rule_id": "807.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "f828d48e12192dcfad2b9ef7d9e58b6672c0fbee173265796db856dbb89e68d3",
+      "text_sha256": "9a3c5fe82b8d61313521905f447d2c67f1d7f62b74daf8ff7731f26f0dcd0d33"
+    },
+    {
+      "rule_id": "807.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "b2571a7be70dc864b8a23717b5b4711edf0138fdc065ae99bf6536448d680c00",
+      "text_sha256": "301ef49e0825209f0beec1dc83e9e531a6e3a6dfa251569e4a9bcf344ae28a62"
+    },
+    {
+      "rule_id": "807.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "cf415d03a44fb28aa302d4bfe2f29956073ff9324c35f4378e55d24fa5ec1f29",
+      "text_sha256": "083ba693830d8b53625935dac2def5d8f3afe0871bb619dd80a3a867f3001237"
+    },
+    {
+      "rule_id": "807.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "9cd1e2602f6fb521ff73b5b58b3f39f755cf9eb790d2f318eb4c8fbd9c49f197",
+      "text_sha256": "7210181ae0ee7a3a666bf30d7d2e6dfb0c0a9f9f70461cc60d2504933fd7f5bc"
+    },
+    {
+      "rule_id": "807.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "bdabba228295913d6aed9d20b655ba449f0381e0714cd4503cebad65d98661d3",
+      "text_sha256": "e4766b06fc2cdce5fb70f9a245e27a56b0eeca975edb01391be51c2a28ab18e6"
+    },
+    {
+      "rule_id": "807.4a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "31bb233b256b4727bda8eb2b09453bfeb9dba0588d2014ceee69f35f9a30a0d7",
+      "text_sha256": "e5835cc4e0679220587961161cd57e767a1c2b64608138266db4960c069a4220"
+    },
+    {
+      "rule_id": "807.4b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "78b1e2cde8f374e7174060374a27f9ea8bbe08a231e018f462d184f0d5ad62af",
+      "text_sha256": "603e34d8aa17feb72895d142b6e39fe635dcf0a4e03a0924ce273ea5e6f30fbf"
+    },
+    {
+      "rule_id": "807.4c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "b45c45f44c7ad1a2b6d7c73376e3bf4a3e622560dc92551f1a289e7787d5bd99",
+      "text_sha256": "f1d7677d6b7217009edaa3cd237b794eb83956fc3ea24996c6ca6196f073bf84"
+    },
+    {
+      "rule_id": "807.4d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "a770506a7fe1c14f9f4fb6258e89d35247861fce3988eee8e742d052f03a8ce2",
+      "text_sha256": "b318550bee2398e21419c7d3cf0afd28b3925c78441da3eb0b6cc51012393a54"
+    },
+    {
+      "rule_id": "807.4e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "bac59ec739c03a89058480fb36bf9216b1c06803cfe91cc206d3115238cad244",
+      "text_sha256": "d70424040a76be8098ba88e56da9d121ea1dee1a7e82f08461bb584e1530ce4c"
+    },
+    {
+      "rule_id": "807.4f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "9639e73538e360c82063637793048fce580820825ad549a5a8a683414ce0edc1",
+      "text_sha256": "01b1e6a5c58959203bea990715c9aae1bd8166209c1bc01e7150f9deea3872cd"
+    },
+    {
+      "rule_id": "807.4g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "7d6974930bf3fa9de19f0c76b6609c06c8362ef1d22dddc57966ff0667ab0c19",
+      "text_sha256": "836fedd155765205fd264e11880e0f075d26fedc8aec65bf0b9eeee173303e77"
+    },
+    {
+      "rule_id": "807.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "739fd9d436711b7320f47cf2cc47be48488a4afb9de4d203e38d5e52e2f7a1eb",
+      "text_sha256": "11c0cccc04e663555315e8e51da98c469155204f61ba5075a3698ceed1d99815"
+    },
+    {
+      "rule_id": "807.4i",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "2d9eed57bb95cf88314ca3663629375e4e51a2fa8c0ffd8092231caf90b3f4f3",
+      "text_sha256": "00d924797df83a153f7a784ca496583d409b7e4f134a0a27e71f6a9365a840d2"
+    },
+    {
+      "rule_id": "807.4j",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "1d7c742381312ca2a9b89572d1c96f03c27c476b1e41c397089d6c1bddb7818d",
+      "text_sha256": "2497dbed38c571d5a3401b9a0abd5d0811105718d0f7be6510802fbacd6014f6"
+    },
+    {
+      "rule_id": "807.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "c4bbc6ba641ee21cc0a6db6ea524be792b7a9800715099c56d4307f5e0e5e4a9",
+      "text_sha256": "a5495b3e31332c53a8427c08a6a427c6eb973a51ab12c68d03cbefd326a63862"
+    },
+    {
+      "rule_id": "807.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "fb06b8b891dddd5c4fdb4c31bf961187abfa021777057eba3e45d420cc279d9a",
+      "text_sha256": "dbb99d43cb007f995625d8f35ef33e43704a45fa33839e91bfc4a7d2027fb107"
+    },
+    {
+      "rule_id": "807.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Grand Melee is a distinct multiplayer variant with simultaneous turns and limited range of influence (CR 807.1). Standalone Commander uses standard Free-for-All (CR 806, CR 903).",
+      "review": "3eda128d913dc34afa95e38a95da8e31ced8c3cbe8f936e1f73ab209485d6710",
+      "text_sha256": "91f46b7e77551f85796ac4705cf1150394c4ed7cd07f82351647ae76f10c6a48"
+    },
+    {
+      "rule_id": "808",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "407391788b48302a30b99fd5873874e17eccd2f3171ca6e2017dba97a73f2932",
+      "text_sha256": "7b6e841332581743d148e274e71cb3d326b8da7c83414cdea49b287208c23545"
+    },
+    {
+      "rule_id": "808.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "8a7b58440336a6ec54a4c99107a912dc7d6c5e2ea2907718b9a690aaaa89c1a1",
+      "text_sha256": "67d1b1ed3187b726bda7a53cffbd1bc19048ec7977a35e06a4c9cbc95af8980b"
+    },
+    {
+      "rule_id": "808.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "0dd88f8ca7e21d757321d0986416c542604d0a193e40e654b815013f63316b22",
+      "text_sha256": "0b0c1cd0bd6bcb2e555632167ed0d50a7471c8a0195453840a1ed2bf9b566995"
+    },
+    {
+      "rule_id": "808.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "93900f56ff6ba0da248257d69aa1e104db2555664d86d08a3ed4399a3477d655",
+      "text_sha256": "3f8e01d1f7142112f47ff169d5080c4743b917c841afae950c77ce6f46371905"
+    },
+    {
+      "rule_id": "808.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "e981dcce7ca50acdcc28ec7cf4a1971ae181bc11b3ff8c34e9386b697fa3a4a3",
+      "text_sha256": "c9401b8495c85e3ded96917cb989a1cfa4b69b859f133ef98c686775f40e42f6"
+    },
+    {
+      "rule_id": "808.3b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "56a14c810d059722190cbb172f40d2688a5ad25254e751af0b77f42fbfef30ba",
+      "text_sha256": "1bbb1c911c52eda69ede3582f856d8405c93e474b9fbe2976552284154d73ff4"
+    },
+    {
+      "rule_id": "808.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "63f16fea3aa8696d218dd668597ccb894eec3dff614d8b4b437d1f257ee0a558",
+      "text_sha256": "0f9a31fdc87bed491c43adc2a268cac955e44ac57d62bc0f5b1a1f665dad08c8"
+    },
+    {
+      "rule_id": "808.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Team vs. Team is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "f7ef1ae0174e127d645b0567654489f0ad26e134e866b481e87acdef7d60583e",
+      "text_sha256": "73c3920b00f624d29f64caa0442034b122b880f2ce0274304d59f15de44aae9c"
+    },
+    {
+      "rule_id": "809",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "be7c802b4972a3ec178fdbd52bcb59858de15025fed6fbe3d36dd68dbceec88f",
+      "text_sha256": "5d866a216bd5d1efeb631d6751de4bb1881743829fc871304222c5b4e0fea13f"
+    },
+    {
+      "rule_id": "809.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "cd8dedbef1b142b8333abe21a5a95c721a73cb3ac1b1cee9b68f4f78136b621d",
+      "text_sha256": "ea089314e644da3800c1205cf6676639bbe2c28b9be3cd2cc1295b99bb962ddf"
+    },
+    {
+      "rule_id": "809.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "aff4807a12a96ee23f34d8bbf165c6b36cfc9238aaa878579828b15a2ba89e85",
+      "text_sha256": "c96c45633fe6c6a33500b5e7ee13623047385a58d1c99613c583e71955dc320c"
+    },
+    {
+      "rule_id": "809.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "47d4baaca78b3fcd719748613471fb141c6bc6e61389415516e4c4a3fe96192a",
+      "text_sha256": "b3c96df0ae85927b57f583e0bd4c4bba786205e5e14672e104eedfd73dcfe8f4"
+    },
+    {
+      "rule_id": "809.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "76158310213955b8937327c67bf59887c5b7dae8d4d51aa2d10a75189dbecc12",
+      "text_sha256": "4fc38bae088cf1cc19d728427fabc5edf1fc5d9addb72a6d4a55323d1e0c058c"
+    },
+    {
+      "rule_id": "809.3b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "048e874f67f8721c7f93792853128870373b430f0b789b422c84144f852fb97e",
+      "text_sha256": "8a683a366aef9ab7744318cb9fbe2c797bb1c8b816bd462c0e19fecefa466f7b"
+    },
+    {
+      "rule_id": "809.3c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "c70d7b23233c4f752fdc9d53c89dca236744386e83619e37c9690d0728d89aae",
+      "text_sha256": "4f4293a82bf225a28bc2b5ff9200688e0d7f523fbb9bb6ffdb3199982c17456f"
+    },
+    {
+      "rule_id": "809.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "e88eb260bad1aadb1397e4994aeb42e399eccab715e4dd5ca9a8f69633673736",
+      "text_sha256": "c9b110e3547b4ce3a2e464edc22873d108c45c341c6229f5785c87510677a757"
+    },
+    {
+      "rule_id": "809.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "ed6c79c7b2332641188c60058b78aec18f2e8938da16e63c0d0c1b00e320ad67",
+      "text_sha256": "6061cd62678cbaebed61b5b48c5ca62fec2e07213970d14db7de9997faa06371"
+    },
+    {
+      "rule_id": "809.5a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "16c04d1486f7b1555da9448620b1c24949c38a4d09d7ca38a72c6c4ce25a5860",
+      "text_sha256": "5d040addaf936c432ac6dd42f3dba59de565d151e1c2be1adf76d41bebe2dd89"
+    },
+    {
+      "rule_id": "809.5b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "3eaf892f6c22c0fe70ffa037dd831d67a9032e2095809fe7e364fda0cb60ff14",
+      "text_sha256": "7bac64854eb65586f32577a2e7301975ce2b6d877737277cbcc2e0d1c3fca6db"
+    },
+    {
+      "rule_id": "809.5c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "2c1edc6a94c991a3afe68b14f7c4881504162d50467af39266d496a8061b3683",
+      "text_sha256": "73cd5020754bf9d6f3636f307d73129d107d976a94999ca96ef3a1270e9f26ac"
+    },
+    {
+      "rule_id": "809.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "669c880de98e9e75b0f042990df1830f8299d5f8fa475b9f28e65b16c559c787",
+      "text_sha256": "ea0bf5ddbe644dfa3622de7dd36056d3df4fec38ff35217891b27b1bbf57d03a"
+    },
+    {
+      "rule_id": "809.6a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "ca9d4c9d1ed6ee1a0539fe46c545860705c1f2c3e420332e8b8d48d28009227c",
+      "text_sha256": "832febd83bdf3c94863b22e669767ba8240e987de246933b338002e32b226d20"
+    },
+    {
+      "rule_id": "809.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Emperor is a distinct team multiplayer variant with Emperor/General roles and limited range of influence. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "e243771add54bef23b9bd8d175c028b61a76ccfa874fe334e863bc3539bb680b",
+      "text_sha256": "a1432af917622f6779cfa1ad3f0f6b53ea1d5e80a6eb882bb8d8a166ad4a186c"
+    },
+    {
+      "rule_id": "810",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "31365ce8ed89d47ed02ad95f4980062e830bbaec671f7fac14c6b14fb9698402",
+      "text_sha256": "b6cdcb7b51113e6edafe0e60cc0a2a0d223d19554f4a76245513e7e4d47cacfd"
+    },
+    {
+      "rule_id": "810.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "b91fbe56eabb6ab06f58c2117c48cabf60d23ddeff55893f13907aefb4796527",
+      "text_sha256": "04c30b70b4def2385cf7eda25cdcda3327efdc484ebab061b4c60aabe755fda0"
+    },
+    {
+      "rule_id": "810.10",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "d656e8e6d3122c02d273901188dbe76cb7cb3eab3de4cd3e734cc8aecfdcb331",
+      "text_sha256": "02499e669e9c6518537b3ae0aae28663fc8e08c1e0370234ea9ad83776cd2cc3"
+    },
+    {
+      "rule_id": "810.10a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a0de15ef79752af6f564eaebaddb27635f36f596059058ef8c7c786093396da5",
+      "text_sha256": "a7fe7972bc525b9e2bcc88d2b90538e195c7ed889ec1ff971e1d75e6222b598d"
+    },
+    {
+      "rule_id": "810.10b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "80ab243deb4c09cc3b4eb2e5ec423c34a64cd12df95a6ab640dd24b2dc487934",
+      "text_sha256": "1d22440581eb696f4e9baecdd636e905696dc3ca9246d4e0828666ab772900b2"
+    },
+    {
+      "rule_id": "810.10c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a07588ef33ffb216becfbf4d1bc86ae2f06821a9bd30f3af97b4e57f26afe794",
+      "text_sha256": "c4826f4b5de8b9adbef92131d650ac41e58ca920b82d14d6725b4e38bdea214b"
+    },
+    {
+      "rule_id": "810.10d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a6605e6154f403d0d51d2e4b15bd664c01bcc1a94e04731436a6acc066490c16",
+      "text_sha256": "cb68bf9d9013f5642a6cb45fb3ba9319ac56e43f1015f9b9974c2cb4b2e2e8b8"
+    },
+    {
+      "rule_id": "810.11",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "9a560c78b535e404dc2a50a5f628037966db2100085c49b5e418fa00f43c5084",
+      "text_sha256": "459f978fa4a42fcca92eb11e66a848318a116c34837de652854082aef557bb7f"
+    },
+    {
+      "rule_id": "810.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "f61736797ff26b26795f062b5c02dd7286de24de751c5636de774e44a3c7d554",
+      "text_sha256": "d175d90d0e1ca9e464b3e08c7ddcae034aa7212bea221e190b3c8000c18852ea"
+    },
+    {
+      "rule_id": "810.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "517f87a9570d62588147849a6b819e089d590016ab7711f75a8dc7807f7ac37b",
+      "text_sha256": "0b0c1cd0bd6bcb2e555632167ed0d50a7471c8a0195453840a1ed2bf9b566995"
+    },
+    {
+      "rule_id": "810.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4133fa3e0f2baf09a877cf0b5b499e735b32437150da8c30b11b71984170839e",
+      "text_sha256": "6b146d733be880284076cba7971b96a8cdd07b605878a5f7564812a235c9bfc0"
+    },
+    {
+      "rule_id": "810.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "defc733eca6ac17cc8595e51b7f2427c933c21cc34fe045dd754856ba04c51e2",
+      "text_sha256": "ceb2f135f23ef4f730372798817e2c60b3c67107bba9a15f823207ed22687bbc"
+    },
+    {
+      "rule_id": "810.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "8e7e1d3d3bce76e5fd1b37b68f31e69f900892fc368aede7a6b2573f861c505d",
+      "text_sha256": "4eb00b29a13479dafa77ff17be92315ca2317a6990a831215a25b12cec183283"
+    },
+    {
+      "rule_id": "810.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "1a036116a97022389f4b8081cba3ec3825c4b31b084897ba45ef4b52eb5fe877",
+      "text_sha256": "b4b8148162f921ea008be671041a61a09eada9eb330743d33dddeb19ab5ca2c1"
+    },
+    {
+      "rule_id": "810.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "50fb6909b818bb7df13d8ace7f94466c77c5ce1f942504e0c31acdbd1bffa2b3",
+      "text_sha256": "f5c4f79c19f2fc92f805c926c97c3d38cea05d2c02261e05a30dca88cf7e15e4"
+    },
+    {
+      "rule_id": "810.8a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "c91e757009add0ed0f88901a5a239f2865cfd005857c5b42ed24d6a06b1b122c",
+      "text_sha256": "a77aa0a4c2340125daf45840edf4f670a7951f7abd67f984375452f1f0846bdc"
+    },
+    {
+      "rule_id": "810.8b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4c9212ac7f04311c5e7a1a76424f4047f8bc87522f54e986a525ba53f5fcd548",
+      "text_sha256": "e9787f03d393b104c4e3e342fcf097d09f2dddf8bcb47b375ceaf50bbd15a891"
+    },
+    {
+      "rule_id": "810.8c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "dd68f0100286a7ed3bfbbd0d5756ea4b79e4058c7239875af27884dcb5f6b1c0",
+      "text_sha256": "4bce007cd1a5496d6e06755b587db8a70c9f24feeaf05576f0cbe6181f0cc160"
+    },
+    {
+      "rule_id": "810.8d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "68b7981e91d25d622532afb016f37a4b024f018175646329e3181e7ae8d6c5bf",
+      "text_sha256": "810a099ea62dbae66115f3a2f49ef52c31cf91c4bac2c9176ba04814b250e362"
+    },
+    {
+      "rule_id": "810.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "0d98121859fefd0a01c77e44411972d2b8b80277bb91096c31b891387b92eb18",
+      "text_sha256": "2aedfe612815b520683f5bd6cba084fa892baf83246af4174dbeed0ee0b1a02f"
+    },
+    {
+      "rule_id": "810.9a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a30471f23eb945147cb3dbf1b4dbef8c19035380273804df5a5785f8e43eb8f5",
+      "text_sha256": "a7b8121a3949bdeb2d62c5ff0af2ede0127887f70db8e0d145773929dd4af4a8"
+    },
+    {
+      "rule_id": "810.9b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "cb76553fee0634b036f49c66edabfd6b04bcb49ac058b4212a8efdf347b328af",
+      "text_sha256": "5d8495e14b597a16ff402879b6f019752e13c895ce6a9e71dfbcce22d948365a"
+    },
+    {
+      "rule_id": "810.9c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "58b2f0a2896e1dbd5a29726751f09eb08e8513a2e9ba797dcd8919894c48f7ba",
+      "text_sha256": "ea9e350d16c1a5ec09701af996a89128053474cdfd3ecb7215e1f78f5bdbd80d"
+    },
+    {
+      "rule_id": "810.9d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4382c9f6af95fb9fd933bf2f84d3ef586a6a95a57fa4ba288fc52f4d53b67493",
+      "text_sha256": "5c2ca227bcd4c5b43057d382a69ca01038ffe06137c77896622b03b59fa24629"
+    },
+    {
+      "rule_id": "810.9e",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "21ade0853e4d1ab3adaf46a676b377649aae444f7d7ee20cc489f46cbb695995",
+      "text_sha256": "e27fb0eda0dc73c6bd5ce32e20f31c0506048aace50a2cb41b367f9890ee6a99"
+    },
+    {
+      "rule_id": "810.9f",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "39c7d9c948e8babf4d8d47d52d7104036eed6d153da61d129da5e0e7f7a97765",
+      "text_sha256": "bf585d8cf06419f5c2e6b68dd0d5bad7d6f5ae6fcd1b427fbed6958928f3b90e"
+    },
+    {
+      "rule_id": "810.9g",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "8bac538fd2ab75f3d19df6d569fb44c7cafc87d4d79baf6c208f1bf4b8db5265",
+      "text_sha256": "52f45dacfee9d04803bc1bb4b9a761616a3dbfee7b906b437aebe8a2bf954c69"
+    },
+    {
+      "rule_id": "810.9h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Two-Headed Giant is a distinct two-player-team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "fc3f3ad90a3a8167b0ce861187f3c532626ad813012b5d5bc082acbd95efba46",
+      "text_sha256": "a1c75df86d0f3f074e8603d5d745f411988aa889218be87c3c2ba9d4ba5ddbeb"
+    },
+    {
+      "rule_id": "811",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "a2aa3de4fdb8898d2be030a99f5d9ecc89a6b172f28e92c5324539d0bcd21c79",
+      "text_sha256": "cc5053b16be21dfddcc0cea0eefec6cfd7c4959d71eb17a1d8f2c9cbe2c44da9"
+    },
+    {
+      "rule_id": "811.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "d6fff540246feae593e4eda32e29a09f9c406af81f0095724044a29514a301d8",
+      "text_sha256": "ad907531408abf06a90cc763e07931b536e3b9c89b51209abffaf4d36592dde8"
+    },
+    {
+      "rule_id": "811.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "01ab60b087f00e309723710ac5e572e866dac872307dd7a4684fc5dcbd22267f",
+      "text_sha256": "81b3ed58e57ab805bd5b8706a47c127592560049ef9a05faa01b92db1f40d2af"
+    },
+    {
+      "rule_id": "811.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "4c9b107294e736c0f3c465fc8a266fb22f92c8f6d8511621f809c877d45e4275",
+      "text_sha256": "177fa5e2ea46babf7b0c57811c8419182608e5cbe0a15906e1b15fb295429d8d"
+    },
+    {
+      "rule_id": "811.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "b7f9ca4c514a5f74bf4396d2e1176a5942cb0ad061ab545a3ba3cd0c9ed137d9",
+      "text_sha256": "a019d1e912ef5b35f97089001cbc4f22cdf3e38a2ea8dcfa577babf8afddc90c"
+    },
+    {
+      "rule_id": "811.2c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "3eef826921426c99cbb5999baacbef390455e2ae0c4de5eb9ca6e8608e6f4fcd",
+      "text_sha256": "538204ec3e2a8463f74f647570b90a5015c65fbf7c3cf86b74b091180c4ffb87"
+    },
+    {
+      "rule_id": "811.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "d9b4145a01764e4f737df06b58c94ec16640f2de42184fb2199facccd479a4ee",
+      "text_sha256": "ffb39d26db8dc56d990897cc5e06289f240a417ba6bd51580cd47874ef23482c"
+    },
+    {
+      "rule_id": "811.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "6a1e63a317a6ed67238a0f3d39cd12542b1ddebef29ed4ec14fb76bb6ffe72d6",
+      "text_sha256": "533e342deae51d4f5a4be490595295a417f7256e2575d26588c125fa1b69191e"
+    },
+    {
+      "rule_id": "811.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Alternating Teams is a distinct team multiplayer variant. Standalone Commander is an individual Free-for-All format (CR 806.1, CR 903).",
+      "review": "9c5b1fe9cb268e7b7fd78b8bc90236238c8c5419a1b215fdccffa72aeed2db4e",
+      "text_sha256": "72c98258b1b2310db8444011d59af433f62de1054b4910da64bdcb46c8a845f1"
     },
     {
       "rule_id": "901",
@@ -35,146 +2835,6 @@
       "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
       "review": "13fe55bf5534d53f79114906580248ee776114b4429e50feea10e7daf0ee0d47",
       "text_sha256": "ca9565fd4becae0d03a57b751db0f4542de7376ab1b940dc9c9175ac86ebf63b"
-    },
-    {
-      "rule_id": "901.2",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
-      "review": "b154265befb2131ee7bcd7c36e6bb7daf67d41ac737477401d1861c376149d3a",
-      "text_sha256": "89dd90480d0df770b20aea799eee167d533265229fd9f915b39bb30509c0c0f0"
-    },
-    {
-      "rule_id": "901.3",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
-      "review": "6751613c49735d6ffd0f4d4364171eebbe32b9b14a84a166d7f59e336cb61dc5",
-      "text_sha256": "84c80bdbda11e2147288a220cda6a396630f6a8b8073b61903868f0a9ec98ad6"
-    },
-    {
-      "rule_id": "901.3a",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
-      "review": "9bd1eccadf78a79c3a161defc799e75a42ab08795eb5a0e43b4816506d55c796",
-      "text_sha256": "412cb76919c9283f47f6bcbf9764a8572fa34b5f35f866f00531b0c7d1200d26"
-    },
-    {
-      "rule_id": "901.4",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
-      "review": "b30d35462b02d252b38b0d79471e93d73df10002836395f568299f3eacbcf1df",
-      "text_sha256": "4a67bf044d04e6d360d0330b908a4eac960d3503432b141a86ce036afdecfb2e"
-    },
-    {
-      "rule_id": "901.5",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
-      "review": "ab7dc72462d20d0d8afd7c58cfa4699a1290806775e090ee4e2fa2a87c94dd54",
-      "text_sha256": "722abe555aa6f193b4ac6e85f9a78f9d17741665b3287571831578a0814da5ae"
-    },
-    {
-      "rule_id": "901.6",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
-      "review": "5d4092d9733456776b8ae78ef44b190617b48ecf157b1868d3ade1761150f559",
-      "text_sha256": "dd6b5075952dc3ad2bf96f5be90b82cad91b641b5cf6c3d2364f9183664f91e0"
-    },
-    {
-      "rule_id": "901.7",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
-      "review": "e018ff6e5b6201f2a94d91ab5171f631a672ae280c2e7781628f16b71d075f8e",
-      "text_sha256": "43c5650e7f8d1e9bb5136754630de342a0a2ecf5b52b4bf6af221b253e1e74cc"
-    },
-    {
-      "rule_id": "901.7a",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
-      "review": "ebcea1a72d9dccf7a50f3b3148d45af577dfaf76e25b82848fb1c8cd1bdf8e29",
-      "text_sha256": "9ad1c8e5280882cf53fa28797aa7a97a546e136bfc5a62a122bec4194a6decd1"
-    },
-    {
-      "rule_id": "901.8",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
-      "review": "82f7ce984b4df934de7ae85127d2ac1f6424ebaaf03d444b527a2252855e569d",
-      "text_sha256": "8e661179219a999e3ca4b5e023df6a6609d97cd7c9114d13356e5f21e9c83677"
-    },
-    {
-      "rule_id": "901.9",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
-      "review": "5effd90a831a92680a55bf11c79e934c15eb272156fe2170378bfc9c57b39fb3",
-      "text_sha256": "7d67b9a64ec96d0b22b7aec0dcf05931012acd34cc6f57b43d659b03a38a5438"
-    },
-    {
-      "rule_id": "901.9a",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
-      "review": "12dc560d3ed4798dd9e2bb58dfe3c904198f008d0d0490ec934a1fff715a1a60",
-      "text_sha256": "952b7ec41e4b6c6a83790b4ee6208dc63d0eba1bf2b9ec7042b8881b61c7fda4"
-    },
-    {
-      "rule_id": "901.9b",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
-      "review": "cd40216aecf701926650e78d958b895b01d4a250e44282b3d3cea957067a5a95",
-      "text_sha256": "e639f31de3c34ec006fc6caeb50e52b9aa4756e3daf7fa10d5798516e45c3114"
-    },
-    {
-      "rule_id": "901.9c",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
-      "review": "a56d596b6f2f6a5d1890c1274412e9bfc1b39e2a165da98a08ad138b88c733aa",
-      "text_sha256": "1dec858cf78b81e278bc470753c20dc9415939b5ff886f40e2700b5ec84f9eb4"
-    },
-    {
-      "rule_id": "901.9d",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
-      "review": "0daca2cabc52bdffc77eff1704ce97d2fefbe74b647f798f4aea6c0d3a084162",
-      "text_sha256": "7813fb16d4595189718858fba0833631135ca8dd76245e3bf7ad86399dfb2547"
     },
     {
       "rule_id": "901.10",
@@ -377,6 +3037,146 @@
       "text_sha256": "fb8b4213eecb5b827a20d303165aa08b98876120f39ade4b0ecbe5ebbe9503ca"
     },
     {
+      "rule_id": "901.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "b154265befb2131ee7bcd7c36e6bb7daf67d41ac737477401d1861c376149d3a",
+      "text_sha256": "89dd90480d0df770b20aea799eee167d533265229fd9f915b39bb30509c0c0f0"
+    },
+    {
+      "rule_id": "901.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "6751613c49735d6ffd0f4d4364171eebbe32b9b14a84a166d7f59e336cb61dc5",
+      "text_sha256": "84c80bdbda11e2147288a220cda6a396630f6a8b8073b61903868f0a9ec98ad6"
+    },
+    {
+      "rule_id": "901.3a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Standalone Commander does not select Planechase or provision its extra deck and die. Combined variants require separate review.",
+      "review": "9bd1eccadf78a79c3a161defc799e75a42ab08795eb5a0e43b4816506d55c796",
+      "text_sha256": "412cb76919c9283f47f6bcbf9764a8572fa34b5f35f866f00531b0c7d1200d26"
+    },
+    {
+      "rule_id": "901.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "b30d35462b02d252b38b0d79471e93d73df10002836395f568299f3eacbcf1df",
+      "text_sha256": "4a67bf044d04e6d360d0330b908a4eac960d3503432b141a86ce036afdecfb2e"
+    },
+    {
+      "rule_id": "901.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "ab7dc72462d20d0d8afd7c58cfa4699a1290806775e090ee4e2fa2a87c94dd54",
+      "text_sha256": "722abe555aa6f193b4ac6e85f9a78f9d17741665b3287571831578a0814da5ae"
+    },
+    {
+      "rule_id": "901.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "5d4092d9733456776b8ae78ef44b190617b48ecf157b1868d3ade1761150f559",
+      "text_sha256": "dd6b5075952dc3ad2bf96f5be90b82cad91b641b5cf6c3d2364f9183664f91e0"
+    },
+    {
+      "rule_id": "901.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "e018ff6e5b6201f2a94d91ab5171f631a672ae280c2e7781628f16b71d075f8e",
+      "text_sha256": "43c5650e7f8d1e9bb5136754630de342a0a2ecf5b52b4bf6af221b253e1e74cc"
+    },
+    {
+      "rule_id": "901.7a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "This setup does not introduce a planar deck, planar controller or planar objects. Ordinary command-zone objects remain in scope.",
+      "review": "ebcea1a72d9dccf7a50f3b3148d45af577dfaf76e25b82848fb1c8cd1bdf8e29",
+      "text_sha256": "9ad1c8e5280882cf53fa28797aa7a97a546e136bfc5a62a122bec4194a6decd1"
+    },
+    {
+      "rule_id": "901.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "82f7ce984b4df934de7ae85127d2ac1f6424ebaaf03d444b527a2252855e569d",
+      "text_sha256": "8e661179219a999e3ca4b5e023df6a6609d97cd7c9114d13356e5f21e9c83677"
+    },
+    {
+      "rule_id": "901.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "5effd90a831a92680a55bf11c79e934c15eb272156fe2170378bfc9c57b39fb3",
+      "text_sha256": "7d67b9a64ec96d0b22b7aec0dcf05931012acd34cc6f57b43d659b03a38a5438"
+    },
+    {
+      "rule_id": "901.9a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "12dc560d3ed4798dd9e2bb58dfe3c904198f008d0d0490ec934a1fff715a1a60",
+      "text_sha256": "952b7ec41e4b6c6a83790b4ee6208dc63d0eba1bf2b9ec7042b8881b61c7fda4"
+    },
+    {
+      "rule_id": "901.9b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "cd40216aecf701926650e78d958b895b01d4a250e44282b3d3cea957067a5a95",
+      "text_sha256": "e639f31de3c34ec006fc6caeb50e52b9aa4756e3daf7fa10d5798516e45c3114"
+    },
+    {
+      "rule_id": "901.9c",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "a56d596b6f2f6a5d1890c1274412e9bfc1b39e2a165da98a08ad138b88c733aa",
+      "text_sha256": "1dec858cf78b81e278bc470753c20dc9415939b5ff886f40e2700b5ec84f9eb4"
+    },
+    {
+      "rule_id": "901.9d",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Planechase turn option or planar die is configured. Independently check card instructions involving a die, even when only part of an instruction is possible.",
+      "review": "0daca2cabc52bdffc77eff1704ce97d2fefbe74b647f798f4aea6c0d3a084162",
+      "text_sha256": "7813fb16d4595189718858fba0833631135ca8dd76245e3bf7ad86399dfb2547"
+    },
+    {
       "rule_id": "902",
       "scope": "outside",
       "predicate": "never",
@@ -485,65 +3285,6 @@
       "rationale": "This heading identifies the selected format. The heading alone has no executable transition.",
       "review": null,
       "text_sha256": "16af7be312e1840be546c1a0a34d965c6a42d0babf44e215a30cec9b114f1974"
-    },
-    {
-      "rule_id": "903.3",
-      "scope": "universal",
-      "predicate": "always",
-      "dependencies": [
-        "903"
-      ],
-      "capabilities": [],
-      "rationale": "The session requires a designated commander before card-specific choices.",
-      "review": null,
-      "text_sha256": "f37f59c936bd4589547bfd82472c66c119eefe523ec0bd0262b495b789210c53"
-    },
-    {
-      "rule_id": "903.9",
-      "scope": "inherited",
-      "predicate": "always",
-      "dependencies": [
-        "903",
-        "903.3"
-      ],
-      "capabilities": [],
-      "rationale": "Commander movement presupposes designation. Each destination path needs independent evidence.",
-      "review": null,
-      "text_sha256": "8f37a49a00da035b63764181538849f1a02769a41c482d87bf716d0585dfb880"
-    },
-    {
-      "rule_id": "903.9a",
-      "scope": "inherited",
-      "predicate": "always",
-      "dependencies": [
-        "903.9",
-        "903.3",
-        "704.3",
-        "704.6d"
-      ],
-      "capabilities": [
-        "variant.commander.zone_return"
-      ],
-      "rationale": "The reviewed zone choice depends on designation.",
-      "review": null,
-      "text_sha256": "7e8b046f9f82d5a053e254cbfce161ca8c12e70f28a3eb4de1ba681879a2a68a"
-    },
-    {
-      "rule_id": "903.9b",
-      "scope": "inherited",
-      "predicate": "always",
-      "dependencies": [
-        "903.9",
-        "903.3",
-        "614.5",
-        "616.1"
-      ],
-      "capabilities": [
-        "variant.commander.zone_return"
-      ],
-      "rationale": "The reviewed destination replacement depends on designation.",
-      "review": null,
-      "text_sha256": "82c932654677ca07f945fe24235e2fdb5507ca678c3345a41c141b9c77590a2b"
     },
     {
       "rule_id": "903.10",
@@ -749,6 +3490,65 @@
       "text_sha256": "39430ca1d95e28e5a8006a14979e81b10ea1127daf91201a36dd360e640062fe"
     },
     {
+      "rule_id": "903.3",
+      "scope": "universal",
+      "predicate": "always",
+      "dependencies": [
+        "903"
+      ],
+      "capabilities": [],
+      "rationale": "The session requires a designated commander before card-specific choices.",
+      "review": null,
+      "text_sha256": "f37f59c936bd4589547bfd82472c66c119eefe523ec0bd0262b495b789210c53"
+    },
+    {
+      "rule_id": "903.9",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903",
+        "903.3"
+      ],
+      "capabilities": [],
+      "rationale": "Commander movement presupposes designation. Each destination path needs independent evidence.",
+      "review": null,
+      "text_sha256": "8f37a49a00da035b63764181538849f1a02769a41c482d87bf716d0585dfb880"
+    },
+    {
+      "rule_id": "903.9a",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903.9",
+        "903.3",
+        "704.3",
+        "704.6d"
+      ],
+      "capabilities": [
+        "variant.commander.zone_return"
+      ],
+      "rationale": "The reviewed zone choice depends on designation.",
+      "review": null,
+      "text_sha256": "7e8b046f9f82d5a053e254cbfce161ca8c12e70f28a3eb4de1ba681879a2a68a"
+    },
+    {
+      "rule_id": "903.9b",
+      "scope": "inherited",
+      "predicate": "always",
+      "dependencies": [
+        "903.9",
+        "903.3",
+        "614.5",
+        "616.1"
+      ],
+      "capabilities": [
+        "variant.commander.zone_return"
+      ],
+      "rationale": "The reviewed destination replacement depends on designation.",
+      "review": null,
+      "text_sha256": "82c932654677ca07f945fe24235e2fdb5507ca678c3345a41c141b9c77590a2b"
+    },
+    {
       "rule_id": "904",
       "scope": "outside",
       "predicate": "never",
@@ -767,106 +3567,6 @@
       "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
       "review": "b677612c1e47ffece18e586bccc1129de8c538e45ab49f6be3fcdab51f732860",
       "text_sha256": "552dca501dd8391c767e3269eaddec8a36235db6cb85c6197cead103bf227764"
-    },
-    {
-      "rule_id": "904.2",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
-      "review": "e4ab1c81c16affb5ef13cfcffaad25004069699721f312293ecf7d614e0b04ea",
-      "text_sha256": "6a1c26757c78dae88b462a27221944ada6e2add4b8d1da9cf6af56796549f571"
-    },
-    {
-      "rule_id": "904.2a",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
-      "review": "130e0c0f904208a1d216018cc74f1d1a6700d142bb66b269916f51bd5395aa64",
-      "text_sha256": "2081db17b4b71552357d5cf0aaaf9b8c3d3fd16701f8b5e18c2edea931659895"
-    },
-    {
-      "rule_id": "904.2b",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
-      "review": "3ff822cdf22a47ff2b1dfefad9812bab16e822fdbee9de32ff6f18893517b8eb",
-      "text_sha256": "bd4f701f770946dc0e0102795d9cef87cb84b3291c452f5f602be532be9d49f9"
-    },
-    {
-      "rule_id": "904.3",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No supplementary scheme deck is registered. Sharing the command zone does not give commanders scheme status.",
-      "review": "2ebadbde7b3bd101da20553963fa288c46cc0fc890e76845f23231130f873a3c",
-      "text_sha256": "b1c67ebfdf7ffe18965a74027779fb4c1e59ed75d0209e9789bae2de8bbedbee"
-    },
-    {
-      "rule_id": "904.4",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No supplementary scheme deck is registered. Sharing the command zone does not give commanders scheme status.",
-      "review": "da8430c154d1df71e5022236c96078c8e1c7dfd01ed822c2b5649cd33c582dc8",
-      "text_sha256": "b66dfd12389346daf52418209eda40362f453035d1c02db004a02adc8b00b6f3"
-    },
-    {
-      "rule_id": "904.5",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Role-specific starting conditions require Archenemy selection. Configuring a starter or life total does not select a role.",
-      "review": "126f0d5eb283b4a4906d741a75facfd8dbb101ba9e7494dbf375000115774572",
-      "text_sha256": "b5d7d6d869459a8bb2fb4c52d9cd331cb80c88118f720ff19d3ac2469cee5279"
-    },
-    {
-      "rule_id": "904.6",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "Role-specific starting conditions require Archenemy selection. Configuring a starter or life total does not select a role.",
-      "review": "fdb4164a008eb57ee9cf996179ebbac24b4c2e8f3155301a77114f0986356311",
-      "text_sha256": "00639ea20afd648337f9401791826d1db087d2c1b7168c17f232ff78adc5a1b3"
-    },
-    {
-      "rule_id": "904.7",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
-      "review": "ea593e1c4ecee1b3640d449c09b2e6a9ea715d74eb93e573b17e763006a6bc99",
-      "text_sha256": "bd33e412a267129f033d9cebc79685b4ef11496cea4ca00f3f37f934016b9d66"
-    },
-    {
-      "rule_id": "904.8",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
-      "review": "8d6853125c14ce115cee9e57e099f63a6596a82738fb39b08545db4a940ce924",
-      "text_sha256": "743af00b8506165090ba8f6b10ffcba58b8eaf6389f751d8382bd513ddb8e0a3"
-    },
-    {
-      "rule_id": "904.9",
-      "scope": "outside",
-      "predicate": "never",
-      "dependencies": [],
-      "capabilities": [],
-      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
-      "review": "db52a5c0b6c1bc7b7f0f2fd29d27d53e24112e8bb6027bd9c2604108ba08ec87",
-      "text_sha256": "355714134b2dd6aa5dc33ef71c91d5bbceca4e2f9d47ff583cdb34f26b9e44a8"
     },
     {
       "rule_id": "904.10",
@@ -977,6 +3677,106 @@
       "rationale": "Archenemy Commander is a separate combined configuration. Standalone Commander does not enable its overrides.",
       "review": "e32c2c9fdebeb809586bf5d138bb96e4e556d3be64e5dd0c6cb59e809433f45c",
       "text_sha256": "f92727f642b55bc565fa9ecf54c0585aaca25ff0deff3554f377702ec548b87a"
+    },
+    {
+      "rule_id": "904.2",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "e4ab1c81c16affb5ef13cfcffaad25004069699721f312293ecf7d614e0b04ea",
+      "text_sha256": "6a1c26757c78dae88b462a27221944ada6e2add4b8d1da9cf6af56796549f571"
+    },
+    {
+      "rule_id": "904.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "130e0c0f904208a1d216018cc74f1d1a6700d142bb66b269916f51bd5395aa64",
+      "text_sha256": "2081db17b4b71552357d5cf0aaaf9b8c3d3fd16701f8b5e18c2edea931659895"
+    },
+    {
+      "rule_id": "904.2b",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Neither supported profile selects Archenemy roles or asymmetric teams. Ordinary multiplayer attack choices remain in scope.",
+      "review": "3ff822cdf22a47ff2b1dfefad9812bab16e822fdbee9de32ff6f18893517b8eb",
+      "text_sha256": "bd4f701f770946dc0e0102795d9cef87cb84b3291c452f5f602be532be9d49f9"
+    },
+    {
+      "rule_id": "904.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No supplementary scheme deck is registered. Sharing the command zone does not give commanders scheme status.",
+      "review": "2ebadbde7b3bd101da20553963fa288c46cc0fc890e76845f23231130f873a3c",
+      "text_sha256": "b1c67ebfdf7ffe18965a74027779fb4c1e59ed75d0209e9789bae2de8bbedbee"
+    },
+    {
+      "rule_id": "904.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No supplementary scheme deck is registered. Sharing the command zone does not give commanders scheme status.",
+      "review": "da8430c154d1df71e5022236c96078c8e1c7dfd01ed822c2b5649cd33c582dc8",
+      "text_sha256": "b66dfd12389346daf52418209eda40362f453035d1c02db004a02adc8b00b6f3"
+    },
+    {
+      "rule_id": "904.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Role-specific starting conditions require Archenemy selection. Configuring a starter or life total does not select a role.",
+      "review": "126f0d5eb283b4a4906d741a75facfd8dbb101ba9e7494dbf375000115774572",
+      "text_sha256": "b5d7d6d869459a8bb2fb4c52d9cd331cb80c88118f720ff19d3ac2469cee5279"
+    },
+    {
+      "rule_id": "904.6",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Role-specific starting conditions require Archenemy selection. Configuring a starter or life total does not select a role.",
+      "review": "fdb4164a008eb57ee9cf996179ebbac24b4c2e8f3155301a77114f0986356311",
+      "text_sha256": "00639ea20afd648337f9401791826d1db087d2c1b7168c17f232ff78adc5a1b3"
+    },
+    {
+      "rule_id": "904.7",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
+      "review": "ea593e1c4ecee1b3640d449c09b2e6a9ea715d74eb93e573b17e763006a6bc99",
+      "text_sha256": "bd33e412a267129f033d9cebc79685b4ef11496cea4ca00f3f37f934016b9d66"
+    },
+    {
+      "rule_id": "904.8",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
+      "review": "8d6853125c14ce115cee9e57e099f63a6596a82738fb39b08545db4a940ce924",
+      "text_sha256": "743af00b8506165090ba8f6b10ffcba58b8eaf6389f751d8382bd513ddb8e0a3"
+    },
+    {
+      "rule_id": "904.9",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "No Archenemy scheme objects or scheme actions are configured. Ordinary command-zone abilities and main-phase triggers remain applicable.",
+      "review": "db52a5c0b6c1bc7b7f0f2fd29d27d53e24112e8bb6027bd9c2604108ba08ec87",
+      "text_sha256": "355714134b2dd6aa5dc33ef71c91d5bbceca4e2f9d47ff583cdb34f26b9e44a8"
     },
     {
       "rule_id": "905",
@@ -1127,6 +3927,66 @@
       "rationale": "The Conspiracy Draft starting configuration is unavailable. Standalone starting values require independent verification.",
       "review": "23989accfc9985c45d69e273edcd129b7cabf4a0d0ea044c4331c32a5581c5a6",
       "text_sha256": "c42c6f3e4f6f6ad760a6f576ce587326a3465ce489f991d02885099ccf06d2a0"
+    },
+    {
+      "rule_id": "714.3",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Physical tabletop substitute-card deck-proxy substitution rule; digital hidden-zone projection represents double-faced and meld cards directly without physical paper checklist proxy cards.",
+      "review": "8fbf14e8d576a4ccc83017b1ad52bbd5a482c39b49e945ad3e6855fa03fcfefb",
+      "text_sha256": "6cc54b82a375f9c8a63f5a0fa45e89291a7193c13419954196cc997c47c04aca"
+    },
+    {
+      "rule_id": "714.4",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Physical tabletop substitute-card identity indirection rule; digital engine tracks the represented double-faced or meld card identity directly across hidden and public zones without proxy cards.",
+      "review": "7feb14d50fab1b647d3a269f0e6e1df479e921656727e5559433a073e3c52ad4",
+      "text_sha256": "0b23c86ef27c2d151d1697bddfb0eab9b0b2314a22d29e77e0458c6e4933742b"
+    },
+    {
+      "rule_id": "714.5",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Physical tabletop swap from a face-up substitute card to the real card in public zones; digital hidden-zone projection renders double-faced and meld cards directly without physical card swaps.",
+      "review": "9d9bfaf68dead58ea9b5d3ca5a0db690e3762d8506e01e6067df167930e940cd",
+      "text_sha256": "33b52b3edb9a2a5e7031f721ee659c89be7711488ea803b2956a0c98e35e9e9e"
+    },
+    {
+      "rule_id": "502.2a",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Applies exclusively to multiplayer games using the shared team turns option (CR 805), which is excluded from standalone Commander. Standalone Commander uses individual turns (two-player or Free-for-All, CR 903.2 / CR 806); CR 502.2 remains in-scope for individual-turn day/night checks.",
+      "review": "ce8ad2c0b822b79886f9916e9f5315eb8713b58f058fca9de93d3c2a5c77c26e",
+      "text_sha256": "871d04609528816f434a4dec975c875d7382da4815c1dcd4cbe81fe46b696f1a"
+    },
+    {
+      "rule_id": "507.1",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Single-defender choice turn-based action applies only in multiplayer games where the active player's opponents do not all automatically become defending players (e.g., CR 803 Attack Left/Right, CR 809 Emperor). Standalone Commander is two-player or Free-for-All with Attack Multiple Players (CR 903.2 / CR 802.2), where all opponents automatically become defending players, so this conditional turn-based action never triggers.",
+      "review": "35c227fc6bb35cd76d0ad4aff3c81f8e46d157f648fb8ea43dbf0dccfc3ff6be",
+      "text_sha256": "f18078c26d630852073a5ba12dad7bb93b70c629aaf54cb68e46decd720a888c"
+    },
+    {
+      "rule_id": "703.4h",
+      "scope": "outside",
+      "predicate": "never",
+      "dependencies": [],
+      "capabilities": [],
+      "rationale": "Turn-based action index entry mirroring CR 507.1; applies only in multiplayer games where the active player's opponents do not all automatically become defending players (e.g., CR 803 Attack Left/Right, CR 809 Emperor). Standalone Commander is two-player or Free-for-All with Attack Multiple Players (CR 903.2 / CR 802.2), so this conditional turn-based action never triggers.",
+      "review": "480270090be1a21babcdfe17a48c66446f0cef55dc1d92a26bf7d9bfa241e3c3",
+      "text_sha256": "f84ef41fe1b3ba323e1dcb85d7a80171d5357154e5aa3029c9bbd14267d28e9a"
     }
   ]
 }

@@ -1,4 +1,5 @@
 """CR613.8: static absent-keyword grants read independent layer-six changes."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -50,7 +51,7 @@ class DisjointNegativeKeywordCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for owner in (CAPABILITY,'continuous.ability.fixed_query_keyword_grant','combat.block.reach','variant.monarch.designate'):
             value=deepcopy(raw);next(r for r in value['capabilities'] if r['id']==owner).update(status='blocked',blockers=['Absence grant owner withdrawn'])
             registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=decl,discovered_test_ids=known)
@@ -71,6 +72,8 @@ class NegativeKeywordDependencyTests(unittest.TestCase):
         removal=ContinuousEffect('remove','blanker',Layer.ABILITY,'6',3,(ContinuousOperation('remove_all_abilities'),))
         result=evaluate_continuous_effects(CharacteristicState('receiver',card_types={'Creature'},abilities=['Flying']),(absence,removal))
         self.assertEqual(['Reach'],result.characteristics['abilities']);self.assertEqual(('remove','absence'),result.applied_effects)
+        ground=evaluate_continuous_effects(CharacteristicState('ground',card_types={'Creature'}),(absence,removal))
+        self.assertEqual(['Reach'],ground.characteristics['abilities']);self.assertEqual(('remove','absence'),ground.applied_effects)
 
     def test_omitted_absence_dependency_mutant_is_killed(self):
         import quorune.continuous_effects as effects

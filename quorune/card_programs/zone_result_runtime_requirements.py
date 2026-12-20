@@ -36,6 +36,29 @@ def collect_additional_zone_runtime_requirements(program, required, blockers):
         required.update(ring_color_search_runtime_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_ring_legendary_color_search:invalid:{exc}")
+    from ..ring_model import RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
+
+    if any(effect.get("op") == RING_TEMPTATION_OPERATION for effect in program.effects):
+        required.add(RING_TEMPTATION_CAPABILITY)
+    from ..compiler.legendary_sorcery_damage import (
+        OPTIONAL_REANIMATE_DESTROY_EFFECTS,
+        OPTIONAL_REANIMATE_DESTROY_SCHEMA,
+    )
+    from ..replacement.immutable import thaw_value
+
+    if (
+        len(program.effects) == 2
+        and [thaw_value(row) for row in program.effects] == list(OPTIONAL_REANIMATE_DESTROY_EFFECTS)
+        and thaw_value(program.target_schema) == OPTIONAL_REANIMATE_DESTROY_SCHEMA
+    ):
+        required.update((
+            "zone.reanimate.fixed_target",
+            "permanent.destroy.effect",
+            "resolution.effect.fixed_homogeneous_target_set",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "zone.exile.resolving_spell",
+        ))
 
 
 def target_death_return_runtime_dependencies(program):
@@ -241,6 +264,12 @@ def _linked_zone_move_requirements(program, required, blockers):
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_committed_nonland_mill:invalid:{exc}")
     try:
+        from ..rules.linked_exile_play import linked_exile_play_dependencies
+
+        required.update(linked_exile_play_dependencies(program))
+    except (TypeError, ValueError, KeyError) as exc:
+        blockers.add(f"runtime_linked_exile_play:invalid:{exc}")
+    try:
         required.update(linked_color_cast_exile_dependencies(program))
     except (TypeError, ValueError, KeyError) as exc:
         blockers.add(f"runtime_linked_color_cast_exile:invalid:{exc}")
@@ -278,8 +307,10 @@ def _zone_move_runtime_requirements(program, required, blockers):
     _linked_zone_move_requirements(program, required, blockers)
 
     from ..stack_counter import (
-        announced_x_counter_runtime_dependencies, creature_count_counter_runtime_dependencies, no_mana_spent_counter_runtime_dependencies,
-        other_controller_ability_counter_runtime_dependencies,
+        announced_x_counter_runtime_dependencies, controller_poisoned_counter_runtime_dependencies,
+        creature_count_counter_runtime_dependencies, greatest_permanent_mv_counter_runtime_dependencies,
+        no_mana_spent_counter_runtime_dependencies, other_controller_ability_counter_runtime_dependencies,
+        shared_creature_color_counter_runtime_dependencies,
     )
     from ..public_zone_moves import stack_spell_exile_runtime_dependencies
     from ..rules.opponent_spell_or_permanent_return import opponent_spell_or_permanent_return_runtime_dependencies
@@ -357,6 +388,9 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (no_mana_spent_counter_runtime_dependencies, 'no_mana_spent_counter'),
         (announced_x_counter_runtime_dependencies, 'announced_x_counter'),
         (creature_count_counter_runtime_dependencies, 'creature_count_counter'),
+        (controller_poisoned_counter_runtime_dependencies, 'controller_poisoned_counter'),
+        (greatest_permanent_mv_counter_runtime_dependencies, 'greatest_permanent_mv_counter'),
+        (shared_creature_color_counter_runtime_dependencies, 'shared_creature_color_counter'),
         (stack_spell_target_counter_runtime_dependencies, 'stack_spell_target_counter'),
         (paradigm_runtime_dependencies, 'paradigm'),
         (target_copy_recipient_runtime_dependencies, 'target_copy_recipient'),
@@ -423,6 +457,21 @@ def _zone_move_runtime_requirements(program, required, blockers):
             required.update(resolver(program))
         except (ValueError, TypeError) as exc:
             blockers.add(f'runtime_{label}:invalid:{exc}')
+    from ..rules.currency_converter_linked import linked_discard_exile_runtime_dependencies
+    try:
+        required.update(linked_discard_exile_runtime_dependencies(program))
+    except (ValueError, TypeError) as exc:
+        blockers.add(f'runtime_linked_discard_exile_token:invalid:{exc}')
+    from ..rules.ascent_of_the_worthy import ascent_runtime_dependencies
+    try:
+        required.update(ascent_runtime_dependencies(program))
+    except (ValueError, TypeError) as exc:
+        blockers.add(f'runtime_ascent_of_the_worthy:invalid:{exc}')
+    from ..rules.rottenmouth_viper import blight_punisher_runtime_dependencies
+    try:
+        required.update(blight_punisher_runtime_dependencies(program))
+    except (ValueError, TypeError) as exc:
+        blockers.add(f'runtime_rottenmouth_viper:invalid:{exc}')
 
 
 def is_closed_target_death_return_program(program) -> bool:

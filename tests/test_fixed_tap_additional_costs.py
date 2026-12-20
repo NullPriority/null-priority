@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -69,7 +70,7 @@ class FixedTapCostCompilerTests(unittest.TestCase):
         self.assertNotEqual('exact',compile_oracle_card(replace(record(text,'Sorcery'),keywords=('Convoke','Improvise')),
             capability_registry=load_default_capability_registry()).status)
         for missing in (TAP_ADDITIONAL_COST_CAPABILITY,PAYMENT_COMPOSITION_CAPABILITY,'casting.payment.convoke'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(c for c in raw['capabilities'] if c['id']==missing).update(status='blocked',blockers=['Fixed tap payment producer omitted'])
             text='Convoke\n'+CLAUSE+'\nDraw three cards.'
             self.assertNotEqual('exact',compile_oracle_card(replace(record(text,'Sorcery'),keywords=('Convoke',)),capability_registry=CapabilityRegistry(raw)).status)

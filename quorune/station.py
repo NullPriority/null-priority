@@ -256,10 +256,10 @@ def _current_values(host: StationHost, card: Any) -> StationValues:
         )
     card_types = host._type_parts(type_line)[0]
     if "creature" not in {value.casefold() for value in card_types}:
-        raise StationAbilityError(
-            "Station cost-creature type changes before resolution are outside "
-            "the trusted slice"
-        )
+        # CR 608.2h, CR 208.3, CR 107.2: if the tapped permanent remains on
+        # the battlefield but is no longer a creature, it has no power or
+        # toughness (and CR 702.184c applies only to creatures), so use 0.
+        return StationValues(0)
     return StationValues(
         _station_power(card, effective),
         exact_numeric_characteristic(card, effective, "toughness"),
@@ -430,7 +430,7 @@ def station_candidates(
         card_types = host._type_parts(
             str(effective.get("type_line") or "")
         )[0]
-        if "creature" not in card_types:
+        if "creature" not in {value.casefold() for value in card_types}:
             continue
         power = _station_power(card, effective)
         result.append(
@@ -680,6 +680,8 @@ def station_resolution_power(host: StationHost, item: Any) -> int:
         and card.logical_object_id == reference.logical_object_id
     ):
         if card.phased_out:
+            if reference.last_known_power is not None:
+                return reference.departure_values().quantity()
             raise StationAbilityError(
                 "Station cost-creature phasing is outside the trusted slice"
             )

@@ -52,7 +52,36 @@ def _turn_player_and_source_hexproof(source_name):
     )
 
 
+def _turn_source_and_controlled_creatures_keyword(normalized, *, source_name):
+    import re
+
+    match = re.fullmatch(
+        r"during your turn, this (?P<subject>creature|artifact|enchantment|land|permanent|spacecraft|vehicle) "
+        r"and creatures you control have (?P<keyword>hexproof|flying|vigilance|indestructible|lifelink|deathtouch|"
+        r"menace|trample|first strike|double strike|haste|reach)",
+        normalized,
+    )
+    if match is None:
+        return None
+    subject, keyword = match.group("subject"), match.group("keyword")
+    self_grant = fixed_public_state_characteristics_handler(
+        f"During your turn, this {subject} has {keyword}.", source_name=source_name,
+    )
+    group_grant = fixed_public_state_characteristics_handler(
+        f"During your turn, creatures you control have {keyword}.", source_name=source_name,
+    )
+    if self_grant is None or group_grant is None:
+        return None
+    return (
+        "controller-turn-source-and-creatures-keyword-v1",
+        (self_grant[1], group_grant[1]),
+        tuple(sorted({*self_grant[2], *group_grant[2]})),
+    )
+
+
 def _player_protection_components(normalized, *, source_name):
+    if compound := _turn_source_and_controlled_creatures_keyword(normalized, source_name=source_name):
+        return compound
     if normalized == "during your turn, you and this creature have hexproof":
         return _turn_player_and_source_hexproof(source_name)
     if normalized in {"you have hexproof", "you have shroud"}:

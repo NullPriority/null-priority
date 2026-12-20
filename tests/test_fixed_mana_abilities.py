@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -94,7 +95,7 @@ class FixedManaModelTests(unittest.TestCase):
         with mock.patch("quorune.fixed_mana_abilities.printed_next_cast_library_mana", return_value=False):
             broken = compile_oracle_card(record(text), capability_registry=registry, capability_profile="commander_review")
             self.assertNotEqual("exact", broken.status)
-        registry_data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         blocked = next(row for row in registry_data["capabilities"] if row["id"] == NEXT_CAST_LIBRARY_MANA_CAPABILITY)
         blocked.update(status="blocked", blockers=["Unavailable in this witness"])
         restricted_registry = CapabilityRegistry(registry_data)
@@ -163,7 +164,7 @@ class FixedManaModelTests(unittest.TestCase):
                      '{T}: Add {G}. This artifact deals 1 damage to you. Draw a card with the chosen name.',
                      '{T}, Sacrifice this artifact: Add {G}. This artifact deals 1 damage to you.'):
             self.assertNotEqual('exact',compile_oracle_card(record(text),capability_registry=load_default_capability_registry()).status)
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in data['capabilities'] if c['id']=='mana.activated.fixed_result').update(status='blocked',blockers=['missing canonical result'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         text='{T}: Add {G}. This artifact deals 1 damage to you.'
@@ -1745,6 +1746,8 @@ class FixedManaRuntimeTests(unittest.TestCase):
         engine.move_card(spell.object_id, "hand", log=False)
 
         self.assertTrue(ability.fixed_mana_outputs)
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
         engine._cast(
             ring.controller,
             {"card": spell.ref, "pay": "auto"},
@@ -2462,7 +2465,7 @@ class FixedManaLifeResultTests(InheritedNativeFixture, unittest.TestCase):
                 result = compile_oracle_card(replace(card, oracle_text=changed), **options)
                 self.assertFalse(any(FIXED_MANA_LIFE_GAIN_CAPABILITY in node.capability_dependencies
                                      for face in result.faces for node in face.nodes))
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in data["capabilities"] if row["id"] == FIXED_MANA_LIFE_GAIN_CAPABILITY)
         row.update(status="blocked", blockers=["fixed mana life owner withdrawn"])
         withdrawn = CapabilityRegistry(data)

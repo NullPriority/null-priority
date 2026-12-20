@@ -107,7 +107,11 @@ def _closed_board(engine, counters):
             continue
         if card.zone == "battlefield" and (
             card.is_token or card.face_down or card.phased_out or card.active_face is not None
-            or card.annotations or card.attachments or card.attached_to
+            or any(
+                key != "last_permanent_activation" or value != [card.logical_object_id, state.turn_sequence]
+                for key, value in card.annotations.items()
+            )
+            or card.attachments or card.attached_to
             or card.permanent_composition is not None or card.shared_type_doors is not None
             or card.temporary_keywords or card.marked_damage or card.deathtouch_damage
         ):

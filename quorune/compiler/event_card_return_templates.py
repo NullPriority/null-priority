@@ -254,6 +254,11 @@ def source_death_land_exile_binding(material_line, *, card_name=None):
         return _spec("creature.dies", "source_death_exile_then_owned_return", match["body"],
                      "fixed-counter-source-death-exile-then-owned-return-v1", "trigger-event-normalized-zone-change",
                      condition=death_land_exile_condition())
+    if re.fullmatch(r"exile (?:it|this card)\.", match["body"].strip(), re.I):
+        return _spec("creature.dies", "source_death_exile", match["body"],
+                     "fixed-counter-source-death-exile-v1", "trigger-event-normalized-zone-change",
+                     condition=death_land_exile_condition(),
+                     capabilities=("card.exile.public_graveyard", "trigger.event.normalized_zone_change", "trigger.placement.apnap"))
     if _source_death_land_exile_result(match["body"]) is None:
         return None
     return _spec("creature.dies", "source_death_land_exile", match["body"],
@@ -347,12 +352,30 @@ def entry_creature_pump_binding(material_line, *, card_name=None):
                          ENTRANT_COMPARE_SOURCE_COUNTER_TEMPLATE, "trigger-event-normalized-zone-change",
                          condition=entrant_source_power_counter_condition())
 
-    pump = re.fullmatch(r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets \+[1-9][0-9]*/\+0 "
-                        r"and gains haste until end of turn\.)", material_line, re.I)
+    pump = re.fullmatch(
+        r"Whenever another creature you control enters, (?P<body>(?:it|that creature) gets "
+        r"(?:\+[1-9][0-9]*/\+0 and gains haste|\+[0-9]+/\+[0-9]+) until end of turn\.)",
+        material_line, re.I,
+    )
     if pump is not None:
         return _spec("creature.enter", CREATURE_ENTRY_PUMP_VARIANT, pump["body"],
                      "fixed-other-controlled-entry-creature-pump-v1", "trigger-event-normalized-zone-change",
                      condition=creature_entry_pump_condition())
+    from ..rules.entry_and_death_characteristics import (
+        creature_entry_pump_self_or_other_condition,
+    )
+    self_or_other = re.fullmatch(
+        r"Whenever (?P<source>.+?) or another creature you control enters, "
+        r"(?P<body>that creature gets \+[0-9]+/\+[0-9]+ until end of turn\.)",
+        material_line, re.I,
+    )
+    if self_or_other is not None and (
+        self_or_other["source"].casefold() == "this creature"
+        or (card_name and SourceReferenceSpec(card_name).matches(self_or_other["source"]))
+    ):
+        return _spec("permanent.enter", CREATURE_ENTRY_PUMP_VARIANT, self_or_other["body"],
+                     "fixed-other-controlled-entry-creature-pump-v1", "trigger-event-normalized-zone-change",
+                     condition=creature_entry_pump_self_or_other_condition())
     from ..rules.entry_and_death_characteristics import (
         NONHAND_ENTRY_PUMP_CAPABILITY, NONHAND_ENTRY_PUMP_VARIANT, nonhand_entry_pump_condition,
     )
@@ -422,8 +445,11 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         return (binding.template_id, (entrant_source_power_counter_effect(),), None,
                 ("fixed-resolution-public-condition", "cr-122-counters"))
     if binding.variant in {CREATURE_ENTRY_PUMP_VARIANT, NONHAND_ENTRY_PUMP_VARIANT} and body == binding.body:
-        power = int(re.search(r"\+([1-9][0-9]*)/\+0", body)[1])
-        return (binding.template_id, (creature_entry_pump_effect(power),), None, (CREATURE_ENTRY_PUMP_MECHANIC,))
+        match = re.search(r"\+([0-9]+)/\+([0-9]+)", body)
+        power, toughness = int(match[1]), int(match[2])
+        haste = "gains haste" in body.casefold()
+        return (binding.template_id, (creature_entry_pump_effect(power, toughness=toughness, haste=haste),),
+                None, (CREATURE_ENTRY_PUMP_MECHANIC,))
     from ..rules.death_battlefield_return import (
         COUNTERLESS_DEATH_RETURN_MECHANIC, COUNTERLESS_DEATH_RETURN_VARIANT, counterless_death_return_effect,
     )
@@ -436,6 +462,20 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
                 (DEATH_ENCHANTMENT_RETURN_MECHANIC,))
     if discarded := discarded_card_exile_template(binding, body):
         return discarded
+    if (binding.event.value == "card.discarded" and binding.active_zone == "battlefield"
+            and binding.variant == "controller_discards_madness_card" and body == binding.body):
+        untap = re.fullmatch(r"untap (?P<subject>.+)\.", body, re.IGNORECASE)
+        if untap is not None:
+            subject = untap.group("subject").strip()
+            if subject.casefold() == "this creature" or SourceReferenceSpec(card_name).matches(subject):
+                return ("fixed-discard-madness-untap-source-v1",
+                        ({"op": "untap", "card": "$source.zone_object"},), None, ("tap-and-untap",))
+    if (binding.event.value == "card.enter_graveyard" and binding.active_zone == "battlefield"
+            and binding.variant == "public_anywhere_graveyard_card" and body == binding.body
+            and re.fullmatch(r"exile that card\.", body, re.IGNORECASE) is not None):
+        from ..rules.discarded_card_exile import graveyard_arrival_exile_effect
+
+        return ("graveyard-arrival-exile-v1", (graveyard_arrival_exile_effect(),), None, ("exile",))
     from .enchanted_departure_return_templates import enchanted_departure_return_template
 
     if linked := enchanted_departure_return_template(binding, body):
@@ -462,6 +502,10 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
                 ("fixed-optional-effect-choice", "return-to-owner-hand", "cr-115-targets"))
     if binding.variant == "source_death_exile_then_owned_return":
         return _source_death_exile_then_owned_return(body) if body == binding.body else None
+    if binding.variant == "source_death_exile" and body == binding.body:
+        from ..event_card_return import death_source_exile_effect
+
+        return (binding.template_id, (death_source_exile_effect(),), None, ("exile",))
     if binding.variant == "source_death_land_exile":
         return _source_death_land_exile_result(body) if body == binding.body else None
     if binding.variant == 'enchanted_creature_dies' and body == binding.body:
@@ -481,6 +525,20 @@ def event_card_return_template(binding, body: str, *, card_name: str, effect_tem
         spec = compile_attachment_source_return_body(body)
         if spec is not None:
             return ('attachment-source-return-v1', (spec.effect(),), None, (MECHANIC,))
+        and_token = re.fullmatch(
+            r"(?P<ret>return this card to its owner['’]s hand) and (?:you )?(?P<tok>create .+\.)",
+            " ".join(body.split()), re.I,
+        )
+        if and_token is not None:
+            from .token_templates import fixed_token_creation_effect_template
+            from .fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
+
+            ret_spec = compile_attachment_source_return_body(and_token["ret"] + ".")
+            tok = fixed_token_creation_effect_template(and_token["tok"])
+            if (ret_spec is not None and ret_spec.returns_to_owner_hand
+                    and tok is not None and tok.target_schema is None):
+                return ("attachment-source-return-and-token-v1", (ret_spec.effect(), tok.effect), None,
+                        (MECHANIC, *tok.mechanics, FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC))
     if binding.variant in {"source_departure_hand_return", OTHER_LEGENDARY_HAND_RETURN_VARIANT} and body == binding.body:
         return (binding.template_id, (event_hand_return_effect(),), None, (EVENT_HAND_RETURN_MECHANIC,))
     if binding.variant == CONTROLLED_CREATURE_DEATH_LIBRARY_VARIANT:

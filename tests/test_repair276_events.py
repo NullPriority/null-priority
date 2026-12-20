@@ -60,7 +60,7 @@ class EventTests(unittest.TestCase):
                    cast_option=None, paid_entry_copy=None, multikicker_paid=None,
                    declared_cast_costs=None, putting_player=None,
                    source_entry_cast_information=None, source_entry_x_information=None,
-                   paid_alternative_entry_information=None)
+                   paid_alternative_entry_information=None, paired_kicker_paid=None, exiling_controller=None, discard_was_revealed=False)
         pending = []
         other = copy(event)
         other.object_id = "x"

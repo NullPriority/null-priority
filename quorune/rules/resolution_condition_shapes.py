@@ -57,6 +57,10 @@ def _same_target_result_closed(effects):
     first=effects[0]
     if first.get('op')=='damage':
         return len(effects)==1 and first.get('target')=='$target.0' and first.get('source')=='$source'
+    if first.get('op')=='choose_cards_apnap':
+        return len(effects)==1 and first.get('then')=='discard' and first.get('target')=='$target.0'
+    if first.get('op')=='modify_all_matching_permanents_until_end_of_turn':
+        return len(effects)==1 and isinstance(first.get('predicate'), Mapping) and first['predicate'].get('controller')=='$target.0'
     return (first.get('op')=='modify_stats_until_end_of_turn'
         and all(effect.get('op')=='grant_keyword_until_end_of_turn' for effect in effects[1:])
         and all(effect.get('card')=='$target.0' for effect in effects))
@@ -98,12 +102,35 @@ def _same_target_condition_branches_closed(wrapper, conditional, otherwise, targ
         schema = DirectPermanentTargetSpec(types_any=("creature",)).to_target_schema()
         if thaw_value(target_schema) == schema and _same_target_copy_count_closed(conditional, otherwise):
             return True
+        gy_schema = {"zones": ["graveyard"], "categories": ["card"], "owner_relation": "you",
+                     "types_any": ["creature"], "count": 1}
+        if (thaw_value(target_schema) == gy_schema
+                and type(target_schema.get("count")) is int
+                and len(otherwise) == 1
+                and thaw_value(otherwise[0]) == {"op": "return_graveyard_card_to_owner_hand", "card": "$target.0"}
+                and len(conditional) == 1
+                and thaw_value(conditional[0]) in (
+                    {"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": False},
+                    {"op": "reanimate", "card": "$target.0", "controller": "$controller", "tapped": True},
+                )):
+            return True
         ordered = {BOUND_EFFECT_PROGRAM_MECHANIC, CLOSED_EFFECT_PROGRAM_MECHANIC}
         scoped = all(ordered <= set(wrapper[field]) for field in ("mechanic_ids", "otherwise_mechanic_ids"))
         if target_schema == schema and scoped and all(
             len(branch) == 2 and branch[0] == {"op": "untap", "card": "$target.0"}
             and branch[1].get("op") == "modify_stats_until_end_of_turn" and branch[1].get("card") == "$target.0"
             for branch in (conditional, otherwise)
+        ):
+            return True
+        if (
+            len(otherwise) == 1 and len(conditional) == 1
+            and otherwise[0].get("card") == "$target.0" and conditional[0].get("card") == "$target.0"
+            and (
+                otherwise[0].get("op") == "bounce"
+                or (otherwise[0].get("op") == "move" and otherwise[0].get("destination") == "hand")
+            )
+            and conditional[0].get("op") == "move" and conditional[0].get("destination") == "library"
+            and conditional[0].get("position") in {"top", "bottom"}
         ):
             return True
     return _same_target_result_closed(conditional) and _same_target_result_closed(otherwise)
@@ -539,6 +566,9 @@ def _ordinary_resolution_condition_node_capabilities(effects, target_schema, mec
                                 and effect.get("schema_version") == 6 for effect in effects):
         return _independent_paid_mana_results(effects, target_schema, mechanics, cost_schema)
     wrapper = effects[-1]
+    if wrapper.get("schema_version") == 73:
+        from .foretold_spell_conditions import foretold_condition_node_capabilities
+        return foretold_condition_node_capabilities(effects, target_schema, mechanics) if cost_schema is None else ()
     if wrapper.get("schema_version") == CONTROLLED_ARTIFACT_TAP_EXILE_VERSION:
         return _controlled_artifact_tap_exile_capabilities(effects, target_schema, mechanics, cost_schema)
     if wrapper.get("schema_version") == BLOCKER_PROTECTION_CONDITION_VERSION:
@@ -694,6 +724,10 @@ def bound_resolution_condition_runtime_dependencies(program):
             raise ValueError("A removal threshold requires its exact spell and original target")
         return required
 
+    from .activated_draw_loss_empty_library_win import program_dependencies as draw_loss_empty_win_dependencies
+
+    if empty_win := draw_loss_empty_win_dependencies(program):
+        return empty_win
     from .announced_x_token_threshold import announced_x_token_threshold_program_dependencies
 
     if announced_tokens := announced_x_token_threshold_program_dependencies(program):
@@ -789,6 +823,10 @@ def bound_resolution_condition_runtime_dependencies(program):
     from .paid_alternative_cast_facts import paid_alternative_program_dependencies
     paid_alternative=paid_alternative_program_dependencies(program)
     if paid_alternative:return paid_alternative
+    from .foretold_spell_conditions import foretold_condition_runtime_dependencies
+    foretold_deps = foretold_condition_runtime_dependencies(program)
+    if foretold_deps:
+        return foretold_deps
     if any(effect.get('op') == RESOLUTION_CONDITION_OPERATION and effect.get('schema_version') == 17
            for effect in program.effects):
         from .target_replacements import current_target_replacement_capabilities

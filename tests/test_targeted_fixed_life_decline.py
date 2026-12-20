@@ -1,4 +1,5 @@
 """Exercise a fixed life alternative through original native payment and hand owners."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -167,7 +168,7 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(targeted_life_decline_template(changed.oracle_text))
         with patch("quorune.compiler.targeted_life_decline.targeted_life_decline_template", return_value=None):
             self.assertNotEqual("exact", compile_card(card).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == TARGETED_LIFE_DECLINE_CAPABILITY)
         entry.update(status="blocked", blockers=["Withdraw the targeted fixed life alternative."])
         registry = CapabilityRegistry(raw)

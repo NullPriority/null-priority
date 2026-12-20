@@ -1,4 +1,5 @@
 """Exercise private artifact choices through ordinary activation and casting."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -251,7 +252,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
             result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=self.profile)
             self.assertFalse(any(handler["handler_id"] == ARTIFACT_HAND_MANA_HANDLER_ID
                                  for face in result.faces for node in face.nodes for handler in node.handlers))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ARTIFACT_HAND_MANA_CAPABILITY).update(
             status="blocked", blockers=["Private artifact reveal authority withdrawn"],
         )

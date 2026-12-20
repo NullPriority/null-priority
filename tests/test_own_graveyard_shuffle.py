@@ -1,4 +1,5 @@
 """Native self-exile activation and the selected-target shuffle boundary."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -253,7 +254,7 @@ class OwnGraveyardShuffleTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup(NAME)
         original = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual([True, True], [node.exact for node in original.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == OWN_GRAVEYARD_SHUFFLE_CAPABILITY:
                 row.update(status="blocked", blockers=["withheld own-graveyard shuffle authority"])

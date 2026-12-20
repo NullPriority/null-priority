@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -645,7 +646,7 @@ class CardProgramTrustTests(unittest.TestCase):
         # Preserve fail-closed dynamic blocking against a cloned registry where
         # damage.combat.excess is blocked (the shipped registry promotes it).
         from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
-        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for row in raw_registry["capabilities"]:
             if row["id"] == "damage.combat.excess":
                 row["status"] = "blocked"
@@ -844,6 +845,7 @@ class CardProgramTrustTests(unittest.TestCase):
         self.assertEqual(
             {
                 "activation.cost.modifier.fixed_generic",
+                "selection.cascade.land_tapped",
                 "random.die.pay_life_adjust_one",
                 "zone.draw.replacement.controller_library_choice",
                 "ability.activated.catalog",
@@ -1198,6 +1200,19 @@ class CardProgramTrustTests(unittest.TestCase):
                 "restriction.activation.fixed_public",
                 "permission.activation.boast_twice",
                 "restriction.draw.maximum_per_turn",
+                "casting.bestow.variable_mana",
+                "casting.cost.modifier.chosen_name_generic_increase",
+                "casting.permission.source_once_graveyard_mv3_death_exile_life",
+                "continuous.ability.artifact_equipment_conversion_grant",
+                "continuous.ability.hand_warp_grant",
+                "mana.payment.black_to_phyrexian_life",
+                "prevention.damage.source-controller-opponents-mill",
+                "replacement.damage.self_combat_counters_mill",
+                "replacement.draw.linked_exile_turn_play_result",
+                "replacement.zone.effect_discard_library_top",
+                "replacement.zone.entry_basic_land_sacrifice",
+                "replacement.zone.noncast_creature_entry_exile",
+                "replacement.zone.self-death-owner-library",
             },
             {row["family"] for row in status["runtime_components"]},
         )
@@ -1206,7 +1221,7 @@ class CardProgramTrustTests(unittest.TestCase):
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
         dep_id = status["runtime_components"][0]["capability_dependencies"][0]
-        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         by_id = {row["id"]: row for row in raw_registry["capabilities"]}
         blocked_ids = {dep_id}
         changed = True

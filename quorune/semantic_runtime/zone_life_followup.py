@@ -113,7 +113,8 @@ def _all_zone_plans(plans):
     for plan in plans:
         yield plan
         yield from _all_zone_plans((*plan.devour_sacrifices, *plan.graveyard_copy_exiles,
-            *((plan.entry_land_discard,) if plan.entry_land_discard is not None else ())))
+            *((plan.entry_land_discard,) if plan.entry_land_discard is not None else ()),
+            *((plan.entry_basic_land_sacrifice,) if plan.entry_basic_land_sacrifice is not None else ())))
 
 
 def _bind_life_batches(plan, batches):
@@ -121,13 +122,16 @@ def _bind_life_batches(plan, batches):
     copied = tuple(_bind_life_batches(child, batches) for child in plan.graveyard_copy_exiles)
     discarded = (_bind_life_batches(plan.entry_land_discard, batches)
                  if plan.entry_land_discard is not None else None)
+    sacrificed = (_bind_life_batches(plan.entry_basic_land_sacrifice, batches)
+                  if plan.entry_basic_land_sacrifice is not None else None)
     life = (batches.get(_life_event_id(plan))
             if plan.event is not None and ZONE_LIFE_FIELD in plan.event.payload else None)
-    if life is None and (children, copied, discarded) == (plan.devour_sacrifices,
-            plan.graveyard_copy_exiles, plan.entry_land_discard):
+    if life is None and (children, copied, discarded, sacrificed) == (plan.devour_sacrifices,
+            plan.graveyard_copy_exiles, plan.entry_land_discard, plan.entry_basic_land_sacrifice):
         return plan
     return replace(plan, replacement_life=life, devour_sacrifices=children,
-                   graveyard_copy_exiles=copied, entry_land_discard=discarded)
+                   graveyard_copy_exiles=copied, entry_land_discard=discarded,
+                   entry_basic_land_sacrifice=sacrificed)
 
 
 def prepare_zone_life_followups(host, prepared, selections=(), *, error_type):

@@ -164,8 +164,10 @@ def complete_copied_aura_token_choice(host, decision, *, error_type: type[Except
     raw = decision.continuation
     fields = {COPIED_AURA_TOKEN_CHOICE, "slot", "candidates", "effect", "remaining",
               "destination", "note", "semantic_frame"}
+    raw_observation = raw.get("optional_action_observation")
+    allowed_fields = fields | {"optional_action_observation"} if "optional_action_observation" in raw else fields
     version = raw.get(COPIED_AURA_TOKEN_CHOICE)
-    if set(raw) != fields or type(version) is not int or version != 1:
+    if set(raw) != allowed_fields or type(version) is not int or version != 1:
         raise error_type("Copied Aura token continuation fields are closed")
     frame, effect, remaining = raw["semantic_frame"], raw["effect"], raw["remaining"]
     if (not isinstance(frame, dict) or not isinstance(effect, dict) or not copied_token_instruction(effect)
@@ -222,3 +224,18 @@ def complete_copied_aura_token_choice(host, decision, *, error_type: type[Except
     }
     host._continue_resolution(stack_ref=item.ref, effects=[effect, *remaining],
                               destination=raw["destination"], note=raw["note"], instruction_pointer=pointer)
+    if raw_observation is not None:
+        from .rules.trigger_limits import OptionalActionObservation
+
+        try:
+            observation = OptionalActionObservation.from_dict(raw_observation)
+        except (ValueError, TypeError) as exc:
+            raise error_type(str(exc)) from exc
+        next_decision = host.state.pending_decision
+        if next_decision is not None and COPIED_AURA_TOKEN_CHOICE in next_decision.continuation:
+            next_decision.continuation["optional_action_observation"] = observation.to_dict()
+        else:
+            try:
+                observation.finish(host, item, actor)
+            except (ValueError, TypeError) as exc:
+                raise error_type(str(exc)) from exc

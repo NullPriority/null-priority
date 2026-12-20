@@ -22,7 +22,7 @@ def row(ref, *, types=('creature',), subtypes=(), attached=None, seat='A', phase
 class AttachmentDestructionModelTests(unittest.TestCase):
     def test_explicit_new_codec_is_immutable_and_preserves_all_four_scopes(self):
         for scope in Scope:
-            spec=Spec(scope,'anchor' if scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND) else None)
+            spec=Spec(scope,'anchor' if scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND) else None)
             self.assertEqual(spec,Spec.from_dict(json.loads(json.dumps(spec.to_dict()))))
             self.assertEqual(spec,AffectedPermanentSetSpec.from_dict(spec.to_dict()))
             self.assertIsInstance(spec,AffectedPermanentSetSpec)
@@ -35,7 +35,7 @@ class AttachmentDestructionModelTests(unittest.TestCase):
         for changed in ({'schema_version':True},{'schema_version':2},{'scope':'unknown'},
                 {'target_ref':'unrequested'},{'selection_kind':'unknown'},{'owner':'B'}):
             with self.assertRaises(ValueError):Spec.from_dict({**raw,**changed})
-        for scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND):
+        for scope in (Scope.AURAS_EQUIPMENT_ON_CREATURE,Scope.EQUIPMENT_ON_CREATURE,Scope.AURAS_ON_LAND):
             with self.assertRaises(ValueError):Spec(scope)
         with self.assertRaises(ValueError):Spec.from_dict({k:v for k,v in raw.items() if k!='target_ref'})
     def test_simultaneous_union_uses_all_creatures_and_all_direct_attachments_once(self):
@@ -76,9 +76,9 @@ class AttachmentDestructionModelTests(unittest.TestCase):
         self.assertEqual((),select((replace(body,phased_out=True),aura),spec,actor='A'))
         self.assertEqual((),select((replace(body,zone='graveyard'),aura),spec,actor='A'))
     def test_reciprocal_object_and_player_projection_is_new_scope_local_and_fail_closed(self):
-        body=SimpleNamespace(object_id='object:body',logical_object_id='logical:body',ref='body',zone='battlefield',attachments=['object:aura'])
-        aura=SimpleNamespace(object_id='object:aura',logical_object_id='logical:aura',ref='aura',zone='battlefield',attachments=[],attached_to='object:body')
-        curse=SimpleNamespace(object_id='object:curse',logical_object_id='logical:curse',ref='curse',zone='battlefield',attachments=[],attached_to='player:A')
+        body=SimpleNamespace(object_id='object:body',logical_object_id='logical:body',ref='body',zone='battlefield',phased_out=False,attachments=['object:aura'])
+        aura=SimpleNamespace(object_id='object:aura',logical_object_id='logical:aura',ref='aura',zone='battlefield',phased_out=False,attachments=[],attached_to='object:body')
+        curse=SimpleNamespace(object_id='object:curse',logical_object_id='logical:curse',ref='curse',zone='battlefield',phased_out=False,attachments=[],attached_to='player:A')
         body.attached_to=None
         host=SimpleNamespace(state=SimpleNamespace(cards={x.object_id:x for x in (body,aura,curse)},players={'A':SimpleNamespace(seat='A',attachments=['object:curse'])}))
         rows=(row('body'),row('aura',types=('enchantment',),subtypes=('aura',)),row('curse',types=('enchantment',),subtypes=('aura','curse')))

@@ -348,7 +348,10 @@ def replay_sacrifice_token_repeat(
                 or new.controller != seat or new.owner != seat or new.face_down or new.phased_out):
             return None
         renewed = (treasure.object_id, new.object_id) if plan.auto_mana else (new.object_id,)
-        if not _replacement_player_state_matches(before, after, seat, paid_ids, renewed):
+        if not _replacement_player_state_matches(
+            before, after, seat, paid_ids, renewed,
+            color=plan.color, new_treasure=None if plan.auto_mana else treasure,
+        ):
             return None
         if (before.turn_history is None or after.turn_history is None
                 or replace(after.turn_history, events=after.turn_history.events[:len(before.turn_history.events)])
@@ -370,7 +373,29 @@ def _retired_token_matches(spent, retired) -> bool:
                         annotations=spent.annotations) == spent)
 
 
-def _replacement_player_state_matches(before, after, seat: str, spent: set[str], replacement: tuple[str, ...]) -> bool:
+def _mana_provenance_replaced_treasure(old_stats, new_stats, *, color: str | None, new_treasure) -> bool:
+    old_lots = old_stats.get("mana_provenance_v1")
+    new_lots = new_stats.get("mana_provenance_v1")
+    if old_lots == new_lots:
+        return True
+    if (color is None or new_treasure is None or not isinstance(old_lots, list) or not isinstance(new_lots, list)
+            or len(old_lots) != 1 or len(new_lots) != 1):
+        return False
+    old_lot, new_lot = old_lots[0], new_lots[0]
+    expected_bundle = {color: 1}
+    return (isinstance(old_lot, dict) and isinstance(new_lot, dict)
+            and old_lot.get("bundle") == expected_bundle and new_lot.get("bundle") == expected_bundle
+            and old_lot.get("treasure") is True and new_lot.get("treasure") is True
+            and old_lot.get("snow") is False and new_lot.get("snow") is False
+            and old_lot.get("restriction") is None and new_lot.get("restriction") is None
+            and new_lot.get("source_ref") == new_treasure.ref
+            and new_lot.get("producer_identity") == [new_treasure.object_id, f"{new_treasure.object_id}@0"])
+
+
+def _replacement_player_state_matches(
+    before, after, seat: str, spent: set[str], replacement: tuple[str, ...],
+    *, color: str | None = None, new_treasure=None,
+) -> bool:
     if before.players.keys() != after.players.keys():
         return False
     for actor, old in before.players.items():
@@ -383,6 +408,10 @@ def _replacement_player_state_matches(before, after, seat: str, spent: set[str],
             totals = stats.get("tokens_created_by_turn", {})
             stats["tokens_created_by_turn"] = {**totals, turn: totals.get(turn, 0) + 2}
             zones = {**zones, "battlefield": [*[oid for oid in zones["battlefield"] if oid not in spent], *replacement]}
+            if not _mana_provenance_replaced_treasure(stats, latest_stats, color=color, new_treasure=new_treasure):
+                return False
+            stats.pop("mana_provenance_v1", None)
+            latest_stats.pop("mana_provenance_v1", None)
         if replace(old, zones=zones, stats=stats) != replace(current, stats=latest_stats):
             return False
     return True

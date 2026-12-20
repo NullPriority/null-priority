@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.146/712.8c: Disturb casts the back face for its own cost."""
 
@@ -83,7 +84,7 @@ class FixedDisturbModelCompilerTests(unittest.TestCase):
                 self.record(back='Flying\nRewrite history.'), self.record(back='Disturb {W}')):
             with self.subTest(record=record):
                 self.assertNotEqual('exact', self.compile(record).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in (DISTURB_CAPABILITY, SELF_GRAVEYARD_EXILE_CAPABILITY, 'zone.change.destination_replacement'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['owner omitted'])

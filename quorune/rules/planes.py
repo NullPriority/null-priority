@@ -7,10 +7,26 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from enum import Enum, auto
-from typing import TYPE_CHECKING, Mapping
+from typing import TYPE_CHECKING, Callable, Mapping
 
 if TYPE_CHECKING:
     from ..variant_setup import VariantSetup
+
+
+def _validate_timestamp(value: int | None) -> int | None:
+    if value is not None and (type(value) is not int or value < 1):
+        raise ValueError("Invalid planar timestamp")
+    return value
+
+
+def next_planar_timestamp(state) -> int:
+    """Allocate the next monotonic CR 613.7h timestamp from a GameState clock."""
+    clock = getattr(state, "timestamp_sequence", None)
+    if type(clock) is not int or clock < 0:
+        raise ValueError("Planar timestamp allocation requires a non-negative integer timestamp_sequence")
+    next_value = clock + 1
+    state.timestamp_sequence = next_value
+    return next_value
 
 
 class Position(Enum):
@@ -73,12 +89,16 @@ class CommandCard:
     phenomenon: bool
     position: Position = Position.DECK
     printed: tuple[PlanarAbility, ...] | None = None
+    timestamp: int | None = None
 
     def __post_init__(self) -> None:
         if not isinstance(self.ref, PlanarRef) or type(self.phenomenon) is not bool:
             raise ValueError("Invalid planar card")
         if not isinstance(self.position, Position):
             raise ValueError("Invalid command position")
+        _validate_timestamp(self.timestamp)
+        if self.position is not Position.FACE_UP and self.timestamp is not None:
+            raise ValueError("Only face-up planar cards may carry a timestamp")
         if self.printed is None:
             return
         if type(self.printed) is not tuple or any(
@@ -92,22 +112,31 @@ class CommandCard:
     def has_chaos_trigger(self, ability: PlanarAbility) -> bool:
         return not self.phenomenon and ability == _CHAOS_TRIGGER
 
-    def transition(self, position: Position) -> CommandCard:
+    def transition(self, position: Position, *, timestamp: int | None = None) -> CommandCard:
+        _validate_timestamp(timestamp)
         if self.position is position:
             raise ValueError("No planar transition")
         if self.position is Position.FACE_UP:
             if position is not Position.DECK:
                 raise ValueError("Conceal before revealing in deck")
+            if timestamp is not None:
+                raise ValueError("Only face-up planar cards may carry a timestamp")
             # 311.6, 901.7a. A reveal ending is not a turn face down.
             renewed = replace(self.ref, generation=self.ref.generation + 1)
-            return replace(self, ref=renewed, position=position)
-        return replace(self, position=position)
+            return replace(self, ref=renewed, position=position, timestamp=None)
+        if position is not Position.FACE_UP and timestamp is not None:
+            raise ValueError("Only face-up planar cards may carry a timestamp")
+        return replace(self, position=position, timestamp=timestamp)
 
 
 @dataclass(frozen=True, slots=True)
 class PlanarAbilitySource:
     ref: PlanarRef
     controller: str
+    timestamp: int | None = None
+
+    def __post_init__(self) -> None:
+        _validate_timestamp(self.timestamp)
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,10 +186,13 @@ class PlanarState:
     control: PlanarController
     # Membership only. The deck owner handles ordering, shuffles and choices.
     cards: tuple[CommandCard, ...] = field(repr=False)
+    timestamp_sequence: int = 0
 
     def __post_init__(self) -> None:
         if not isinstance(self.control, PlanarController):
             raise ValueError("Missing planar designation")
+        if type(self.timestamp_sequence) is not int or self.timestamp_sequence < 0:
+            raise ValueError("Invalid planar timestamp sequence")
         if type(self.cards) is not tuple or any(
             not isinstance(c, CommandCard) or c.owner not in self.control.order
             for c in self.cards
@@ -168,6 +200,12 @@ class PlanarState:
             raise ValueError("Invalid planar membership")
         if len({card.ref.uid for card in self.cards}) != len(self.cards):
             raise ValueError("Duplicate planar identity")
+        seen_stamps: set[int] = set()
+        for card in self.cards:
+            if card.timestamp is not None:
+                if card.timestamp in seen_stamps:
+                    raise ValueError("Duplicate face-up planar timestamp")
+                seen_stamps.add(card.timestamp)
         # Never encode private deck order in simultaneous source enumeration.
         ordered = tuple(sorted(self.cards, key=lambda card: card.ref.uid))
         object.__setattr__(self, "cards", ordered)
@@ -176,6 +214,8 @@ class PlanarState:
     def from_opening(
         cls, plan: VariantSetup, *,
         printed: Mapping[str, tuple[PlanarAbility, ...]] | None = None,
+        state=None,
+        assign_opening_timestamp: bool = False,
     ) -> PlanarState:
         """Consume the result of PlanarSetup.finish_opening exactly once at setup."""
         from ..variant_setup import Kind, Profile
@@ -188,6 +228,7 @@ class PlanarState:
         if printed is not None and not isinstance(printed, Mapping):
             raise ValueError("Expected a planar catalog")
         catalog = dict(printed) if printed is not None else None
+        seq = 0
         cards = []
         for zone in plan.command:
             if len(zone.placed) != int(zone.owner == plan.first):
@@ -198,16 +239,25 @@ class PlanarState:
                         raise ValueError("Invalid planar supplement")
                     if position is Position.FACE_UP and card.kind is not Kind.PLANE:
                         raise ValueError("Starting card must be a plane")
+                    stamp = None
+                    if position is Position.FACE_UP:
+                        if state is not None:
+                            stamp = next_planar_timestamp(state)
+                            seq = max(seq, stamp)
+                        elif assign_opening_timestamp:
+                            seq += 1
+                            stamp = seq
                     cards.append(CommandCard(
                         PlanarRef(card.uid), zone.owner, card.kind is Kind.PHENOMENON, position,
                         None if catalog is None else catalog.get(card.uid),
+                        timestamp=stamp,
                     ))
         if catalog is not None and (
             set(catalog) != {card.ref.uid for card in cards}
             or any(card.printed is None for card in cards)
         ):
             raise ValueError("Incomplete or foreign planar catalog")
-        return cls(PlanarController(plan.turn_order, plan.first), tuple(cards))
+        return cls(PlanarController(plan.turn_order, plan.first), tuple(cards), timestamp_sequence=seq)
 
     def begin_turn(self, seat: str) -> PlanarState:
         if seat not in self.control.order:
@@ -218,7 +268,11 @@ class PlanarState:
         # 311.5 and 312.4 use a single designation. The host must separately
         # handle replacement planes and stacked phenomenon abilities (901.10).
         control = self.control.before_departure(seats)
-        return PlanarState(control, tuple(c for c in self.cards if c.owner in control.order))
+        return PlanarState(
+            control,
+            tuple(c for c in self.cards if c.owner in control.order),
+            timestamp_sequence=self.timestamp_sequence,
+        )
 
     def _current(self, ref: PlanarRef) -> CommandCard:
         if isinstance(ref, PlanarRef):
@@ -227,11 +281,140 @@ class PlanarState:
                     return card
         raise ValueError("Unavailable planar object")
 
-    def transition(self, ref: PlanarRef, position: Position) -> PlanarState:
+    def transition(
+        self,
+        ref: PlanarRef,
+        position: Position,
+        *,
+        timestamp: int | None = None,
+        allocate_timestamp: Callable[[], int] | None = None,
+        state=None,
+    ) -> PlanarState:
         """Apply a committed command-zone fact, never a client request."""
+        sources = sum(x is not None for x in (timestamp, allocate_timestamp, state))
+        if sources > 1:
+            raise ValueError("Specify at most one planar timestamp source")
         old = self._current(ref)
-        new = old.transition(position)
-        return replace(self, cards=tuple(new if c is old else c for c in self.cards))
+        if position is not Position.FACE_UP and sources:
+            raise ValueError("Only face-up planar cards may carry a timestamp")
+        if position is Position.FACE_UP:
+            if state is not None:
+                stamp = next_planar_timestamp(state)
+            elif allocate_timestamp is not None:
+                stamp = allocate_timestamp()
+                _validate_timestamp(stamp)
+            else:
+                stamp = _validate_timestamp(timestamp)
+        else:
+            stamp = None
+        new = old.transition(position, timestamp=stamp)
+        next_seq = max(self.timestamp_sequence, stamp) if stamp is not None else self.timestamp_sequence
+        return PlanarState(
+            self.control,
+            tuple(new if c is old else c for c in self.cards),
+            timestamp_sequence=next_seq,
+        )
+
+    def turn_face_up(self, ref: PlanarRef, *, state=None) -> PlanarState:
+        """CR 613.7h. Turn a plane or phenomenon face up with a fresh timestamp."""
+        if state is not None:
+            return self.transition(ref, Position.FACE_UP, state=state)
+        stamp = self.timestamp_sequence + 1
+        return self.transition(ref, Position.FACE_UP, timestamp=stamp)
+
+    def timestamp_of(self, ref: PlanarRef) -> int | None:
+        """Return the CR 613.7h timestamp of a face-up planar card, or None if not face up."""
+        card = self._current(ref)
+        return card.timestamp if card.position is Position.FACE_UP else None
+
+    def face_up_in_timestamp_order(
+        self, ability: Ability | None = None,
+    ) -> tuple[PlanarAbilitySource, ...]:
+        """Return face-up planar sources ordered ascending by CR 613.7h timestamp."""
+        if ability is not None and not isinstance(ability, Ability):
+            raise ValueError("Unknown ability path")
+        controller = self.control.seat
+        if controller is None:
+            return ()
+        face_up = [card for card in self.cards if card.position is Position.FACE_UP]
+        seen: set[int] = set()
+        for card in face_up:
+            if type(card.timestamp) is not int or card.timestamp < 1:
+                raise ValueError("Missing planar timestamp")
+            if card.timestamp in seen:
+                raise ValueError("Duplicate face-up planar timestamp")
+            seen.add(card.timestamp)
+        face_up.sort(key=lambda card: (card.timestamp, card.ref.uid))
+        return tuple(
+            PlanarAbilitySource(card.ref, controller, card.timestamp)
+            for card in face_up
+        )
+
+    def to_dict(self) -> dict:
+        """Serialize planar state including CR 613.7h timestamps for replay round-trip."""
+        return {
+            "order": list(self.control.order),
+            "seat": self.control.seat,
+            "timestamp_sequence": self.timestamp_sequence,
+            "cards": [
+                {
+                    "uid": card.ref.uid,
+                    "generation": card.ref.generation,
+                    "owner": card.owner,
+                    "phenomenon": card.phenomenon,
+                    "position": card.position.name,
+                    "printed": None if card.printed is None else [
+                        {"key": slot.key, "path": slot.path.name}
+                        for slot in card.printed
+                    ],
+                    "timestamp": card.timestamp,
+                }
+                for card in self.cards
+            ],
+        }
+
+    @classmethod
+    def from_dict(cls, data: Mapping) -> PlanarState:
+        """Restore a planar state from to_dict() with strict validation."""
+        if not isinstance(data, Mapping):
+            raise ValueError("Invalid planar state payload")
+        order = data.get("order")
+        if type(order) is not list:
+            raise ValueError("Invalid planar turn order")
+        control = PlanarController(tuple(order), data.get("seat"))
+        raw_cards = data.get("cards")
+        if type(raw_cards) is not list:
+            raise ValueError("Invalid planar cards payload")
+        cards = []
+        for row in raw_cards:
+            if not isinstance(row, Mapping):
+                raise ValueError("Invalid planar card payload")
+            pos_name = row.get("position")
+            if type(pos_name) is not str or pos_name not in Position.__members__:
+                raise ValueError("Invalid command position")
+            raw_printed = row.get("printed")
+            printed = None
+            if raw_printed is not None:
+                if type(raw_printed) is not list:
+                    raise ValueError("Invalid printed planar abilities")
+                slots = []
+                for slot in raw_printed:
+                    if not isinstance(slot, Mapping):
+                        raise ValueError("Invalid printed planar ability")
+                    path_name = slot.get("path")
+                    if type(path_name) is not str or path_name not in Ability.__members__:
+                        raise ValueError("Unknown planar ability")
+                    slots.append(PlanarAbility(slot.get("key"), Ability[path_name]))
+                printed = tuple(slots)
+            cards.append(CommandCard(
+                PlanarRef(row.get("uid"), row.get("generation", 0)),
+                row.get("owner"),
+                row.get("phenomenon"),
+                Position[pos_name],
+                printed,
+                row.get("timestamp"),
+            ))
+        return cls(control, tuple(cards), timestamp_sequence=data.get("timestamp_sequence", 0))
 
     def _visible_sources(
         self, *, chaos_only: bool = False, addressed: CommandCard | None = None
@@ -240,7 +423,7 @@ class PlanarState:
         if controller is None:
             return ()
         return tuple(
-            PlanarAbilitySource(card.ref, controller)
+            PlanarAbilitySource(card.ref, controller, card.timestamp)
             for card in self.cards
             if (addressed is None or addressed is card)
             and (not chaos_only or not card.phenomenon)

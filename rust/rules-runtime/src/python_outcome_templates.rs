@@ -489,6 +489,7 @@ impl OutcomeTemplates {
             "this artifact" | "this spacecraft" => Some("artifact"),
             "this aura" => Some("aura"),
             "this battle" => Some("battle"),
+            "this class" => Some("class"),
             "this creature" => Some("creature"),
             "this enchantment" => Some("enchantment"),
             "this equipment" => Some("equipment"),

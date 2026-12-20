@@ -223,6 +223,9 @@ pub mod linked_emblem_play;
 pub mod locked_effects;
 mod main_phase_attack_untap;
 pub mod mana_search;
+pub mod mana_solver;
+#[cfg(feature = "python")]
+mod python_mana_solver;
 #[cfg(feature = "python")]
 mod mixed_stack_counter_target;
 mod monarch_upkeep_tokens;
@@ -317,6 +320,8 @@ mod python_counter_paid_wizard;
 mod python_counter_power_tax;
 #[cfg(feature = "python")]
 mod python_countered_death_land;
+#[cfg(feature = "python")]
+mod python_current_face_keywords;
 #[cfg(feature = "python")]
 mod python_current_base_power_counters;
 #[cfg(feature = "python")]
@@ -725,6 +730,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<convoke::ConvokeSearch>()?;
     module.add_function(wrap_pyfunction!(python::convoke_search, module)?)?;
     module.add("MANA_SEARCH_ABI", 3)?;
+    python_mana_solver::register(module)?;
     module.add(
         "MANA_SEARCH_COLORS",
         PyTuple::new(module.py(), mana_search::COLORS)?,
@@ -1057,6 +1063,7 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     python_coin_stack_control::register(module)?;
     python_sacrifice_source_power::register(module)?;
     python_departing_attacking_token::register(module)?;
+    python_current_face_keywords::register(module)?;
     python_first_tap_untap::register(module)?;
     python_first_combat_outcomes::register(module)?;
     python_legendary_hand_reveal::register(module)?;

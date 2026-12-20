@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.149 — Training",
+  "family": "CR 702.149 \u2014 Training",
   "cases": [
     {
       "rule_id": "702.149",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/training.json"],
-      "executable_test_ids": ["tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_dethrone_and_training_compile_with_exact_spans_and_capability_closure"],
+      "implementation_components": [
+        "mechanics/contracts/training.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_dethrone_and_training_compile_with_exact_spans_and_capability_closure"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; ordinary printed trigger and counter behavior is owned by counter.producer.training while CR 702.149c listeners and other unrepresented variants keep the aggregate mechanic untrusted."]
+      "notes": [
+        "Keyword heading; ordinary printed trigger and counter behavior is owned by counter.producer.training while CR 702.149c listeners and other unrepresented variants keep the aggregate mechanic untrusted."
+      ]
     },
     {
       "rule_id": "702.149a",
@@ -25,12 +31,42 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.attack_counter_triggers.AttackerPowerSnapshot", "quorune.attack_counter_triggers.TrainingQualification", "quorune.attack_counter_triggers.derive_attack_counter_trigger_occurrences", "quorune.attack_transition_engine_adapter.attack_transition_stack_items", "quorune.counter_placement.place_counters_on_refs"],
-      "executable_test_ids": ["tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_attack_counter_snapshots_are_canonical_strict_and_reconstructable", "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_training_requires_another_strictly_greater_attacker_and_preserves_instances", "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_uses_declaration_power_and_quantity_replacement", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_attack_counter_source_identity_handles_departure_control_and_phasing", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_multiple_attack_counter_triggers_use_ordinary_ordering_and_hide_identity", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_attack_counter_trigger_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.attack_counter_triggers.AttackerPowerSnapshot",
+        "quorune.attack_counter_triggers.TrainingQualification",
+        "quorune.attack_counter_triggers.derive_attack_counter_trigger_occurrences",
+        "quorune.attack_transition_engine_adapter.attack_transition_stack_items",
+        "quorune.counter_placement.place_counters_on_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_attack_counter_snapshots_are_canonical_strict_and_reconstructable",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_training_requires_another_strictly_greater_attacker_and_preserves_instances",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_uses_declaration_power_and_quantity_replacement",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_attack_counter_source_identity_handles_departure_control_and_phasing",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_multiple_attack_counter_triggers_use_ordinary_ordering_and_hide_identity",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_attack_counter_trigger_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["The bounded ordinary printed ability snapshots effective power for every declared attacker, requires another strictly greater-power attacker, preserves that qualification through resolution, and uses canonical trigger and counter owners."]
+      "notes": [
+        "The bounded ordinary printed ability snapshots effective power for every declared attacker, requires another strictly greater-power attacker, preserves that qualification through resolution, and uses canonical trigger and counter owners."
+      ]
     },
     {
       "rule_id": "702.149b",
@@ -39,26 +75,88 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.ability_fragments.CombatKeywordTriggerSpec", "quorune.attack_counter_triggers.AttackCounterTriggerOccurrence", "quorune.attack_counter_triggers.derive_attack_counter_trigger_occurrences"],
-      "executable_test_ids": ["tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_training_requires_another_strictly_greater_attacker_and_preserves_instances", "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_dethrone_and_training_compile_with_exact_spans_and_capability_closure", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_attack_counter_trigger_replays_exactly"],
-      "required_scenarios": ["positive", "replay"],
-      "covered_scenarios": ["positive", "replay"],
+      "implementation_components": [
+        "quorune.ability_fragments.CombatKeywordTriggerSpec",
+        "quorune.attack_counter_triggers.AttackCounterTriggerOccurrence",
+        "quorune.attack_counter_triggers.derive_attack_counter_trigger_occurrences"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_training_requires_another_strictly_greater_attacker_and_preserves_instances",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_dethrone_and_training_compile_with_exact_spans_and_capability_closure",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_attack_counter_trigger_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Each represented typed Training fragment receives a distinct source span, instance index, immutable occurrence identity, independently ordered trigger, and counter result."]
+      "notes": [
+        "Each represented typed Training fragment receives a distinct source span, instance index, immutable occurrence identity, independently ordered trigger, and counter result."
+      ]
     },
     {
       "rule_id": "702.149c",
       "rule_text_sha256": "2dd3add1181c955f1ed71e23f8d7922241e29019aab6ecd4b5684e8a8eeab2d0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/training.json", "quorune.attack_transition_engine_adapter.prepare_attack_keyword_trigger_resolution", "quorune.counter_placement_events.dispatch_committed_counter_events"],
-      "executable_test_ids": ["tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed", "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["typed trains occurrence and listener compilation missing", "listener placement, copy, control-change, privacy and replay remain unverified"],
-      "notes": ["Prevention, doubling, source departure and Dethrone distinguish committed placements. Generic placement loses Training provenance and cannot establish one trains occurrence per successful instance."]
+      "implementation_components": [
+        "mechanics/contracts/training.json",
+        "quorune.attack_counter_triggers.TRAINING_RESOLVED_EVENT",
+        "quorune.attack_counter_triggers.TrainingResolvedOccurrence",
+        "quorune.attack_counter_triggers.record_training_placed_counters",
+        "quorune.attack_counter_triggers.dispatch_resolved_training",
+        "quorune.attack_counter_triggers.training_self_listener_condition",
+        "quorune.attack_transition_engine_adapter._controller_matches_occurrence",
+        "quorune.attack_transition_engine_adapter.prepare_attack_keyword_trigger_resolution",
+        "quorune.counter_placement_events.dispatch_committed_counter_events",
+        "quorune.stack_resolution.complete_stack_resolution",
+        "quorune.compiler.keyword_event_effect_nodes._completion_listener",
+        "quorune.rules.kw_mentor_training_cards.is_valid_savior_exile_target",
+        "quorune.rules.kw_mentor_training_cards.resolve_savior_training_exile",
+        "quorune.rules.kw_mentor_training_cards.resolve_savior_ltb_return",
+        "quorune.compiler.p2_wire_kw_mentor_training._compile_savior_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_attack_counter_triggers.AttackCounterTriggerModelAndCompilerTests.test_unsupported_attack_counter_wording_and_blocked_dependencies_fail_closed",
+        "tests.test_attack_counter_triggers.AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure",
+        "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11TrainingResolvedTests.test_b14w11_training_resolved_occurrence_roundtrip_and_dispatch",
+        "tests.test_rules_rc4_702b.RulesRc4TrainingTests.test_rc4_training_emits_event_only_when_plus_one_counters_placed",
+        "tests.test_rules_rc4_702b.RulesRc4TrainingTests.test_rc4_training_countered_and_multi_instance_isolation",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingCompilerAndModelTests.test_kw_mt_training_compiler_fail_closed_and_exact_with_capability",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingCompilerAndModelTests.test_kw_mt_record_training_counters_rejects_incarnation_mismatch",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_training_live_normal_doubling_solemnity_departure_countered",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_training_live_copy_control_change_privacy_and_replay",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_cross_controller_stack_copy_mentor_and_training_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_aegis_of_the_legion_and_savior_of_ollenbock_4p"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.149c keyword mechanism (Savior of Ollenbock is the sole printed card mentioning 'trains' in candidate287).",
+        "Cross-controller stack copies (CR 707.10) are now accepted in attack_transition_engine_adapter.py and attack_counter_triggers.py only for explicit trigger copies (kind=='triggered_ability_copy' or copied_from_stack), while tampered non-copies still fail closed.",
+        "Savior of Ollenbock linked battlefield/graveyard exile (self-excluded, up-to-one, CR 607.2a/610.3 pre-resolution LTB separation) and owner-control LTB return are wired via quorune/rules/kw_mentor_training_cards.py and quorune/compiler/p2_wire_kw_mentor_training.py, gated on trigger.event.creature.trains (Batch 11) and trigger.training.savior_linked_exile (KW2_beam_partner_mt_capabilities.json)."
+      ]
     }
   ]
 }

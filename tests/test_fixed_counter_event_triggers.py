@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import FrozenInstanceError, replace
@@ -194,7 +195,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever a land card is put into your graveyard from anywhere, you gain 1 life.'
         card = record(text, 'Creature — Satyr Druid')
-        raw = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         cap = next(r for r in raw['capabilities'] if r['id'] == 'trigger.event.normalized_anywhere_graveyard')
         cap.update(status='blocked', blockers=['withdrawn graveyard destination producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -235,7 +236,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever one or more cards leave your graveyard, put a +1/+1 counter on target creature you control.'
         card = record(text, 'Enchantment')
-        raw = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         cap = next(r for r in raw['capabilities'] if r['id'] == 'counter.producer.fixed_public_target_event')
         cap.update(status='blocked', blockers=['withdrawn public target-counter producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -289,7 +290,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Whenever another creature you control leaves the battlefield, put a +1/+1 counter on this creature.'
         card = record(text, 'Creature — Human Scout')
-        raw = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(r for r in raw['capabilities'] if r['id'] == 'counter.producer.fixed_public_source_event')
         capability.update(status='blocked', blockers=['withdrawn public source-counter producer'])
         withdrawn = CapabilityRegistry(raw)
@@ -430,7 +431,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         second = CardInstance("a-second", "P2", "fixture:second", "Generic Observer", "B", "B", "battlefield")
         events = []
         host = SimpleNamespace(
-            state=SimpleNamespace(cards={first.object_id: first, second.object_id: second},
+            state=SimpleNamespace(cards={first.object_id: first, second.object_id: second}, turn_sequence=1,
                                   active_player="A", phase="precombat_main", step="main", tap_state_event_version=1, delayed_triggers=[], control_history_version=None),
             _effective_card_data=lambda card: {"type_line": "Creature — Goblin", "colors": [], "keywords": []},
             _type_parts=lambda line: ({"creature"}, {"goblin"}, set()),
@@ -470,7 +471,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         cards = [CardInstance(str(index), f"P{index}", "fixture", "Generic Creature", "A", "A", "battlefield") for index in range(2)]
         observations = []
         host = SimpleNamespace(
-            state=SimpleNamespace(cards={card.object_id: card for card in cards},
+            state=SimpleNamespace(cards={card.object_id: card for card in cards}, turn_sequence=1,
                                   active_player="A", phase="combat", step="declare_attackers", tap_state_event_version=1, delayed_triggers=[], control_history_version=None),
             _effective_card_data=lambda card: {"type_line": "Creature", "keywords": ["Vigilance"] if card is cards[1] else []},
             _type_parts=lambda line: ({"creature"}, set(), set()),
@@ -1440,7 +1441,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "At the beginning of your upkeep, if you control an artifact, "
             "draw a card."
         )
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -1647,10 +1648,22 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertFalse(supported.material_residuals)
         node = supported.faces[0].nodes[0]
         self.assertEqual("damage.dealt.self", node.event)
+        vehicle_ltb = self.compile(
+            "When this Vehicle leaves the battlefield, draw a card.",
+            type_line="Creature — Fixture",
+        )
+        self.assertEqual("exact", vehicle_ltb.status)
+        self.assertFalse(vehicle_ltb.material_residuals)
+        ltb_node = vehicle_ltb.faces[0].nodes[0]
+        self.assertEqual("draw-controller-v1", ltb_node.template_id)
+        self.assertEqual("permanent.leave.self", ltb_node.event)
+        self.assertEqual(
+            ({"op": "draw", "player": "$controller", "count": 1, "private": True},),
+            ltb_node.effects,
+        )
         cases = (
             "When this Vehicle enters, if a chosen player controls an "
             "artifact, draw a card.",
-            "When this Vehicle leaves the battlefield, draw a card.",
             "When this creature is put into a graveyard from the battlefield, "
             "draw a card.",
             "Whenever this creature deals damage to an attacking creature, draw a card.",
@@ -1690,9 +1703,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for text, type_line, capability_id, template_id in cases:
             with self.subTest(capability=capability_id):
-                registry = json.loads(
-                    REGISTRY_PATH.read_text(encoding="utf-8")
-                )
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -1726,7 +1737,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self,
     ):
         text = "At the beginning of your upkeep, draw a card."
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -2003,7 +2014,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
         ):
             with self.subTest(dependency=dependency_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -2562,7 +2573,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                     program, capability_registry=self.capabilities, profile="commander_review",
                 )["strict_capability_ready"])
 
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 next(row for row in raw["capabilities"] if row["id"] == companion).update(
                     status="blocked", blockers=["Withdraw the represented counter companion"],
                 )
@@ -2669,12 +2680,31 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         self.assertEqual("step.begin", removal.faces[0].nodes[0].event)
         self.assertEqual(({'op':'remove_counters','card':'$source.zone_object','counter':'charge','amount':1,
                            'source':'$source'},),removal.faces[0].nodes[0].effects)
+        draw_third = self.compile(
+            "Whenever you draw your third card each turn, put a +1/+1 counter on this creature.",
+            type_line="Creature — Fixture",
+        )
+        self.assertEqual("exact", draw_third.status)
+        self.assertFalse(draw_third.material_residuals)
+        draw_node = draw_third.faces[0].nodes[0]
+        self.assertEqual("fixed-counter-controller-card-draw-trigger-v1", draw_node.template_id)
+        self.assertEqual("card.drawn", draw_node.event)
+        self.assertEqual(
+            {"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "draw_ordinal", "op": "eq", "value": 3},
+            ]},
+            draw_node.event_condition,
+        )
+        self.assertEqual(
+            ({"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1", "amount": 1, "source": "$source"},),
+            draw_node.effects,
+        )
         variants = (
             "Whenever you cast or copy a noncreature spell, put a +1/+1 counter on this creature.",
             "Whenever an opponent casts or copies a noncreature spell, put a +1/+1 counter on this creature.",
             "Whenever this creature is attacking alone, put a +1/+1 counter on this creature.",
             "Whenever an opponent gains life, put a +1/+1 counter on this creature.",
-            "Whenever you draw your third card each turn, put a +1/+1 counter on this creature.",
             "At the beginning of your upkeep, if a chosen player controls a "
             "creature, put a charge counter on this artifact.",
             "At the beginning of your upkeep, put X charge counters on this artifact.",
@@ -2802,7 +2832,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for card_name, dependency_id in cases:
             with self.subTest(card_name=card_name, dependency=dependency_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -2872,9 +2902,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for text, type_line, dependency_id, template_id in cases:
             with self.subTest(text=text, dependency=dependency_id):
-                registry = json.loads(
-                    REGISTRY_PATH.read_text(encoding="utf-8")
-                )
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -2915,7 +2943,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
             "trigger.placement.apnap",
         ):
             with self.subTest(dependency=dependency_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -3338,7 +3366,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for capability_id, text in cases:
             with self.subTest(capability_id=capability_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -3361,7 +3389,10 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
 
-        with patch(
+        import quorune.compiler.tap_state_event_bindings as tap_bindings
+        with patch.object(
+            tap_bindings, "_LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC", None
+        ), patch(
             "quorune.compiler.fixed_public_action_event_bindings."
             "fixed_public_action_event_binding_spec",
             return_value=None,
@@ -3541,7 +3572,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
 
     def test_fixed_multi_event_dependency_and_parser_mutant_fail_closed(self):
         text = "Whenever this creature enters or attacks, draw a card."
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -3563,7 +3594,10 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         self.assertNotEqual("exact", ir.status)
         self.assertTrue(ir.material_residuals)
-        with patch(
+        import quorune.compiler.tap_state_event_bindings as tap_bindings
+        with patch.object(
+            tap_bindings, "_LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC", None
+        ), patch(
             "quorune.compiler.fixed_public_multi_event_bindings."
             "fixed_public_multi_event_binding_spec",
             return_value=None,
@@ -3763,7 +3797,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
     def test_public_action_event_capability_fails_closed(self):
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -3822,7 +3856,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
         )
         for capability_id, text, type_line in cases:
             with self.subTest(capability_id=capability_id):
-                registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                registry = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in registry["capabilities"]
@@ -4121,7 +4155,7 @@ class FixedCounterEventTriggerCompilerTests(unittest.TestCase):
 
     def test_entry_return_capability_dependency_fails_closed(self):
         text = "When this land enters, return a land you control to its owner's hand."
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in value["capabilities"]
@@ -4470,3 +4504,2068 @@ class MainPhaseTriggerRuntimeTests(unittest.TestCase):
         with patch.object(owner,'_SCHEDULED_TRIGGER',re.compile(r'(?!)')):
             with self.assertRaises(AssertionError):
                 self.test_original_hulking_raptor_first_main_mana_is_triggered_and_excludes_second_phase()
+
+    def test_fam_trigger_w2_vogar_and_long_feng_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        vogar_record = {
+            "oracle_id": "1d704c2f-cd24-4a04-a51a-da7984dcd358",
+            "name": "Vogar, Necropolis Tyrant",
+            "mana_cost": "{3}{B}{B}",
+            "cmc": 5.0,
+            "type_line": "Legendary Creature \u2014 Zombie Giant",
+            "oracle_text": (
+                "Menace\n"
+                "Whenever another creature dies during your turn, put a +1/+1 counter on Vogar.\n"
+                "When Vogar dies, draw a card for each +1/+1 counter on it."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": ["Menace"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-10-14",
+        }
+        long_feng_record = {
+            "oracle_id": "9bf9fe83-b0df-4ef8-ac54-c0d223d4e410",
+            "name": "Long Feng, Grand Secretariat",
+            "mana_cost": "{1}{B/G}{B/G}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Human Advisor",
+            "oracle_text": (
+                "Whenever another creature you control or a land you control is put into a graveyard "
+                "from the battlefield, put a +1/+1 counter on target creature you control."
+            ),
+            "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B", "G"], "color_identity": ["B", "G"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2025-11-21",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "vogar-long-feng.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [vogar_record, long_feng_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "vogar-long-feng.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Vogar, Necropolis Tyrant", "Long Feng, Grand Secretariat"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                # Fail-closed negative checks for unsupported during-your-turn modifiers.
+                vogar_orig = local_db.lookup("Vogar, Necropolis Tyrant")
+                for bad in (
+                    "Whenever a creature you control dies during your turn",
+                    "Whenever a nontoken creature dies during your turn",
+                ):
+                    malformed = replace(
+                        vogar_orig,
+                        oracle_text=vogar_orig.oracle_text.replace("Whenever another creature dies during your turn", bad),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, *oids):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        for oid in oids:
+                            eng.move_card(oid, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    # --- Vogar live behavioral test ---
+                    vs = self.session(362901)
+                    ve = vs.engine
+                    register_generated_programs(
+                        local_db, ve.semantics, (vogar_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    vogar = self.add(ve, "Vogar, Necropolis Tyrant")
+                    victim_b = self.add(ve, "Generic Bound Body", seat="B", ref="victim-b")
+                    victim_a = self.add(ve, "Generic Bound Body", seat="A", ref="victim-a")
+                    # Opponent B's turn: creature dying must NOT trigger Vogar.
+                    self.boundary(vs, "B", main_step)
+                    move_to_gy(vs, victim_b.object_id)
+                    self.assertEqual([], ve.state.stack)
+                    self.assertEqual({}, vogar.counters)
+                    # Controller A's turn: another creature dying DOES trigger Vogar.
+                    self.boundary(vs, "A", main_step)
+                    move_to_gy(vs, victim_a.object_id)
+                    self.assertEqual(1, len(ve.state.stack))
+                    self.checkpoint(vs)
+                    self.assertIsNone(self.resolve(vs))
+                    self.assertEqual({"+1/+1": 1}, vogar.counters)
+                    self.replay(vs, load=True)
+                    # Vogar itself dying does NOT trigger its +1/+1 ability; it triggers its draw-1 ability.
+                    hand_before = len(ve.state.players["A"].zones["hand"])
+                    move_to_gy(vs, vogar.object_id)
+                    self.assertEqual(1, len(ve.state.stack))
+                    self.checkpoint(vs)
+                    self.assertIsNone(self.resolve(vs))
+                    self.assertEqual(hand_before + 1, len(ve.state.players["A"].zones["hand"]))
+                    self.replay(vs, load=True)
+
+                    # --- Long Feng live behavioral test ---
+                    ls = self.session(362902)
+                    le = ls.engine
+                    long_orig = local_db.lookup("Long Feng, Grand Secretariat")
+                    register_generated_programs(
+                        local_db, le.semantics, (long_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    lf = self.add(le, "Long Feng, Grand Secretariat")
+                    opp_body = self.add(le, "Generic Bound Body", seat="B", ref="opp-body")
+                    opp_land = self.add(le, "Generic Bound Plains", seat="B", ref="opp-land")
+                    own_body = self.add(le, "Generic Bound Body", seat="A", ref="own-body")
+                    own_land = self.add(le, "Generic Bound Plains", seat="A", ref="own-land")
+                    # Opponent's creature and land dying must NOT trigger Long Feng.
+                    self.boundary(ls, "A", main_step)
+                    move_to_gy(ls, opp_body.object_id, opp_land.object_id)
+                    self.assertEqual([], le.state.stack)
+                    # Own non-source creature dying triggers Long Feng -> target lf -> +1/+1 counter.
+                    move_to_gy(ls, own_body.object_id)
+                    self.assertEqual(1, len(le.state.stack))
+                    self.checkpoint(ls)
+                    if le.state.pending_decision and le.state.pending_decision.kind == "semantic.target":
+                        res = ls.act("pilot:A", {"action_id": "choose", "targets": [lf.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(ls))
+                    self.assertEqual({"+1/+1": 1}, lf.counters)
+                    self.replay(ls, load=True)
+                    # Own land put into graveyard triggers Long Feng -> target lf -> 2nd +1/+1 counter.
+                    move_to_gy(ls, own_land.object_id)
+                    self.assertEqual(1, len(le.state.stack))
+                    self.checkpoint(ls)
+                    if le.state.pending_decision and le.state.pending_decision.kind == "semantic.target":
+                        res = ls.act("pilot:A", {"action_id": "choose", "targets": [lf.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertIsNone(self.resolve(ls))
+                    self.assertEqual({"+1/+1": 2}, lf.counters)
+                    self.replay(ls, load=True)
+                    # Long Feng itself dying does NOT trigger itself.
+                    move_to_gy(ls, lf.object_id)
+                    self.assertEqual([], le.state.stack)
+            finally:
+                local_db.close()
+
+    def test_fam_trigger_w3_endless_evil_and_starfleet_security_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        endless_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b901",
+            "name": "Endless Evil",
+            "mana_cost": "{2}{U}",
+            "cmc": 3.0,
+            "type_line": "Enchantment \u2014 Aura",
+            "oracle_text": (
+                "Enchant creature you control\n"
+                "At the beginning of your upkeep, create a token that's a copy of enchanted creature, except the token is 1/1.\n"
+                "When enchanted creature dies, if that creature was a Horror, return this card to its owner's hand."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": ["Enchant"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-06-10",
+        }
+        starfleet_record = {
+            "oracle_id": "5f0d92a4-8c42-4b67-a1e9-8f3c6a91d202",
+            "name": "Starfleet Security",
+            "mana_cost": "{1}{R}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Human Officer",
+            "oracle_text": (
+                "Haste\n"
+                "When this creature dies during your turn, investigate. "
+                "(Create a Clue token. It's an artifact with \"{2}, Sacrifice this token: Draw a card.\")"
+            ),
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Haste"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-08-01",
+        }
+        horror_record = {
+            "oracle_id": "9a1c3f11-44f2-4a99-8c12-112233445566",
+            "name": "Fixture Bound Horror",
+            "mana_cost": "{1}{B}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Horror",
+            "oracle_text": "",
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-06-10",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "w3-cards.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [endless_record, starfleet_record, horror_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "w3-cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Endless Evil", "Starfleet Security"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                endless_orig = local_db.lookup("Endless Evil")
+                starfleet_orig = local_db.lookup("Starfleet Security")
+                # Fail-closed negative checks.
+                for bad in (
+                    "When enchanted creature dies, if that creature was an Horror, return this card to its owner's hand.",
+                    "When enchanted creature dies, if that creature was a Notarealsubtype, return this card to its owner's hand.",
+                ):
+                    malformed = replace(
+                        endless_orig,
+                        oracle_text=endless_orig.oracle_text.replace(
+                            "When enchanted creature dies, if that creature was a Horror, return this card to its owner's hand.",
+                            bad,
+                        ),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+                malformed_sf = replace(
+                    starfleet_orig,
+                    oracle_text="Haste\nWhen this creature enters during your turn, investigate.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(malformed_sf, capability_registry=self.registry).status)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, *oids):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        for oid in oids:
+                            eng.move_card(oid, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    def clue_count(eng, seat="A"):
+                        return sum(
+                            1 for oid in eng.state.players[seat].zones["battlefield"]
+                            if eng.state.cards[oid].printed_name == "Clue Token"
+                        )
+
+                    # --- Endless Evil live behavioral test (non-Horror vs Horror) ---
+                    es = self.session(363001)
+                    ee = es.engine
+                    register_generated_programs(
+                        local_db, ee.semantics, (endless_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(es, "A", main_step)
+                    human = self.add(ee, "Generic Bound Body", seat="A", ref="human-host")
+                    aura_non = self.add(ee, "Endless Evil", seat="A", ref="endless-non")
+                    aura_non.attached_to = human.object_id
+                    human.attachments.append(aura_non.object_id)
+                    move_to_gy(es, human.object_id)
+                    self.assertEqual([], ee.state.stack)
+                    self.assertEqual("graveyard", aura_non.zone)
+
+                    horror = self.add(ee, "Fixture Bound Horror", seat="A", ref="horror-host")
+                    aura_yes = self.add(ee, "Endless Evil", seat="A", ref="endless-yes")
+                    aura_yes.attached_to = horror.object_id
+                    horror.attachments.append(aura_yes.object_id)
+                    move_to_gy(es, horror.object_id)
+                    self.assertEqual(1, len(ee.state.stack))
+                    self.checkpoint(es)
+                    self.assertIsNone(self.resolve(es))
+                    self.assertEqual("hand", aura_yes.zone)
+                    self.replay(es, load=True)
+
+                    # --- Starfleet Security live behavioral test (off-turn vs on-turn) ---
+                    ss = self.session(363002)
+                    se = ss.engine
+                    register_generated_programs(
+                        local_db, se.semantics, (starfleet_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    sf_off = self.add(se, "Starfleet Security", seat="A", ref="sf-off")
+                    sf_on = self.add(se, "Starfleet Security", seat="A", ref="sf-on")
+                    self.boundary(ss, "B", main_step)
+                    move_to_gy(ss, sf_off.object_id)
+                    self.assertEqual([], se.state.stack)
+                    self.assertEqual(0, clue_count(se))
+
+                    self.boundary(ss, "A", main_step)
+                    move_to_gy(ss, sf_on.object_id)
+                    self.assertEqual(1, len(se.state.stack))
+                    self.checkpoint(ss)
+                    self.assertIsNone(self.resolve(ss))
+                    self.assertEqual(1, clue_count(se))
+                    self.replay(ss, load=True)
+            finally:
+                local_db.close()
+
+    def test_fam_trigger_w4_nested_ghoul_and_dunedain_rangers_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.ring_state import player_controls_ring_bearer
+        from quorune.semantics import SemanticRegistry
+
+        ghoul_record = {
+            "oracle_id": "c7f19f83-6a1b-4449-9b48-3c8a5e0a3101",
+            "name": "Nested Ghoul",
+            "mana_cost": "{3}{B}{B}",
+            "cmc": 5.0,
+            "type_line": "Creature \u2014 Phyrexian Zombie Warrior",
+            "oracle_text": "Whenever a source deals damage to this creature, create a 2/2 black Phyrexian Zombie creature token.",
+            "power": "4", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2011-02-04",
+        }
+        rangers_record = {
+            "oracle_id": "a9d0b1e2-1357-4c9a-9f88-223344556677",
+            "name": "D\u00fanedain Rangers",
+            "mana_cost": "{3}{G}",
+            "cmc": 4.0,
+            "type_line": "Creature \u2014 Human Ranger",
+            "oracle_text": "Landfall \u2014 Whenever a land you control enters, if you don't control a Ring-bearer, the Ring tempts you.",
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["G"], "color_identity": ["G"], "keywords": ["Landfall"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2023-06-23",
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture_json = Path(tmp) / "w4-cards.json"
+            fixture_json.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data",
+                "schema_version": 1,
+                "cards": [ghoul_record, rangers_record],
+                "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "w4-cards.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fixture_json,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for name in ("Nested Ghoul", "D\u00fanedain Rangers"):
+                    rec = local_db.lookup(name)
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (name, ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (name, binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], name)
+                    self.assertEqual([], binding["blockers"], name)
+
+                ghoul_orig = local_db.lookup("Nested Ghoul")
+                rangers_orig = local_db.lookup("D\u00fanedain Rangers")
+                # Negative fail-closed checks.
+                bad_ghoul = replace(
+                    ghoul_orig,
+                    oracle_text="Whenever a source deals damage to this creature, that source's controller mills that many cards.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad_ghoul, capability_registry=self.registry).status)
+                bad_rangers = replace(
+                    rangers_orig,
+                    oracle_text="Landfall \u2014 Whenever a land you control enters, if you control a Ring-bearer, the Ring tempts you.",
+                )
+                self.assertNotEqual("exact", compile_oracle_card(bad_rangers, capability_registry=self.registry).status)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    # --- Nested Ghoul live behavioral test ---
+                    gs = self.session(364001)
+                    ge = gs.engine
+                    register_generated_programs(
+                        local_db, ge.semantics, (ghoul_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(gs, "A", main_step)
+                    ghoul = self.add(ge, "Nested Ghoul", seat="A", ref="nested-ghoul")
+                    dealer = self.add(ge, "Generic Bound Body", seat="B", ref="damage-source")
+                    bf_before = len(ge.state.players["A"].zones["battlefield"])
+                    ge.permissions.invalidate_current()
+                    ge.state.pending_decision = None
+                    ge.state.priority_player = None
+                    from quorune.effect_runtime.damage_life_and_turns import _apply_damage
+                    _apply_damage(
+                        ge,
+                        {"op": "damage", "source": dealer.ref, "target": ghoul.ref, "amount": 1},
+                        actor="B",
+                        operation="damage",
+                        reason="test damage",
+                    )
+                    ge.pump()
+                    self.assertEqual(1, len(ge.state.stack))
+                    self.checkpoint(gs)
+                    self.assertIsNone(self.resolve(gs))
+                    self.assertEqual(bf_before + 1, len(ge.state.players["A"].zones["battlefield"]))
+                    created = [
+                        ge.state.cards[oid]
+                        for oid in ge.state.players["A"].zones["battlefield"]
+                        if oid not in {ghoul.object_id}
+                    ]
+                    self.assertEqual(1, len(created))
+                    self.assertIn("Zombie", created[0].printed_name)
+                    self.replay(gs, load=True)
+
+                    # --- Dúnedain Rangers live behavioral test ---
+                    rs = self.session(364002)
+                    re_eng = rs.engine
+                    register_generated_programs(
+                        local_db, re_eng.semantics, (rangers_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(rs, "A", main_step)
+                    rangers = self.add(re_eng, "D\u00fanedain Rangers", seat="A", ref="dunedain-rangers")
+                    land_1 = self.add(re_eng, "Generic Bound Plains", seat="A", zone="hand", ref="land-1")
+                    land_2 = self.add(re_eng, "Generic Bound Plains", seat="A", zone="hand", ref="land-2")
+                    self.assertFalse(player_controls_ring_bearer(re_eng.state, "A"))
+
+                    def enter_land(card_obj):
+                        re_eng.permissions.invalidate_current()
+                        re_eng.state.pending_decision = None
+                        re_eng.state.priority_player = None
+                        re_eng.move_card(card_obj.object_id, "battlefield", semantic_events=True)
+                        re_eng.pump()
+
+                    # First land enters while A controls NO Ring-bearer -> triggers!
+                    enter_land(land_1)
+                    self.assertEqual(1, len(re_eng.state.stack))
+                    self.checkpoint(rs)
+                    self.resolve(rs)
+                    if re_eng.state.pending_decision and re_eng.state.pending_decision.kind != "priority":
+                        res = rs.act("pilot:A", {"action_id": "choose", "objects": [rangers.ref]})
+                        self.assertTrue(res.ok, res.summary)
+                    self.assertTrue(player_controls_ring_bearer(re_eng.state, "A"))
+                    self.replay(rs, load=True)
+
+                    # Second land enters while A controls a Ring-bearer -> must NOT trigger!
+                    enter_land(land_2)
+                    self.assertEqual([], re_eng.state.stack)
+                    self.checkpoint(rs)
+                    self.replay(rs, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w6_planar_void_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.discarded_card_exile import discarded_card_exile_runtime_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        void_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b144",
+            "name": "Planar Void",
+            "mana_cost": "{B}",
+            "cmc": 1.0,
+            "type_line": "Enchantment",
+            "oracle_text": "Whenever another card is put into a graveyard from anywhere, exile that card.",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "1998-10-12",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w6.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [void_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w6.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                void_orig = local_db.lookup("Planar Void")
+                ir = compile_oracle_card(void_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, void_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Fail-closed negative check: wrong event rejected by runtime dependency validator.
+                from types import SimpleNamespace
+                from quorune.rules.discarded_card_exile import graveyard_arrival_exile_effect
+                bad_prog = SimpleNamespace(
+                    event="creature.dies", active_zone="battlefield",
+                    effects=(graveyard_arrival_exile_effect(),),
+                    target_schema=None, cost_schema=None, handlers=(), trigger_limit=None,
+                )
+                with self.assertRaises(ValueError):
+                    discarded_card_exile_runtime_dependencies(bad_prog)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def move_to_gy(session, card_obj):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        eng.move_card(card_obj.object_id, "graveyard", semantic_events=True)
+                        eng.pump()
+
+                    s = self.session(366001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (void_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    pvoid = self.add(eng, "Planar Void", seat="A", ref="planar-void")
+                    body_a = self.add(eng, "Generic Bound Body", seat="A", ref="body-a")
+                    body_b = self.add(eng, "Generic Bound Body", seat="B", zone="library", ref="body-b")
+                    body_lki = self.add(eng, "Generic Bound Body", seat="A", zone="hand", ref="body-lki")
+
+                    # 1. Battlefield -> graveyard (own card) triggers Planar Void -> exiles.
+                    move_to_gy(s, body_a)
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("exile", body_a.zone)
+                    self.replay(s, load=True)
+
+                    # 2. Library -> graveyard (opponent card) triggers Planar Void -> exiles.
+                    move_to_gy(s, body_b)
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("exile", body_b.zone)
+                    self.replay(s, load=True)
+
+                    # 3. CR 400.7: card leaves graveyard before trigger resolves -> stays in hand, NOT exiled.
+                    move_to_gy(s, body_lki)
+                    self.assertEqual(1, len(eng.state.stack))
+                    eng.move_card(body_lki.object_id, "hand", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("hand", body_lki.zone)
+                    self.replay(s, load=True)
+
+                    # 4. Self-exclusion: Planar Void itself going to graveyard does NOT trigger itself.
+                    move_to_gy(s, pvoid)
+                    self.assertEqual([], eng.state.stack)
+                    self.assertEqual("graveyard", pvoid.zone)
+                    self.checkpoint(s)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w7_anje_falkenrath_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+        from quorune.zone_transition_model import ZoneTransitionKind
+
+        anje_record = {
+            "oracle_id": "2385f993-1c4f-4689-a26e-f78f3c6a0076",
+            "name": "Anje Falkenrath",
+            "mana_cost": "{1}{B}{R}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Vampire",
+            "oracle_text": (
+                "Haste\n"
+                "{T}, Discard a card: Draw a card.\n"
+                "Whenever you discard a card, if it has madness, untap Anje Falkenrath."
+            ),
+            "power": "1", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B", "R"], "color_identity": ["B", "R"], "keywords": ["Haste"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2019-08-23",
+        }
+        madness_record = {
+            "oracle_id": "44444444-5555-6666-7777-888888880076",
+            "name": "Fixture Madness Spell",
+            "mana_cost": "{1}{R}",
+            "cmc": 2.0,
+            "type_line": "Sorcery",
+            "oracle_text": "Madness {R}",
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Madness"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2019-08-23",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w7.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [anje_record, madness_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w7.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                anje_orig = local_db.lookup("Anje Falkenrath")
+                ir = compile_oracle_card(anje_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, anje_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Fail-closed negative checks.
+                for bad in (
+                    "Whenever you discard a card, if it has cycling, untap Anje Falkenrath.",
+                    "Whenever an opponent discards a card, if it has madness, untap Anje Falkenrath.",
+                ):
+                    malformed = replace(
+                        anje_orig,
+                        oracle_text=anje_orig.oracle_text.replace(
+                            "Whenever you discard a card, if it has madness, untap Anje Falkenrath.", bad,
+                        ),
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(malformed, capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def discard_card(session, card_obj):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        eng.move_card(
+                            card_obj.object_id, "graveyard",
+                            semantic_events=True, transition_kind=ZoneTransitionKind.DISCARD,
+                        )
+                        eng.pump()
+
+                    s = self.session(367001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (anje_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    anje = self.add(eng, "Anje Falkenrath", seat="A", ref="anje")
+                    anje.tapped = True
+                    plain = self.add(eng, "Generic Bound Body", seat="A", zone="hand", ref="plain-card")
+                    mad_a = self.add(eng, "Fixture Madness Spell", seat="A", zone="hand", ref="mad-a")
+                    mad_b = self.add(eng, "Fixture Madness Spell", seat="B", zone="hand", ref="mad-b")
+
+                    def anje_triggers():
+                        return [item for item in eng.state.stack if item.source_object_id == anje.object_id]
+
+                    # Non-madness discard by A does NOT trigger Anje.
+                    discard_card(s, plain)
+                    self.assertEqual([], anje_triggers())
+                    self.assertTrue(anje.tapped)
+
+                    # Madness discard by opponent B triggers B's Madness, NOT Anje.
+                    discard_card(s, mad_b)
+                    self.assertEqual([], anje_triggers())
+                    self.assertTrue(anje.tapped)
+
+                    # Madness discard by controller A queues BOTH A's Madness and Anje's trigger (CR 603.3b).
+                    discard_card(s, mad_a)
+                    self.assertEqual("exile", mad_a.zone)
+                    self.checkpoint(s)
+                    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "trigger.order":
+                        order_payload = eng.state.pending_decision.payload_by_actor["A"]
+                        items = order_payload["triggers"]
+                        # Order bottom-to-top: Anje trigger last so it sits on top and resolves first.
+                        ordered = sorted(items, key=lambda it: "Anje" in it["label"])
+                        res = s.act("pilot:A", {"action_id": "order", "order": [it["id"] for it in ordered]})
+                        self.assertTrue(res.ok, (res.summary, order_payload))
+                    self.assertEqual(1, len(anje_triggers()), eng.state.stack)
+                    # Resolve top-of-stack triggers until Anje is untapped (decline Madness if prompted).
+                    for _ in range(10):
+                        if not anje.tapped:
+                            break
+                        dec = eng.state.pending_decision
+                        if dec is not None and dec.kind != "priority":
+                            res = s.act("pilot:A", {"action_id": "choose", "choice": False})
+                            if not res.ok:
+                                res = s.act("pilot:A", {"action_id": "pass"})
+                            self.assertTrue(res.ok, (res.summary, dec.kind, dec.payload_by_actor))
+                        else:
+                            self.resolve(s)
+                    self.assertFalse(anje.tapped)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w8_ghyrson_starn_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.effect_runtime.damage_life_and_turns import _apply_damage
+        from quorune.errors import GameRuleError
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        ghyrson_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b112",
+            "name": "Ghyrson Starn, Kelermorph",
+            "mana_cost": "{1}{U}{R}",
+            "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Tyranid Human",
+            "oracle_text": (
+                "Ward {2} (Whenever this creature becomes the target of a spell or ability an opponent controls, counter it unless that player pays {2}.)\n"
+                "Three Autostubs \u2014 Whenever another source you control deals exactly 1 damage to a permanent or player, "
+                "Ghyrson Starn deals 2 damage to that permanent or player."
+            ),
+            "power": "3", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["U", "R"], "color_identity": ["U", "R"], "keywords": ["Ward"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2022-10-07",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w8.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [ghyrson_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w8.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                ghyrson_orig = local_db.lookup("Ghyrson Starn, Kelermorph")
+                ir = compile_oracle_card(ghyrson_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, ghyrson_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Fail-closed negative compiler checks.
+                for bad in ("exactly 2 damage", "that permanent or player's controller"):
+                    bad_text = ghyrson_orig.oracle_text.replace(
+                        "exactly 1 damage" if "2 damage" in bad else "that permanent or player", bad,
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(replace(ghyrson_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def hit(session, src_obj, target_ref, amount, actor="A"):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        _apply_damage(
+                            eng,
+                            {"op": "damage", "source": src_obj.ref, "target": target_ref, "amount": amount},
+                            actor=actor, operation="damage", reason="test damage",
+                        )
+                        eng.pump()
+
+                    s = self.session(368001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (ghyrson_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    ghyrson = self.add(eng, "Ghyrson Starn, Kelermorph", seat="A", ref="ghyrson")
+                    ally = self.add(eng, "Generic Bound Body", seat="A", ref="ally-pinger")
+                    opp_src = self.add(eng, "Generic Bound Body", seat="B", ref="opp-pinger")
+                    victim = self.add(eng, "Generic Bound Body", seat="B", ref="victim-body")
+                    # Malformed version guard.
+                    with self.assertRaises(GameRuleError):
+                        _apply_damage(
+                            eng,
+                            {"op": "damage", "source": ghyrson.ref, "target": "B", "amount": 2,
+                             "exact_damage_recipient_v1": 2, "target_kind": "player"},
+                            actor="A", operation="damage", reason="bad",
+                        )
+
+                    # 1. Ally deals 2 damage to B -> does NOT trigger Ghyrson.
+                    hit(s, ally, "B", 2, actor="A")
+                    self.assertEqual([], eng.state.stack)
+                    # 2. Opponent's source deals 1 damage to C -> does NOT trigger Ghyrson.
+                    hit(s, opp_src, "C", 1, actor="B")
+                    self.assertEqual([], eng.state.stack)
+                    # 3. Ghyrson itself deals 1 damage to B -> does NOT trigger itself.
+                    hit(s, ghyrson, "B", 1, actor="A")
+                    self.assertEqual([], eng.state.stack)
+
+                    # 4. Ally deals 1 damage to player B -> triggers Ghyrson for 2 more damage (3 total).
+                    life_b = eng.state.players["B"].life
+                    hit(s, ally, "B", 1, actor="A")
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(life_b - 3, eng.state.players["B"].life)
+                    self.replay(s, load=True)
+
+                    # 5. Ally deals 1 damage to creature -> triggers Ghyrson for 2 more damage (3 marked total).
+                    hit(s, ally, victim.ref, 1, actor="A")
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(3, victim.marked_damage)
+                    self.replay(s, load=True)
+
+                    # 6. CR 400.7: victim leaves battlefield before trigger resolves -> 0 extra damage, no crash.
+                    hit(s, ally, victim.ref, 1, actor="A")
+                    self.assertEqual(1, len(eng.state.stack))
+                    eng.move_card(victim.object_id, "hand", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("hand", victim.zone)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w9_undercover_butler_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.model import CombatState
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        butler_record = {
+            "oracle_id": "7a1d0f9b-88c1-4432-9912-001122334459",
+            "name": "Undercover Butler",
+            "mana_cost": "{1}{U}",
+            "cmc": 2.0,
+            "type_line": "Creature \u2014 Human Rogue",
+            "oracle_text": (
+                "Whenever this creature attacks the player with the most life or tied for most life, "
+                "it can't be blocked this turn."
+            ),
+            "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-03-01",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w9.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [butler_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w9.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                butler_orig = local_db.lookup("Undercover Butler")
+                ir = compile_oracle_card(butler_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, butler_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("least life", "next turn"):
+                    bad_text = butler_orig.oracle_text.replace("most life" if "least" in bad else "this turn", bad)
+                    self.assertNotEqual("exact", compile_oracle_card(replace(butler_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    def run_attack(seed, life_map, defender_seat):
+                        s = self.session(seed)
+                        e = s.engine
+                        register_generated_programs(
+                            local_db, e.semantics, (butler_orig,),
+                            trust_level="trusted", capability_registry=self.registry,
+                            capability_profile="commander_review",
+                            promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                        )
+                        butler = self.add(e, "Undercover Butler", seat="A", ref="butler")
+                        butler.acquired_control_turn_count = -1
+                        for seat, life in life_map.items():
+                            s.state.players[seat].life = life
+                        s.state.started = True
+                        s.state.active_player = "A"
+                        s.state.phase = "combat"
+                        s.state.step = "declare_attackers"
+                        s.state.phase_index = 5
+                        s.state.combat = CombatState()
+                        e._issue_attackers()
+                        self.checkpoint(s)
+                        accepted = s.act("pilot:A", {"action_id": "attack", "attackers": {butler.ref: defender_seat}})
+                        self.assertTrue(accepted.ok, accepted.summary)
+                        return s, e, butler
+
+                    # 1. C (30) is NOT most life when A=40, B=40 -> must NOT trigger.
+                    s1, e1, _ = run_attack(369001, {"A": 40, "B": 40, "C": 30, "D": 20}, "C")
+                    self.assertEqual([], e1.state.stack)
+                    self.replay(s1, load=True)
+
+                    # 2. B (40) is tied for most life with A (40) -> triggers -> unblockable this turn!
+                    s2, e2, b2 = run_attack(369002, {"A": 40, "B": 40, "C": 30, "D": 20}, "B")
+                    self.assertEqual(1, len(e2.state.stack))
+                    self.checkpoint(s2)
+                    self.assertIsNone(self.resolve(s2))
+                    # Verify unblockable restriction actually attached to Butler.
+                    self.assertTrue(any(
+                        any(row.object_id == b2.object_id for row in getattr(effect, "locked_objects", ()))
+                        and "unblockable" in str(getattr(getattr(effect, "restriction", None), "template_id", ""))
+                        for effect in e2.state.continuous_effects
+                    ), e2.state.continuous_effects)
+                    self.replay(s2, load=True)
+
+                    # 3. B (40) is strictly below controller A (50) -> must NOT trigger!
+                    s3, e3, _ = run_attack(369003, {"A": 50, "B": 40, "C": 30, "D": 20}, "B")
+                    self.assertEqual([], e3.state.stack)
+                    self.replay(s3, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w10_glasskite_kira_cub_cluster_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.model import StackItem
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.target_announcements import TargetAnnouncement, TARGET_ANNOUNCEMENT_EVENT
+        from quorune.semantics import SemanticRegistry
+
+        cards = [
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334158",
+                "name": "Shimmering Glasskite",
+                "mana_cost": "{3}{U}", "cmc": 4.0,
+                "type_line": "Creature \u2014 Spirit",
+                "oracle_text": (
+                    "Flying\n"
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "counter that spell or ability."
+                ),
+                "power": "2", "toughness": "3", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2005-02-04",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334159",
+                "name": "Jetting Glasskite",
+                "mana_cost": "{4}{U}{U}", "cmc": 6.0,
+                "type_line": "Creature \u2014 Spirit",
+                "oracle_text": (
+                    "Flying\n"
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "counter that spell or ability."
+                ),
+                "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2005-02-04",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334160",
+                "name": "Glyph Keeper",
+                "mana_cost": "{3}{U}{U}", "cmc": 5.0,
+                "type_line": "Creature \u2014 Sphinx",
+                "oracle_text": (
+                    "Flying\n"
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "counter that spell or ability.\n"
+                    "Embalm {5}{U}{U} ({5}{U}{U}, Exile this card from your graveyard: Create a token that's a copy of it, "
+                    "except it's a white Zombie Sphinx with no mana cost. Embalm only as a sorcery.)"
+                ),
+                "power": "5", "toughness": "3", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Embalm"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2017-04-28",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334161",
+                "name": "Angelic Cub",
+                "mana_cost": "{1}{W}", "cmc": 2.0,
+                "type_line": "Creature \u2014 Cat Angel",
+                "oracle_text": (
+                    "Whenever this creature becomes the target of a spell or ability for the first time each turn, "
+                    "put a +1/+1 counter on it.\n"
+                    "As long as this creature has three or more +1/+1 counters on it, it has flying."
+                ),
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": [], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2024-06-14",
+            },
+            {
+                "oracle_id": "6f8a9b10-1122-4334-9556-001122334162",
+                "name": "Kira, Great Glass-Spinner",
+                "mana_cost": "{1}{U}{U}", "cmc": 3.0,
+                "type_line": "Legendary Creature \u2014 Spirit",
+                "oracle_text": (
+                    "Flying\n"
+                    'Creatures you control have "Whenever this creature becomes the target of a spell or ability '
+                    'for the first time each turn, counter that spell or ability."'
+                ),
+                "power": "2", "toughness": "2", "loyalty": None, "defense": None,
+                "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying"], "produced_mana": [],
+                "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2005-02-04",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w10.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": cards, "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w10.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                for row in cards:
+                    rec = local_db.lookup(row["name"])
+                    ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
+                    self.assertEqual("exact", ir.status, (row["name"], ir.material_residuals))
+                    prog = compile_best_available_card_program(
+                        local_db, rec, semantic_registry=SemanticRegistry(),
+                        capability_registry=self.registry, capability_profile="commander_review",
+                    )
+                    binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                    self.assertTrue(binding["strict_capability_ready"], (row["name"], binding))
+                    self.assertEqual("capability_closed", binding["trust_basis"], row["name"])
+                    self.assertEqual([], binding["blockers"], row["name"])
+
+                gk_orig = local_db.lookup("Shimmering Glasskite")
+                cub_orig = local_db.lookup("Angelic Cub")
+                for bad in ("for the second time each turn, counter", "for the first time each turn, draw a card."):
+                    bad_text = gk_orig.oracle_text.replace(
+                        "for the first time each turn, counter" if "second" in bad else "for the first time each turn, counter that spell or ability.",
+                        bad,
+                    )
+                    self.assertNotEqual("exact", compile_oracle_card(replace(gk_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def target_card(session, target_obj, stack_ref, stack_kind="activated_ability"):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        item = StackItem(
+                            stack_id=f"test-{stack_ref}-{eng.state.turn_sequence}",
+                            ref=stack_ref, kind=stack_kind, controller="B",
+                            label=f"Test {stack_ref}", source_object_id=None,
+                            targets=[target_obj.ref], visibility=list(eng.seats),
+                        )
+                        eng.state.stack.append(item)
+                        occ = TargetAnnouncement(
+                            stack_ref, "B", stack_kind, target_obj.ref,
+                            target_obj.controller, target_obj.logical_object_id, ("creature",),
+                        )
+                        eng._dispatch_semantic_event(TARGET_ANNOUNCEMENT_EVENT, occ.to_context())
+                        eng.pump()
+                        return item
+
+                    # --- Shimmering Glasskite live behavioral test (1st countered, 2nd not, next turn countered) ---
+                    s = self.session(370001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (gk_orig, cub_orig),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    gk = self.add(eng, "Shimmering Glasskite", seat="A", ref="glasskite")
+                    cub = self.add(eng, "Angelic Cub", seat="A", ref="cub")
+
+                    # Turn 1: 1st target on Glasskite -> triggers -> counters S1!
+                    s1 = target_card(s, gk, "T1")
+                    self.assertEqual(2, len(eng.state.stack))
+                    self.assertEqual(gk.object_id, eng.state.stack[-1].source_object_id)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertNotIn(s1, eng.state.stack)
+                    self.replay(s, load=True)
+
+                    # Turn 1: 2nd target on Glasskite -> does NOT trigger (once_per_turn)!
+                    s2 = target_card(s, gk, "T2")
+                    self.assertEqual([s2.ref], [item.ref for item in eng.state.stack])
+                    eng.state.stack.remove(s2)
+
+                    # Turn 1: 1st target on Angelic Cub -> triggers -> +1/+1 counter; 2nd -> suppressed!
+                    c1 = target_card(s, cub, "C1")
+                    self.assertEqual(2, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.resolve(s)
+                    self.assertEqual({"+1/+1": 1}, cub.counters)
+                    eng.state.stack.remove(c1)
+                    eng.permissions.invalidate_current()
+                    eng.state.pending_decision = None
+                    c2 = target_card(s, cub, "C2")
+                    self.assertEqual([c2.ref], [item.ref for item in eng.state.stack])
+                    eng.state.stack.remove(c2)
+
+                    # Turn 2: Glasskite's once-per-turn resets -> counters again!
+                    from quorune.turn_history import roll_turn_history
+                    eng.state.turn_sequence += 1
+                    eng.state.turn_history = roll_turn_history(
+                        eng.state.turn_history,
+                        next_turn_sequence=eng.state.turn_sequence,
+                        previous_active_player="A",
+                    )
+                    self.boundary(s, "B", main_step)
+                    t2_item = target_card(s, gk, "T3")
+                    self.assertEqual(2, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertNotIn(t2_item, eng.state.stack)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w11_curse_of_shaken_faith_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.spell_cast_events import SpellCastEvent, SpellCopyEvent
+        from quorune.semantics import SemanticRegistry
+
+        curse_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b100",
+            "name": "Curse of Shaken Faith",
+            "mana_cost": "{1}{R}", "cmc": 2.0,
+            "type_line": "Enchantment \u2014 Aura Curse",
+            "oracle_text": (
+                "Enchant player\n"
+                "Whenever enchanted player casts a spell other than the first spell they cast each turn "
+                "or copies a spell, this Aura deals 2 damage to them."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Enchant"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2021-09-24",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w11.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [curse_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w11.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                curse_orig = local_db.lookup("Curse of Shaken Faith")
+                ir = compile_oracle_card(curse_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, curse_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("3 damage", "second spell"):
+                    bad_text = curse_orig.oracle_text.replace("2 damage" if "3" in bad else "first spell", bad)
+                    self.assertNotEqual("exact", compile_oracle_card(replace(curse_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def dispatch_action(session, ctx):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        eng._dispatch_semantic_event("spell.cast_or_copy", ctx)
+                        eng.pump()
+
+                    s = self.session(371001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (curse_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "B", main_step)
+                    curse = self.add(eng, "Curse of Shaken Faith", seat="A", ref="curse")
+                    curse.attached_to = "player:B"
+                    eng.state.players["B"].attachments.append(curse.object_id)
+
+                    def cast_ctx(seat, num):
+                        return SpellCastEvent(
+                            schema_version=7, card_ref=f"sp-{seat}-{num}",
+                            object_id=f"obj-{seat}-{num}", logical_object_id=f"obj-{seat}-{num}@0",
+                            controller=seat, origin="hand", stack_ref=f"S{seat}{num}",
+                            types=("instant",), mana_value=1.0, owner=seat, active_player="B",
+                            caster_spell_number=num, kicked=False, has_x_cost=False,
+                            has_adventure=False, keywords=(), phase="precombat_main",
+                            targets=(), creature_target_controllers=(), mana_spent_total=1,
+                        ).to_context()
+
+                    def copy_ctx(seat, idx):
+                        return SpellCopyEvent(
+                            card_ref=f"cp-{seat}-{idx}", object_id=f"cobj-{seat}-{idx}",
+                            logical_object_id=f"cobj-{seat}-{idx}@0", controller=seat,
+                            stack_ref=f"C{seat}{idx}", copied_from_stack_ref=f"S{seat}{idx}",
+                            types=("instant",),
+                        ).to_context()
+
+                    life_b = eng.state.players["B"].life
+                    # 1. B's 1st spell -> 0 triggers.
+                    dispatch_action(s, cast_ctx("B", 1))
+                    self.assertEqual([], eng.state.stack)
+                    # 2. C's 2nd spell (not enchanted player) -> 0 triggers.
+                    dispatch_action(s, cast_ctx("C", 2))
+                    self.assertEqual([], eng.state.stack)
+                    # 3. C copies a spell (not enchanted player) -> 0 triggers.
+                    dispatch_action(s, copy_ctx("C", 1))
+                    self.assertEqual([], eng.state.stack)
+
+                    # 4. B's 2nd spell -> triggers -> 2 damage to B!
+                    dispatch_action(s, cast_ctx("B", 2))
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(life_b - 2, eng.state.players["B"].life)
+                    self.replay(s, load=True)
+
+                    # 5. B copies a spell -> triggers -> 2 more damage to B (4 total)!
+                    dispatch_action(s, copy_ctx("B", 1))
+                    self.assertEqual(1, len(eng.state.stack))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(life_b - 4, eng.state.players["B"].life)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w12_mindblade_render_replay(self):
+        from types import SimpleNamespace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.damage import DamageEvent
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.controlled_subtype_damage_batch import dispatch_controlled_subtype_damage_batches
+        from quorune.semantics import SemanticRegistry
+
+        render_record = {
+            "oracle_id": "2c8d8b7b-6e8a-4e21-9b34-1f4d3f22b132",
+            "name": "Mindblade Render",
+            "mana_cost": "{1}{B}", "cmc": 2.0,
+            "type_line": "Creature \u2014 Azra Warrior",
+            "oracle_text": (
+                "Whenever your opponents are dealt combat damage, if any of that damage was dealt by a Warrior, "
+                "you draw a card and you lose 1 life."
+            ),
+            "power": "1", "toughness": "3", "loyalty": None, "defense": None,
+            "colors": ["B"], "color_identity": ["B"], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2018-06-08",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w12.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [render_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w12.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                render_orig = local_db.lookup("Mindblade Render")
+                ir = compile_oracle_card(render_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, render_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("an Warrior", "a Notarealsubtype"):
+                    bad_text = render_orig.oracle_text.replace("a Warrior", bad)
+                    self.assertNotEqual("exact", compile_oracle_card(replace(render_orig, oracle_text=bad_text), capability_registry=self.registry).status, bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def hit_ev(src_ctrl, target_seat, subtypes, *, combat=True, dealt=2, idx=0):
+                        return DamageEvent(
+                            source=f"w-{src_ctrl}-{idx}", source_object_id=f"oid-{src_ctrl}-{idx}",
+                            source_logical_object_id=f"oid-{src_ctrl}-{idx}@0",
+                            source_oracle_id="00000000-0000-0000-0000-000000000001",
+                            source_commander_designation_id=None, source_controller=src_ctrl,
+                            source_owner=src_ctrl, source_types=("creature",),
+                            source_subtypes=tuple(subtypes), source_colors=("B",),
+                            source_keywords=(), source_is_commander=False,
+                            target=target_seat, target_kind="player", target_object_id=None,
+                            target_controller=target_seat, target_types=(), target_subtypes=(),
+                            assigned_amount=dealt, dealt_amount=dealt, prevented_amount=0,
+                            combat=combat, source_zone="battlefield",
+                        )
+
+                    def run_batch(session, batch_id, events):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {card.object_id: card.zone for card in sources}
+                        dispatch_controlled_subtype_damage_batches(
+                            eng,
+                            SimpleNamespace(event_batch_id=batch_id, events=tuple(events)),
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    s = self.session(372001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (render_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    self.add(eng, "Mindblade Render", seat="A", ref="mindblade")
+
+                    # 1. Non-Warrior combat damage -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "b1", [hit_ev("A", "B", ("human",))]))
+                    # 2. Warrior noncombat damage -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "b2", [hit_ev("A", "B", ("warrior",), combat=False)]))
+                    # 3. Opponent B's Warrior hits A (NOT an opponent of A) -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "b3", [hit_ev("B", "A", ("warrior",))]))
+
+                    # 4. Opponent B's Warrior hits C AND D simultaneously -> EXACTLY 1 trigger for A!
+                    hand_before = len(eng.state.players["A"].zones["hand"])
+                    life_before = eng.state.players["A"].life
+                    b4 = run_batch(s, "b4", [hit_ev("B", "C", ("warrior",), idx=1), hit_ev("B", "D", ("warrior",), idx=2)])
+                    self.assertEqual(1, len(b4))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(hand_before + 1, len(eng.state.players["A"].zones["hand"]))
+                    self.assertEqual(life_before - 1, eng.state.players["A"].life)
+                    self.replay(s, load=True)
+
+                    # 5. Two of A's Warriors hit B -> EXACTLY 1 trigger!
+                    b5 = run_batch(s, "b5", [hit_ev("A", "B", ("warrior",), idx=3), hit_ev("A", "B", ("warrior",), idx=4)])
+                    self.assertEqual(1, len(b5))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(hand_before + 2, len(eng.state.players["A"].zones["hand"]))
+                    self.assertEqual(life_before - 2, eng.state.players["A"].life)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w13_primo_the_unbounded_replay(self):
+        from types import SimpleNamespace
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.damage import DamageEvent
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.controlled_subtype_damage_batch import dispatch_controlled_subtype_damage_batches
+        from quorune.semantics import SemanticRegistry
+
+        primo_record = {
+            "oracle_id": "6f7d22a1-9b1c-4f25-8f57-c4d49100a001",
+            "name": "Primo, the Unbounded",
+            "mana_cost": "{X}{G}{G}{U}", "cmc": 3.0,
+            "type_line": "Legendary Creature \u2014 Fractal Wolf",
+            "oracle_text": (
+                "Trample\n"
+                "Primo enters with twice X +1/+1 counters on it.\n"
+                "Whenever one or more creatures you control with base power 0 deal combat damage to a player, "
+                "create a 0/0 green and blue Fractal creature token. "
+                "Put a number of +1/+1 counters on it equal to the damage dealt."
+            ),
+            "power": "0", "toughness": "0", "loyalty": None, "defense": None,
+            "colors": ["G", "U"], "color_identity": ["G", "U"], "keywords": ["Trample"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-04-01",
+        }
+        one_power_record = {
+            **primo_record,
+            "oracle_id": "6f7d22a1-9b1c-4f25-8f57-c4d49100a002",
+            "name": "One Power Cub",
+            "mana_cost": "{G}", "cmc": 1.0,
+            "type_line": "Creature \u2014 Bear",
+            "oracle_text": "",
+            "power": "1", "toughness": "1", "colors": ["G"], "color_identity": ["G"], "keywords": [],
+        }
+        zero_power_record = {
+            **one_power_record,
+            "oracle_id": "6f7d22a1-9b1c-4f25-8f57-c4d49100a003",
+            "name": "Zero Power Ooze",
+            "type_line": "Creature \u2014 Ooze",
+            "power": "0", "toughness": "0",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w13.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [primo_record, one_power_record, zero_power_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w13.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                primo_orig = local_db.lookup("Primo, the Unbounded")
+                ir = compile_oracle_card(primo_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, primo_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(
+                        replace(primo_orig, oracle_text=primo_orig.oracle_text.replace("base power 0", "base power 1")),
+                        capability_registry=self.registry,
+                    ).status,
+                )
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def hit_ev(card, target_seat, dealt, *, combat=True, target_kind="player",
+                               target_object_id=None, target_logical_object_id=None):
+                        return DamageEvent(
+                            source=card.ref, source_object_id=card.object_id,
+                            source_logical_object_id=card.logical_object_id,
+                            source_oracle_id=card.oracle_id,
+                            source_commander_designation_id=None, source_controller=card.controller,
+                            source_owner=card.owner, source_types=("creature",),
+                            source_subtypes=(), source_colors=("G",),
+                            source_keywords=(), source_is_commander=False,
+                            target=target_seat, target_kind=target_kind, target_object_id=target_object_id,
+                            target_logical_object_id=target_logical_object_id,
+                            target_controller=target_seat if target_kind == "player" else card.controller,
+                            target_types=(), target_subtypes=(),
+                            assigned_amount=dealt, dealt_amount=dealt, prevented_amount=0,
+                            combat=combat, source_zone="battlefield",
+                        )
+
+                    def run_batch(session, batch_id, events):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {card.object_id: card.zone for card in sources}
+                        dispatch_controlled_subtype_damage_batches(
+                            eng,
+                            SimpleNamespace(event_batch_id=batch_id, events=tuple(events)),
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    def fractals(eng, seat):
+                        return [
+                            c for c in eng.state.cards.values()
+                            if c.zone == "battlefield" and c.controller == seat and c.is_token
+                            and "Fractal" in (c.printed_name or "")
+                        ]
+
+                    s = self.session(373001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (primo_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    primo = self.add(eng, "Primo, the Unbounded", seat="A", ref="primo")
+                    primo.counters["+1/+1"] = 3
+                    ooze = self.add(eng, "Zero Power Ooze", seat="A", ref="ooze")
+                    ooze.counters["+1/+1"] = 2
+                    cub = self.add(eng, "One Power Cub", seat="A", ref="cub")
+
+                    # 1. Base power 1 -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "p1", [hit_ev(cub, "B", 1)]))
+                    # 2. Base power 0 noncombat -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "p2", [hit_ev(primo, "B", 3, combat=False)]))
+                    # 3. Base power 0 permanent damage -> 0 triggers.
+                    self.assertEqual([], run_batch(s, "p3", [hit_ev(
+                        primo, "cub", 3, target_kind="permanent",
+                        target_object_id=cub.object_id, target_logical_object_id=cub.logical_object_id,
+                    )]))
+
+                    # 4. Single base-power-0 creature deals 3 combat damage -> 1 Fractal with 3 +1/+1 counters.
+                    b4 = run_batch(s, "p4", [hit_ev(primo, "B", 3)])
+                    self.assertEqual(1, len(b4))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = fractals(eng, "A")
+                    self.assertEqual(1, len(toks))
+                    self.assertEqual(3, toks[0].counters.get("+1/+1", 0))
+                    self.replay(s, load=True)
+
+                    # 5. Two base-power-0 creatures deal 3 + 2 = 5 to B -> 1 trigger, Fractal with 5 +1/+1 counters!
+                    b5 = run_batch(s, "p5", [hit_ev(primo, "B", 3), hit_ev(ooze, "B", 2)])
+                    self.assertEqual(1, len(b5))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = sorted(fractals(eng, "A"), key=lambda c: c.counters.get("+1/+1", 0))
+                    self.assertEqual([3, 5], [t.counters.get("+1/+1", 0) for t in toks])
+                    self.replay(s, load=True)
+
+                    # 6. Layer 7b sets ooze base power to 4 -> does NOT trigger!
+                    commit_continuous_effect(
+                        eng.state,
+                        ContinuousEffect(
+                            effect_id="set-ooze-4",
+                            source_id=primo.object_id,
+                            layer=Layer.POWER_TOUGHNESS,
+                            sublayer="7b",
+                            timestamp=eng._next_zone_timestamp(),
+                            origin=ContinuousEffectOrigin.RESOLUTION,
+                            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                            operations=(ContinuousOperation("set_power_toughness", [4, 4]),),
+                            locked_objects=(ContinuousObjectIdentity(ooze.object_id, ooze.logical_object_id),),
+                        ),
+                    )
+                    self.assertEqual([], run_batch(s, "p6", [hit_ev(ooze, "B", 4)]))
+
+                    # 7. Layer 7b sets cub (printed 1/1) base power to 0 -> DOES trigger for 2!
+                    commit_continuous_effect(
+                        eng.state,
+                        ContinuousEffect(
+                            effect_id="set-cub-0",
+                            source_id=primo.object_id,
+                            layer=Layer.POWER_TOUGHNESS,
+                            sublayer="7b",
+                            timestamp=eng._next_zone_timestamp(),
+                            origin=ContinuousEffectOrigin.RESOLUTION,
+                            duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+                            operations=(ContinuousOperation("set_power_toughness", [0, 2]),),
+                            locked_objects=(ContinuousObjectIdentity(cub.object_id, cub.logical_object_id),),
+                        ),
+                    )
+                    b7 = run_batch(s, "p7", [hit_ev(cub, "B", 2)])
+                    self.assertEqual(1, len(b7))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = sorted(fractals(eng, "A"), key=lambda c: c.counters.get("+1/+1", 0))
+                    self.assertEqual([2, 3, 5], [t.counters.get("+1/+1", 0) for t in toks])
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w14_ran_and_shaw_etb_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.continuous_effect_model import ContinuousObjectIdentity
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+        from quorune.source_entry_cast_information import (
+            SOURCE_ENTRY_CAST_INFORMATION_FIELD, CastSpellReceipt, EntryCastInformation,
+            source_entry_cast_condition,
+        )
+
+        # Simulate unified where b1-f6 de0727737 already compiles 'Flying, firebending 2'.
+        rs_record = {
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b001",
+            "name": "Ran and Shaw",
+            "mana_cost": "{3}{R}{R}", "cmc": 5.0,
+            "type_line": "Legendary Creature \u2014 Dragon",
+            "oracle_text": (
+                "Flying\n"
+                "When Ran and Shaw enter, if you cast them and there are three or more Dragon and/or Lesson "
+                "cards in your graveyard, create a token that's a copy of Ran and Shaw, except it's not legendary.\n"
+                "{3}{R}: Dragons you control get +2/+0 until end of turn."
+            ),
+            "power": "4", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["R"], "color_identity": ["R"], "keywords": ["Flying"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-04-01",
+        }
+        dragon_rec = {
+            **rs_record,
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b002",
+            "name": "Cinder Dragon", "type_line": "Creature \u2014 Dragon", "oracle_text": "",
+            "power": "3", "toughness": "3", "keywords": [],
+        }
+        lesson_rec = {
+            **dragon_rec,
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b003",
+            "name": "Fire Lesson", "type_line": "Sorcery \u2014 Lesson", "power": None, "toughness": None,
+        }
+        human_rec = {
+            **dragon_rec,
+            "oracle_id": "9a1c33d0-2e4b-4b11-9d21-c4d49100b004",
+            "name": "Ordinary Citizen", "type_line": "Creature \u2014 Human",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w14-rs.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [rs_record, dragon_rec, lesson_rec, human_rec], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w14-rs.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                rs_orig = local_db.lookup("Ran and Shaw")
+                ir = compile_oracle_card(rs_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, rs_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(
+                        replace(rs_orig, oracle_text=rs_orig.oracle_text.replace("Lesson", "Notarealsubtype")),
+                        capability_registry=self.registry,
+                    ).status,
+                )
+                for bad in (
+                    {"subtypes": ["lesson", "dragon"], "minimum": 3},
+                    {"subtypes": ["dragon", "dragon"], "minimum": 3},
+                    {"subtypes": ["dragon"], "minimum": 0},
+                    {"subtypes": [], "minimum": 1},
+                ):
+                    with self.assertRaises(ValueError):
+                        source_entry_cast_condition(graveyard_subtype_minimum=bad)
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def fire_etb(session, card, *, cast=True, idx=0):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        receipt = (
+                            CastSpellReceipt("A", "hand", "A", f"stack:rs-{idx}", f"{card.object_id}@{idx}")
+                            if cast else None
+                        )
+                        info = EntryCastInformation(
+                            ContinuousObjectIdentity(card.object_id, card.logical_object_id), receipt,
+                        ).to_dict()
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {c.object_id: c.zone for c in sources}
+                        eng._dispatch_semantic_event(
+                            "permanent.enter",
+                            {
+                                "event_id": f"etb:rs-{idx}",
+                                "card": card.ref,
+                                "object_id": card.object_id,
+                                "logical_object_id": card.logical_object_id,
+                                "controller": card.controller,
+                                "source_object_id": card.object_id,
+                                "source_logical_object_id": card.logical_object_id,
+                                SOURCE_ENTRY_CAST_INFORMATION_FIELD: info,
+                            },
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    def put_gy(eng, name, ref):
+                        c = self.add(eng, name, seat="A", ref=ref)
+                        eng.move_card(c.object_id, "graveyard", reason="fixture", semantic_events=False)
+                        return c
+
+                    def copy_tokens(eng):
+                        return [
+                            c for c in eng.state.cards.values()
+                            if c.zone == "battlefield" and c.controller == "A" and c.is_token
+                            and c.printed_name == "Ran and Shaw"
+                        ]
+
+                    s = self.session(374001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (rs_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    rs = self.add(eng, "Ran and Shaw", seat="A", ref="rs-main")
+                    put_gy(eng, "Cinder Dragon", "gy-d1")
+                    put_gy(eng, "Cinder Dragon", "gy-d2")
+                    put_gy(eng, "Ordinary Citizen", "gy-h1")
+
+                    # 1. Only 2 Dragon/Lesson cards (+1 Human) -> 0 triggers!
+                    self.assertEqual([], fire_etb(s, rs, cast=True, idx=1))
+
+                    # 2. Add a Lesson (total 3: 2 Dragons + 1 Lesson), but NOT cast -> 0 triggers!
+                    lesson = put_gy(eng, "Fire Lesson", "gy-l1")
+                    self.assertEqual([], fire_etb(s, rs, cast=False, idx=2))
+
+                    # 3. Cast with 3 Dragon/Lesson cards -> triggers & creates NONLEGENDARY token copy!
+                    b3 = fire_etb(s, rs, cast=True, idx=3)
+                    self.assertEqual(1, len(b3))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    toks = copy_tokens(eng)
+                    self.assertEqual(1, len(toks))
+                    eff = eng._effective_card_data(toks[0])
+                    self.assertNotIn("Legendary", str(eff.get("type_line") or ""))
+                    self.assertIn("Dragon", str(eff.get("type_line") or ""))
+                    self.replay(s, load=True)
+
+                    # 4. CR 603.4 intervening-if: exile the Lesson before resolution -> 0 new tokens!
+                    b4 = fire_etb(s, rs, cast=True, idx=4)
+                    self.assertEqual(1, len(b4))
+                    eng.move_card(lesson.object_id, "exile", reason="response-exile", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual(1, len(copy_tokens(eng)))
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w15_portcullis_replay(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.semantics import SemanticRegistry
+
+        portcullis_record = {
+            "oracle_id": "4d2f99b1-1c3a-4e20-9a11-c4d49100c001",
+            "name": "Portcullis",
+            "mana_cost": "{4}", "cmc": 4.0,
+            "type_line": "Artifact",
+            "oracle_text": (
+                "Whenever a creature enters, if there are two or more other creatures on the battlefield, "
+                "exile that creature. Return that card to the battlefield under its owner's control "
+                "when this artifact leaves the battlefield."
+            ),
+            "power": None, "toughness": None, "loyalty": None, "defense": None,
+            "colors": [], "color_identity": [], "keywords": [], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "1998-03-02",
+        }
+        bear_record = {
+            **portcullis_record,
+            "oracle_id": "4d2f99b1-1c3a-4e20-9a11-c4d49100c002",
+            "name": "Grizzly Sample",
+            "mana_cost": "{1}{G}", "cmc": 2.0,
+            "type_line": "Creature \u2014 Bear",
+            "oracle_text": "",
+            "power": "2", "toughness": "2", "colors": ["G"], "color_identity": ["G"],
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w15-port.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [portcullis_record, bear_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w15-port.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                port_orig = local_db.lookup("Portcullis")
+                ir = compile_oracle_card(port_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, port_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                for bad in ("one or more", "zero or more"):
+                    bad_text = port_orig.oracle_text.replace("two or more", bad)
+                    self.assertNotEqual(
+                        "exact",
+                        compile_oracle_card(replace(port_orig, oracle_text=bad_text), capability_registry=self.registry).status,
+                    )
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+
+                    def fire_creature_enter(session, card, idx):
+                        eng = session.engine
+                        eng.permissions.invalidate_current()
+                        eng.state.pending_decision = None
+                        eng.state.priority_player = None
+                        batch = []
+                        sources = eng._semantic_event_sources(zones={"battlefield"})
+                        source_zones = {c.object_id: c.zone for c in sources}
+                        eng._dispatch_semantic_event(
+                            "creature.enter",
+                            {
+                                "event_id": f"enter:port-{idx}",
+                                "card": card.ref,
+                                "object_id": card.object_id,
+                                "logical_object_id": card.logical_object_id,
+                                "card_object_identity": card.logical_object_id,
+                                "controller": card.controller,
+                            },
+                            sources=sources, source_zones=source_zones, trigger_batch=batch,
+                        )
+                        eng.state.stack.extend(batch)
+                        eng.pump()
+                        return batch
+
+                    s = self.session(375001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (port_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    port = self.add(eng, "Portcullis", seat="A", ref="portcullis")
+
+                    # 1. Creature #1 enters (0 other creatures) -> 0 triggers.
+                    b1 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-1")
+                    self.assertEqual([], fire_creature_enter(s, b1, 1))
+
+                    # 2. Creature #2 enters (1 other creature) -> 0 triggers.
+                    b2 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-2")
+                    self.assertEqual([], fire_creature_enter(s, b2, 2))
+
+                    # 3. Creature #3 enters owned by B, controlled by A (2 other creatures) -> EXILED!
+                    b3 = self.add(eng, "Grizzly Sample", seat="B", ref="bear-3")
+                    eng.move_card(b3.object_id, "graveyard", reason="fixture", semantic_events=False)
+                    eng.move_card(b3.object_id, "battlefield", controller="A", reason="fixture", semantic_events=False)
+                    t3 = fire_creature_enter(s, b3, 3)
+                    self.assertEqual(1, len(t3))
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("exile", b3.zone)
+                    self.replay(s, load=True)
+
+                    # 4. CR 603.4 intervening-if: creature #4 triggers, then b2 leaves before resolution -> NOT exiled!
+                    b4 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-4")
+                    t4 = fire_creature_enter(s, b4, 4)
+                    self.assertEqual(1, len(t4))
+                    eng.move_card(b2.object_id, "graveyard", reason="response-removal", semantic_events=False)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("battlefield", b4.zone)
+                    self.replay(s, load=True)
+
+                    # 5. Portcullis leaves battlefield -> bear-3 returns under its OWNER B's control!
+                    eng.move_card(port.object_id, "graveyard", reason="destroy-portcullis", semantic_events=True)
+                    eng.pump()
+                    self.assertEqual("battlefield", b3.zone)
+                    self.assertEqual("B", b3.controller)
+                    self.checkpoint(s)
+                    self.replay(s, load=True)
+
+                    # 6. CR 610.3a: Portcullis #2 leaves BEFORE its trigger resolves -> creature #5 NOT exiled!
+                    port2 = self.add(eng, "Portcullis", seat="A", ref="portcullis-2")
+                    b5 = self.add(eng, "Grizzly Sample", seat="A", ref="bear-5")
+                    t5 = fire_creature_enter(s, b5, 5)
+                    self.assertEqual(1, len(t5))
+                    eng.move_card(port2.object_id, "graveyard", reason="destroy-before-resolve", semantic_events=True)
+                    self.checkpoint(s)
+                    self.assertIsNone(self.resolve(s))
+                    self.assertEqual("battlefield", b5.zone)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()
+
+    def test_p1_w16_owlin_spiralmancer_and_x_history(self):
+        from quorune.card_programs.adapters import compile_best_available_card_program
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import register_generated_programs
+        from quorune.rules.spell_cast_events import FIRST_X_COST_SPELL_FIELD, first_x_cost_spell_this_turn_holds
+        from quorune.semantics import SemanticRegistry
+        from quorune.turn_history_model import TurnHistoryEvent
+
+        owlin_record = {
+            "oracle_id": "7b2e11c4-5a9d-4c11-8e22-c4d49100d001",
+            "name": "Owlin Spiralmancer",
+            "mana_cost": "{3}{U}", "cmc": 4.0,
+            "type_line": "Creature \u2014 Bird Wizard",
+            "oracle_text": (
+                "Flying, vigilance\n"
+                "Whenever you cast your first spell with {X} in its mana cost each turn, "
+                "you may copy it. You may choose new targets for the copy. "
+                "(A copy of a permanent spell becomes a token.)"
+            ),
+            "power": "3", "toughness": "4", "loyalty": None, "defense": None,
+            "colors": ["U"], "color_identity": ["U"], "keywords": ["Flying", "Vigilance"], "produced_mana": [],
+            "layout": "normal", "legalities": {"commander": "legal"}, "released_at": "2026-04-01",
+        }
+        # Hash-compat check: has_x_cost omitted when None, preserved when bool.
+        ev_plain = TurnHistoryEvent(kind="spell_cast", actor="A", object_incarnation="c1@0")
+        self.assertNotIn("has_x_cost", ev_plain.to_dict())
+        ev_x = TurnHistoryEvent(kind="spell_cast", actor="A", object_incarnation="c2@0", has_x_cost=True)
+        self.assertIs(True, TurnHistoryEvent.from_dict(ev_x.to_dict()).has_x_cost)
+        with self.assertRaises(ValueError):
+            TurnHistoryEvent(kind="permanent_entered", actor="A", object_incarnation="c3@0", has_x_cost=True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            fj = Path(tmp) / "p1-w16-owlin.json"
+            fj.write_text(json.dumps({
+                "fixture_kind": "public_exact-list_card_data", "schema_version": 1,
+                "cards": [owlin_record], "rulings": [],
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "p1-w16-owlin.sqlite3"
+            build_fixture_database([
+                ROOT / "tests/fixtures/bound-effect-program-cards.json",
+                ROOT / "tests/fixtures/main-phase-trigger-cards.json",
+                fj,
+            ], db_path)
+            local_db = CardDatabase(db_path)
+            try:
+                owlin_orig = local_db.lookup("Owlin Spiralmancer")
+                ir = compile_oracle_card(owlin_orig, capability_registry=self.registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(
+                    local_db, owlin_orig, semantic_registry=SemanticRegistry(),
+                    capability_registry=self.registry, capability_profile="commander_review",
+                )
+                binding = bind_card_program_runtime(prog, capability_registry=self.registry, profile="commander_review")
+                self.assertTrue(binding["strict_capability_ready"], binding)
+                self.assertEqual("capability_closed", binding["trust_basis"])
+                self.assertEqual([], binding["blockers"])
+                # Commit 271de6eae added first|second|third|fourth X-spell ordinals;
+                # out-of-range ordinals (e.g. "fifth spell") still fail closed.
+                self.assertNotEqual(
+                    "exact",
+                    compile_oracle_card(
+                        replace(owlin_orig, oracle_text=owlin_orig.oracle_text.replace("first spell", "fifth spell")),
+                        capability_registry=self.registry,
+                    ).status,
+                )
+
+                with patch.object(self, "db", local_db):
+                    from quorune.engine import TURN_STEPS
+                    main_step = TURN_STEPS.index(("precombat_main", "main"))
+                    s = self.session(376001)
+                    eng = s.engine
+                    register_generated_programs(
+                        local_db, eng.semantics, (owlin_orig,),
+                        trust_level="trusted", capability_registry=self.registry,
+                        capability_profile="commander_review",
+                        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+                    )
+                    self.boundary(s, "A", main_step)
+                    owlin = self.add(eng, "Owlin Spiralmancer", seat="A", ref="owlin")
+                    cond = {"field": FIRST_X_COST_SPELL_FIELD, "op": "eq", "value": True}
+
+                    # Non-X spell does not hold.
+                    eng._record_turn_history("spell_cast", actor="A", object_incarnation="n0@0")
+                    self.assertFalse(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "A", "has_x_cost": False}, source=owlin))
+
+                    # First X spell holds; second X spell does NOT (CR 603.2 even if Owlin entered mid-turn).
+                    eng._record_turn_history("spell_cast", actor="A", object_incarnation="x1@0", has_x_cost=True)
+                    self.assertTrue(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "A", "has_x_cost": True}, source=owlin))
+                    eng._record_turn_history("spell_cast", actor="A", object_incarnation="x2@0", has_x_cost=True)
+                    self.assertFalse(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "A", "has_x_cost": True}, source=owlin))
+                    # Opponent's first X spell does not match A's Owlin.
+                    self.assertFalse(first_x_cost_spell_this_turn_holds(eng, cond, {"controller": "B", "has_x_cost": True}, source=owlin))
+                    self.checkpoint(s)
+                    self.replay(s, load=True)
+            finally:
+                local_db.close()

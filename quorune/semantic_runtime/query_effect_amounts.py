@@ -98,11 +98,17 @@ def _current_shared_type_count(host, item, spec, controller):
 
 
 def _current_public_amount_count(host, item, spec, controller, stack_ref):
-    from ..rules.opponents_attacked import OpponentsAttacked, opponents_attacked
+    from ..rules.opponents_attacked import (
+        OpponentsAttacked, OpponentsBeingAttacked, opponents_attacked, opponents_being_attacked,
+    )
     if isinstance(spec.quantity, OpponentsAttacked):
         if controller != item.controller or item.context.get("event") != "creature.attacks":
             raise PublicQueryAmountError("Attack history requires an attack trigger and its controller")
         return opponents_attacked(host.state, controller)
+    if isinstance(spec.quantity, OpponentsBeingAttacked):
+        if controller != item.controller or item.context.get("event") != "creature.attacks":
+            raise PublicQueryAmountError("Attacking opponents count requires an attack trigger and its controller")
+        return opponents_being_attacked(host, controller)
     if spec.schema_version == MAX_SHARED_TYPE_AMOUNT_VERSION:
         from ..native_rules import native
         from ..object_query import query_objects

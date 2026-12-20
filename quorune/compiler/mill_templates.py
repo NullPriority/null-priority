@@ -202,8 +202,33 @@ def committed_mill_card_template(text):
     return None
 
 
+SELECTED_GRAVEYARD_MILL_TEMPLATE = "mill-selected-player-graveyard-count-v1"
+SELECTED_GRAVEYARD_MILL_MECHANIC = "selected-player-graveyard-mill"
+
+
+def selected_player_graveyard_mill_template(text: str) -> FixedMillEffectTemplate | None:
+    """Lower one mandatory target-player mill equal to that player's graveyard size."""
+    normalized = " ".join(text.strip().split())
+    if re.fullmatch(
+        r"Target player mills X cards, where X is the number of cards in that player['’]s graveyard\.?",
+        normalized,
+        re.IGNORECASE,
+    ) is None:
+        return None
+    from ..selected_graveyard_mill_count import SelectedGraveyardMillCount
+
+    return FixedMillEffectTemplate(
+        template_id=SELECTED_GRAVEYARD_MILL_TEMPLATE,
+        effect={"op": "mill", "player": "$target.0", "count": SelectedGraveyardMillCount().to_dict()},
+        target_schema=_target_schema("any"),
+        mechanic_ids=(MILL_MECHANIC_ID, SELECTED_GRAVEYARD_MILL_MECHANIC, "cr-115-targets"),
+    )
+
+
 def fixed_mill_effect_template(text: str) -> FixedMillEffectTemplate | None:
     """Lower one mandatory Mill through a closed count and recipient shape."""
+    if selected_graveyard := selected_player_graveyard_mill_template(text):
+        return selected_graveyard
     if re.fullmatch(r"Each opponent mills cards equal to the number of cards in their hand\.?$",
                     text.strip(), re.IGNORECASE):
         return _mill_template(
@@ -232,6 +257,8 @@ def fixed_mill_effect_template(text: str) -> FixedMillEffectTemplate | None:
 __all__ = [
     "fixed_mill_effect_template",
     "FixedMillEffectTemplate",
+    "linked_milled_cards_binding_template",
+    "LinkedMillBindingTemplate",
     "MILL_CAPABILITY_ID",
     "MILL_MECHANIC_ID",
 ]
@@ -310,6 +337,50 @@ def event_recipient_mill_result(binding,body,*,compile_fixed,source_name):
     if attacker_controller:
         mechanics += (ATTACKER_CONTROLLER_MILL_MECHANIC,)
     return ('fixed-event-recipient-mill-v1',({**effect,'player':player},),None,mechanics),False
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedMillBindingTemplate:
+    """CR 701.17c binding linking a follow-up reference to a MillResult."""
+
+    template_id: str
+    binding_key: str
+    public_zones_only: bool = True
+    quantifier: str | None = None
+    effect: Mapping[str, Any] | None = None
+
+
+_LINKED_MILLED_CARD_REF = re.compile(
+    r"(?P<phrase>the cards? milled this way|cards? milled this way|the milled cards?|that milled card|a milled card)",
+    re.IGNORECASE,
+)
+
+
+def linked_milled_cards_binding_template(
+    text: str,
+    *,
+    binding_key: str = "mill_result",
+) -> LinkedMillBindingTemplate | None:
+    """Bind 'cards milled this way' / 'the milled card' phrases to a typed MillResult."""
+    if type(binding_key) is not str or not binding_key:
+        raise ValueError("Linked mill binding requires a non-empty binding_key")
+    match = _LINKED_MILLED_CARD_REF.fullmatch(" ".join(text.strip().split()).rstrip("."))
+    if match is None:
+        return None
+    phrase = match["phrase"].casefold()
+    quantifier = "a" if phrase == "a milled card" else "the"
+    return LinkedMillBindingTemplate(
+        template_id="mill-linked-public-result-binding-v1",
+        binding_key=binding_key,
+        public_zones_only=True,
+        quantifier=quantifier,
+        effect={
+            "op": "resolve_milled_cards",
+            "binding": f"${binding_key}",
+            "public_zones_only": True,
+            "quantifier": quantifier,
+        },
+    )
 
 
 def entry_mill_land_reflexive_template(text):

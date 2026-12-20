@@ -300,12 +300,25 @@ fn cast<'py>(text: &Value<'py>, has_x: bool) -> PyResult<Value<'py>> {
     }
     let normalized = normalize(text)?;
     let exact = normalized.extract::<String>()?;
-    let ordinary = match exact
+    let lowered = exact
         .strip_suffix('.')
         .unwrap_or(&exact)
-        .to_ascii_lowercase()
-        .as_str()
-    {
+        .to_ascii_lowercase();
+    if lowered == "gain control of target creature with mana value x" {
+        let instance = call(
+            py,
+            "quorune.compiler.fixed_control_templates",
+            "fixed_control_effect_template",
+            ("Gain control of target creature.",),
+            Some(&fields!(py,"source_is_permanent"=>false)),
+        )?;
+        return if instance.is_none() {
+            Ok(instance)
+        } else {
+            with_template_scope(&instance, "declare_cast_x_creature_equality")
+        };
+    }
+    let ordinary = match lowered.as_str() {
         "counter target spell with mana value x" => Some((
             "quorune.compiler.counter_templates",
             "targeted_counter_effect_template",
@@ -468,12 +481,12 @@ fn activated<'py>(ability: &Value<'py>, text: &Value<'py>) -> PyResult<Value<'py
             &built.get_item(3)?,
         );
     }
+    let destroy_match = match_full(
+        &trimmed,
+        r"Destroy target (?P<domain>noncreature artifact|artifact or creature) with mana value X[.]?",
+    )?;
     if !ordinary_ability(ability, false)?
-        || match_full(
-            &trimmed,
-            r"Destroy target noncreature artifact with mana value X[.]?",
-        )?
-        .is_none()
+        || destroy_match.is_none()
         || !truth(&call_rules(
             py,
             "exact_artifact_destruction_price",
@@ -482,17 +495,32 @@ fn activated<'py>(ability: &Value<'py>, text: &Value<'py>) -> PyResult<Value<'py
     {
         return Ok(none(py));
     }
+    let domain = destroy_match
+        .get_item("domain")?
+        .extract::<String>()?
+        .to_ascii_lowercase();
+    let (sample, declarer) = if domain == "artifact or creature" {
+        (
+            "Destroy target artifact or creature with mana value 0.",
+            "declare_activation_artifact_or_creature_mana_value_equality",
+        )
+    } else {
+        (
+            "Destroy target noncreature artifact with mana value 0.",
+            "declare_activation_mana_value_equality",
+        )
+    };
     let instance = call(
         py,
         "quorune.compiler.destruction_templates",
         "targeted_destruction_effect_template",
-        ("Destroy target noncreature artifact with mana value 0.",),
+        (sample,),
         None,
     )?;
     if instance.is_none() {
         Ok(instance)
     } else {
-        with_template_scope(&instance, "declare_activation_mana_value_equality")
+        with_template_scope(&instance, declarer)
     }
 }
 

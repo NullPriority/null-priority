@@ -114,10 +114,29 @@ def targeted_destruction_effect_template(text: str) -> TargetedDestructionEffect
     return _compiler.targeted_template(text)
 
 
-def destruction_effect_template(text: str):
+def destruction_effect_template(text: str, *, source_name: str | None = None):
     if " ".join(text.casefold().split()) == "choose a creature at random, then destroy the rest.":
         from ..rules.random_survivor import random_set
         return MassDestructionEffectTemplate(random_set())
+    if source_name:
+        import re
+        from ..object_predicate import ObjectQuerySpec
+        from ..rules.source_references import SourceReferenceSpec
+
+        normalized = " ".join(text.split())
+        matched = re.fullmatch(
+            r"Destroy all creatures except for (?P<source>.+?)\.(?P<noregen> Those creatures can['’]t be regenerated\.)?",
+            normalized,
+            re.IGNORECASE,
+        )
+        if matched is not None and SourceReferenceSpec(source_name).matches(matched["source"]):
+            return MassDestructionEffectTemplate(
+                AffectedPermanentSetSpec(
+                    query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                    exclude_source=True,
+                ),
+                regeneration_prohibited=matched["noregen"] is not None,
+            )
     return _compiler.template(text)
 
 

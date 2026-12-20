@@ -109,3 +109,14 @@ def qualified_turn_grant_handlers():
             rule_references=('113.6','305.1','305.2','400.7','601.2'),
             capability_dependencies=(TURN_CAST_GRANT_CAPABILITY,TURN_CAST_LIBRARY_SHARED_CAPABILITY)),
     )
+
+
+def death_exile_life_turn_grant_handler():
+    from ..rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY, TURN_CAST_SERRA_HANDLER
+
+    return TurnCastGrantHandler(
+        handler_id=TURN_CAST_SERRA_HANDLER,
+        family=TURN_CAST_SERRA_CAPABILITY,
+        rule_references=("113.6", "118.8", "305.1", "305.2", "400.7", "601.2", "603.3a", "603.10a", "707.2"),
+        capability_dependencies=(TURN_CAST_GRANT_CAPABILITY, TURN_CAST_SERRA_CAPABILITY),
+    )

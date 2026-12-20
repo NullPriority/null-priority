@@ -28,9 +28,11 @@ COUNTER_DESTINATION_FIELD = "counter_destination"
 COUNTER_DESTINATION_CAPABILITY = "stack.counter.destination_replacement"
 COUNTER_SUSPEND_DESTINATION = "exile_with_suspend"
 COUNTER_SUSPEND_CAPABILITY = "stack.counter.exile_with_suspend"
+COUNTER_SPELLJACK_DESTINATION = "exile_free_play"
 _COUNTER_DESTINATIONS = {
     "exile": ("exile", "top"),
     COUNTER_SUSPEND_DESTINATION: ("exile", "top"),
+    COUNTER_SPELLJACK_DESTINATION: ("exile", "top"),
     "owner_hand": ("hand", "top"),
     "library_top": ("library", "top"),
     "library_bottom": ("library", "bottom"),
@@ -54,6 +56,17 @@ def counter_destination_payload_dependencies(value: Mapping[str, Any]) -> tuple[
         if value.get("op") != "counter_stack_target":
             raise ValueError("A suspended counter destination requires the fixed spell counter")
         return (COUNTER_DESTINATION_CAPABILITY, COUNTER_SUSPEND_CAPABILITY)
+    if destination == COUNTER_SPELLJACK_DESTINATION:
+        if value.get("op") != "counter_stack_target":
+            raise ValueError("A free-play exile counter requires the fixed spell counter")
+        return (
+            COUNTER_DESTINATION_CAPABILITY,
+            "stack.counter.effect",
+            "target.revalidate_resolution",
+            "zone.change.destination_replacement",
+            "casting.permission.one_shot_exile_without_mana",
+            "casting.lifecycle.fixed_zone_cast",
+        )
     return (COUNTER_DESTINATION_CAPABILITY,)
 
 
@@ -72,6 +85,7 @@ class ZoneTriggerEventError(ValueError):
 
 _EXILE_ZONE = "exile"
 _LIBRARY_ZONE = "library"
+VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT = "object.put_into_hand_or_library"
 _ZONE_CHANGE_DESTINATIONS = frozenset(
     {_LIBRARY_ZONE, "hand", "battlefield", "graveyard", _EXILE_ZONE, "command", "outside"}
 )
@@ -237,6 +251,7 @@ class ZoneChangeOccurrence:
     current_counters: Mapping[str, int] | None = None
     paid_entry_copy: Mapping[str, Any] | None = None
     multikicker_paid: Mapping[str, Any] | None = None
+    paired_kicker_paid: Mapping[str, Any] | None = None
     declared_cast_costs: Mapping[str, Any] | None = None
     source_entry_cast_information: Mapping[str,Any] | None = None
     source_entry_x_information: Mapping[str,Any] | None = None
@@ -244,7 +259,9 @@ class ZoneChangeOccurrence:
     paid_alternative_entry_information: Mapping[str,Any] | None = None
     discard_effect_origin: DiscardEffectOrigin | None = None
     putting_player: str | None = None
+    exiling_controller: str | None = None
     discard_was_revealed: bool = False
+    origin_visible_to_all: bool | None = None
 
     def __post_init__(self) -> None:
         for field in (
@@ -272,6 +289,10 @@ class ZoneChangeOccurrence:
             self.transition_kind is not ZoneTransitionKind.DISCARD or self.origin != "hand"
         )):
             raise ZoneTriggerEventError("A public replacement reveal must belong to an actual hand discard")
+        if self.origin_visible_to_all is not None and type(self.origin_visible_to_all) is not bool:
+            raise ZoneTriggerEventError(
+                "zone_occurrence.origin_visible_to_all must be a boolean or null"
+            )
         if type(self.cause) is not str:
             raise ZoneTriggerEventError("zone_occurrence.cause must be a string")
         if not isinstance(self.transition_kind, ZoneTransitionKind):
@@ -282,6 +303,10 @@ class ZoneChangeOccurrence:
             _string(self.putting_player, field="zone_occurrence.putting_player")
             if self.origin == "battlefield" or self.destination != "battlefield":
                 raise ZoneTriggerEventError("Putting-player authority requires a committed battlefield entry")
+        if self.exiling_controller is not None:
+            _string(self.exiling_controller, field="zone_occurrence.exiling_controller")
+            if self.destination != "exile":
+                raise ZoneTriggerEventError("Exiling-controller authority requires a committed exile transition")
         if self.discard_effect_origin is not None and (
             not isinstance(self.discard_effect_origin, DiscardEffectOrigin)
             or self.transition_kind is not ZoneTransitionKind.DISCARD or self.origin != "hand"
@@ -303,6 +328,7 @@ class ZoneChangeOccurrence:
             )
         object.__setattr__(self, 'paid_entry_copy', _validated_cast_metadata(self))
         object.__setattr__(self, 'multikicker_paid', _validated_multikicker_metadata(self))
+        object.__setattr__(self, 'paired_kicker_paid', _validated_paired_kicker_metadata(self))
         object.__setattr__(self, 'declared_cast_costs', _validated_declared_cast_cost_metadata(self))
         object.__setattr__(self,'source_entry_cast_information',_validated_source_entry_cast_information(self))
         object.__setattr__(self,'source_entry_x_information',_validated_source_entry_x_information(self))
@@ -412,6 +438,8 @@ class ZoneChangeOccurrence:
             result['declared_cast_costs'] = thaw_value(self.declared_cast_costs)
         if self.multikicker_paid is not None:
             result['multikicker_paid'] = thaw_value(self.multikicker_paid)
+        if self.paired_kicker_paid is not None:
+            result['paired_kicker_paid'] = thaw_value(self.paired_kicker_paid)
         if self.source_entry_cast_information is not None:
             result['source_entry_cast_information']=thaw_value(self.source_entry_cast_information)
         if self.source_entry_x_information is not None:result['source_entry_x_information']=thaw_value(self.source_entry_x_information)
@@ -428,6 +456,8 @@ class ZoneChangeOccurrence:
             result["putting_player"] = self.putting_player
         if self.discard_was_revealed:
             result["discard_was_revealed"] = True
+        if self.origin_visible_to_all is not None:
+            result["origin_visible_to_all"] = self.origin_visible_to_all
         return result
 
     @property
@@ -496,6 +526,19 @@ def _validated_multikicker_metadata(occurrence):
         raise ZoneTriggerEventError('Multikicker facts require their resolving kicked spell entry')
     try:
         return FrozenMap(validate_multikicker_fact(occurrence.multikicker_paid))
+    except (TypeError, ValueError) as exc:
+        raise ZoneTriggerEventError(str(exc)) from exc
+
+
+def _validated_paired_kicker_metadata(occurrence):
+    if occurrence.paired_kicker_paid is None:
+        return None
+    from .paired_kicker import PairedKickerPaid
+    if (occurrence.origin != 'stack' or occurrence.destination != 'battlefield'
+            or occurrence.cast_option != 'kicked'):
+        raise ZoneTriggerEventError('Paired kicker facts require their resolving kicked spell entry')
+    try:
+        return FrozenMap(PairedKickerPaid.from_dict(occurrence.paired_kicker_paid).to_dict())
     except (TypeError, ValueError) as exc:
         raise ZoneTriggerEventError(str(exc)) from exc
 
@@ -697,6 +740,8 @@ def normalized_zone_trigger_events(
         common['declared_cast_cost_instances'] = list(DeclaredCastCostFacts.from_dict(occurrence.declared_cast_costs).chosen_instances())
     if occurrence.multikicker_paid is not None:
         common['multikicker_paid'] = thaw_value(occurrence.multikicker_paid)
+    if occurrence.paired_kicker_paid is not None:
+        common['paired_kicker_paid'] = thaw_value(occurrence.paired_kicker_paid)
     if occurrence.paid_entry_copy is not None:
         common['paid_entry_copy_instance'] = occurrence.paid_entry_copy['instance_id']
         common['paid_entry_copy_count'] = occurrence.paid_entry_copy['count']
@@ -755,6 +800,19 @@ def normalized_zone_trigger_events(
                 "card.leave_graveyard", "before", FrozenMap(departure)
             )
         )
+    if (
+        permanent
+        and occurrence.origin_visible_to_all is True
+        and occurrence.destination in {"hand", "library"}
+        and occurrence.origin != occurrence.destination
+    ):
+        result.append(
+            NormalizedZoneTriggerEvent(
+                VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT,
+                "before",
+                FrozenMap(departure),
+            )
+        )
     if occurrence.transition_kind is ZoneTransitionKind.DISCARD:
         result.append(
             NormalizedZoneTriggerEvent(
@@ -785,6 +843,7 @@ def normalized_zone_trigger_events(
 
 __all__ = [
     "NormalizedZoneTriggerEvent",
+    "VISIBLE_OBJECT_PUT_INTO_HAND_OR_LIBRARY_EVENT",
     "ZoneChangeOccurrence",
     "ZoneTransitionKind",
     "cost_transition_kind",

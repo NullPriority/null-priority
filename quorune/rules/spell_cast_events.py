@@ -15,8 +15,41 @@ from ..spell_mana_counts import TREASURE_MANA_SPENT_FIELD
 from ..util import stable_json
 
 
+NO_COLORED_MANA_SPENT_FIELD = "no_colored_mana_spent"
+FIRST_X_COST_SPELL_FIELD = "first_x_cost_spell_this_turn"
+CASTER_X_COST_SPELL_NUMBER_FIELD = "caster_x_cost_spell_number"
+
+
+def condition_mentions_first_x_cost_spell(condition: Any) -> bool:
+    if isinstance(condition, Mapping):
+        if condition.get("field") == FIRST_X_COST_SPELL_FIELD:
+            return True
+        return any(condition_mentions_first_x_cost_spell(child) for child in condition.values())
+    if isinstance(condition, (list, tuple)):
+        return any(condition_mentions_first_x_cost_spell(child) for child in condition)
+    return False
+
+
+def first_x_cost_spell_this_turn_holds(host: Any, condition: Any, context: Mapping[str, Any], *, source: Any) -> bool:
+    from ..turn_history import current_turn_history_events
+
+    if (not isinstance(condition, Mapping)
+            or set(condition) != {"field", "op", "value"}
+            or condition["field"] != FIRST_X_COST_SPELL_FIELD
+            or condition["op"] != "eq"
+            or condition["value"] is not True):
+        raise SpellCastEventError("First X-cost spell condition requires an exact boolean check")
+    if context.get("controller") != source.controller or context.get("has_x_cost") is not True:
+        return False
+    history = host.state.turn_history
+    if history is None:
+        return False
+    events = current_turn_history_events(
+        history, turn_sequence=host.state.turn_sequence, kind="spell_cast",
+    )
+    return sum(1 for ev in events if ev.actor == source.controller and ev.has_x_cost is True) == 1
 SPELL_CAST_KEYWORD_CAPABILITY = "trigger.event.spell_cast_keyword"
-CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade"})
+CAST_SPELL_KEYWORDS = frozenset({"flying", "cascade", "infect"})
 SOURCE_KICKED_CAST_CAPABILITY = "trigger.condition.source_spell_kicked"
 SOURCE_KICKED_CAST_CAPABILITIES = (
     SOURCE_KICKED_CAST_CAPABILITY, "trigger.event.normalized_spell_cast", "casting.kicker.fixed_mana",
@@ -132,8 +165,10 @@ class SpellCastEvent:
     schema_version: int = 2
     physical_card: bool | None = None
     treasure_mana_spent: int | None = None
+    no_colored_mana_spent: bool | None = None
     paired_kicker_paid: PairedKickerPaid | None = None
     kicker_fingerprint: str | None = None
+    caster_x_cost_spell_number: int | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -300,6 +335,14 @@ class SpellCastEvent:
             or not 0 < self.treasure_mana_spent <= self.mana_spent_total
         ):
             raise SpellCastEventError("Treasure payment requires its positive share of actual cast mana")
+        if self.no_colored_mana_spent is not None and (
+            self.schema_version not in {7, 8, 9, 10} or self.no_colored_mana_spent is not True
+        ):
+            raise SpellCastEventError("No-colored-mana cast fact must be True on version-seven+ events")
+        if self.caster_x_cost_spell_number is not None and (
+            type(self.caster_x_cost_spell_number) is not int or self.caster_x_cost_spell_number <= 0
+        ):
+            raise SpellCastEventError("Caster X-cost spell number must be a positive integer")
 
     def to_context(self) -> dict[str, Any]:
         context = {
@@ -360,6 +403,10 @@ class SpellCastEvent:
                 context[PAID_PAIRED_KICKER_LINKS] = list(self.paired_kicker_paid.selected_links)
         if self.treasure_mana_spent is not None:
             context[TREASURE_MANA_SPENT_FIELD] = self.treasure_mana_spent
+        if self.no_colored_mana_spent is not None:
+            context[NO_COLORED_MANA_SPENT_FIELD] = self.no_colored_mana_spent
+        if self.caster_x_cost_spell_number is not None:
+            context[CASTER_X_COST_SPELL_NUMBER_FIELD] = self.caster_x_cost_spell_number
         return context
 
     @classmethod
@@ -425,6 +472,10 @@ class SpellCastEvent:
                     raise SpellCastEventError("Derived paired Kicker links disagree with actual payment")
         if version in {7, 8, 9, 10} and value.get(TREASURE_MANA_SPENT_FIELD) is not None:
             expected.add(TREASURE_MANA_SPENT_FIELD)
+        if version in {7, 8, 9, 10} and value.get(NO_COLORED_MANA_SPENT_FIELD) is not None:
+            expected.add(NO_COLORED_MANA_SPENT_FIELD)
+        if value.get(CASTER_X_COST_SPELL_NUMBER_FIELD) is not None:
+            expected.add(CASTER_X_COST_SPELL_NUMBER_FIELD)
         if set(value) != expected:
             raise SpellCastEventError(
                 "Normalized spell-cast events have a closed schema"
@@ -487,6 +538,8 @@ class SpellCastEvent:
             mana_spent_total=value.get('mana_spent_total'),
             physical_card=value.get("physical_card"),
             treasure_mana_spent=value.get(TREASURE_MANA_SPENT_FIELD),
+            no_colored_mana_spent=value.get(NO_COLORED_MANA_SPENT_FIELD),
+            caster_x_cost_spell_number=value.get(CASTER_X_COST_SPELL_NUMBER_FIELD),
             targets=(
                 tuple(arrays["targets"])
                 if version in {5, 6, 7, 8, 9, 10}
@@ -927,6 +980,69 @@ def recheck_off_turn_cast_damage(state, context):
     return caster != state.active_player and state.active_player in state.players
 
 
+OFF_TURN_CAST_DRAW_TEMPLATE = "off-turn-cast-caster-draw-v1"
+OFF_TURN_CAST_DRAW_FIELD = "draw_off_turn_cast_controller"
+OFF_TURN_CAST_DRAW_DEPENDENCIES = (
+    "resolution.event_player.fixed_result",
+    "trigger.effect.fixed_event",
+    "trigger.event.normalized_spell_cast",
+    "trigger.placement.apnap",
+    "zone.draw.library_to_hand",
+)
+
+
+def off_turn_cast_draw_effect():
+    return {
+        "op": "draw",
+        "player": "$context.controller",
+        "count": 1,
+        "private": True,
+        OFF_TURN_CAST_DRAW_FIELD: 1,
+    }
+
+
+def off_turn_cast_draw_program_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+
+    if not any(OFF_TURN_CAST_DRAW_FIELD in effect for effect in program.effects):
+        return ()
+    if ((program.event, program.active_zone) != ("spell.cast", "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(off_turn_cast_condition())
+            or program.target_schema is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 1
+            or not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "intervening_condition"} <= set(program.coverage)
+            or type(program.effects[0].get(OFF_TURN_CAST_DRAW_FIELD)) is not int
+            or type(program.effects[0].get("count")) is not int
+            or program.effects[0].get("private") is not True
+            or FrozenMap(program.effects[0]) != FrozenMap(off_turn_cast_draw_effect())):
+        raise SpellCastEventError("Off-turn caster draw requires the original intervening condition and one private draw")
+    return OFF_TURN_CAST_DRAW_DEPENDENCIES
+
+
+def bind_off_turn_cast_draw(host, item, raw):
+    if OFF_TURN_CAST_DRAW_FIELD not in raw:
+        return raw
+    from ..replacement.immutable import FrozenMap
+
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    if (program is None
+            or item.kind not in {"triggered_ability", "triggered_ability_copy"}
+            or item.context.get("event") != "spell.cast"
+            or item.context.get("currently_resolving") is not True
+            or item.targets
+            or not host.semantic_program_is_current_trusted(program)
+            or not off_turn_cast_draw_program_dependencies(program)
+            or FrozenMap(raw) != FrozenMap(off_turn_cast_draw_effect())):
+        raise SpellCastEventError("Off-turn caster draw lost its original resolving cast trigger")
+    if not recheck_off_turn_cast_damage(host.state, item.context):
+        return None
+    caster = item.context["controller"]
+    if caster not in host.active_seats:
+        return None
+    return {"op": "draw", "player": caster, "count": 1, "private": True}
+
+
 OFF_TURN_OPPONENT_TOKEN_CAPABILITY = "trigger.spell_cast.off_turn_opponent_fixed_token"
 OFF_TURN_OPPONENT_TOKEN_TEMPLATE = "off-turn-opponent-cast-elephant-v1"
 OFF_TURN_OPPONENT_TOKEN_DEPENDENCIES = (
@@ -1092,6 +1208,10 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
         if subscriptions is not None:
             raise SpellCastEventError("Off-turn caster damage needs one original cast subscription")
         return off_turn
+    if off_turn_draw := off_turn_cast_draw_program_dependencies(program):
+        if subscriptions is not None:
+            raise SpellCastEventError("Off-turn caster draw needs one original cast subscription")
+        return off_turn_draw
     from .affected_player_discard_capability_shapes import casting_player_discard_program_dependencies
 
     if casting_player_discard := casting_player_discard_program_dependencies(program):

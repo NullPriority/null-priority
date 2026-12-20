@@ -1,4 +1,5 @@
 """Ordinary X announcement, private reveal payment, and all five paid results."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -238,7 +239,7 @@ class VariableColoredRevealActivationTests(InheritedNativeFixture, unittest.Test
             ir = compile_card(name, self.registry)
             self.assertEqual("exact", ir.status, ir.material_residuals)
             self.assertIn(VARIABLE_COLORED_REVEAL_CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == VARIABLE_COLORED_REVEAL_CAPABILITY)
         cap.update(status="blocked", blockers=["Variable color reveal price authority withdrawn."])
         registry = CapabilityRegistry(raw)

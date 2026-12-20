@@ -1,0 +1,138 @@
+{
+  "wave": "P2-wire-flash_tricks",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-flash_tricks",
+  "branch": "private/wire-flash_tricks-20261219",
+  "status": "ready-to-wire",
+  "scope": "Compiler wiring for the 4-card P2 flash combat-trick & trigger-disruptor family (3 new capabilities + Portal Mage reusing already-trusted combat.attack.reselect_recipient)",
+  "cards": [
+    {
+      "name": "Aboleth Spawn",
+      "oracle_id": "d6ae77b3-59e7-475c-800c-930a5cb2e0ca",
+      "capability": "trigger.copy.opponent_entering_creature_etb"
+    },
+    {
+      "name": "Alms Collector",
+      "oracle_id": "278e51fe-3cd9-4c82-bd81-2164771f8611",
+      "capability": "replacement.draw.opponent_multidraw_split"
+    },
+    {
+      "name": "Portal Mage",
+      "oracle_id": "4d19ea6d-cabe-4a25-a911-dd744517dd73",
+      "capability": "combat.attack.reselect_recipient"
+    },
+    {
+      "name": "Seht's Tiger",
+      "oracle_id": "7d71a78d-fda8-424d-b343-b901a0df3acf",
+      "capability": "protection.player.chosen_color_until_eot"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.copy.opponent_entering_creature_etb",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "702.8",
+        "702.21",
+        "603.2",
+        "707.10"
+      ],
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.effect.fixed_event"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_flash_tricks.compile_aboleth_spawn_faces",
+        "quorune.rules.p2_flash_tricks.AbolethSpawnTriggerSpec",
+        "quorune.rules.p2_flash_tricks.AbolethSpawnCopyPlan",
+        "quorune.rules.p2_flash_tricks.should_trigger_aboleth_spawn",
+        "quorune.rules.p2_flash_tricks.build_aboleth_spawn_copy_plan"
+      ],
+      "tests": [
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_handlers_discovered",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_all_cards_exact_with_caps",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_fail_closed_without_cap_or_none",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_generated_programs_safe",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_aboleth_spawn_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "replacement.draw.opponent_multidraw_split",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "702.8",
+        "121.2",
+        "614.5",
+        "616.1"
+      ],
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_flash_tricks.compile_alms_collector_faces",
+        "quorune.rules.p2_flash_tricks.DrawInstruction",
+        "quorune.rules.p2_flash_tricks.AlmsCollectorSource",
+        "quorune.rules.p2_flash_tricks.AlmsCollectorReplacementResult",
+        "quorune.rules.p2_flash_tricks.eligible_alms_collectors",
+        "quorune.rules.p2_flash_tricks.apply_alms_collector_replacement",
+        "quorune.rules.p2_flash_tricks.resolve_multi_player_multidraw"
+      ],
+      "tests": [
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_handlers_discovered",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_all_cards_exact_with_caps",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_fail_closed_without_cap_or_none",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_generated_programs_safe",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_alms_collector_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "protection.player.chosen_color_until_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "702.8",
+        "702.16",
+        "611.2a"
+      ],
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.effect.fixed_event"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_flash_tricks.compile_sehts_tiger_faces",
+        "quorune.rules.p2_flash_tricks.PlayerColorProtectionGrant",
+        "quorune.rules.p2_flash_tricks.grant_sehts_tiger_protection",
+        "quorune.rules.p2_flash_tricks.protection_blocks_action",
+        "quorune.rules.p2_flash_tricks.expire_eot_protections"
+      ],
+      "tests": [
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_handlers_discovered",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_all_cards_exact_with_caps",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_fail_closed_without_cap_or_none",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_generated_programs_safe",
+        "tests.test_p2_wire_flash_tricks.P2WireFlashTricksTests.test_p2_wire_flash_tricks_sehts_tiger_protection"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_flash_tricks.py",
+      "symbol": "P2_FACE_HANDLERS",
+      "note": "Auto-discovered by quorune.compiler.p2_face_registry.discover_p2_face_handlers()"
+    }
+  ],
+  "note": "Portal Mage reuses the already-trusted combat.attack.reselect_recipient capability and is wired in P2_FACE_HANDLERS without adding a duplicate capability entry. Verified against 17 official Scryfall rulings (Aboleth Spawn: 6, Alms Collector: 6, Portal Mage: 5, Seht's Tiger: 0); zero helper bugs found in quorune/rules/p2_flash_tricks.py."
+}

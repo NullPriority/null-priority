@@ -234,8 +234,40 @@ TRACK_UNPREVENTABLE_AMOUNT_VERSION = 5
 HALF_ROUNDED_UP_PREVENTION_VERSION = 6
 SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION = 8
 TWICE_DAMAGE_MILL_VERSION = 9
+OPPONENTS_DAMAGE_MILL_VERSION = 10
 UNPREVENTABLE_DAMAGE_ATTEMPTS = "unpreventable_damage_attempts"
+COMBAT_DAMAGE_COUNTERS_MILL_APPLIED = "combat_damage_counters_mill_applied"
+COMBAT_DAMAGE_COUNTERS_MILL_OPERATION = "replace_combat_damage_with_counters_mill"
 COUNTER_AFTERMATH_PREVENTION_VERSION = 7
+
+
+@dataclass(frozen=True, slots=True)
+class ReplaceCombatDamageWithCountersMill:
+    """CR 614.1a: replace combat damage from this source to a player with +1/+1 counters and mill.
+
+    Unlike PreventAmount, this is a non-prevention replacement effect: it applies
+    even when damage can't be prevented (CR 120.7, 615.12) and never increments
+    ``prevented``.
+    """
+
+    source_ref: str
+    schema_version: int = OPERATION_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != OPERATION_SCHEMA_VERSION:
+            raise ReplacementOperationError(
+                "Combat damage counters/mill replacement requires the supported operation version"
+            )
+        if type(self.source_ref) is not str or not self.source_ref or self.source_ref != self.source_ref.strip():
+            raise ReplacementOperationError(
+                "Combat damage counters/mill replacement requires a nonempty source ref"
+            )
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "op": COMBAT_DAMAGE_COUNTERS_MILL_OPERATION,
+            "source_ref": self.source_ref,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,8 +305,18 @@ class PreventAmount:
     counter_placing_player: str | None = None
     source_incarnation_counter: StaticPreventionCounterSource | None = None
     mill_player: str | None = None
+    mill_opponents_of: str | None = None
 
     def __post_init__(self) -> None:
+        if self.mill_opponents_of is not None or self.schema_version == OPPONENTS_DAMAGE_MILL_VERSION:
+            player = self.mill_opponents_of
+            if (type(self.schema_version) is not int or self.schema_version != OPPONENTS_DAMAGE_MILL_VERSION
+                    or type(player) is not str or not player or player.startswith("$") or player != player.strip()
+                    or self.amount is not None or self.damage_remaining is not None or self.life_gain_player is not None
+                    or self.source_incarnation_counter is not None or self.counter_placing_player is not None
+                    or self.mill_player is not None or self.draw_for_combat_players is not False):
+                raise ReplacementOperationError("Opponents prevention mill requires complete prevention and one controller")
+            return
         if self.mill_player is not None or self.schema_version == TWICE_DAMAGE_MILL_VERSION:
             player = self.mill_player
             if (type(self.schema_version) is not int or self.schema_version != TWICE_DAMAGE_MILL_VERSION
@@ -342,9 +384,11 @@ class PreventAmount:
     @property
     def tracks_unpreventable_amount(self) -> bool:
         return self.schema_version in (TRACK_UNPREVENTABLE_AMOUNT_VERSION, SOURCE_INCARNATION_COUNTER_PREVENTION_VERSION,
-                                        TWICE_DAMAGE_MILL_VERSION)
+                                        TWICE_DAMAGE_MILL_VERSION, OPPONENTS_DAMAGE_MILL_VERSION)
 
     def to_dict(self) -> dict[str, Any]:
+        if self.mill_opponents_of is not None:
+            return {"op": "prevent", "schema_version": self.schema_version, "mill_opponents_of": self.mill_opponents_of}
         if self.mill_player is not None:
             return {"op": "prevent", "schema_version": self.schema_version, "mill_player": self.mill_player}
         if self.source_incarnation_counter is not None:
@@ -975,6 +1019,7 @@ class WinInsteadOfEmptyDraw:
 
 
 EXILE_TURN_PLAY_DRAW_RESULT = "exile_top_for_turn_play"
+LINKED_EXILE_TURN_PLAY_DRAW_RESULT = "linked_exile_for_turn_play"
 
 
 @dataclass(frozen=True, slots=True)
@@ -989,6 +1034,35 @@ class ExileTopForTurnPlayInsteadOfDraw:
 
     def to_dict(self) -> dict[str, Any]:
         return {"op": EXILE_TURN_PLAY_DRAW_RESULT}
+
+
+@dataclass(frozen=True, slots=True)
+class LinkedExileDrawInsteadOfDraw:
+    """Replace one draw by exiling the top card face up linked to its source."""
+
+    source_object_id: str
+    source_logical_object_id: str
+    ability_pair: str
+    schema_version: int = OPERATION_SCHEMA_VERSION
+
+    def __post_init__(self) -> None:
+        if type(self.schema_version) is not int or self.schema_version != OPERATION_SCHEMA_VERSION:
+            raise ReplacementOperationError("Unsupported linked draw-to-exile result version")
+        for label, value in (
+            ("source_object_id", self.source_object_id),
+            ("source_logical_object_id", self.source_logical_object_id),
+            ("ability_pair", self.ability_pair),
+        ):
+            if type(value) is not str or not value or value != value.strip():
+                raise ReplacementOperationError(f"Linked draw-to-exile requires a nonempty {label}")
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "op": LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            "source_object_id": self.source_object_id,
+            "source_logical_object_id": self.source_logical_object_id,
+            "ability_pair": self.ability_pair,
+        }
 
 
 @dataclass(frozen=True, slots=True)
@@ -1074,6 +1148,7 @@ ReplacementOperation: TypeAlias = (
     | MultiplyAmount
     | HalveCounterPlacementAmount
     | PreventAmount
+    | ReplaceCombatDamageWithCountersMill
     | PreventUsingShield
     | RedirectDamage
     | AppendValues
@@ -1100,6 +1175,7 @@ ReplacementOperation: TypeAlias = (
     | ReplaceDrawWithLibraryChoice
     | CreateResultDraws
     | ExileTopForTurnPlayInsteadOfDraw
+    | LinkedExileDrawInsteadOfDraw
     | WinInsteadOfEmptyDraw
     | DiscardInsteadOfDraw
     | DredgeDraw
@@ -1119,6 +1195,7 @@ _TYPED_OPERATION_TYPES = (
     MultiplyAmount,
     HalveCounterPlacementAmount,
     PreventAmount,
+    ReplaceCombatDamageWithCountersMill,
     PreventUsingShield,
     RedirectDamage,
     AppendValues,
@@ -1145,6 +1222,7 @@ _TYPED_OPERATION_TYPES = (
     ReplaceDrawWithLibraryChoice,
     CreateResultDraws,
     ExileTopForTurnPlayInsteadOfDraw,
+    LinkedExileDrawInsteadOfDraw,
     WinInsteadOfEmptyDraw,
     DiscardInsteadOfDraw,
     DredgeDraw,
@@ -1419,6 +1497,17 @@ def _draw_operation_from_dict(value: Mapping[str, Any], operation: str) -> Repla
     if op == EXILE_TURN_PLAY_DRAW_RESULT:
         _exact_fields(value, {"op"}, operation=op)
         return ExileTopForTurnPlayInsteadOfDraw()
+    if op == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
+        _exact_fields(
+            value,
+            {"op", "source_object_id", "source_logical_object_id", "ability_pair"},
+            operation=op,
+        )
+        return LinkedExileDrawInsteadOfDraw(
+            source_object_id=value["source_object_id"],
+            source_logical_object_id=value["source_logical_object_id"],
+            ability_pair=value["ability_pair"],
+        )
     if op == "discard_instead_of_draw":
         _exact_fields(value, {"op"}, operation=op)
         return DiscardInsteadOfDraw()
@@ -1429,6 +1518,9 @@ def _draw_operation_from_dict(value: Mapping[str, Any], operation: str) -> Repla
 
 def _prevent_amount_from_dict(value):
     op = "prevent"
+    if value.get("schema_version") == OPPONENTS_DAMAGE_MILL_VERSION or "mill_opponents_of" in value:
+        _exact_fields(value, {"op", "schema_version", "mill_opponents_of"}, operation=op)
+        return PreventAmount(schema_version=value["schema_version"], mill_opponents_of=value["mill_opponents_of"])
     if value.get("schema_version") == TWICE_DAMAGE_MILL_VERSION or "mill_player" in value:
         _exact_fields(value, {"op", "schema_version", "mill_player"}, operation=op)
         return PreventAmount(schema_version=value["schema_version"], mill_player=value["mill_player"])
@@ -1512,6 +1604,9 @@ def operation_from_dict(value: Mapping[str, Any]) -> ReplacementOperation:
         return HalveCounterPlacementAmount()
     if op == "prevent":
         return _prevent_amount_from_dict(value)
+    if op == COMBAT_DAMAGE_COUNTERS_MILL_OPERATION:
+        _exact_fields(value, {"op", "source_ref"}, operation=op)
+        return ReplaceCombatDamageWithCountersMill(source_ref=value["source_ref"])
     if op == "prevent_using_shield":
         _exact_fields(
             value,

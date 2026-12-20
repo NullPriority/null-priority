@@ -1,4 +1,5 @@
 """Shared public predicates govern activation offers and pre-payment legality."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -83,7 +84,7 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ACTIVATION_TWICE_PER_TURN_CAPABILITY).update(
             status="blocked", blockers=["Two-use activation authority withdrawn"],
         )
@@ -210,7 +211,7 @@ class ActivationPublicStateCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         record=query_record("{T}: Target creature gets +4/+4 until end of turn. Activate only if this creature's power is 4 or greater.")
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['activation predicate owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['activation predicate owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
@@ -323,7 +324,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
 
         capability = SHARED_LAND_NAME_ACTIVATION_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Shared land name applicability withdrawn"],
         )
@@ -595,7 +596,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         original = self.db.lookup("Interdimensional Web Watch", fuzzy=False)
         good = compile_oracle_card(original, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", good.status, good.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == EXILE_CAST_MANA_CAPABILITY)
         row.update(status="blocked", blockers=["Exile cast payment authority is withheld"])
         registry = CapabilityRegistry(raw)

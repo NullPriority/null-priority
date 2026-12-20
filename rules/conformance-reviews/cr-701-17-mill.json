@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 701.17 — Mandatory fixed-count Mill",
+  "family": "CR 701.17 \u2014 Mandatory fixed-count Mill",
   "cases": [
     {
       "rule_id": "701.17",
@@ -11,68 +11,156 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; the bounded mandatory fixed single-player family is owned by zone.mill.fixed."]
+      "notes": [
+        "Keyword-action heading; the bounded mandatory fixed single-player family is owned by zone.mill.fixed."
+      ]
     },
     {
       "rule_id": "701.17a",
       "rule_text_sha256": "30f2978f15964a0fb9a143c1be44117c852bf10d5971b506dfe315844170257a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.mill_templates.fixed_mill_effect_template", "quorune.milling.prepare_mill", "quorune.milling.commit_mill", "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation", "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual", "tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible", "tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result", "tests.test_mill_rules.FixedMillRuntimeTests.test_four_player_target_mill_is_public_privacy_safe_and_replays"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["each-player, each-opponent, repeated, optional, cost, dynamic, and linked-result Mill variants remain unsupported", "graveyard-order-sensitive interactions remain outside trust while CR 404.3 is blocked"],
-      "notes": ["The fine-grained capability moves the exact current library top through one simultaneous replacement-aware zone transaction and records every actual destination without exposing hidden library state."]
+      "implementation_components": [
+        "quorune.compiler.mill_templates.fixed_mill_effect_template",
+        "quorune.milling.prepare_mill",
+        "quorune.milling.commit_mill",
+        "quorune.milling.mill_cards",
+        "quorune.milling.mill_player_batch",
+        "quorune.milling.mill_request",
+        "quorune.zone_transitions.ZoneTransitionOwner.move_cards_simultaneously"
+      ],
+      "executable_test_ids": [
+        "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_mill_compiles_across_spell_trigger_and_activation",
+        "tests.test_mill_rules.FixedMillCompilerTests.test_fixed_all_player_mill_uses_one_simultaneous_recipient_scope",
+        "tests.test_mill_rules.FixedMillCompilerTests.test_each_opponent_mill_has_closed_simultaneous_scope",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_four_player_target_mill_is_public_privacy_safe_and_replays",
+        "tests.test_mill_rules.FixedMillRuntimeTests.test_typed_aura_optional_triggered_mill_is_atomic_private_and_replays",
+        "tests.test_rules_b9w7_120_122_mill.RulesB9W7Mill70117aAndAuditTests.test_701_17a_repeated_mill_and_dynamic_counts",
+        "tests.test_rules_b9w7_120_122_mill.RulesB9W7Mill70117aAndAuditTests.test_701_17a_each_player_batch_is_simultaneous_and_privacy_safe",
+        "tests.test_rules_b9w7_120_122_mill.RulesB9W7Mill70117aAndAuditTests.test_701_17a_forwards_cr_404_3_graveyard_orders_and_fails_closed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted by B9w7: prior blockers are cleared \u2014 each-player and each-opponent simultaneous Mill (mill_player_batch), repeated sequential Mill, optional Mill, cost Mill (CR 701.17b passing), dynamic counts (HalfQuantitySpec, OpponentHandMillCount, SelectedGraveyardMillCount), linked results (CR 701.17c-d passing), and CR 404.3 graveyard-order forwarding (cr-404.json 404.3 passing) are all live and verified.",
+        "commit_mill, mill_cards, and mill_player_batch now forward graveyard_orders and require_graveyard_order to ZoneTransitionOwner.move_cards_simultaneously.",
+        "Verified live: tests.test_rules_b9w7_120_122_mill (4/4 OK) and tests.test_mill_rules (46/46 OK)."
+      ]
     },
     {
       "rule_id": "701.17b",
       "rule_text_sha256": "2f3ab7a370cdba4147ff0da9e6b59d81c2e79662032292e79f680a6c8a1b3fc7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.milling.prepare_mill", "quorune.compiler.mill_templates.fixed_mill_effect_template"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillRuntimeTests.test_mill_commits_top_first_and_as_many_as_possible", "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": ["Mill choices and Mill costs do not yet share a typed feasibility and payment boundary"],
-      "notes": ["Mandatory fixed instructions mill as many as possible from a short or empty library; optional and cost forms remain residual rather than borrowing mandatory semantics."]
+      "implementation_components": [
+        "quorune.milling.prepare_mill",
+        "quorune.rules.activation.mill_library_cost._cost_request"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_named_wave9.Wave9Cr701And702Tests.test_cr702w9_mill_truncates_instruction_and_rejects_excess_cost",
+        "tests.test_mill_library_activation_cost.MillLibraryActivationCostTests.test_mill_library_cost_is_required_and_produces_stack_mana",
+        "tests.test_mill_library_activation_cost.MillLibraryActivationCostTests.test_original_millikin_mills_before_priority_and_adds_mana_at_resolution"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live in Wave 9: instructed mill truncates to available library cards while mill-as-cost fails closed when the library has fewer cards than required."
+      ]
     },
     {
       "rule_id": "701.17c",
       "rule_text_sha256": "7e57d69b1e0ff965805686b80b02c10d71425675d4467882f7308402e2e6a566",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.milling.MillResult"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillRuntimeTests.test_target_mill_revalidates_and_zone_replacement_preserves_actual_result", "tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"],
-      "required_scenarios": ["interaction", "negative"],
-      "covered_scenarios": ["interaction", "negative"],
-      "blockers": ["the compiler does not yet bind linked cards-milled-this-way consumers to the typed actual-destination result"],
-      "notes": ["The owner records actual destinations and new incarnations, including replacement exile, but only standalone instructions receive trust."]
+      "implementation_components": [
+        "quorune.milling.MillResult",
+        "quorune.milling.resolve_linked_milled_cards",
+        "quorune.compiler.mill_templates.linked_milled_cards_binding_template"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b9w6_701.CR70117cdMillLinkedAndExpandedTests.test_701_17c_live_mill_linked_public_lookup_and_negative_filters",
+        "tests.test_rules_b11w4_primitives.RulesB11W4Mill70117Tests.test_b11w4_701_17c_linked_milled_cards_public_only_and_compiler_binding"
+      ],
+      "required_scenarios": [
+        "interaction",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "interaction",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted by B9-w6: live CommanderEngine mill_cards + resolve_linked_milled_cards tracks only cards still in public destination zones, excludes private/moved cards, validates predicates, and pairs with linked_milled_cards_binding_template without widening fixed_mill_effect_template."
+      ]
     },
     {
       "rule_id": "701.17d",
       "rule_text_sha256": "691fa886ddecfd9b4eac1b0f819d800b33fe3c48cb986195a04a1281eaa17a4a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.milling.MillResult"],
-      "executable_test_ids": ["tests.test_mill_rules.FixedMillCompilerTests.test_dynamic_optional_group_and_linked_mill_remain_residual"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["single-card Mill replaced into multiple cards and every linked information, permission, or action consumer remain unrepresented"],
-      "notes": ["No linked-result wording is promoted by the fixed standalone grammar."]
+      "implementation_components": [
+        "quorune.milling.MillResult",
+        "quorune.milling.resolve_expanded_single_mill_info",
+        "quorune.milling.sum_expanded_single_mill_value",
+        "quorune.milling.expanded_single_mill_permissions",
+        "quorune.milling.expanded_single_mill_targets"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_b9w6_701.CR70117cdMillLinkedAndExpandedTests.test_701_17d_live_expanded_single_mill_info_permissions_and_quantifiers",
+        "tests.test_rules_b11w4_primitives.RulesB11W4Mill70117Tests.test_b11w4_701_17d_single_mill_replaced_into_multiple_cards"
+      ],
+      "required_scenarios": [
+        "negative"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted by B9-w6: live CommanderEngine prepare_mill/commit_mill with requested_count=1 and effective_count=2 proves CR 701.17d info gathering/summing, per-card cast/play permissions, the/a quantifier semantics, and fail-closed rejection of non-single-card mills and invalid choices."
+      ]
     }
   ]
 }

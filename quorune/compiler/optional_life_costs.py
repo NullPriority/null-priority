@@ -5,8 +5,9 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..rules.optional_life_cost_model import (
+    BLACK_PHYREXIAN_LIFE_CAPABILITY, BLACK_PHYREXIAN_LIFE_HANDLER,
     OPTIONAL_LIFE_COST_CAPABILITY, OPTIONAL_LIFE_COST_EVENT, OPTIONAL_LIFE_COST_HANDLER,
-    OptionalLifeColorReductionSpec,
+    BlackToPhyrexianLifeSpec, OptionalLifeColorReductionSpec,
 )
 
 _COLORS = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
@@ -14,10 +15,23 @@ _DECLARATION = re.compile(
     r'^As an additional cost to cast (?P<color>white|blue|black|red|green) permanent spells, you may pay 2 life\. '
     r'Those spells cost \{(?P<symbol>[WUBRG])\} less to cast if you paid life this way\. '
     r'This effect reduces only the amount of (?P=color) mana you pay\.?$', re.IGNORECASE)
+_BLACK_PHYREXIAN_DECLARATION = re.compile(
+    r'^For each \{B\} in a cost, you may pay 2 life rather than pay that mana\.?$', re.IGNORECASE)
 
 
 def optional_life_color_reduction_template(text):
-    match = _DECLARATION.fullmatch(text.strip())
+    normalized = text.strip()
+    if _BLACK_PHYREXIAN_DECLARATION.fullmatch(normalized):
+        from ..rules.capabilities import load_default_capability_registry
+
+        if load_default_capability_registry().capability(BLACK_PHYREXIAN_LIFE_CAPABILITY) is None:
+            return None
+        spec = BlackToPhyrexianLifeSpec()
+        return ('black-to-phyrexian-life-v1',
+            {'handler_id': BLACK_PHYREXIAN_LIFE_HANDLER, 'schema_version': 1, 'event': OPTIONAL_LIFE_COST_EVENT,
+                'requires_complete_card_program': True, 'cost': spec.to_dict()},
+            (BLACK_PHYREXIAN_LIFE_CAPABILITY, 'casting.additional_cost.fixed_life_payment'))
+    match = _DECLARATION.fullmatch(normalized)
     if match is None or _COLORS[match['color'].casefold()] != match['symbol'].upper():
         return None
     spec = OptionalLifeColorReductionSpec(match['symbol'].upper())

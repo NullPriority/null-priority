@@ -12,13 +12,15 @@ class MultiplayerRuleTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
 
     def nameless_legend_fixture(self, seed):
-        session=make_session(self.db,self.mishra,self.zimone,seed=seed)
+        session=make_session(self.db,self.mishra,self.zimone,seed=seed, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session);engine=session.engine
         engine.permissions.invalidate_current();engine.state.pending_decision=None;engine.state.priority_player=None
         cards=[]
@@ -63,7 +65,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual(1,sum(session.state.cards[c.object_id].zone=='battlefield' for c in cards))
 
     def test_extra_turns_are_lifo_then_normal_order_resumes(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=31)
+        session = make_session(self.db, self.mishra, self.zimone, seed=31, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.schedule_extra_turn("B", source="first")
@@ -73,7 +75,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual("B", engine._select_next_turn().player)
 
     def test_delayed_trigger_queues_at_matching_step(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=32)
+        session = make_session(self.db, self.mishra, self.zimone, seed=32, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -92,7 +94,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual("A", engine.state.priority_player)
 
     def test_legend_rule_asks_controller_to_keep_one(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=33)
+        session = make_session(self.db, self.mishra, self.zimone, seed=33, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -109,7 +111,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual(1, len(battlefield_legends))
 
     def test_simultaneous_apnap_choices_are_collected_in_turn_order(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=34)
+        session = make_session(self.db, self.mishra, self.zimone, seed=34, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -308,7 +310,7 @@ class MultiplayerRuleTests(unittest.TestCase):
                                          chooser=chooser, ordered_ties=order)
 
     def test_multiple_defenders_block_sequentially(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=35)
+        session = make_session(self.db, self.mishra, self.zimone, seed=35, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -333,7 +335,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         )
 
     def test_structured_attack_list_reaches_authoritative_combat_state(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=351)
+        session = make_session(self.db, self.mishra, self.zimone, seed=351, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -378,7 +380,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual({first: "B", second: "C"}, event.details["attackers"])
 
     def test_player_elimination_keeps_multiplayer_game_running(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=36)
+        session = make_session(self.db, self.mishra, self.zimone, seed=36, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -390,7 +392,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual(["A", "C", "D"], engine.active_seats)
 
     def test_last_player_wins_after_simultaneous_losses(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=37)
+        session = make_session(self.db, self.mishra, self.zimone, seed=37, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         engine.permissions.invalidate_current()
@@ -402,8 +404,8 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual("A", engine.state.winner)
 
     def test_bond_land_uses_live_opponent_count(self):
-        four = make_session(self.db, self.mishra, self.zimone, players=4, seed=38)
-        two = make_session(self.db, self.mishra, self.zimone, players=2, seed=39)
+        four = make_session(self.db, self.mishra, self.zimone, players=4, seed=38, prepared_rules_by_players=self._prepared_rules_by_players)
+        two = make_session(self.db, self.mishra, self.zimone, players=2, seed=39, prepared_rules_by_players=self._prepared_rules_by_players)
         for session, expected_tapped in ((four, False), (two, True)):
             training_center = next(
                 card
@@ -420,7 +422,7 @@ class MultiplayerRuleTests(unittest.TestCase):
             self.assertEqual(expected_tapped, training_center.tapped)
 
     def test_top_library_knowledge_and_reorder(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=40)
+        session = make_session(self.db, self.mishra, self.zimone, seed=40, prepared_rules_by_players=self._prepared_rules_by_players)
         keep_all(session)
         engine = session.engine
         refs = engine.apply_effect({"op": "look_top", "player": "A", "viewer": "A", "count": 3}, actor="A")
@@ -431,7 +433,7 @@ class MultiplayerRuleTests(unittest.TestCase):
         self.assertEqual(list(reversed(refs)), after)
 
     def test_advance_helper_fails_closed(self):
-        session = make_session(self.db, self.mishra, self.zimone, seed=41)
+        session = make_session(self.db, self.mishra, self.zimone, seed=41, prepared_rules_by_players=self._prepared_rules_by_players)
         with self.assertRaises(ValueError):
             session.engine.advance_until("ending", "end")
         with self.assertRaises(GameRuleError):

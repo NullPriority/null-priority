@@ -1,4 +1,5 @@
 """Per-player creature slots and one committed destruction reward on the original source."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -87,7 +88,7 @@ class ControlledDestructionSourceCounterTests(InheritedNativeFixture, unittest.T
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for dependency in (SOURCE_COUNTER_REWARD_CAPABILITY, "target.set.one_per_player"):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["Test-only dependency withdrawal"])
             registry = CapabilityRegistry(raw)

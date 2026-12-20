@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.37e: a fixed nonmana turn-up price is a special action."""
 
@@ -75,7 +76,7 @@ class FixedNonmanaMorphModelTests(unittest.TestCase):
                 'Morph—Discard two cards.', 'Morph—Sacrifice another creature.',
                 'Morph—Pay 5 life and discard a card.', 'Morph—Pay 5 life.\nRewrite history.'):
             self.assertNotEqual('exact', compile(text).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='casting.morph.fixed_nonmana').update(
             status='blocked', blockers=['Independent nonmana owner removal'])
         self.assertNotEqual('exact', compile('Morph—Pay 5 life.', CapabilityRegistry(raw)).status)

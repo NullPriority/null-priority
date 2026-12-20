@@ -448,8 +448,11 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         first, top = game.state.stack
         self.assertEqual((source.object_id, trigger.object_id, [alternate.ref]),
                          (first.card_object_id, top.source_object_id, top.targets))
-        self.assertEqual(initial[source.object_id] + 8, game.state.cards[source.object_id].zone_change_counter)
-        self.assertEqual(initial[alternate.object_id] + 7, game.state.cards[alternate.object_id].zone_change_counter)
+        from quorune.stack_resolution_authority_model import permanent_entry_counter
+        entry_step = permanent_entry_counter(1, game.state.permanent_entry_identity_version)
+        cycle_step = permanent_entry_counter(2, game.state.permanent_entry_identity_version)
+        self.assertEqual(initial[source.object_id] + 3 * cycle_step + 2, game.state.cards[source.object_id].zone_change_counter)
+        self.assertEqual(initial[alternate.object_id] + 3 * cycle_step + entry_step, game.state.cards[alternate.object_id].zone_change_counter)
         row, = [row for row in game.commands if row["action"] == "loop_shortcut"]
         self.assertEqual(18, row["payload"]["version"])
         schema = json.loads((ROOT / "schemas/game-record-v3-command.schema.json").read_bytes())
@@ -1179,7 +1182,8 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             del game.state.cards[alternate.object_id]
             oid = library[index]
             game.state.cards[oid] = replace(game.state.cards[oid], oracle_id=alternate.oracle_id,
-                                            printed_name=alternate.printed_name, printing=alternate.printing)
+                                            printed_name=alternate.printed_name, printing=alternate.printing,
+                                            initial_identity=alternate.initial_identity)
         graveyard_ability = self.add(game.engine, "Gravecrawler", seat="B", zone="outside")
         game.state.players["B"].zones["outside"].remove(graveyard_ability.object_id)
         del game.state.cards[graveyard_ability.object_id]
@@ -1189,7 +1193,8 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         del game.state.cards[shuffle_trigger.object_id]
         later_id = library[-15]
         game.state.cards[later_id] = replace(game.state.cards[later_id], oracle_id=graveyard_ability.oracle_id,
-                                            printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing)
+                                            printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing,
+                                            initial_identity=graveyard_ability.initial_identity)
         self.checkpoint(game)
         self.demonstrate_mill_actions(game, seed)
 
@@ -1290,13 +1295,15 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         different = _detached_session(game)
         next_id = different.state.players["B"].zones["library"][-3]
         different.state.cards[next_id] = replace(different.state.cards[next_id], oracle_id=graveyard_ability.oracle_id,
-                                                printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing)
+                                                printed_name=graveyard_ability.printed_name, printing=graveyard_ability.printing,
+                                                initial_identity=graveyard_ability.initial_identity)
         before = authoritative_state_hash(different.state)
         self.assertFalse(execute_with_compact_mill_record(different, replace(proposal), {}))
         self.assertEqual(before, authoritative_state_hash(different.state))
         changed = _detached_session(game)
         changed.state.cards[later_id] = replace(changed.state.cards[later_id], oracle_id=shuffle_trigger.oracle_id,
-                                               printed_name=shuffle_trigger.printed_name, printing=shuffle_trigger.printing)
+                                               printed_name=shuffle_trigger.printed_name, printing=shuffle_trigger.printing,
+                                               initial_identity=shuffle_trigger.initial_identity)
         interrupted = replace(proposal)
         LoopShortcut().execute_approved(changed, interrupted, {})
         self.assertEqual(3, interrupted.completed_repeats)

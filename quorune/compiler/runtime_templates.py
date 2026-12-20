@@ -172,7 +172,10 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID, LIBRARY_CHOICE_DRAW_HANDLER_ID,
     )
     from ..semantic_runtime.draw_empty_library_win import HANDLER_ID as EMPTY_LIBRARY_WIN_HANDLER_ID
-    from ..semantic_runtime.draw_exile_play import HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID
+    from ..semantic_runtime.draw_exile_play import (
+        HANDLER_ID as DRAW_EXILE_PLAY_HANDLER_ID,
+        LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
+    )
 
     current_draw_handlers = {
         DRAW_STEP_EXEMPT_DISCARD_HANDLER_ID,
@@ -180,6 +183,7 @@ def _draw_template(text: str) -> StaticRuntimeTemplate | None:
         DRAW_STEP_EXEMPT_REDIRECT_HANDLER_ID,
         EMPTY_HAND_DRAW_MULTIPLIER_HANDLER_ID,
         DRAW_EXILE_PLAY_HANDLER_ID,
+        LINKED_DRAW_EXILE_PLAY_HANDLER_ID,
         EMPTY_LIBRARY_WIN_HANDLER_ID,
         LIBRARY_CHOICE_DRAW_HANDLER_ID,
     }
@@ -309,10 +313,13 @@ def _source_permanent_participation_template(
         source_name=source_name or "",
     )
     from ..cast_cost_modifiers import SPELL_MANA_FLOOR_TEMPLATE
+    from .chosen_name_cast_costs import chosen_name_spell_cost_handler
     from .chosen_type_cast_costs import CHOSEN_TYPE_CAST_COST_TEMPLATE, chosen_type_spell_cost_handler
     from .targeted_spell_costs import targeted_spell_cost_template
+    from ..semantic_runtime.chosen_name_cast_costs import CHOSEN_NAME_CAST_COST_TEMPLATE
     spell_cost_reduction = (targeted_spell_cost_template(text,source_name=source_name or 'source')
         or chosen_type_spell_cost_handler(text)
+        or chosen_name_spell_cost_handler(text)
         or static_fixed_spell_cost_reduction_handler(text, source_name=source_name or 'source'))
     if spell_cost_reduction is not None:
         template_id = spell_cost_reduction[0]
@@ -328,7 +335,7 @@ def _source_permanent_participation_template(
                 "static_ability",
                 *(
                     (CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
+                    if template_id in {"public-fixed-spell-cost-modifier-v1", "public-conditional-spell-cost-modifier-v1", "targeted-fixed-spell-cost-v1", "optional-life-colored-reduction-v1", "black-to-phyrexian-life-v1", CHOSEN_TYPE_CAST_COST_TEMPLATE, CHOSEN_NAME_CAST_COST_TEMPLATE, SPELL_MANA_FLOOR_TEMPLATE}
                     else ()
                 ),
             ),
@@ -570,6 +577,28 @@ def _keyword_grant_runtime_template(text, *, source_is_class: bool):
     from ..semantic_runtime.riot_grants import NontokenRiotGrantHandler, OtherSpiderRiotGrantHandler
     from ..semantic_runtime.conditional_flash import OwnedOffBattlefieldFlashHandler, owned_flash_descriptor
 
+    stripped_text = re.sub(r"^[A-Z][A-Za-z' -]+\s+[—–-]\s+", "", text.strip())
+    normalized = " ".join(stripped_text.casefold().replace("’", "'").split()).removesuffix(".")
+    if not source_is_class and normalized == "creatures you control that entered this turn have double strike":
+        from dataclasses import replace
+        from ..object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
+
+        compiled_base = fixed_query_keyword_grant_handler("Creatures you control have double strike.")
+        if compiled_base is not None:
+            _, descriptor, capabilities = compiled_base
+            condition = descriptor["condition"]
+            query = ObjectQuerySpec.from_dict(condition["predicate"])
+            entered_query = replace(query, state_predicate=PermanentStatePredicateSpec(entered_this_turn=True))
+            return StaticRuntimeTemplate(
+                compiled=(
+                    "entered-this-turn-creature-double-strike-v1",
+                    {**descriptor, "condition": {**condition, "predicate": entered_query.to_dict()}},
+                    (*capabilities, "state_query.permanent.public_state_predicate"),
+                ),
+                kind="static_ability", event="characteristics.evaluate",
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                dependency_reason="Entered-this-turn Double Strike requires the live continuous-effect query owner",
+            )
     normalized = " ".join(text.casefold().replace("’", "'").split()).removesuffix(".")
     if not source_is_class and normalized == "creature cards you own that aren't on the battlefield have flash":
         handler = OwnedOffBattlefieldFlashHandler()
@@ -692,13 +721,6 @@ def _continuous_static_runtime_template(
             dependency_reason='Fixed keyword denial requires its prohibition and keyword gameplay owners',
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,))
     """Select one closed continuous-characteristic production."""
-
-    if not source_is_class and " — " in text:
-        from .oracle_source_text import without_ability_word_label
-
-        body = without_ability_word_label(text)
-        if body is not None:
-            text = body
 
     declaration_grant = _static_declaration_runtime_template(
         text,
@@ -946,6 +968,18 @@ def _static_damage_runtime_template(
     )
 
     if source_permanent and not source_is_class and " ".join(text.split()).casefold() == (
+        "if a source you control would deal damage to an opponent, prevent that damage and each opponent mills that many cards."
+    ):
+        from ..semantic_runtime.damage_replacements import MILL_PREVENTION_DEPENDENCIES, opponents_mill_prevention_descriptor
+
+        return StaticRuntimeTemplate(
+            compiled=("source-controller-opponents-prevention-mill-v1", opponents_mill_prevention_descriptor(),
+                      MILL_PREVENTION_DEPENDENCIES),
+            kind="prevention_effect", event="damage",
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+            dependency_reason="Controlled-source opponent prevention mills each opponent by the incoming amount, even for unpreventable damage",
+        )
+    if source_permanent and not source_is_class and " ".join(text.split()).casefold() == (
         "if damage would be dealt to you, prevent that damage and mill twice that many cards."
     ):
         from ..semantic_runtime.damage_replacements import MILL_PREVENTION_DEPENDENCIES, mill_prevention_descriptor
@@ -1132,6 +1166,7 @@ def _permanent_static_runtime_template(text, *, source_name, source_is_class, ca
         )
     counter_quantity = static_counter_quantity_replacement_handler(
         text, source_is_class=source_is_class, capability_profile=capability_profile,
+        source_name=source_name,
     )
     if counter_quantity is not None:
         return StaticRuntimeTemplate(
@@ -1139,7 +1174,7 @@ def _permanent_static_runtime_template(text, *, source_name, source_is_class, ca
             kind="replacement_effect",
             event="counter.place",
             runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,)
-                if source_is_class else (),
+                if source_is_class or counter_quantity[0] == "static-self-counter-plus-one-v2" else (),
             dependency_reason=(
                 "generic counter-quantity replacement depends on an "
                 "untrusted rules capability"

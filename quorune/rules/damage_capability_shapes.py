@@ -31,7 +31,7 @@ from ..fixed_damage_set_model import (
     PermanentControllerRelation,
     PermanentDamageGroup,
     PlayerDamageGroup, DEALT_LIFE_GAIN_FIELD, DEALT_LIFE_GAIN_CAPABILITY,
-    TARGETED_DEALT_LIFE_GAIN_VERSION, dealt_life_gain_group_is_closed,
+    TARGETED_DEALT_LIFE_GAIN_VERSION, TargetPlayerDamageGroup, dealt_life_gain_group_is_closed,
 )
 from .permanent_predicate_capability_shapes import (
     direct_permanent_target_schema_is_closed,
@@ -320,7 +320,11 @@ def _fixed_set_damage_capabilities(
     from .combat_player_creature_damage import (
         combat_player_creature_damage_capabilities, uses_combat_player_creature_damage,
     )
+    from .paid_exile_creature_power import is_paid_exile_power_damage, paid_exile_power_damage_capabilities
     from .random_opponent_damage import RANDOM_OPPONENT_DAMAGE_FIELD, random_opponent_damage_capabilities
+
+    if is_paid_exile_power_damage(effect):
+        return paid_exile_power_damage_capabilities(effect, target_schema)
 
     if uses_artifact_arrival_damage(effect):
         return artifact_arrival_damage_capabilities(effect, target_schema, mechanics)
@@ -354,8 +358,11 @@ def _fixed_set_damage_capabilities(
     except FixedDamageSetError:
         return ()
     targeted = any(
-        isinstance(group, PermanentDamageGroup)
-        and group.controller_relation is PermanentControllerRelation.TARGET_PLAYER
+        isinstance(group, TargetPlayerDamageGroup)
+        or (
+            isinstance(group, PermanentDamageGroup)
+            and group.controller_relation is PermanentControllerRelation.TARGET_PLAYER
+        )
         for group in spec.groups
     )
     player_targets = (
@@ -378,7 +385,7 @@ def _fixed_set_damage_capabilities(
     if not valid_target or targeted and "cr-115-targets" not in mechanics:
         return ()
     dependencies = {"damage.amount.positive", "damage.batch.fixed_set", "damage.source.stack_current_or_lki"}
-    if any(isinstance(group, PlayerDamageGroup) for group in spec.groups):
+    if any(isinstance(group, (PlayerDamageGroup, TargetPlayerDamageGroup)) for group in spec.groups):
         dependencies.add("damage.result.player_life")
     permanent_groups = tuple(
         group for group in spec.groups if isinstance(group, PermanentDamageGroup)
@@ -737,6 +744,32 @@ def turn_damage_prevention_runtime_dependencies(program):
     if (program.event, program.active_zone) != ("resolve", "stack") or handlers:
         raise ValueError("Turn damage prevention prohibition requires a complete spell resolution")
     required = _turn_damage_prevention_capabilities(program.effects, program.target_schema)
+    if not required and program.effects and any(e.get("op") == "apply_if_public_condition" for e in program.effects):
+        if program.effects[-1].get("schema_version") == 10:
+            from .kicked_target_shapes import kicked_target_capabilities
+            candidate = kicked_target_capabilities(
+                effects=program.effects, target_schema=program.target_schema,
+                mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+            )
+        else:
+            from .resolution_condition_shapes import resolution_condition_node_capabilities
+            if len(program.effects) == 2 and program.effects[0].get("op") == "apply_if_public_condition":
+                cond = resolution_condition_node_capabilities(
+                    effects=program.effects[:1], target_schema=None,
+                    mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+                )
+                tail = fixed_damage_node_capabilities(
+                    effects=program.effects[1:], target_schema=program.target_schema,
+                    mechanic_ids=program.coverage,
+                )
+                candidate = tuple(sorted({*cond, *tail})) if cond and tail else ()
+            else:
+                candidate = resolution_condition_node_capabilities(
+                    effects=program.effects, target_schema=program.target_schema,
+                    mechanic_ids=program.coverage, cost_schema=program.cost_schema,
+                )
+        if UNPREVENTABLE_CAPABILITY in candidate:
+            required = candidate
     if not required:
         raise ValueError("Turn damage prevention prohibition requires the exact order and target domain")
     return required
@@ -778,6 +811,10 @@ def fixed_damage_node_capabilities(
 
     if DEFENDING_ARTIFACT_FIELD in effect:
         return artifact_damage(effect, target_schema)
+    from .defending_equipped_damage import FIELD as DEFENDING_EQUIPPED_FIELD, damage_capabilities as equipped_damage
+
+    if DEFENDING_EQUIPPED_FIELD in effect:
+        return equipped_damage(effect, target_schema)
     from .announced_x_damage_protection import FIELD as PROTECTED_DAMAGE_FIELD, node_dependencies as protected_damage
 
     if PROTECTED_DAMAGE_FIELD in effect:

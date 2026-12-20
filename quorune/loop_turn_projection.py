@@ -37,7 +37,17 @@ def certify_closed_extra_turn(host, seat, roles) -> bool:
             continue
         if (
             card.face_down or card.phased_out or card.active_face is not None or card.is_token
-            or card.attachments or card.attached_to or card.annotations or card.permanent_composition is not None
+            or card.attachments or card.attached_to
+            or any(
+                key != "last_permanent_activation"
+                or not isinstance(value, list)
+                or len(value) != 2
+                or value[0] != card.logical_object_id
+                or type(value[1]) is not int
+                or not 0 <= value[1] <= state.turn_sequence
+                for key, value in card.annotations.items()
+            )
+            or card.permanent_composition is not None
             or card.shared_type_doors is not None or card.temporary_keywords or card.marked_damage or card.counters
             or card.deathtouch_damage or card.object_kind != "card"
         ):
@@ -100,6 +110,7 @@ def certify_closed_extra_turn(host, seat, roles) -> bool:
 
 def _card_clock_changes(before, after):
     changes = {}
+    activated = []
     for object_id, card in before.cards.items():
         current = after.cards[object_id]
         deltas = {}
@@ -107,12 +118,27 @@ def _card_clock_changes(before, after):
             prior, value = getattr(card, field.name), getattr(current, field.name)
             if prior == value:
                 continue
+            if field.name == "annotations" and card.zone == "battlefield" and current.zone == "battlefield":
+                old_mark = prior.get("last_permanent_activation")
+                new_mark = value.get("last_permanent_activation")
+                restored = {k: v for k, v in value.items() if k != "last_permanent_activation"}
+                if old_mark is not None:
+                    restored["last_permanent_activation"] = old_mark
+                if (new_mark == [card.logical_object_id, before.turn_sequence]
+                        and (old_mark is None or (
+                            isinstance(old_mark, list) and len(old_mark) == 2
+                            and old_mark[0] == card.logical_object_id
+                            and type(old_mark[1]) is int and old_mark[1] < before.turn_sequence
+                        ))
+                        and restored == prior):
+                    activated.append(object_id)
+                    continue
             if field.name not in _CARD_CLOCKS or type(prior) is not int or type(value) is not int or value < prior:
                 return None
             deltas[field.name] = value - prior
         if deltas:
             changes[object_id] = deltas
-    return changes
+    return changes, tuple(activated)
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,12 +147,16 @@ class ExtraTurnStride:
     interval: PriorityInterval
     timestamps: int
     opportunities: int
+    activated_marks: tuple[str, ...] = ()
 
 
 def observe_extra_turn_stride(before, after, seat, roles) -> ExtraTurnStride | None:
     if after.cards.keys() != before.cards.keys():
         return None
-    changes = _card_clock_changes(before, after)
+    observed = _card_clock_changes(before, after)
+    if observed is None:
+        return None
+    changes, activated = observed
     if not changes or {after.cards[oid].ref for oid in changes} != {
         roles.turn_spell, roles.return_spell, *roles.blink_targets,
     }:
@@ -141,7 +171,7 @@ def observe_extra_turn_stride(before, after, seat, roles) -> ExtraTurnStride | N
     if (interval is None or type(old_upkeep) is not int or type(upkeep) is not int
             or upkeep - old_upkeep != timestamps or min(timestamps, opportunities) <= 0):
         return None
-    return ExtraTurnStride(changes, interval, timestamps, opportunities)
+    return ExtraTurnStride(changes, interval, timestamps, opportunities, activated)
 
 
 def project_closed_extra_turns(session, before, seat, roles, stride: ExtraTurnStride, repeats, holds) -> bool:
@@ -181,6 +211,9 @@ def project_closed_extra_turns(session, before, seat, roles, stride: ExtraTurnSt
         card = state.cards[oid]
         for field, delta in deltas.items():
             setattr(card, field, getattr(card, field) + delta * repeats)
+    for oid in stride.activated_marks:
+        card = state.cards[oid]
+        card.annotations["last_permanent_activation"] = [card.logical_object_id, next_turn - 1]
     draw = dict(player.draw_history[-1])
     for number in range(state.turn_sequence + 1, next_turn + 1):
         player.draw_history.append({**draw, "turn_sequence": number})

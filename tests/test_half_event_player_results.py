@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h: sealed event recipient and current life are separate facts."""
 
@@ -60,7 +61,7 @@ class HalfEventPlayerResultCompilerTests(unittest.TestCase):
         self.assertFalse(capability_dependencies_for_node(effects=(changed,), target_schema=None, mechanic_ids=node.mechanics))
 
     def test_half_event_result_owner_withdrawal_prevents_whole_admission(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner in ('resolution.event_player.fixed_result', 'life.loss.half_current_player'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == owner).update(status='blocked', blockers=['half event owner withdrawn'])

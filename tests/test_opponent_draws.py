@@ -1,4 +1,5 @@
 """CR 102.3/121.2c: untargeted opponents draw in surviving APNAP order."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -76,7 +77,7 @@ class OpponentDrawCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "zone.draw.library_to_hand").update(
             status="blocked", blockers=["draw owner withdrawn"])
         registry = CapabilityRegistry(raw)

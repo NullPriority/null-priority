@@ -594,11 +594,13 @@ type CheckpointCardPrefix<'py> = (
 );
 
 #[pyfunction]
+#[pyo3(signature = (cards, card_type, members, layout, *, identity_type=None))]
 pub fn borrow_checkpoint_card_batch<'py>(
     cards: &Bound<'py, PyDict>,
     card_type: &Bound<'py, PyType>,
     members: &Bound<'py, PyAny>,
     layout: &Bound<'py, PyTuple>,
+    identity_type: Option<&Bound<'py, PyType>>,
 ) -> PyResult<Option<CheckpointCardPrefix<'py>>> {
     let py = cards.py();
     let member_lookup = members.getattr(intern!(py, "get"))?;
@@ -631,7 +633,7 @@ pub fn borrow_checkpoint_card_batch<'py>(
         if !key.is_exact_instance_of::<PyString>() || !card.get_type().is(card_type) {
             return Ok(Some((rows, Some(entry), remaining)));
         }
-        let Some(payload) = borrow_plain_checkpoint_card(&card, &fields)? else {
+        let Some(payload) = borrow_plain_checkpoint_card(&card, &fields, identity_type)? else {
             return Ok(Some((rows, Some(entry), remaining)));
         };
         rows.set_item(key, payload)?;
@@ -642,16 +644,49 @@ pub fn borrow_checkpoint_card_batch<'py>(
 fn borrow_plain_checkpoint_card<'py>(
     card: &Bound<'py, PyAny>,
     fields: &[(Bound<'py, PyString>, CheckpointCardRule)],
+    identity_type: Option<&Bound<'py, PyType>>,
 ) -> PyResult<Option<Bound<'py, PyDict>>> {
-    let payload = PyDict::new(card.py());
+    let py = card.py();
+    let payload = PyDict::new(py);
     for (name, rule) in fields {
         let value = match card.getattr(name) {
             Ok(value) => value,
-            Err(error) if error.is_instance_of::<PyAttributeError>(card.py()) => return Ok(None),
+            Err(error) if error.is_instance_of::<PyAttributeError>(py) => return Ok(None),
             Err(error) => return Err(error),
         };
         if matches!(rule, CheckpointCardRule::Serialize) {
             if value.is_none() {
+                continue;
+            }
+            if let Some(id_ty) = identity_type
+                && name.to_str()? == "initial_identity"
+                && value.get_type().is(id_ty)
+            {
+                let chosen = value.getattr(intern!(py, "chosen"))?;
+                if !chosen.is_none() {
+                    return Ok(None);
+                }
+                let oracle_id = value.getattr(intern!(py, "oracle_id"))?;
+                let printed = value.getattr(intern!(py, "printed"))?;
+                if !is_atom::<true>(&oracle_id) {
+                    return Ok(None);
+                }
+                let Ok(printed_tuple) = printed.cast_exact::<PyTuple>() else {
+                    return Ok(None);
+                };
+                if !printed_tuple
+                    .iter_borrowed()
+                    .all(|item| is_atom::<true>(&item))
+                {
+                    return Ok(None);
+                }
+                let id_dict = PyDict::new(py);
+                id_dict.set_item(intern!(py, "oracle_id"), oracle_id)?;
+                id_dict.set_item(
+                    intern!(py, "printed"),
+                    PyList::new(py, printed_tuple.iter_borrowed())?,
+                )?;
+                payload.set_item(name, id_dict)?;
                 continue;
             }
             return Ok(None);

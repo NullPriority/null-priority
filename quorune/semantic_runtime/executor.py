@@ -68,6 +68,18 @@ from ..random_discard import RandomDiscardIntent
 from .random_discard import execute_random_discard
 from ..rules.random_graveyard_returns import RandomGraveyardReturnIntent
 from .graveyard_recycling import GraveyardRecyclingIntent
+from .random_hand_look import LookRandomHandCardIntent
+from .announced_unblockable_power import AnnouncedUnblockablePower2Intent
+from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXIntent
+from .turn_graveyard_loss import ScheduleTurnGraveyardLossIntent
+from .goad_draw_mana import GoadDrawAddRedIntent
+from .permanent_goad_control import PermanentGoadControlIntent
+from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightIntent
+from .target_become_prepared import TargetBecomePreparedIntent
+from .multi_zone_artifact_copy import MultiZoneArtifactCopyIntent
+from .ghost_vacuum import ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent
+from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorIntent
+from .graveyard_adventure import GrantGraveyardAdventureIntent
 from ..target_land_type_model import TargetLandTypeSettingIntent
 from ..source_sacrifice_model import FixedSourceSacrificeIntent
 from .random_graveyard_returns import execute_random_graveyard_return
@@ -539,6 +551,9 @@ def _destroy_permanent_with_result(sink, intent):
     from ..object_query import exact_numeric_characteristic
     from ..rules.destroyed_creature_copy import DestroyedCreatureCopy, commit_destroyed_creature_copy
     from ..rules.destroyed_creature_toughness_life import DestroyedCreatureToughnessLife
+    from ..rules.destroy_nonbasic_land_damage import DestroyNonbasicLandDamage
+    from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw, any_creature_died_before_destruction
+    from ..rules.destroy_subtype_toughness_life import DestroySubtypeToughnessLife
 
     if isinstance(intent.followup, DestroyedCreatureCopy):
         return commit_destroyed_creature_copy(sink, intent)
@@ -546,9 +561,15 @@ def _destroy_permanent_with_result(sink, intent):
     original = None
     if isinstance(intent.followup, TargetControllerLibraryReveal):
         original = (target.object_id, target.logical_object_id, target_controller_library_facts(sink, target))
+    land_controller = target.controller
+    other_creature_died = (
+        any_creature_died_before_destruction(sink, actor=intent.actor)
+        if isinstance(intent.followup, DestroyOtherDiedDraw)
+        else False
+    )
     effective = sink._effective_card_data(target)
-    types, _, supertypes = sink._type_parts(str(effective.get("type_line") or ""))
-    if isinstance(intent.followup, DestroyedCreatureToughnessLife):
+    types, subtypes, supertypes = sink._type_parts(str(effective.get("type_line") or ""))
+    if isinstance(intent.followup, (DestroyedCreatureToughnessLife, DestroySubtypeToughnessLife)):
         toughness = exact_numeric_characteristic(target, effective, "toughness") or 0
     result = destruction.destroy_permanent_refs(
         sink, (intent.object_ref,), actor=intent.actor, reason=intent.reason,
@@ -560,6 +581,18 @@ def _destroy_permanent_with_result(sink, intent):
             target_object_id=object_id, target_identity=identity, caster=intent.actor, before=facts)
     if isinstance(intent.followup, NonbasicLandSourceUntap):
         return intent.followup.committed_result(target_was_basic="basic" in supertypes)
+    if isinstance(intent.followup, DestroyNonbasicLandDamage):
+        return intent.followup.committed_result(
+            nonbasic="basic" not in supertypes,
+            controller=land_controller,
+        )
+    if isinstance(intent.followup, DestroyOtherDiedDraw):
+        return intent.followup.committed_result(other_creature_died=other_creature_died)
+    if isinstance(intent.followup, DestroySubtypeToughnessLife):
+        return intent.followup.committed_result(
+            matched=intent.followup.matches_subtypes(subtypes),
+            toughness=toughness,
+        )
     destroyed = target.object_id in result.destroyed_object_ids
     if isinstance(intent.followup, DestroyedCreatureToughnessLife):
         return intent.followup.committed_result(destroyed=destroyed, toughness=toughness)
@@ -581,6 +614,8 @@ def _destroy_target_set_with_followup(sink, intent):
         record_graveyard_outcomes=intent.followup.requires_graveyard,
     )
     committed = result.died_object_ids if intent.followup.requires_graveyard else result.destroyed_object_ids
+    if intent.followup.uses_targeted_controllers:
+        return intent.followup.from_committed_controllers(card.controller for card in originals)
     return intent.followup.from_committed_controllers(
         controllers[object_id] for object_id in committed if object_id in controllers
     )
@@ -667,6 +702,9 @@ def _execute_permanent_object_intent(
     from ..rules.exile_distributed_copy import ExileDistributedCopyIntent, commit_exile_distributed_copy
     if isinstance(intent, ExileDistributedCopyIntent):
         return intent.object_ref, commit_exile_distributed_copy(sink, intent)
+    from ..rules.exile_unless_subtype_life import ExileUnlessSubtypeLifeIntent, commit_exile_unless_subtype_life
+    if isinstance(intent, ExileUnlessSubtypeLifeIntent):
+        return intent.object_ref, commit_exile_unless_subtype_life(sink, intent)
     if isinstance(intent, ExilePermanentIntent):
         from .linked_exile_activations import SelfLinkedPermanentExileIntent
 
@@ -736,6 +774,12 @@ def _execute_public_zone_intent(sink: SemanticIntentSink, intent) -> tuple[str, 
 
             return intent.object_ref, committed_return_draw(result, actor=intent.actor)
         return intent.object_ref, result
+    from ..rules.graveyard_return_subtype_draw import (
+        ReturnGraveyardCardSubtypeDrawIntent,
+        commit_graveyard_return_subtype_draw,
+    )
+    if isinstance(intent, ReturnGraveyardCardSubtypeDrawIntent):
+        return intent.object_ref, commit_graveyard_return_subtype_draw(sink, intent)
     return (
         intent.object_ref,
         return_to_hand.return_graveyard_card_to_owner_hand(
@@ -891,7 +935,11 @@ def _execute_counter_placement_intent(
 PlayerIntent = (
     BecomeMonarchIntent | MillCardsIntent | ImpulseAccessIntent | DiscardWholeHandsIntent
     | DiscardWholeHandsResultIntent | HandLibraryRedrawIntent | RandomDiscardIntent | RandomGraveyardReturnIntent
-    | GraveyardRecyclingIntent | FixedSourceSacrificeIntent
+    | GraveyardRecyclingIntent | LookRandomHandCardIntent | AnnouncedUnblockablePower2Intent
+    | DamageTargetAndControllerDrawXIntent | ScheduleTurnGraveyardLossIntent
+    | GoadDrawAddRedIntent | PermanentGoadControlIntent | RollD4TreasuresPassRightIntent | TargetBecomePreparedIntent
+    | MultiZoneArtifactCopyIntent | ExileGraveyardCardForGhostVacuumIntent | ReturnGhostVacuumCreaturesIntent
+    | MassSacrificeReanimatePriorIntent | GrantGraveyardAdventureIntent | FixedSourceSacrificeIntent
     | TemporaryCastRestrictionIntent | TemporaryDrawRedirectIntent | TargetCombatDamageMultiplierIntent | ScheduleNextDrawResultIntent | ProhibitLibrarySearchIntent | ScheduleTurnSkipIntent | ScheduleExtraCombatIntent
     | ScheduleAdditionalBeginningIntent | ScheduleAdditionalEndStepIntent | NoMaximumForGameIntent
     | TemporaryProtectedAttackPaymentIntent
@@ -902,7 +950,13 @@ PlayerIntent = (
 PLAYER_INTENT_TYPES = (
     BecomeMonarchIntent, MillCardsIntent, ImpulseAccessIntent, DiscardWholeHandsIntent,
     DiscardWholeHandsResultIntent, HandLibraryRedrawIntent, RandomDiscardIntent, RandomGraveyardReturnIntent,
-    GraveyardRecyclingIntent, TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
+    GraveyardRecyclingIntent, LookRandomHandCardIntent, AnnouncedUnblockablePower2Intent,
+    DamageTargetAndControllerDrawXIntent, ScheduleTurnGraveyardLossIntent,
+    GoadDrawAddRedIntent, PermanentGoadControlIntent, RollD4TreasuresPassRightIntent, TargetBecomePreparedIntent,
+    MultiZoneArtifactCopyIntent, ExileGraveyardCardForGhostVacuumIntent, ReturnGhostVacuumCreaturesIntent,
+    MassSacrificeReanimatePriorIntent,
+    GrantGraveyardAdventureIntent,
+    TargetLandTypeSettingIntent, FixedSourceSacrificeIntent,
     TemporaryCastRestrictionIntent, TemporaryDrawRedirectIntent, TargetCombatDamageMultiplierIntent, ScheduleNextDrawResultIntent, ProhibitLibrarySearchIntent, ScheduleTurnSkipIntent, ScheduleExtraCombatIntent, ScheduleAdditionalBeginningIntent, ScheduleAdditionalEndStepIntent, NoMaximumForGameIntent,
     TemporaryProtectedAttackPaymentIntent,
     NextTurnAttackRestrictionIntent, CounterBoundAttackRestrictionIntent,
@@ -942,6 +996,45 @@ def _execute_player_intent(
     if isinstance(intent, GraveyardRecyclingIntent):
         from ..rules.graveyard_recycling import execute_graveyard_recycling
         return intent.actor, execute_graveyard_recycling(sink, intent)
+    if isinstance(intent, LookRandomHandCardIntent):
+        from .random_hand_look import execute_look_random_hand_card
+        return intent.actor, execute_look_random_hand_card(sink, intent)
+    if isinstance(intent, AnnouncedUnblockablePower2Intent):
+        from .announced_unblockable_power import execute_announced_unblockable_power2
+        return intent.actor, execute_announced_unblockable_power2(sink, intent)
+    if isinstance(intent, DamageTargetAndControllerDrawXIntent):
+        from .damage_and_controller_draw_x import execute_damage_and_draw_x
+        return intent.actor, execute_damage_and_draw_x(sink, intent)
+    if isinstance(intent, ScheduleTurnGraveyardLossIntent):
+        from .turn_graveyard_loss import execute_schedule_turn_graveyard_loss
+        return intent.actor, execute_schedule_turn_graveyard_loss(sink, intent)
+    if isinstance(intent, GoadDrawAddRedIntent):
+        from .goad_draw_mana import execute_goad_draw_add_red
+        return intent.actor, execute_goad_draw_add_red(sink, intent)
+    if isinstance(intent, PermanentGoadControlIntent):
+        from .permanent_goad_control import execute_permanent_goad_control
+        return intent.actor, execute_permanent_goad_control(sink, intent)
+    if isinstance(intent, RollD4TreasuresPassRightIntent):
+        from .roll_d4_treasure_pass_right import execute_roll_d4_treasures_pass_right
+        return intent.actor, execute_roll_d4_treasures_pass_right(sink, intent)
+    if isinstance(intent, TargetBecomePreparedIntent):
+        from .target_become_prepared import execute_target_become_prepared
+        return intent.actor, execute_target_become_prepared(sink, intent)
+    if isinstance(intent, MultiZoneArtifactCopyIntent):
+        from .multi_zone_artifact_copy import execute_multi_zone_artifact_copy
+        return intent.actor, execute_multi_zone_artifact_copy(sink, intent)
+    if isinstance(intent, ExileGraveyardCardForGhostVacuumIntent):
+        from .ghost_vacuum import execute_ghost_vacuum_exile
+        return intent.actor, execute_ghost_vacuum_exile(sink, intent)
+    if isinstance(intent, ReturnGhostVacuumCreaturesIntent):
+        from .ghost_vacuum import execute_ghost_vacuum_return
+        return intent.actor, execute_ghost_vacuum_return(sink, intent)
+    if isinstance(intent, MassSacrificeReanimatePriorIntent):
+        from .mass_sacrifice_reanimate_prior import execute_mass_sac_reanimate_prior
+        return intent.actor, execute_mass_sac_reanimate_prior(sink, intent)
+    if isinstance(intent, GrantGraveyardAdventureIntent):
+        from .graveyard_adventure import execute_grant_graveyard_adventure
+        return intent.actor, execute_grant_graveyard_adventure(sink, intent)
     if isinstance(intent, TakeInitiativeIntent):
         from ..initiative_runtime import commit_take_initiative
 
@@ -1073,6 +1166,16 @@ def _execute_tap_state_intent(
             actor=intent.actor, reason=intent.reason, logical_object_id=intent.logical_object_id,
             step_count=intent.step_count)
     if isinstance(intent, SetPermanentTappedIntent):
+        target_card = (
+            next((card for card in sink.state.cards.values() if card.ref == intent.object_ref), None)
+            if intent.add_colorless_mana_value else None
+        )
+        was_untapped = (
+            target_card is not None
+            and target_card.zone == "battlefield"
+            and not target_card.phased_out
+            and not target_card.tapped
+        )
         result = tap_state.set_permanent_tapped(
             sink,
             intent.object_ref,
@@ -1083,6 +1186,21 @@ def _execute_tap_state_intent(
             untap_restraint=intent.untap_restraint,
             activation_lock_source_id=intent.activation_lock_source_id,
         )
+        if intent.add_colorless_mana_value and was_untapped and target_card is not None and target_card.tapped:
+            from ..public_quantity_reductions import public_mana_value
+
+            amount = public_mana_value(sink._effective_card_data(target_card))
+            if amount > 0:
+                sink.apply_mana_intent(
+                    AddManaIntent(
+                        player=intent.actor,
+                        color="C",
+                        amount=amount,
+                        actor=intent.actor,
+                        reason=intent.reason,
+                        source_ref=intent.object_ref,
+                    )
+                )
         return intent.object_ref, result
     if isinstance(intent, SetPublicPermanentsTappedIntent):
         try:
@@ -1275,6 +1393,23 @@ def prepare_stack_resolution_effect(
 
         try:
             return bind_linked_exile_owner_tokens(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    from ..rules.currency_converter_linked import (
+        SPEND_OP as LINKED_DISCARD_SPEND_OP,
+        bind_linked_discard_exile_source,
+        bind_linked_discard_spend,
+        uses_linked_discard_exile,
+    )
+
+    if raw_effect.get("op") == LINKED_DISCARD_SPEND_OP:
+        try:
+            return bind_linked_discard_spend(host, item, raw_effect)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticNodeError(str(exc)) from exc
+    if uses_linked_discard_exile(raw_effect):
+        try:
+            raw_effect = bind_linked_discard_exile_source(host, item, raw_effect)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticNodeError(str(exc)) from exc
     from ..card_overrides import normalize_game_record_v3_effect

@@ -448,6 +448,18 @@ impl ActivationPriceCompiler {
         }
     }
 
+    /// CR 702.29a. A fixed sacrifice-a-land cycling price never offers a mana alternative.
+    #[staticmethod]
+    fn fixed_sacrifice_cycling_price(line: &str) -> Option<&'static str> {
+        match line {
+            "Cycling—Sacrifice a land."
+            | "Cycling—Sacrifice a land. (Sacrifice a land, Discard this card: Draw a card.)" => {
+                Some("Sacrifice a land")
+            }
+            _ => None,
+        }
+    }
+
     /// CR 107.4e and 702.29a. One colored hybrid symbol, with optional
     /// matching reminder. The ordinary activation owner expands its two arms.
     #[staticmethod]
@@ -478,6 +490,11 @@ impl ActivationPriceCompiler {
             "remove a counter from a permanent you control" => Some("permanent"),
             "remove a counter from a nonland permanent you control" => Some("nonland permanent"),
             "remove a counter from a creature you control" => Some("creature"),
+            "remove a counter from another creature you control" => Some("other creature"),
+            "remove a +1/+1 counter or a charge counter from a permanent you control" => {
+                Some("permanent:+1/+1|charge")
+            }
+            "remove a quest counter from a permanent you control" => Some("permanent:quest"),
             _ => None,
         }
     }
@@ -610,5 +627,37 @@ impl ActivationPriceCompiler {
             }
         }
         Ok(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::ActivationPriceCompiler;
+
+    #[test]
+    fn fixed_sacrifice_cycling_price_matches_edge_of_autumn_only() {
+        assert_eq!(
+            ActivationPriceCompiler::fixed_sacrifice_cycling_price("Cycling—Sacrifice a land."),
+            Some("Sacrifice a land")
+        );
+        assert_eq!(
+            ActivationPriceCompiler::fixed_sacrifice_cycling_price(
+                "Cycling—Sacrifice a land. (Sacrifice a land, Discard this card: Draw a card.)"
+            ),
+            Some("Sacrifice a land")
+        );
+        for rejected in [
+            "Cycling—Sacrifice a creature.",
+            "Cycling—Sacrifice two lands.",
+            "Cycling—Sacrifice a land",
+            "Cycling—Sacrifice a land. (Discard this card: Draw a card.)",
+            "Cycling {2}",
+        ] {
+            assert_eq!(
+                ActivationPriceCompiler::fixed_sacrifice_cycling_price(rejected),
+                None,
+                "expected rejection for {rejected:?}"
+            );
+        }
     }
 }

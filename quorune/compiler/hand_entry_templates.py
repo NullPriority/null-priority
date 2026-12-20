@@ -89,10 +89,14 @@ def _hand_entry_query(subject: str) -> ObjectQuerySpec | None:
                 subtypes_all=("minotaur",),
             )
         else:
-            subtype = canonical_creature_subtype(normalized.removesuffix(" creature")) if normalized.endswith(" creature") else None
-            if subtype is None:
-                return None
-            fields.update(types_all=("creature",), subtypes_all=(subtype,))
+            mv = re.fullmatch(r"creature with mana value (?P<max>[0-9]+) or less", normalized)
+            if mv is not None and 0 <= int(mv["max"]) <= 20:
+                fields.update(types_all=("creature",), mana_value_max=int(mv["max"]), token=False)
+            else:
+                subtype = canonical_creature_subtype(normalized.removesuffix(" creature")) if normalized.endswith(" creature") else None
+                if subtype is None:
+                    return None
+                fields.update(types_all=("creature",), subtypes_all=(subtype,))
     return ObjectQuerySpec(**fields)
 
 
@@ -146,21 +150,22 @@ def fixed_private_hand_entry_effect_template(
     text: str,
 ) -> FixedPrivateHandEntryTemplate | None:
     match = re.fullmatch(
-        r"You may put (?:a|an) (?P<subject>.+?) card from your hand onto "
+        r"You may put (?:a|an) (?P<subject>.+?) card(?P<mv> with mana value [0-9]+ or less)? from your hand onto "
         r"the battlefield(?P<tapped> tapped)?\.?",
         " ".join(text.strip().split()),
         re.IGNORECASE,
     )
     if match is None:
         return None
+    subject_text = match.group("subject") + (match.group("mv") or "")
     query = (
         historic_hand_entry_query_descriptor()
-        if match.group('subject').casefold() == 'historic permanent'
-        else _hand_entry_query(match.group("subject"))
+        if subject_text.casefold() == 'historic permanent'
+        else _hand_entry_query(subject_text)
     )
     if query is None:
         from ..rules.permanent_subtype_hand_queries import permanent_subtype_hand_descriptor
-        query=permanent_subtype_hand_descriptor(match.group('subject'))
+        query=permanent_subtype_hand_descriptor(subject_text)
     return (
         FixedPrivateHandEntryTemplate(
             query=query,
@@ -257,6 +262,36 @@ def fixed_draw_then_hand_entry_template(text: str):
         return ("fixed-life-draw-then-private-land-entry-v1", (life, *draw[1], *entry.effects),
                 None, (*mechanics, "cr-119-life"))
     return ("fixed-draw-then-private-hand-entry-v1", (*draw[1], *entry.effects), None, mechanics)
+
+
+def cast_x_draw_then_hand_entry_spell_compiler(fallback):
+    from ..hand_entry_queries import cast_x_permanent_hand_query
+    from ..query_effect_amount_model import CastXAmountSpec
+
+    pattern = re.compile(
+        r"Draw X cards\. Then you may put a permanent card with mana value X or less "
+        r"from your hand onto the battlefield tapped\.",
+        re.IGNORECASE,
+    )
+
+    def compile_spell(text, **context):
+        if pattern.fullmatch(" ".join(text.split())) is not None:
+            effects = (
+                {"op": "draw", "player": "$controller", "count": CastXAmountSpec().to_dict(), "private": True},
+                {"op": "put_card_from_hand", "player": "$controller",
+                 "query": cast_x_permanent_hand_query(), "tapped": True},
+            )
+            mechanics = (
+                "closed-effect-program",
+                "declared-effect-amount",
+                "cr-121-drawing-a-card",
+                FIXED_PRIVATE_HAND_ENTRY_MECHANIC,
+                "fixed-public-zone-move",
+            )
+            return ("cast-x-draw-then-bounded-hand-entry-v1", effects, None, mechanics)
+        return fallback(text, **context)
+
+    return compile_spell
 
 
 def source_departure_land_bounded_hand_node(*, node_id, line, material_line, span, card_name,

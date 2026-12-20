@@ -9,6 +9,8 @@ const DEATHS: &str = "controller_creature_deaths_this_turn";
 const CURRENT_SUBTYPE_COUNT: &str = "controlled_subtype_already_present";
 const AMOUNTS: &[&str] = &[
     "fixed_one",
+    "fixed_two",
+    "fixed_one_loyalty",
     "source_power",
     "source_toughness",
     "source_plus_one_counters",
@@ -45,7 +47,11 @@ fn native_validate_external_entry_counter(
         .filter(|kind| AMOUNTS.contains(&kind.as_str()))
         .ok_or_else(invalid)?;
     let subtype_only = exact_integer(version, 2);
-    if (!exact_integer(version, 1) && !subtype_only) || !mutant.is_exact_instance_of::<PyBool>() {
+    let colorless_two = exact_integer(version, 3);
+    let planeswalker_loyalty = exact_integer(version, 4);
+    if (!exact_integer(version, 1) && !subtype_only && !colorless_two && !planeswalker_loyalty)
+        || !mutant.is_exact_instance_of::<PyBool>()
+    {
         return Err(invalid());
     }
     for subtype in [required, excluded] {
@@ -59,6 +65,26 @@ fn native_validate_external_entry_counter(
         }
     }
     let qualified = !required.is_none() || !excluded.is_none();
+    if colorless_two && (qualified || mutant.is_truthy()? || amount != "fixed_two") {
+        return Err(PyValueError::new_err(
+            "External colorless entry counters require fixed two and no subtype qualifiers",
+        ));
+    }
+    if amount == "fixed_two" && !colorless_two {
+        return Err(PyValueError::new_err(
+            "Fixed-two external entry counters require the colorless schema version",
+        ));
+    }
+    if planeswalker_loyalty && (qualified || mutant.is_truthy()? || amount != "fixed_one_loyalty") {
+        return Err(PyValueError::new_err(
+            "External planeswalker loyalty entry counters require fixed one loyalty and no subtype qualifiers",
+        ));
+    }
+    if amount == "fixed_one_loyalty" && !planeswalker_loyalty {
+        return Err(PyValueError::new_err(
+            "Fixed-one loyalty entry counters require the planeswalker schema version",
+        ));
+    }
     if subtype_only
         && (required.is_none()
             || !excluded.is_none()
@@ -141,6 +167,16 @@ fn native_external_entry_amount_text(
     }
     if material.eq_ignore_ascii_case("each other creature you control of the chosen type enters with an additional +1/+1 counter on it") {
         return Ok(Some(fixed(2)));
+    }
+    if material.eq_ignore_ascii_case(
+        "each planeswalker you control enters with an additional loyalty counter on it",
+    ) {
+        return Ok(Some((9, "fixed_one_loyalty".into(), None, None, false)));
+    }
+    if material.eq_ignore_ascii_case(
+        "colorless creatures you control enter with two additional +1/+1 counters on them",
+    ) {
+        return Ok(Some((8, "fixed_two".into(), None, None, false)));
     }
     if material.eq_ignore_ascii_case(
         "each other nontoken creature you control enters with an additional +1/+1 counter on it",
@@ -243,7 +279,8 @@ fn native_external_entry_source_amount<'py>(
     required_subtype: Option<&str>,
 ) -> PyResult<Object<'py>> {
     match amount {
-        "fixed_one" => Ok(1i64.into_pyobject(host.py())?.into_any()),
+        "fixed_one" | "fixed_one_loyalty" => Ok(1i64.into_pyobject(host.py())?.into_any()),
+        "fixed_two" => Ok(2i64.into_pyobject(host.py())?.into_any()),
         "source_plus_one_counters" => source
             .getattr("counters")?
             .call_method1("get", ("+1/+1", 0i64)),

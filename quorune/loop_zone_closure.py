@@ -81,6 +81,7 @@ def _quiet_move(prepared: PreparedZoneChange, destination: str) -> bool:
         and prepared.entry_life_payment == 0 and not prepared.entry_prohibited
         and not prepared.keyword_grants and not prepared.devour_sacrifices
         and not prepared.graveyard_copy_exiles and prepared.entry_land_discard is None
+        and prepared.entry_basic_land_sacrifice is None
         and prepared.replacement_life is None and prepared.entry_face_id == "front"
         and all(value is None for value in (
             prepared.read_ahead_chapter, prepared.entry_chosen_color,

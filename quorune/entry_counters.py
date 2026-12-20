@@ -141,6 +141,66 @@ def maximum_exiled_card_mana_value(host: EntryCharacteristicsQuery) -> int:
     return maximum
 
 
+def _turn_history_entry_counter_value(
+    host: Any,
+    card: Any,
+    destination_controller: str,
+    source: DynamicEntryCounterValueSource,
+    *,
+    was_cast: bool,
+) -> int:
+    events = {
+        kind: current_turn_history_events(
+            host.state.turn_history,
+            turn_sequence=host.state.turn_sequence,
+            kind=kind,
+        )
+        for kind in (
+            "creature_attacked",
+            "creature_died",
+            "player_lost_life",
+            "spell_cast",
+        )
+    }
+    if source is DynamicEntryCounterValueSource.CONTROLLER_ATTACKED:
+        return int(
+            any(
+                event.actor == destination_controller
+                for event in events["creature_attacked"]
+            )
+        )
+    if source is DynamicEntryCounterValueSource.CONTROLLER_OTHER_SPELLS_CAST:
+        current_incarnation = card.logical_object_id if was_cast else None
+        return sum(
+            event.actor == destination_controller
+            and event.object_incarnation != current_incarnation
+            for event in events["spell_cast"]
+        )
+    if source is DynamicEntryCounterValueSource.CONTROLLER_SPELLS_CAST:
+        return sum(
+            event.actor == destination_controller
+            for event in events["spell_cast"]
+        )
+    if source is DynamicEntryCounterValueSource.CREATURES_DIED:
+        return len(events["creature_died"])
+    if source is DynamicEntryCounterValueSource.OTHER_SPELLS_CAST:
+        current_incarnation = card.logical_object_id if was_cast else None
+        return sum(
+            event.object_incarnation != current_incarnation
+            for event in events["spell_cast"]
+        )
+    if source is DynamicEntryCounterValueSource.OPPONENTS_LIFE_LOST:
+        opponents = set(host.active_seats) - {destination_controller}
+        return sum(
+            event.amount
+            for event in events["player_lost_life"]
+            if event.target in opponents
+        )
+    raise EntryCounterError(
+        "Dynamic entry counter value source is unsupported"
+    )
+
+
 def dynamic_entry_counter_amount(
     host: Any,
     *,
@@ -229,6 +289,13 @@ def dynamic_entry_counter_amount(
                 "Dynamic entry mana-spent provenance is malformed"
             )
         value = int((payment.total_for(card) if payment is not None else raw) > 0)
+    elif source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL:
+        raw = item.context.get("mana_spent_total", 0) if was_cast else 0
+        if type(raw) is not int or raw < 0:
+            raise EntryCounterError(
+                "Dynamic entry mana-spent provenance is malformed"
+            )
+        value = payment.total_for(card) if payment is not None else raw
     elif source is DynamicEntryCounterValueSource.PUBLIC_QUERY:
         from .dynamic_characteristics import query_characteristic_count
 
@@ -249,64 +316,9 @@ def dynamic_entry_counter_amount(
     }:
         value = _current_history_entry_value(host, source, destination_controller)
     else:
-        events = {
-            kind: current_turn_history_events(
-                host.state.turn_history,
-                turn_sequence=host.state.turn_sequence,
-                kind=kind,
-            )
-            for kind in (
-                "creature_attacked",
-                "creature_died",
-                "player_lost_life",
-                "spell_cast",
-            )
-        }
-        if source is DynamicEntryCounterValueSource.CONTROLLER_ATTACKED:
-            value = int(
-                any(
-                    event.actor == destination_controller
-                    for event in events["creature_attacked"]
-                )
-            )
-        elif (
-            source
-            is DynamicEntryCounterValueSource.CONTROLLER_OTHER_SPELLS_CAST
-        ):
-            current_incarnation = (
-                card.logical_object_id if was_cast else None
-            )
-            value = sum(
-                event.actor == destination_controller
-                and event.object_incarnation != current_incarnation
-                for event in events["spell_cast"]
-            )
-        elif source is DynamicEntryCounterValueSource.CONTROLLER_SPELLS_CAST:
-            value = sum(
-                event.actor == destination_controller
-                for event in events["spell_cast"]
-            )
-        elif source is DynamicEntryCounterValueSource.CREATURES_DIED:
-            value = len(events["creature_died"])
-        elif source is DynamicEntryCounterValueSource.OTHER_SPELLS_CAST:
-            current_incarnation = (
-                card.logical_object_id if was_cast else None
-            )
-            value = sum(
-                event.object_incarnation != current_incarnation
-                for event in events["spell_cast"]
-            )
-        elif source is DynamicEntryCounterValueSource.OPPONENTS_LIFE_LOST:
-            opponents = set(host.active_seats) - {destination_controller}
-            value = sum(
-                event.amount
-                for event in events["player_lost_life"]
-                if event.target in opponents
-            )
-        else:
-            raise EntryCounterError(
-                "Dynamic entry counter value source is unsupported"
-            )
+        value = _turn_history_entry_counter_value(
+            host, card, destination_controller, source, was_cast=was_cast,
+        )
     return amount_spec.amount(value)
 
 

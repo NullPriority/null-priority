@@ -143,18 +143,27 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
                 enqueue_trigger_batch(engine, [
                     item(f"Waiting trigger {index}", "triggered_ability") for index in range(count)
                 ])
-                with patch.object(engine, "_stabilize", wraps=engine._stabilize) as check:
+                from quorune.state_based_execution import StateBasedPriorityCheck
+
+                orig_record = StateBasedPriorityCheck.record_final_pass
+                with (
+                    patch.object(engine, "_stabilize", wraps=engine._stabilize) as check,
+                    patch.object(StateBasedPriorityCheck, "record_final_pass", autospec=True, side_effect=orig_record) as final_pass,
+                ):
                     engine._continue_resolution(
                         stack_ref=resolving.ref, effects=[], destination=None, note="Priority boundary witness",
                     )
 
+                # CR 117.5: automatic single-trigger placement re-scans inside
+                # the same _stabilize call instead of forcing a second call.
+                self.assertEqual(1, check.call_count)
                 if count == 2:
-                    self.assertEqual(1, check.call_count)
+                    self.assertEqual(1, final_pass.call_count)
                     self.assertEqual("trigger.order", engine.state.pending_decision.kind)
                     self.assertEqual("A", engine.state.post_resolution_priority_seat)
                     self.assertIsNone(engine.state.priority_player)
                 else:
-                    self.assertEqual(1 + count, check.call_count)
+                    self.assertEqual(1 + count, final_pass.call_count)
                     self.assertEqual("A", engine.state.priority_player)
                     self.assertEqual(count, len(engine.state.stack))
 

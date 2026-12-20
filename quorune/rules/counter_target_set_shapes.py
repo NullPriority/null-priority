@@ -103,6 +103,9 @@ def quantified_counter_target_capabilities(*,effects,target_schema,mechanic_ids)
     try:
         variable,relative=validate_quantified_counter_target_effect(effect)
         if variable:
+            from .announced_x_decayed_counters import announced_x_decayed_dependencies
+            if decayed := announced_x_decayed_dependencies(effects, target_schema, mechanic_ids):
+                return decayed
             from .committed_nonland_mill import MILL_MECHANIC, committed_mill_counter_dependencies
 
             return committed_mill_counter_dependencies(effects, target_schema) if MILL_MECHANIC in mechanic_ids else ()

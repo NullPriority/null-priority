@@ -68,7 +68,11 @@ from ..rules.owner_library_position_shapes import is_closed_draw_source_owner_to
 from ..rules.loot_transform_graveyard import is_closed_loot_transform_or_graveyard_cast_program
 from ..rules.controller_private_top_exile_model import is_closed_controller_private_top_exile_program
 from ..rules.controller_top_exile_activation import is_closed_controller_top_exile_program
-from ..rules.opponent_library_exile_triggers import is_closed_draw_then_opponent_exile_program
+from ..rules.opponents_only_activations import is_closed_program as is_closed_opponents_only_activation
+from ..rules.opponent_library_exile_triggers import (
+    is_closed_draw_then_opponent_exile_program,
+    is_closed_free_one_opponent_exile_program,
+)
 from ..rules.linked_exile_return_shapes import (
     is_closed_controller_library_top_hand_program, is_closed_linked_fading_activation_program,
 )
@@ -195,6 +199,17 @@ def _is_closed_typed_instruction_family(program):
     from ..rules.target_land_type import is_closed_target_land_type_program
     from ..rules.graveyard_recycling import is_closed_graveyard_recycling_program
     from ..rules.target_library_inspection import is_closed_target_library_inspection_program
+    from ..semantic_runtime.random_hand_look import is_closed_random_hand_look_program
+    from ..semantic_runtime.announced_unblockable_power import is_closed_announced_unblockable_power2_program
+    from ..semantic_runtime.damage_and_controller_draw_x import is_closed_damage_and_draw_x_program
+    from ..semantic_runtime.turn_graveyard_loss import is_closed_turn_graveyard_loss_program
+    from ..semantic_runtime.goad_draw_mana import is_closed_goad_draw_add_red_program
+    from ..semantic_runtime.roll_d4_treasure_pass_right import is_closed_roll_d4_treasures_pass_right_program
+    from ..semantic_runtime.target_become_prepared import is_closed_target_become_prepared_program
+    from ..semantic_runtime.multi_zone_artifact_copy import is_closed_multi_zone_artifact_copy_program
+    from ..semantic_runtime.ghost_vacuum import is_closed_ghost_vacuum_program
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import is_closed_mass_sac_reanimate_prior_program
+    from ..semantic_runtime.graveyard_adventure import is_closed_graveyard_adventure_program
     from ..rules.fixed_damage_roles import is_closed_fixed_damage_role_program
     from ..rules.loyalty_damage import is_closed_loyalty_damage_program
     from ..rules.optional_source_damage import is_closed_optional_source_damage_program
@@ -220,6 +235,8 @@ def _is_closed_typed_instruction_family(program):
         is_closed_controller_private_top_exile_program,
         is_closed_loot_transform_or_graveyard_cast_program,
         is_closed_draw_then_opponent_exile_program,
+    is_closed_free_one_opponent_exile_program,
+    is_closed_opponents_only_activation,
         is_closed_fixed_source_sacrifice_program,
         is_closed_target_all_counter_variant_program,
         is_closed_chosen_counter_removal_program,
@@ -230,6 +247,17 @@ def _is_closed_typed_instruction_family(program):
         is_closed_target_land_type_program,
         is_closed_graveyard_recycling_program,
         is_closed_target_library_inspection_program,
+        is_closed_random_hand_look_program,
+        is_closed_announced_unblockable_power2_program,
+        is_closed_damage_and_draw_x_program,
+        is_closed_turn_graveyard_loss_program,
+        is_closed_goad_draw_add_red_program,
+        is_closed_roll_d4_treasures_pass_right_program,
+        is_closed_target_become_prepared_program,
+        is_closed_multi_zone_artifact_copy_program,
+        is_closed_ghost_vacuum_program,
+        is_closed_mass_sac_reanimate_prior_program,
+        is_closed_graveyard_adventure_program,
         is_closed_fixed_damage_role_program,
         is_closed_excess_treasure_program,
         is_closed_loyalty_damage_program,

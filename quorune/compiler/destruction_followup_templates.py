@@ -197,6 +197,28 @@ def _optional_graveyard_controller_tokens(text):
             (*mechanics, *token.mechanics, FIXED_OPTIONAL_EFFECT_MECHANIC))
 
 
+def _optional_legendary_junk_token(text):
+    expected = "destroy up to one target legendary permanent. that permanent's controller creates a junk token."
+    if " ".join(text.split()).casefold().replace("’", "'") != expected:
+        return None
+    from ..rules.announced_destruction_controller_tokens import optional_legendary_junk_token_dependencies
+    from .fixed_homogeneous_target_sets import fixed_homogeneous_target_set_effect_template
+    from .token_templates import fixed_token_creation_effect_template
+
+    selection = fixed_homogeneous_target_set_effect_template("Destroy up to one target legendary permanent.")
+    token = fixed_token_creation_effect_template("Create a Junk token.")
+    if selection is None or token is None:
+        return None
+    _, _, schema, mechanics = selection.compiled()
+    try:
+        effect = AnnouncedDestructionControllerTokens(token.effect, schema_version=3).effect()
+        optional_legendary_junk_token_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return ("destroy-optional-legendary-controller-junk-v1", (effect,), schema,
+            (*mechanics, *token.mechanics, DESTRUCTION_RESULT_MECHANIC))
+
+
 def _nonbasic_target_untap(text, compile_literal):
     if " ".join(text.split()).casefold() != "destroy target land. if that land was nonbasic, untap this creature.":
         return None
@@ -295,6 +317,120 @@ def _optional_destroyed_creature_toughness(text, *, compile_literal):
     ).compiled()
 
 
+def _destroy_nonbasic_land_damage(text, *, compile_literal, source_name=""):
+    match = re.fullmatch(
+        r"destroy target non-swamp land\. if that land was nonbasic, "
+        r"(?P<source>.+?) deals (?P<amount>[1-9]\d*) damage to the land['’]s controller\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    if source_name and not SourceReferenceSpec(source_name).matches(match["source"]):
+        return None
+    from ..rules.destroy_nonbasic_land_damage import (
+        DestroyNonbasicLandDamage, destroy_nonbasic_land_damage_dependencies,
+    )
+
+    _, destroy, schema, mechanics = compile_literal("Destroy target non-Swamp land.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = DestroyNonbasicLandDamage(amount=int(match["amount"]))
+        effect = followup.effect()
+        destroy_nonbasic_land_damage_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "destroy-nonbasic-land-damage-v1",
+        (effect,),
+        schema,
+        (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-120-damage"),
+    )
+
+
+def _destroy_other_died_draw(text, *, compile_literal):
+    if " ".join(text.split()).casefold() != "destroy target creature. if another creature died this turn, draw a card.":
+        return None
+    from ..rules.destroy_other_died_draw import DestroyOtherDiedDraw, destroy_other_died_draw_dependencies
+
+    _, destroy, schema, mechanics = compile_literal("Destroy target creature.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = DestroyOtherDiedDraw()
+        effect = followup.effect()
+        destroy_other_died_draw_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "destroy-other-died-draw-v1",
+        (effect,),
+        schema,
+        (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-121-drawing-a-card"),
+    )
+
+
+def _damage_target_creature_destroy_equipment(text, *, compile_literal, source_name=""):
+    match = re.fullmatch(
+        r"(?P<damage>(?P<source>.+?) deals [1-9]\d* damage to target creature(?: an opponent controls)?\.) "
+        r"Destroy all Equipment attached to that creature\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..attachment_destruction_model import AttachedDestructionScope, AttachmentDestructionSetSpec
+    from ..rules.source_references import SourceReferenceSpec
+
+    source_text = match["source"].strip()
+    if source_name and source_text.casefold() != "it" and not SourceReferenceSpec(source_name).matches(source_text):
+        return None
+    _, damage_effects, schema, mechanics = compile_literal(match["damage"])
+    if (len(damage_effects) != 1 or damage_effects[0].get("op") != "damage"
+            or damage_effects[0].get("target") != "$target.0" or schema is None):
+        return None
+    spec = AttachmentDestructionSetSpec(AttachedDestructionScope.EQUIPMENT_ON_CREATURE, "$target.0")
+    destroy_all = {"op": "destroy_all", "source": "$source", "set": spec.to_dict()}
+    return (
+        "damage-target-creature-destroy-equipment-v1",
+        (damage_effects[0], destroy_all),
+        schema,
+        tuple(dict.fromkeys((*mechanics, "destroy", "destroy-fixed-set", "attached-destruction-set"))),
+    )
+
+
+def _destroy_subtype_toughness_life(text, *, compile_literal):
+    match = re.fullmatch(
+        r"destroy target creature\. if that creature was (?:a|an) (?P<subtype>[A-Za-z]+), "
+        r"you gain life equal to its toughness\.",
+        " ".join(text.split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.destroy_subtype_toughness_life import (
+        DestroySubtypeToughnessLife, destroy_subtype_toughness_dependencies,
+    )
+
+    _, destroy, schema, mechanics = compile_literal("Destroy target creature.")
+    if destroy != ({"op": "destroy", "card": "$target.0"},) or schema is None:
+        return None
+    try:
+        followup = DestroySubtypeToughnessLife(subtype=match["subtype"])
+        effect = followup.effect()
+        destroy_subtype_toughness_dependencies(effect, schema)
+    except (TypeError, ValueError):
+        return None
+    return (
+        "destroy-subtype-toughness-life-v1",
+        (effect,),
+        schema,
+        (*mechanics, DESTRUCTION_RESULT_MECHANIC, "cr-119-life"),
+    )
+
+
 def destruction_followup_template(text, *, compile_literal, source_name=""):
     from ..native_rules import native
 
@@ -316,6 +452,12 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
             )
     if toughness := _optional_destroyed_creature_toughness(normalized, compile_literal=compile_literal):
         return toughness
+    if land_dmg := _destroy_nonbasic_land_damage(normalized, compile_literal=compile_literal, source_name=source_name):
+        return land_dmg
+    if other_died := _destroy_other_died_draw(normalized, compile_literal=compile_literal):
+        return other_died
+    if subtype_life := _destroy_subtype_toughness_life(normalized, compile_literal=compile_literal):
+        return subtype_life
     if life := affected_artifact_life_template(normalized):
         return life
     if copies := _destroyed_creature_half_copy_template(normalized, compile_literal=compile_literal):
@@ -324,6 +466,8 @@ def destruction_followup_template(text, *, compile_literal, source_name=""):
         return untap
     if optional := _optional_graveyard_controller_tokens(normalized):
         return optional
+    if junk := _optional_legendary_junk_token(normalized):
+        return junk
     if not normalized.casefold().startswith("destroy "):
         return None
     if "died this way" in normalized.casefold():

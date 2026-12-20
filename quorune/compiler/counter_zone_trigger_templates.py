@@ -18,7 +18,7 @@ _ZONE_CHANGE_TRIGGER = re.compile(
     r"(?:(?P<token>nontoken|token) )?"
     r"(?P<kind>artifact|creature|enchantment|permanent)"
     r"(?: (?P<relation>you control|an opponent controls|you don't control))? "
-    r"(?P<transition>enters|dies), (?P<body>.+)$",
+    r"(?P<transition>enters|dies)(?P<turn> during your turn)?, (?P<body>.+)$",
     re.IGNORECASE,
 )
 
@@ -132,6 +132,23 @@ def _zone_change_trigger_binding(
             "enchantment": FixedCounterTriggerEvent.ENCHANTMENT_ENTER,
         }[kind]
     )
+    if match.group("turn") is not None:
+        if transition != "dies" or subject.controller is not FixedCounterZoneController.ANY or subject.token is not None:
+            return None
+        from .fixed_public_event_trigger_bindings import _spec, _all_conditions
+        from .qualified_zone_event_bindings import public_binding_from_spec
+
+        spec = _spec(
+            event.value, f"{subject.variant}_controller_turn", match.group("body"),
+            "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "card", "op": "ne", "value": "$source.ref"} if subject.exclude_source else None,
+                {"field": "source_controller_is_active_player", "op": "eq", "value": True},
+            ),
+        )
+        return public_binding_from_spec(
+            spec, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+        )
     return FixedCounterTriggerBinding(
         event=event,
         variant=subject.variant,

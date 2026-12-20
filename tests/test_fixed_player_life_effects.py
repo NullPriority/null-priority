@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -40,7 +41,7 @@ TARGET_CAPABILITY_ID = "target.revalidate_resolution"
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
     registry = CapabilityRegistry(
         value
-        or json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        or read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -85,9 +86,7 @@ def focused_card_database(directory: str) -> CardDatabase:
 
 class FixedPlayerLifeCompilerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        self.registry_value = read_capability_registry_document(REGISTRY_PATH)
         self.capabilities = trusted_registry(self.registry_value)
 
     def compile(self, text: str, *, capabilities=None, type_line="Sorcery"):
@@ -340,7 +339,7 @@ class EachPlayerLifeCompilerTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 fixture_card(text), capability_registry=registry,
             ).status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         row = next(row for row in value["capabilities"] if row["id"] == LIFE_CAPABILITY_ID)
         row["status"] = "blocked"
         row["blockers"] = ["focused all-player loss authority omission"]

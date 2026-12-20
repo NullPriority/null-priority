@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import copy
@@ -93,7 +94,7 @@ class TypedLandEntryCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):EntryRevealSpec.from_dict(malformed)
         for value in ({**descriptor,'unknown':True},{**descriptor,'schema_version':True}):
             with self.assertRaises(ValueError):EntryRevealHandler().lower(value,object())
-        registry_value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry_value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in registry_value['capabilities'] if row['id']=='zone.entry.reveal_hand_or_tapped').update(status='blocked',blockers=['missing private reveal entry'])
         registry=CapabilityRegistry(registry_value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(_record(text),capability_registry=registry).status)

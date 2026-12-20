@@ -1,4 +1,5 @@
 """The Aura observes direct attacks and checks current attackers on resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -92,7 +93,7 @@ class CurseOfVerbosityTests(InheritedNativeFixture, unittest.TestCase):
         altered = replace(record, oracle_text=record.oracle_text.replace("does the same", "draws two cards"))
         changed = compile_oracle_card(altered, capability_registry=self.registry, **options)
         self.assertNotEqual("exact", changed.status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

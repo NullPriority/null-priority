@@ -9,7 +9,7 @@ from .model import Event, GameState
 
 
 COPY_MANA_EVENTS = frozenset({
-    "priority.pass", "mana.ability", "stack.activate", "stack.trigger",
+    "priority.pass", "mana.ability", "mana.remaining", "stack.activate", "stack.trigger",
     "effect.optional_mana.paid", "stack.copy", "stack.resolve", "permanent.untap",
 })
 
@@ -37,6 +37,7 @@ def public_paid_mana_copy(events: Sequence[Event], seat: str) -> PaidManaCopy | 
     effects = public_effect_events(events, COPY_MANA_EVENTS, omit_passes=True)
     if effects is None:
         return None
+    effects = [event for event in effects if event.code != "mana.remaining"]
     if (tuple(event.code for event in effects) != (
         "mana.ability", "stack.activate", "stack.trigger", "effect.optional_mana.paid", "stack.copy",
         "stack.resolve", "permanent.untap", "stack.resolve", "mana.ability", "permanent.untap", "stack.resolve",
@@ -71,7 +72,7 @@ def public_paid_mana_copy(events: Sequence[Event], seat: str) -> PaidManaCopy | 
 def paid_mana_copy_pass_bounds(events: Sequence[Event]) -> tuple[tuple[int, ...], tuple[int, ...]]:
     """Locate the three priority rounds inside a verified public receipt."""
     _, _, payment, paid, _, copied, _, copy_resolved, refill, _, original_resolved = (
-        event.event_id for event in events if event.code not in {"decision.response", "priority.pass"}
+        event.event_id for event in events if event.code not in {"decision.response", "priority.pass", "mana.remaining"}
     )
     # The last round starts after the refill, since the earlier decision at
     # the same epoch was answered by a mana activation.

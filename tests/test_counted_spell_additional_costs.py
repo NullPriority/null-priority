@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -48,7 +49,7 @@ class CountedSpellCostCompilerTests(unittest.TestCase):
     def test_counted_price_requires_its_cost_and_result_dependencies(self):
         text='As an additional cost to cast this spell, discard two cards.\nDraw three cards.'
         for dependency in ('casting.additional_cost.zone_change.fixed_discard','zone.draw.library_to_hand','zone.change.destination_replacement'):
-            value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             row=next(r for r in value['capabilities'] if r['id']==dependency);row.update(status='blocked',blockers=['required owner unavailable'])
             registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),type_line='Sorcery'),capability_registry=registry).status)

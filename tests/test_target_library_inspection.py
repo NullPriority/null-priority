@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 401.2/608.2/701.20e: viewer and library owner are distinct."""
 
@@ -138,7 +139,7 @@ class TargetLibraryInspectionCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = "Look at the top card of target player's library."
         for missing in ("library.inspect.fixed_target_player", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(r for r in raw["capabilities"] if r["id"] == missing).update(status="blocked", blockers=["inspection authority withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             ir = compile_oracle_card(witnesses.record(text), capability_registry=registry, capability_profile="commander_review")
@@ -505,7 +506,7 @@ class TargetLibraryOrderShapeTests(unittest.TestCase):
         from quorune.target_library_inspection_model import TARGET_LIBRARY_ORDER_CAPABILITY
 
         current = load_default_capability_registry()
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         # The complete row is present in the normal published registry.
         rows = [entry for entry in source["capabilities"] if entry["id"] == TARGET_LIBRARY_ORDER_CAPABILITY]
         if rows:

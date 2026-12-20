@@ -11,6 +11,7 @@ TAP_ADDITIONAL_COST_CAPABILITY='casting.additional_cost.fixed_tap'
 COLOR_TAP_ADDITIONAL_COST_CAPABILITY = "casting.additional_cost.fixed_color_tap"
 COLOR_TAP_SCHEMA_VERSION = 3
 FOUR_FLYING_TAP_SCHEMA_VERSION = 4
+MULTI_COLOR_TAP_SCHEMA_VERSION = 5
 WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY = "casting.alternative_cost.white_and_four_flying_taps"
 PAYMENT_COMPOSITION_CAPABILITY='casting.additional_cost.payment_keyword_composition'
 PAYMENT_COMPOSITION_MECHANIC='additional-cost-payment-keyword-composition'
@@ -29,7 +30,7 @@ class FixedTapAdditionalCost:
 
     def __post_init__(self):
         if (type(self.schema_version) is not int
-                or self.schema_version not in {1, 2, COLOR_TAP_SCHEMA_VERSION, FOUR_FLYING_TAP_SCHEMA_VERSION}
+                or self.schema_version not in {1, 2, COLOR_TAP_SCHEMA_VERSION, FOUR_FLYING_TAP_SCHEMA_VERSION, MULTI_COLOR_TAP_SCHEMA_VERSION}
                 or self.kind!=TAP_ADDITIONAL_COST_KIND
                 or type(self.count) is not int or self.count<1 or type(self.permanent_types) is not tuple
                 or not self.permanent_types or any(type(t) is not str for t in self.permanent_types)
@@ -42,12 +43,17 @@ class FixedTapAdditionalCost:
                 or (self.schema_version!=2 and self.creature_subtypes)
                 or (self.schema_version==2 and (not self.creature_subtypes or self.permanent_types!=('creature',)))):
             raise AdditionalCostError('Subtype tap prices require a version-two creature predicate')
-        if (type(self.colors_all) is not tuple or (self.schema_version != COLOR_TAP_SCHEMA_VERSION and self.colors_all)
+        if (type(self.colors_all) is not tuple
+            or (self.schema_version not in {COLOR_TAP_SCHEMA_VERSION, MULTI_COLOR_TAP_SCHEMA_VERSION} and self.colors_all)
             or (self.schema_version == COLOR_TAP_SCHEMA_VERSION and (
                 self.count != 1 or self.permanent_types != ("creature",) or len(self.colors_all) != 1
                 or type(self.colors_all[0]) is not str or self.colors_all[0] not in frozenset("WUBRG")
+            ))
+            or (self.schema_version == MULTI_COLOR_TAP_SCHEMA_VERSION and (
+                self.count < 1 or self.permanent_types != ("creature",) or len(self.colors_all) != 1
+                or type(self.colors_all[0]) is not str or self.colors_all[0] not in frozenset("WUBRG")
             ))):
-            raise AdditionalCostError("Color tap requires one controlled creature of one current color")
+            raise AdditionalCostError("Color tap requires controlled creatures of one current color")
         if (type(self.keywords_all) is not tuple
                 or (self.schema_version != FOUR_FLYING_TAP_SCHEMA_VERSION and self.keywords_all)
                 or (self.schema_version == FOUR_FLYING_TAP_SCHEMA_VERSION and (
@@ -57,18 +63,18 @@ class FixedTapAdditionalCost:
 
     def to_descriptor(self):return {'schema_version':self.schema_version,'kind':self.kind,'count':self.count,'permanent_types':list(self.permanent_types),
         **({'creature_subtypes':list(self.creature_subtypes)} if self.schema_version==2 else {}),
-        **({"colors_all": list(self.colors_all)} if self.schema_version == COLOR_TAP_SCHEMA_VERSION else {}),
+        **({"colors_all": list(self.colors_all)} if self.schema_version in {COLOR_TAP_SCHEMA_VERSION, MULTI_COLOR_TAP_SCHEMA_VERSION} else {}),
         **({"keywords_all": list(self.keywords_all)} if self.schema_version == FOUR_FLYING_TAP_SCHEMA_VERSION else {})}
 
     @classmethod
     def from_descriptor(cls,value):
         if (not isinstance(value,Mapping) or set(value)!={'schema_version','kind','count','permanent_types',
                 *({'creature_subtypes'} if value.get('schema_version')==2 else set()),
-                *({"colors_all"} if value.get("schema_version") == COLOR_TAP_SCHEMA_VERSION else set()),
+                *({"colors_all"} if value.get("schema_version") in {COLOR_TAP_SCHEMA_VERSION, MULTI_COLOR_TAP_SCHEMA_VERSION} else set()),
                 *({"keywords_all"} if value.get("schema_version") == FOUR_FLYING_TAP_SCHEMA_VERSION else set())}
                 or type(value['permanent_types']) is not list):raise AdditionalCostError('Fixed tap cost fields are malformed')
         if value.get('schema_version')==2 and type(value.get('creature_subtypes')) is not list:raise AdditionalCostError('Subtype tap fields are malformed')
-        if value.get("schema_version") == COLOR_TAP_SCHEMA_VERSION and type(value.get("colors_all")) is not list:
+        if value.get("schema_version") in {COLOR_TAP_SCHEMA_VERSION, MULTI_COLOR_TAP_SCHEMA_VERSION} and type(value.get("colors_all")) is not list:
             raise AdditionalCostError("Color tap fields are malformed")
         if value.get("schema_version") == FOUR_FLYING_TAP_SCHEMA_VERSION and type(value.get("keywords_all")) is not list:
             raise AdditionalCostError("Flying tap fields are malformed")
@@ -82,7 +88,7 @@ def fixed_tap_additional_cost(value):
 
 
 def fixed_tap_price_capabilities(cost: FixedTapAdditionalCost) -> tuple[str, ...]:
-    if cost.schema_version == COLOR_TAP_SCHEMA_VERSION:
+    if cost.schema_version in {COLOR_TAP_SCHEMA_VERSION, MULTI_COLOR_TAP_SCHEMA_VERSION}:
         return (TAP_ADDITIONAL_COST_CAPABILITY, COLOR_TAP_ADDITIONAL_COST_CAPABILITY)
     if cost.schema_version == FOUR_FLYING_TAP_SCHEMA_VERSION:
         return (TAP_ADDITIONAL_COST_CAPABILITY, WHITE_AND_FOUR_FLYING_TAPS_CAPABILITY)

@@ -146,6 +146,7 @@ class OwnedZoneExileBatchTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(self.counter_items(game, source))
         self.assertEqual("A", exact.controller)
         self.assertFalse(any(ref in str(exact.event_facts) for ref in (library.ref, grave.ref, hand.ref, other.ref)))
+        game.engine._stabilize()
         self.checkpoint(game)
         self.until(game, lambda current: self.counters(current, source) >= 1)
         self.assertEqual(1, self.counters(game, source))

@@ -1,4 +1,5 @@
 """Four closed resolution and entry rules over independent synthetic witnesses."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -300,7 +301,7 @@ class CountedWardAndAttackValuesTests(InheritedNativeFixture, unittest.TestCase)
         cases = [
             (self.cast_source, "rounded up", "rounded down",
              "quorune.compiler.opponent_top_exile_templates.opponent_top_exile_trigger_result"),
-            (self.ward_source, "2 permanents", "three permanents",
+            (self.ward_source, "2 permanents", "four permanents",
              "quorune.compiler.ward_cost_templates.ward_sacrifice_scope"),
             (self.entry_source, "cards in exile", "cards in a hand",
              "quorune.compiler.runtime_templates.dynamic_self_entry_counter_handler"),
@@ -379,7 +380,7 @@ class AttackPublicCounterNativeTests(InheritedNativeFixture, unittest.TestCase):
     def test_withholding_public_counter_authority_keeps_the_ordinary_land_action(self):
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != COUNTER_ATTACK_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

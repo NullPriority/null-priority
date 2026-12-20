@@ -1,4 +1,5 @@
 """Direct declarations, CR 508.3 and CR 608.2h."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
 import unittest
@@ -97,7 +98,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
                 card = self.db.lookup(name)
                 text = card.oracle_text.splitlines()[-1]
                 self.assertIsNone(direct_player_attack_binding_spec(text + " Draw a card."))
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == cap)
                 row.update(status="blocked", blockers=["Authority withdrawn"])
                 registry = CapabilityRegistry(raw)

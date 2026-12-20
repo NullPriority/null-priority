@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from types import SimpleNamespace
 import unittest
@@ -116,7 +117,7 @@ class PublicLibraryPileCompilerTests(unittest.TestCase):
             ))
         with patch("quorune.compiler.public_library_pile_templates._DISTINCT_SEARCHED_SPLIT_TEXT", ""):
             self.assertNotEqual("exact", self.compile(record).status)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in value["capabilities"] if row["id"] == DISTINCT_PUBLIC_SEARCH_SPLIT_CAPABILITY)
         cap.update(status="blocked", blockers=["Withdrawn by focused witness"])
         blocked = CapabilityRegistry(value)

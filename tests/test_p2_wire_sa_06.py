@@ -1,0 +1,369 @@
+from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
+
+import json
+from pathlib import Path
+import unittest
+
+from quorune.carddb import CardDatabase
+from quorune.compiler.p2_face_registry import discover_p2_face_handlers
+from quorune.compiler.p2_wire_sa_06 import (
+    KANG_ATTACK_CAPABILITY,
+    KANG_ATTACK_CAPS,
+    KANG_ETB_CAPABILITY,
+    KANG_ETB_CAPS,
+    KES_END_STEP_CAPABILITY,
+    KES_END_STEP_CAPS,
+    KOLOTH_STATIC_CAPABILITY,
+    KOLOTH_STATIC_CAPS,
+    KOR_ATTACK_CAPABILITY,
+    KOR_ATTACK_CAPS,
+)
+from quorune.oracle_ir import compile_oracle_card, generated_programs
+from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.p2_sa_06 import (
+    ALREADY_EXACT_CARDS,
+    FAMILY_CARDS,
+    KANG_ATTACK_DEPS,
+    KANG_ETB_DEPS,
+    KANG_NAME,
+    KES_END_STEP_DEPS,
+    KES_NAME,
+    KOLOTH_NAME,
+    KOLOTH_STATIC_DEPS,
+    KOR_ATTACK_DEPS,
+    KOR_NAME,
+    build_kang_etb_goad_bindings,
+    evaluate_goad_attack_requirement,
+    kang_goaded_attack_trigger_fires,
+    koloth_tribble_static_bonus,
+    resolve_kes_end_step,
+    resolve_kor_attack_trigger,
+)
+from common import resolve_pinned_card_db
+
+_PINNED_DB = resolve_pinned_card_db()
+_DEFAULT_REGISTRY_PATH = (
+    Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
+)
+
+_WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+    (KANG_NAME, KANG_ETB_CAPABILITY, KANG_ETB_DEPS),
+    (KANG_NAME, KANG_ATTACK_CAPABILITY, KANG_ATTACK_DEPS),
+    (KES_NAME, KES_END_STEP_CAPABILITY, KES_END_STEP_DEPS),
+    (KOLOTH_NAME, KOLOTH_STATIC_CAPABILITY, KOLOTH_STATIC_DEPS),
+    (KOR_NAME, KOR_ATTACK_CAPABILITY, KOR_ATTACK_DEPS),
+)
+
+
+def _registry_with_fragment_caps() -> CapabilityRegistry:
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
+    caps = list(raw["capabilities"])
+    existing_ids = {entry["id"] for entry in caps}
+    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
+        if cap_id in existing_ids:
+            continue
+        caps.append(
+            {
+                "id": cap_id,
+                "version": 1,
+                "status": "trusted",
+                "official_rules": ["603.2", "608.2", "701.15"],
+                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+                "dependencies": list(deps),
+                "implementation_components": [
+                    "quorune.compiler.p2_wire_sa_06",
+                    "quorune.rules.p2_sa_06",
+                ],
+                "applicability": {
+                    "summary": f"Dedicated p2-sa-06 lowering for {card_name}.",
+                    "inputs": ["oracle text matching canonical p2-sa-06 clause"],
+                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
+                    "exclusions": ["non-matching oracle text or untrusted capability"],
+                },
+                "required_evidence": [
+                    "positive",
+                    "negative",
+                    "interaction",
+                    "multiplayer",
+                    "privacy",
+                    "replay",
+                ],
+                "positive_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
+                "negative_tests": ["test_p2_wire_sa_06_fail_closed_without_caps_or_none"],
+                "interaction_tests": ["test_p2_wire_sa_06_preserves_exact_nodes_untouched"],
+                "multiplayer_tests": ["test_p2_wire_sa_06_ruling_goad_multiplayer"],
+                "privacy_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
+                "replay_tests": ["test_p2_wire_sa_06_all_cards_exact_with_caps"],
+                "blockers": [],
+                "dependency_fail_closed_status": "passed",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_06.",
+                "implementation_mutation_status": "killed",
+                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
+            }
+        )
+    raw["capabilities"] = caps
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
+    raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
+    registry = CapabilityRegistry(raw, _owns_document=True)
+    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
+    return registry
+
+
+class P2WireSa06CompilerTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.reg_with_caps = _registry_with_fragment_caps()
+
+    @classmethod
+    def tearDownClass(cls) -> None:
+        cls.db.close()
+
+    def test_p2_wire_sa_06_handlers_discovered(self) -> None:
+        handlers = discover_p2_face_handlers(refresh=True)
+        claimed = {
+            name
+            for handler in handlers
+            if handler.source == "p2_wire_sa_06"
+            for name in handler.face_names
+        }
+        self.assertEqual(claimed, set(FAMILY_CARDS))
+        for already_exact in ALREADY_EXACT_CARDS:
+            self.assertNotIn(already_exact, claimed)
+
+    def test_p2_wire_sa_06_all_cards_exact_with_caps(self) -> None:
+        expected_caps_by_node: dict[tuple[str, str], tuple[str, ...]] = {
+            (KANG_NAME, "front:n1"): KANG_ETB_CAPS,
+            (KANG_NAME, "front:n2"): KANG_ATTACK_CAPS,
+            (KES_NAME, "front:n1"): KES_END_STEP_CAPS,
+            (KOLOTH_NAME, "front:n2"): KOLOTH_STATIC_CAPS,
+            (KOR_NAME, "front:n1"): KOR_ATTACK_CAPS,
+        }
+        for card_name in (*FAMILY_CARDS, *ALREADY_EXACT_CARDS):
+            with self.subTest(card=card_name):
+                record = self.db.lookup(card_name)
+                ir = compile_oracle_card(
+                    record,
+                    capability_registry=self.reg_with_caps,
+                    capability_profile="commander_review",
+                )
+                self.assertEqual(ir.status, "exact")
+                self.assertEqual(ir.material_residuals, ())
+                programs = generated_programs(
+                    self.db,
+                    record,
+                    capability_registry=self.reg_with_caps,
+                    capability_profile="commander_review",
+                )
+                self.assertIsInstance(programs, list)
+                for prog in programs:
+                    self.assertTrue(prog.key)
+                    self.assertTrue(prog.label)
+                    self.assertTrue(prog.oracle_id)
+                    self.assertTrue(prog.ability_id)
+                    self.assertTrue(prog.active_zone)
+                    self.assertTrue(prog.event)
+                for face in ir.faces:
+                    for node in face.nodes:
+                        self.assertTrue(node.exact)
+                        expected = expected_caps_by_node.get((card_name, node.node_id))
+                        if expected is not None:
+                            self.assertFalse(node.lowerable)
+                            self.assertEqual(node.capability_dependencies, expected)
+
+    def test_p2_wire_sa_06_preserves_exact_nodes_untouched(self) -> None:
+        koloth_rec = self.db.lookup(KOLOTH_NAME)
+        koloth_ir = compile_oracle_card(
+            koloth_rec,
+            capability_registry=self.reg_with_caps,
+            capability_profile="commander_review",
+        )
+        n1, n2 = koloth_ir.faces[0].nodes
+        self.assertEqual(n1.template_id, "fixed-typed-effect-step-trigger-v1")
+        self.assertTrue(n1.exact)
+        self.assertTrue(n1.lowerable)
+        self.assertEqual(n2.template_id, "p2-sa-06-koloth-tribbles-static-v1")
+        self.assertTrue(n2.exact)
+        self.assertFalse(n2.lowerable)
+
+        for card_name, expected_count in (
+            ("K'Vort-Class Raider", 4),
+            ("Lieutenant Hikaru Sulu", 2),
+        ):
+            rec = self.db.lookup(card_name)
+            progs = generated_programs(
+                self.db,
+                rec,
+                capability_registry=self.reg_with_caps,
+                capability_profile="commander_review",
+            )
+            self.assertEqual(len(progs), expected_count)
+
+    def test_p2_wire_sa_06_fail_closed_without_caps_or_none(self) -> None:
+        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+            with self.subTest(card=card_name, cap=cap_id):
+                record = self.db.lookup(card_name)
+                reg_missing = _registry_without_cap(cap_id)
+                ir_missing = compile_oracle_card(
+                    record,
+                    capability_registry=reg_missing,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir_missing.status, "exact")
+                blockers_missing = {
+                    b for res in ir_missing.material_residuals for b in res.blockers
+                }
+                self.assertIn(f"capability:missing:{cap_id}", blockers_missing)
+
+                ir_none = compile_oracle_card(
+                    record,
+                    capability_registry=None,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual(ir_none.status, "exact")
+                blockers_none = {
+                    b for res in ir_none.material_residuals for b in res.blockers
+                }
+                self.assertIn(f"capability:{cap_id}", blockers_none)
+
+
+class P2WireSa06RulingsTests(unittest.TestCase):
+    def test_p2_wire_sa_06_ruling_goad_multiplayer(self) -> None:
+        # Goaded by one opponent in a 4-player game: must attack a non-goader opponent.
+        req_single = evaluate_goad_attack_requirement(
+            controller="p1",
+            opponents=("p2", "p3", "p4"),
+            goaded_by=("p2",),
+            can_attack=True,
+        )
+        self.assertTrue(req_single.must_attack)
+        self.assertEqual(req_single.preferred_opponents, ("p3", "p4"))
+        self.assertFalse(req_single.any_opponent_choice)
+
+        # Goaded by all opponents: must attack an opponent (not PW/battle), controller chooses.
+        req_all = evaluate_goad_attack_requirement(
+            controller="p1",
+            opponents=("p2", "p3"),
+            goaded_by=("p2", "p3"),
+            can_attack=True,
+            planeswalkers_and_battles=("pw-p2",),
+        )
+        self.assertTrue(req_all.must_attack)
+        self.assertTrue(req_all.any_opponent_choice)
+        self.assertEqual(req_all.preferred_opponents, ("p2", "p3"))
+
+        # Attack cost required or cannot attack: goad does not force attack.
+        req_cost = evaluate_goad_attack_requirement(
+            controller="p1",
+            opponents=("p2", "p3"),
+            goaded_by=("p2",),
+            can_attack=True,
+            attack_cost_required=True,
+        )
+        self.assertFalse(req_cost.must_attack)
+
+        req_cant = evaluate_goad_attack_requirement(
+            controller="p1",
+            opponents=("p2", "p3"),
+            goaded_by=("p2",),
+            can_attack=False,
+        )
+        self.assertFalse(req_cant.must_attack)
+
+    def test_p2_wire_sa_06_ruling_kang_etb_and_attack_trigger(self) -> None:
+        bindings = build_kang_etb_goad_bindings(
+            source_ref="kang#1",
+            controller="p1",
+            target_creature_ref="opp-bear#1",
+            target_controller="p2",
+        )
+        self.assertEqual(len(bindings), 2)
+        self.assertTrue(bindings[0].is_active(source_on_battlefield=True, source_controller="p1"))
+        self.assertFalse(bindings[0].is_active(source_on_battlefield=True, source_controller="p2"))
+        self.assertFalse(bindings[1].is_active(source_on_battlefield=False, source_controller="p1"))
+
+        with self.assertRaises(ValueError):
+            build_kang_etb_goad_bindings(
+                source_ref="kang#1",
+                controller="p1",
+                target_creature_ref="own-bear#1",
+                target_controller="p1",
+            )
+
+        self.assertTrue(kang_goaded_attack_trigger_fires((False, True, True)))
+        self.assertFalse(kang_goaded_attack_trigger_fires((False, False)))
+
+    def test_p2_wire_sa_06_ruling_kes_end_step_and_lki(self) -> None:
+        # Normal resolution: add 1 counter, draw updated count, sacrifice only at >= 9.
+        r8 = resolve_kes_end_step(on_battlefield=True, current_time_counters=7)
+        self.assertEqual(r8.new_time_counters, 8)
+        self.assertEqual(r8.cards_drawn, 8)
+        self.assertFalse(r8.sacrificed)
+        self.assertFalse(r8.used_lki)
+
+        r9 = resolve_kes_end_step(on_battlefield=True, current_time_counters=8)
+        self.assertEqual(r9.new_time_counters, 9)
+        self.assertEqual(r9.cards_drawn, 9)
+        self.assertTrue(r9.sacrificed)
+
+        # Ruling 2026-10-07: Kes left battlefield while trigger on stack -> use LKI, no sac.
+        rlki = resolve_kes_end_step(
+            on_battlefield=False,
+            current_time_counters=0,
+            last_known_time_counters=5,
+        )
+        self.assertEqual(rlki.cards_drawn, 5)
+        self.assertFalse(rlki.sacrificed)
+        self.assertTrue(rlki.used_lki)
+
+    def test_p2_wire_sa_06_ruling_koloth_and_kor(self) -> None:
+        # Koloth: Tribbles get +1/+0 and goaded; non-Tribbles get nothing.
+        tribble = koloth_tribble_static_bonus(subtypes=("Tribble",), koloth_controller="p1")
+        self.assertEqual((tribble.power_bonus, tribble.toughness_bonus), (1, 0))
+        self.assertEqual(tribble.goaded_by, "p1")
+        non_tribble = koloth_tribble_static_bonus(subtypes=("Warrior",), koloth_controller="p1")
+        self.assertEqual((non_tribble.power_bonus, non_tribble.toughness_bonus), (0, 0))
+        self.assertIsNone(non_tribble.goaded_by)
+
+        # Kor: declining sacrifice draws 0 and pumps nothing.
+        declined = resolve_kor_attack_trigger(
+            source_ref="kor#1",
+            sacrifice_ref=None,
+            controlled_creatures={"kor#1": ("Klingon", "Warrior")},
+        )
+        self.assertEqual(declined.cards_drawn, 0)
+        self.assertEqual(declined.pumped_refs, ())
+
+        # Cannot sacrifice Kor himself.
+        with self.assertRaises(ValueError):
+            resolve_kor_attack_trigger(
+                source_ref="kor#1",
+                sacrifice_ref="kor#1",
+                controlled_creatures={"kor#1": ("Klingon", "Warrior")},
+            )
+
+        # Sacrificing another creature draws 1 and pumps Klingons/Warriors +2/+2 once.
+        pumped = resolve_kor_attack_trigger(
+            source_ref="kor#1",
+            sacrifice_ref="token#1",
+            controlled_creatures={
+                "kor#1": ("Klingon", "Warrior", "Officer"),
+                "token#1": ("Soldier",),
+                "ally#1": ("Human", "Warrior"),
+                "bystander#1": ("Human", "Pilot"),
+            },
+        )
+        self.assertEqual(pumped.cards_drawn, 1)
+        self.assertEqual(pumped.pumped_refs, ("ally#1", "kor#1"))
+        self.assertEqual((pumped.power_bonus, pumped.toughness_bonus), (2, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()

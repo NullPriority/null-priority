@@ -51,7 +51,7 @@ _PUBLIC_DAMAGE_TRIGGER = re.compile(
     r"^When(?:ever)? (?P<subject>"
     r"a creature you control with (?:deathtouch|shadow)|a historic creature you control|"
     r"a creature you control|an artifact creature you control|"
-    r"a [A-Z][A-Za-z'-]* you control|"
+    r"a [A-Z][A-Za-z'-]* you control|an? [A-Z][A-Za-z'-]*|"
     r"[A-Z][A-Za-z', -]+) "
     r"(?P<event>deals combat damage to a player|"
     r"deals combat damage to an opponent|deals damage to a player|"
@@ -61,8 +61,7 @@ _PUBLIC_DAMAGE_TRIGGER = re.compile(
 ANYWHERE_GRAVEYARD_VARIANT = 'public_anywhere_graveyard_card'
 ANYWHERE_GRAVEYARD_CAPABILITY = 'trigger.event.normalized_anywhere_graveyard'
 _ANYWHERE_GRAVEYARD = re.compile(
-    r'^(?:When|Whenever) a(?:n)? (?P<quality>(?:(?:white|blue|black|red|green|colorless|'
-    r'nonland|noncreature|artifact|battle|creature|enchantment|instant|kindred|land|planeswalker|sorcery) )?)'
+    r'^(?:When|Whenever) (?:(?P<another>another)|a(?:n)?) (?P<quality>(?:[a-z][a-z\' -]*? )?)'
     r'card is put into (?P<owner>your|an opponent\'s|a) graveyard from anywhere, (?P<body>.+)$', re.I,
 )
 
@@ -73,14 +72,26 @@ def _anywhere_graveyard_spec(material_line):
         return None
     quality = match['quality'].strip().casefold()
     conditions = [{'field': 'token', 'op': 'eq', 'value': False}]
+    if match['another'] is not None:
+        conditions.append({'field': 'card', 'op': 'ne', 'value': '$source.ref'})
     colors = {'white': 'W', 'blue': 'U', 'black': 'B', 'red': 'R', 'green': 'G'}
+    card_types = {
+        'artifact', 'battle', 'creature', 'enchantment', 'instant',
+        'kindred', 'land', 'planeswalker', 'sorcery',
+    }
     if quality in colors:
         conditions.append({'field': 'colors', 'op': 'contains_any', 'value': [colors[quality]]})
     elif quality == 'colorless':
         conditions.append({'field': 'colors', 'op': 'eq', 'value': []})
-    elif quality:
+    elif quality in card_types or quality in {'nonland', 'noncreature'}:
         condition = {'field': 'types', 'op': 'contains_any', 'value': [quality.removeprefix('non')]}
         conditions.append({'not': condition} if quality.startswith('non') else condition)
+    elif quality:
+        from .direct_target import DIRECT_NONCREATURE_SUBTYPES
+
+        if quality not in DIRECT_NONCREATURE_SUBTYPES:
+            return None
+        conditions.append({'field': 'subtypes', 'op': 'contains_any', 'value': [quality]})
     if match['owner'].casefold() != 'a':
         conditions.append({'field': 'owner', 'op': 'eq' if match['owner'].casefold() == 'your' else 'ne',
                            'value': '$source.controller'})
@@ -335,6 +346,26 @@ def _public_spell_action_spec(
             "fixed-counter-excluded-color-cast-loss-v1", "trigger-event-normalized-spell-cast",
             condition={"not": {"field": "colors", "op": "contains_any", "value": [excluded]}},
         )
+    noncolor_cast = re.fullmatch(
+        r"Whenever you cast a non(?P<color>white|blue|black|red|green) spell, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if noncolor_cast is not None:
+        excluded_color = {
+            "white": "W", "blue": "U", "black": "B", "red": "R", "green": "G",
+        }[noncolor_cast["color"].casefold()]
+        return _spec(
+            "spell.cast",
+            "controller_noncolor_spell_cast",
+            noncolor_cast["body"],
+            "fixed-counter-controller-noncolor-cast-v1",
+            "trigger-event-normalized-spell-cast",
+            condition=_all_conditions(
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"not": {"field": "colors", "op": "contains_any", "value": [excluded_color]}},
+            ),
+        )
     if native.native_opponent_spell_action_loss(material_line):
         return _spec(
             "spell.cast_or_copy", "opponent_instant_or_sorcery_action", "they lose 1 life.",
@@ -372,6 +403,21 @@ def _source_or_controlled_toughness_greater_than_power_entry_spec(material_line,
         material_line, re.IGNORECASE,
     )
     if match is None or not _source_subject(match["source"], card_name=card_name):
+        exact_one_one = re.fullmatch(
+            r"Whenever a creature you control enters, if that creature is 1/1, (?P<body>.+)",
+            material_line, re.IGNORECASE,
+        )
+        if exact_one_one is not None:
+            return _spec(
+                "creature.enter", "controlled_creature_enters_one_one", exact_one_one["body"],
+                "fixed-counter-public-zone-trigger-v1", "trigger-event-normalized-zone-change",
+                condition={"all": [
+                    {"field": "controller", "op": "eq", "value": "$source.controller"},
+                    {"field": "types", "op": "contains_any", "value": ["creature"]},
+                    {"field": "power", "op": "eq", "value": 1},
+                    {"field": "toughness", "op": "eq", "value": 1},
+                ]},
+            )
         return None
     return _spec(
         "permanent.enter", "source_or_controlled_toughness_greater_than_power_entry", match["body"],
@@ -476,6 +522,28 @@ def _battalion_spec(
 def _artifact_graveyard_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    gy_or_exile = re.fullmatch(
+        r"Whenever an artifact is put into a graveyard from the battlefield "
+        r"or is put into exile from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if gy_or_exile is not None:
+        return _spec(
+            "permanent.leave",
+            "artifact_leaves_to_graveyard_or_exile",
+            gy_or_exile["body"],
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"all": [
+                {"field": "from", "op": "eq", "value": "battlefield"},
+                {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                {"any": [
+                    {"field": "to", "op": "eq", "value": "graveyard"},
+                    {"field": "to", "op": "eq", "value": "exile"},
+                ]},
+            ]},
+        )
     match = re.fullmatch(
         r"Whenever an artifact(?P<controller> an opponent controls)? is put into "
         r"(?P<owner>an opponent's|a) graveyard from the battlefield, "
@@ -759,6 +827,20 @@ def _attachment_attack_or_damage_spec(
             ]},
             capabilities=("attachment.reference.current_or_lki",),
         )
+    self_or_enchanted = re.fullmatch(
+        r"Whenever this creature or enchanted creature attacks, (?P<body>.+)", material_line, re.IGNORECASE,
+    )
+    if self_or_enchanted is not None:
+        return _spec(
+            "creature.attacks", "public_attack_source_or_enchanted_creature",
+            self_or_enchanted["body"], "fixed-counter-public-attack-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition={"any": [
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"},
+            ]},
+            capabilities=("attachment.reference.current_or_lki",),
+        )
     attack = _ATTACHMENT_ATTACK_TRIGGER.fullmatch(material_line)
     if attack is not None:
         return _spec(
@@ -871,6 +953,40 @@ def _attachment_death_spec(
 def _controlled_zone_departure_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    other_owner = re.fullmatch(
+        r"Whenever a permanent owned by another player is put into a graveyard from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_owner is not None:
+        return _spec(
+            "permanent.graveyard",
+            "other_owner_permanent_graveyard",
+            other_owner.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition={"field": "owner", "op": "ne", "value": "$source.controller"},
+        )
+    leaves_without_dying = re.fullmatch(
+        r"Whenever another creature you control leaves the battlefield without dying, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if leaves_without_dying is not None:
+        return _spec(
+            "permanent.leave",
+            "other_controlled_creature_leaves_without_dying",
+            leaves_without_dying["body"],
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "from", "op": "eq", "value": "battlefield"},
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                {"field": "to", "op": "ne", "value": "graveyard"},
+            ),
+        )
     controlled_enchantment = _CONTROLLED_ENCHANTMENT_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )
@@ -890,33 +1006,93 @@ def _controlled_zone_departure_spec(
                 },
             ),
         )
+    other_creature_or_land = re.fullmatch(
+        r"Whenever another creature you control or a land you control "
+        r"is put into a graveyard from the battlefield, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_creature_or_land is not None:
+        return _spec(
+            "permanent.graveyard",
+            "controlled_other_creature_or_land_graveyard",
+            other_creature_or_land.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "previous_controller", "op": "eq", "value": "$source.controller"},
+                {
+                    "any": [
+                        {
+                            "all": [
+                                {"field": "types", "op": "contains_any", "value": ["creature"]},
+                                {"field": "card", "op": "ne", "value": "$source.ref"},
+                            ]
+                        },
+                        {"field": "types", "op": "contains_any", "value": ["land"]},
+                    ]
+                },
+            ),
+        )
     source_or_other = _SOURCE_OR_CONTROLLED_DEATH_TRIGGER.fullmatch(material_line)
-    if source_or_other is None:
+    if source_or_other is not None:
+        return _spec(
+            "permanent.graveyard",
+            "source_or_controlled_creature_or_artifact_dies",
+            source_or_other.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {
+                    "field": "previous_controller",
+                    "op": "eq",
+                    "value": "$source.controller",
+                },
+                {
+                    "field": "types",
+                    "op": "contains_any",
+                    "value": ["creature", "artifact"],
+                },
+            ),
+        )
+    opponent_graveyard = re.fullmatch(
+        r"^Whenever a permanent is put into an opponent['’]s graveyard, (?P<body>.+)$",
+        material_line,
+        re.IGNORECASE,
+    )
+    if opponent_graveyard is None:
         return None
     return _spec(
         "permanent.graveyard",
-        "source_or_controlled_creature_or_artifact_dies",
-        source_or_other.group("body"),
+        "opponent_permanent_graveyard",
+        opponent_graveyard.group("body"),
         "fixed-counter-public-zone-trigger-v1",
         "trigger-event-normalized-zone-change",
-        condition=_all_conditions(
-            {
-                "field": "previous_controller",
-                "op": "eq",
-                "value": "$source.controller",
-            },
-            {
-                "field": "types",
-                "op": "contains_any",
-                "value": ["creature", "artifact"],
-            },
-        ),
+        condition={"field": "owner", "op": "ne", "value": "$source.controller"},
     )
 
 
 def _controlled_entry_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    villain_or_artifact = re.fullmatch(
+        r"Whenever another Villain and/or artifact you control enters, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if villain_or_artifact is not None:
+        return _spec(
+            "permanent.enter", "other_controlled_villain_or_artifact_enters",
+            villain_or_artifact["body"], "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            condition=_all_conditions(
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"any": [
+                    {"field": "subtypes", "op": "contains_any", "value": ["villain"]},
+                    {"field": "types", "op": "contains_any", "value": ["artifact"]},
+                ]},
+            ),
+        )
     artifact_or_vehicle = re.fullmatch(
         r"Whenever another nontoken artifact creature or Vehicle you control enters, (?P<body>.+)",
         material_line, re.I,
@@ -970,6 +1146,26 @@ def _controlled_entry_spec(
 def _graveyard_departure_spec(
     material_line: str,
 ) -> FixedPublicEventBindingSpec | None:
+    self_to_hand = re.fullmatch(
+        r"When this card is put into your hand from your graveyard, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if self_to_hand is not None:
+        return _spec(
+            "card.leave_graveyard",
+            "source_card_graveyard_to_hand",
+            self_to_hand.group("body"),
+            "fixed-counter-public-zone-trigger-v1",
+            "trigger-event-normalized-zone-change",
+            active_zone="graveyard",
+            condition=_all_conditions(
+                {"field": "card", "op": "eq", "value": "$source.ref"},
+                {"field": "owner", "op": "eq", "value": "$source.owner"},
+                {"field": "from", "op": "eq", "value": "graveyard"},
+                {"field": "to", "op": "eq", "value": "hand"},
+            ),
+        )
     graveyard_leave = _CREATURE_CARD_LEAVES_GRAVEYARD_TRIGGER.fullmatch(
         material_line
     )
@@ -1049,6 +1245,16 @@ def _public_zone_spec(
             "source-graveyard-land-entry-loss-v1", "trigger-event-normalized-zone-change",
             condition={"field": "from", "op": "eq", "value": "graveyard"},
         )
+    graveyard_entry = re.fullmatch(
+        r"When(?:ever)? this (?:artifact|creature|enchantment|land|permanent) enters from a graveyard, (?P<body>.+)",
+        material_line, re.I,
+    )
+    if graveyard_entry is not None:
+        return _spec(
+            "permanent.enter.self", "source_enters_from_graveyard", graveyard_entry["body"],
+            "fixed-typed-effect-source-graveyard-entry-v1", "trigger-event-normalized-zone-change",
+            condition={"field": "from", "op": "eq", "value": "graveyard"},
+        )
     from .owned_subtype_turn_death import owned_subtype_turn_death_binding
     if owned_death := owned_subtype_turn_death_binding(material_line):
         return owned_death
@@ -1116,6 +1322,13 @@ def _damage_subject_condition(
             controller,
             {"field": "source_subtypes", "op": "contains_any", "value": [subtype]},
         )
+    if subject.startswith(("a ", "an ")) and not subject.endswith(" you control"):
+        subtype = canonical_creature_subtype(subject.split(" ", 1)[1])
+        if subtype is not None:
+            return _all_conditions(
+                {"field": "source_types", "op": "contains_any", "value": ["creature"]},
+                {"field": "source_subtypes", "op": "contains_any", "value": [subtype]},
+            )
     if card_name and subject == " ".join(
         card_name.split(",", 1)[0].casefold().split()
     ):
@@ -1308,6 +1521,24 @@ def _face_transition_spec(material_line: str) -> FixedPublicEventBindingSpec | N
             "fixed-counter-face-down-entry-v1", "trigger-event-normalized-zone-change",
             condition={"all": conditions}, capabilities=(FACE_DOWN_ENTRY_CAPABILITY,),
         )
+    other_creature_turned = re.fullmatch(
+        r"Whenever another permanent you control is turned face up, if it['’]s a creature, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if other_creature_turned is not None:
+        return _spec(
+            TURN_FACE_UP_EVENT,
+            "controlled_permanent_turned_face_up",
+            other_creature_turned["body"],
+            "fixed-counter-public-face-up-trigger-v1",
+            "trigger-event-normalized-public-action",
+            condition={"all": [
+                {"field": "controller", "op": "eq", "value": "$source.controller"},
+                {"field": "card", "op": "ne", "value": "$source.ref"},
+                {"field": "types", "op": "contains_any", "value": ["creature"]},
+            ]},
+        )
     turned = re.fullmatch(
         r"Whenever (?:(?P<active>you turn a permanent face up)|"
         r"(?:a permanent you control|this (?:creature|enchantment) or another permanent you control) is turned face up), "
@@ -1458,21 +1689,31 @@ def _public_misc_spec(material_line: str) -> FixedPublicEventBindingSpec | None:
 
 def _source_any_damage_spec(material_line, *, card_name):
     """Fixed source identity and committed amount, independent of recipient kind."""
-    match=re.fullmatch(r'Whenever (?P<source>.+?) (?P<verb>deals|is dealt) (?P<combat>combat )?damage, (?P<body>.+)',material_line,re.I)
-    if match is None or not _source_subject(match['source'],card_name=card_name):return None
-    receiving=match['verb'].casefold()=='is dealt'
+    match=re.fullmatch(
+        r'Whenever (?:a source deals (?P<src_combat>combat )?damage to (?P<dmg_target>.+?)|'
+        r'(?P<source>.+?) (?P<verb>deals|is dealt) (?P<combat>combat )?damage), (?P<body>.+)',
+        material_line,re.I,
+    )
+    if match is None:return None
+    if match['dmg_target'] is not None:
+        if re.search(r"\bthat source\b", match['body'], re.I):
+            return None
+        subject, receiving, combat = match['dmg_target'], True, match['src_combat']
+    else:
+        subject, receiving, combat = match['source'], match['verb'].casefold()=='is dealt', match['combat']
+    if not _source_subject(subject,card_name=card_name):return None
     condition=_all_conditions(
         {'field':'target','op':'eq','value':'$source.ref'} if receiving else None,
-        {'field':'combat','op':'eq','value':True} if match['combat'] else None)
+        {'field':'combat','op':'eq','value':True} if combat else None)
     from ..received_damage_model import RECEIVED_DAMAGE_EVENT, RECEIVED_COMBAT_DAMAGE_EVENT, RECEIVED_DAMAGE_MECHANIC
     from ..rules.event_damage_sources import targeted_receiving_damage_condition
     from .creature_power_damage_templates import is_optional_opposing_source_fight
 
-    if receiving and not match['combat'] and is_optional_opposing_source_fight(match['body']):
+    if receiving and not combat and is_optional_opposing_source_fight(match['body']):
         condition = targeted_receiving_damage_condition(None)
-    template = ('fixed-counter-source-received-combat-damage-trigger-v1' if match['combat'] else 'fixed-counter-source-received-damage-trigger-v1') if receiving else 'fixed-counter-public-damage-trigger-v1'
-    return _spec((RECEIVED_COMBAT_DAMAGE_EVENT if match['combat'] else RECEIVED_DAMAGE_EVENT) if receiving else 'damage.dealt.self',
-        ('source_received_combat_damage' if match['combat'] else 'source_dealt_damage') if receiving else 'source_any_combat_damage' if match['combat'] else 'source_any_damage',
+    template = ('fixed-counter-source-received-combat-damage-trigger-v1' if combat else 'fixed-counter-source-received-damage-trigger-v1') if receiving else 'fixed-counter-public-damage-trigger-v1'
+    return _spec((RECEIVED_COMBAT_DAMAGE_EVENT if combat else RECEIVED_DAMAGE_EVENT) if receiving else 'damage.dealt.self',
+        ('source_received_combat_damage' if combat else 'source_dealt_damage') if receiving else 'source_any_combat_damage' if combat else 'source_any_damage',
         match['body'],template,RECEIVED_DAMAGE_MECHANIC if receiving else 'trigger-event-normalized-damage',condition=condition)
 
 

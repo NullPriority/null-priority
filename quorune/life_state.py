@@ -279,6 +279,10 @@ def pay_life_costs(
             before = _current_life(host, seat)
             _reserve_price(prices, ledger.owner(seat), price, before)
     payments = tuple(prepare_life_payment(host, seat, price) for seat, price in requests)
+    if len(payments) == 1:
+        return (commit_life_payment(
+            host, payments[0], source_ref=source_ref, recorded_by_caller=recorded_by_caller,
+        ),)
     return commit_life_payments(
         host, payments, source_ref=source_ref, recorded_by_caller=recorded_by_caller,
     )

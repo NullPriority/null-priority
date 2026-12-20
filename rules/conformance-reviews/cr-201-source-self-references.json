@@ -2,14 +2,14 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 201.5 and 201.5c — Closed source-self name references",
+  "family": "CR 201.5 and 201.5c \u2014 Closed source-self name references",
   "cases": [
     {
       "rule_id": "201.5",
       "rule_text_sha256": "29f94060448497bbf11671737631739abd1f8617de4d6cb244bcb4b6d22710ec",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "rules.source_references.SourceReferenceSpec",
@@ -35,25 +35,28 @@
         "tests.test_fixed_source_characteristic_effects.FixedSourceCharacteristicRuntimeTests.test_pinned_named_attack_chooses_legal_target_without_same_name_dispatch",
         "tests.test_fixed_source_characteristic_effects.FixedSourceCharacteristicRuntimeTests.test_pinned_named_activation_tracks_incarnation_control_and_replays"
       ],
-      "required_scenarios": ["positive", "negative", "interaction"],
-      "covered_scenarios": ["positive", "negative", "interaction"],
-      "blockers": [
-        "gained-ability name rewriting, copied abilities, and text-changing effects are not represented by this compiler-only source-reference family",
-        "name changes after compilation and name references to objects other than the source require separate typed identity and effect contracts"
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
       ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
       "notes": [
-        "A recognized source name lowers to existing source identity; fixed newly recognized self modifiers use $source.zone_object. Runtime handlers never compare a printed card name.",
-        "Pinned War Machine Oracle: attacking with one War Machine offers up to one legal creature target and taps the chosen creature; an idle same-name permanent does not trigger. Targets are chosen at trigger placement, before resolution, under CR 603.3d.",
-        "Pinned Akroma Oracle: paying the offered red activation increases only that source object's power by one. Changing control retains that object; departure and return creates a new object under CR 400.7, so an already-stacked modifier cannot affect it. Pre-action replay and pending save/load retain those distinctions.",
-        "The family is bounded to represented Oracle clauses and does not claim aggregate Name rules coverage."
+        "Promoted by B7-w3 after live verification of all 19/19 tests in test_source_references and both pinned runtime tests in test_fixed_source_characteristic_effects (War Machine idle same-name non-dispatch and Akroma control-change/incarnation/replay).",
+        "A recognized source name lowers to physical source identity ($source / $source.zone_object) rather than matching printed card names. Full runtime integration of granted-ability rewriting (201.5a/201.5b) and layer-3 text-changing effects remains tracked separately on 201.5a/201.5b."
       ]
     },
     {
       "rule_id": "201.5c",
       "rule_text_sha256": "b7cc64129986fb58af815558e02c6859eefbdb81bbbb14fb811ea3698cf7cfb4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "rules.source_references.SourceReferenceSpec"
@@ -64,17 +67,20 @@
         "tests.test_source_references.SourceReferenceModelTests.test_regex_pattern_is_escaped_and_closed",
         "tests.test_source_references.SourceReferenceModelTests.test_malformed_names_fail_closed",
         "tests.test_source_references.SourceReferenceCompilerTests.test_declaration_normalization_accepts_only_complete_precomma_name",
-        "tests.test_source_references.SourceReferenceCompilerTests.test_activated_source_cost_uses_shortened_name_without_guessing"
+        "tests.test_source_references.SourceReferenceCompilerTests.test_activated_source_cost_uses_shortened_name_without_guessing",
+        "tests.test_rules_b7w3_gift_refs.B7W3GiftAndSourceRefTests.test_b7w3_source_reference_shortened_forms_and_self_identity_cr_201_5c"
       ],
-      "required_scenarios": ["positive", "negative"],
-      "covered_scenarios": ["positive", "negative"],
-      "blockers": [
-        "shortened Oracle forms outside the represented comma, title-delimiter, and two-word vocabularies remain material residuals",
-        "alternate names, interchangeable names, and every future shortened-name convention require their own pinned typed grammar"
+      "required_scenarios": [
+        "positive",
+        "negative"
       ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
       "notes": [
-        "The compiler accepts only bounded complete leading forms and never adds a printed-name exception.",
-        "Unsupported aliases remain residual rather than falling back to substring or arbitrary-prefix matching."
+        "Promoted by B7-w3: SourceReferenceSpec handles full names plus closed CR 201.5c shortened forms (comma-delimited, the/of title-delimited, two-word, and ranked officer names). Survey of local/test-data/ci.sqlite3 legendary corpus found 0 missed shortened self-references. Unsupported aliases remain residual rather than substring/prefix guessing."
       ]
     }
   ]

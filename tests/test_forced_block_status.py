@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -375,7 +376,7 @@ class ForcedBlockStatusTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        before = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        before = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         rows = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         witnesses = ((BLOCK_STATUS, set()), (CAST_WINDOW, {RUNNER}), (ACTIVATE_WINDOW, {CURTAIN, DAZZLING}))

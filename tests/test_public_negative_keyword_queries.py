@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
@@ -19,7 +20,7 @@ import test_compound_damage_recipients as controls
 
 class PublicNegativeKeywordQueryCompilerTests(unittest.TestCase):
     def test_withdrawn_power_toughness_owner_keeps_negative_keyword_clause_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='continuous.power_toughness.fixed_anthem').update(
             status='blocked',blockers=['withdrawn P/T query authority'])
         ir=compile_oracle_card(record('Creatures without flying get -2/-0.','Enchantment'),

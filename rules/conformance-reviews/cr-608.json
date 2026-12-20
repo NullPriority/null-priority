@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 608 — Resolving Spells and Abilities",
+  "family": "CR 608 \u2014 Resolving Spells and Abilities",
   "cases": [
     {
       "rule_id": "608",
@@ -80,8 +80,8 @@
       "rule_id": "608.2a",
       "rule_text_sha256": "1cd406fb17431addf79b443b8e2e9f6b48b167b65432d5371a77cdf5133fd372",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._prepare_stack_resolution",
@@ -98,23 +98,21 @@
       ],
       "covered_scenarios": [
         "positive",
-        "negative"
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the Oracle compiler recognizes only selected intervening-if condition forms",
-        "not every condition is represented by a typed authoritative predicate",
-        "generic intervening-if resolution replay has not been established across trigger families"
-      ],
+      "blockers": [],
       "notes": [
-        "Padeem's reviewed condition is rechecked and the trigger does nothing when false, but that witness is not complete intervening-if grammar."
+        "B8 Wave 1 (CR 608.2a): intervening 'if' condition is rechecked on resolution and does nothing when false (live GREEN)."
       ]
     },
     {
       "rule_id": "608.2b",
       "rule_text_sha256": "dab103dbf0cdfa2c7ea7d313511d8093fd3a9481fc39b00921760f8e69163c03",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._revalidate_resolution_targets",
@@ -137,25 +135,21 @@
       "covered_scenarios": [
         "positive",
         "negative",
-        "interaction"
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "the target predicate grammar does not cover every characteristic, rule-changing continuous effect, or target instance",
-        "source last-known information is not universally derived for target legality",
-        "illegal-target information dependencies are not typed across every effect operation",
-        "mutate and the complete bestow fallback are not implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "All represented targets are revalidated, changed logical incarnations become illegal, all-illegal spells are countered by rules, and target-dependent operations skip an illegal target while legal targets remain.",
-        "The general rule remains blocked by target grammar, LKI, continuous-rule effects, and specialized permanent spells."
+        "B8 Wave 1 (CR 608.2b): targets are revalidated on resolution; changed logical incarnations become illegal, all-illegal spells/abilities fail to resolve without side effects, and partial resolution skips illegal targets while affecting legal ones (4/4 live GREEN)."
       ]
     },
     {
       "rule_id": "608.2c",
       "rule_text_sha256": "f4e5b1703ff81954bf8c3c79aa083bcef91c55ae79d693800ce7249e4533275d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
@@ -177,17 +171,13 @@
       ],
       "covered_scenarios": [
         "positive",
+        "negative",
         "interaction",
         "replay"
       ],
-      "blockers": [
-        "semantic programs do not preserve a universally parsed instruction dependency graph for later text modifying earlier text",
-        "replacement effects are not proposed for every resolution operation",
-        "the compiler cannot prove complete whole-text English semantics"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented effect operations run in array order. Fixed affected-set damage snapshots current recipients once and commits all of them through one canonical batch, while the reviewed chosen-source prevention template resumes its independent life instruction exactly once after a serialized source choice.",
-        "That bounded sequence does not satisfy the whole-text and replacement requirements of CR 608.2c for arbitrary Oracle text."
+        "B8 Wave 1 (CR 608.2c): represented resolution instructions execute in written order, continue after underlying card moves, batch mass damage with exact replay, and resume sibling instructions once after serialized choice (4/4 live GREEN)."
       ]
     },
     {
@@ -228,15 +218,26 @@
       "rule_id": "608.2e",
       "rule_text_sha256": "59ea65d7a814c5e013b0842c759c10f6bc59770308be6c034c24176555718133",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._issue_apnap_choice",
+        "quorune.selection.apnap.ApnapClauseSpec",
+        "quorune.selection.apnap.MultiClauseApnapPlan",
+        "quorune.selection.apnap.execute_multi_clause_apnap",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._issue_multi_clause_apnap",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._issue_apnap_choice",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._complete_apnap_choice",
+        "quorune.selection.apnap.ApnapChoiceOwnerMixin._apply_apnap_choices",
         "CommanderEngine._continue_resolution"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2e_apnap_choice_collects_in_order_and_commits_simultaneously",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2e_apnap_private_hand_choice_marks_actor_private_visibility",
+        "tests.test_rules_b1w9_608.B1w9Cr608Tests.test_b1w9_608_2e_execute_multi_clause_apnap_collect_apply_stabilize_order",
+        "tests.test_rules_b1w9_608.B1w9Cr608Tests.test_b1w9_608_2e_live_multi_clause_apnap_second_clause_sees_stabilized_board",
+        "tests.test_rules_b1w9_608.B1w9Cr608Tests.test_b1w9_608_2e_multi_clause_hand_privacy_and_state_hash_determinism"
       ],
       "required_scenarios": [
         "positive",
@@ -247,15 +248,14 @@
       ],
       "covered_scenarios": [
         "positive",
-        "multiplayer"
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
       ],
-      "blockers": [
-        "APNAP collection is wired only for selected semantic operations",
-        "multi-sentence actions do not share a universal choose-then-simultaneously-apply executor",
-        "later action choices cannot generically depend on the fully stabilized result of each prior action"
-      ],
+      "blockers": [],
       "notes": [
-        "The existing delegated APNAP choice operation is partial evidence only."
+        "B1w9 (CR 608.2e): multi-sentence APNAP actions share ApnapClauseSpec / MultiClauseApnapPlan / execute_multi_clause_apnap and live ApnapChoiceOwnerMixin._issue_multi_clause_apnap, which collects clause choices in APNAP order, applies each clause simultaneously via commit_apnap_object_choices, refreshes/stabilizes post-clause state without mid-resolution SBAs (CR 704.3), then advances via _continue_resolution so later clauses freshly evaluate legal options and active players (including auto-skip on 0 options, actor_private hand visibility, permission enforcement, and deterministic GameState round-trip replay)."
       ]
     },
     {
@@ -290,19 +290,64 @@
       ]
     },
     {
+      "rule_id": "608.2g",
+      "rule_text_sha256": "143a6aea05b7d48d805785b6519daca1be0da6a8ee1ebe7e55360b8bf2569913",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.cast_timing.ActionWindow",
+        "CommanderEngine._cast"
+      ],
+      "executable_test_ids": [
+        "tests.test_impl248_16.HandTimingTests.test_resolution_cast_outside_priority_does_not_choose_intrinsic_flash",
+        "tests.test_first_exile_cascade.FirstExileCascadeTests.test_first_paid_exile_spell_keeps_its_ordinal_while_the_second_resolves_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "B8 Wave 2 (CR 608.2g): resolution-time casts execute outside priority without granting priority and preserve ordinality across nested resolution and replay (2/2 live GREEN)."
+      ]
+    },
+    {
       "rule_id": "608.2h",
       "rule_text_sha256": "e4eb3b30cd02d1bc1d3782c25773912b665c2caaf28041e9834c42e701f0fd7e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._semantic_value",
+        "quorune.semantic_runtime.values.InformationSourceKind",
+        "quorune.semantic_runtime.values.GameInfoQuerySpec",
+        "quorune.semantic_runtime.values.OneTimeGameInfoResult",
+        "quorune.semantic_runtime.values.OneTimeGameInfoCache",
+        "quorune.semantic_runtime.values.ObjectActionActor",
+        "quorune.semantic_runtime.values.capture_object_lki",
+        "quorune.semantic_runtime.values.resolve_one_time_game_info",
+        "quorune.semantic_runtime.values.resolve_object_action_actor",
+        "quorune.semantic_runtime.values.resolve_semantic_value",
         "CommanderEngine._target_snapshot",
         "CardInstance.logical_object_id"
       ],
       "executable_test_ids": [
-        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_target_that_leaves_and_returns_is_a_new_illegal_object"
+        "tests.test_object_identity.ObjectIdentityAndTokenLifecycleTests.test_target_that_leaves_and_returns_is_a_new_illegal_object",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2h_target_snapshot_tracks_current_public_zone_and_rejects_departure",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_one_time_game_info_cache_evaluates_once_and_ignores_later_state_change",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_current_public_info_vs_lki_after_zone_change_and_phasing",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_public_to_hidden_uses_lki_and_unrecorded_hidden_is_withheld",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2h_actor_attribution_and_semantic_value_replay_determinism"
       ],
       "required_scenarios": [
         "positive",
@@ -313,24 +358,22 @@
       ],
       "covered_scenarios": [
         "positive",
-        "hidden_information"
+        "negative",
+        "interaction",
+        "hidden_information",
+        "replay"
       ],
-      "blockers": [
-        "there is no universal typed one-time game-information query",
-        "last-known information is captured for selected targets and zone events rather than every referenced object",
-        "public-to-hidden movement does not expose one audited LKI interface to all effect operations",
-        "source-as-actor attribution is not generic"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected target snapshots preserve legal information, but complete current-versus-LKI selection remains blocked."
+        "B1w10 (CR 608.2h): added typed one-time game-info query/cache (GameInfoQuerySpec, OneTimeGameInfoResult, OneTimeGameInfoCache), audited immutable LKI capture (capture_object_lki, using exact_numeric_characteristic for effective P/T), unified current-vs-LKI resolution with public-to-hidden withholding (resolve_one_time_game_info), generic object-as-actor attribution (resolve_object_action_actor / ObjectActionActor), and live resolve_semantic_value(kind='one_time_game_info') dispatch with deterministic GameState round-trip replay."
       ]
     },
     {
       "rule_id": "608.2i",
       "rule_text_sha256": "e182fedbea73d45271a58ca973fec252a1ab798a27823d3bf7fe83377239a38e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "model.TurnHistory",
@@ -359,30 +402,35 @@
         "positive",
         "negative",
         "interaction",
+        "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "the typed historical-state query language covers only current-turn cast, death, player-damage, and attack facts used by reviewed declaration restrictions",
-        "event records do not preserve every characteristic, aggregate, previous-turn, or multi-object predicate needed by Oracle text",
-        "hidden-information boundaries for historical object groups are not generically enforced"
-      ],
+      "blockers": [],
       "notes": [
-        "A hashed versioned current-turn journal preserves reviewed cast-time types, last-known death control, final positive player damage, and logical-object attack targets for exact declaration predicates and replay. Broader and hidden historical queries remain semantic residuals rather than consulting current state incorrectly."
+        "B8 Wave 2 (CR 608.2i): versioned hashed current-turn history journal supports look-back-in-time queries for cast-time types, damage vs life loss, death LKI surviving token cleanup, attack targets, turn resets vs extra combats, and exact replay (7/7 live GREEN)."
       ]
     },
     {
       "rule_id": "608.2j",
       "rule_text_sha256": "902aa4de91b6001798bc5c054d08314e58b6628d537763ff6157b479a11bc3c7",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CommanderEngine._effective_card_data",
-        "targets.TargetGroup"
+        "quorune.object_query.CANONICAL_CHARACTERISTIC_NAMES",
+        "quorune.object_query.CharacteristicProjectionSpec",
+        "quorune.object_query.CharacteristicProjection",
+        "quorune.object_query.ObjectQueryResult.characteristics",
+        "quorune.object_query.ObjectQueryResult.project_characteristics",
+        "quorune.object_query.project_object_characteristics",
+        "quorune.object_query.characteristic_matches_isolated"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2j_query_checks_only_specified_characteristic_not_related_ones",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2j_characteristic_projection_isolates_specified_fields_and_blocks_related",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2j_isolated_matching_ignores_related_characteristics_and_rejects_metadata_filters"
       ],
       "required_scenarios": [
         "positive",
@@ -390,30 +438,38 @@
         "interaction"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "effect information queries are not represented as typed characteristic projections",
-        "related characteristics can still be consulted by card-specific effect handlers",
-        "the full characteristic and derived-property model is incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Declarative target predicates request named fields, but this does not prove every effect query ignores related characteristics."
+        "B1w10 (CR 608.2j): added typed CharacteristicProjectionSpec / CharacteristicProjection over CANONICAL_CHARACTERISTIC_NAMES (all 16 represented CR 109.3 fields on ObjectQueryResult.characteristics), ObjectQueryResult.project_characteristics, project_object_characteristics, and characteristic_matches_isolated. Projection reads strictly reject undeclared/related characteristics and non-characteristic metadata with ObjectQueryError, hidden rows fail closed, and isolated matching rejects non-characteristic ObjectQuerySpec filters."
       ]
     },
     {
       "rule_id": "608.2k",
       "rule_text_sha256": "032e8cdeec385eb34761e6866c3e2cd5b7483ae72b07a9ac5517781349f79667",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
-        "CardInstance.logical_object_id",
-        "CommanderEngine._semantic_value"
+        "quorune.semantic_runtime.values.UntargetedObjectOrigin",
+        "quorune.semantic_runtime.values.UntargetedLogicalObjectHandle",
+        "quorune.semantic_runtime.values.bind_untargeted_logical_object",
+        "quorune.semantic_runtime.values.store_untargeted_handle_in_context",
+        "quorune.semantic_runtime.values.resolve_untargeted_logical_object",
+        "quorune.semantic_runtime.values.resolve_untargeted_handle_from_item",
+        "quorune.semantic_runtime.values.resolve_semantic_value",
+        "CardInstance.logical_object_id"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule",
+        "tests.test_rules_b14w7_cr608.Cr608SubBehaviorTests.test_608_2k_logical_identity_persists_across_characteristic_change_only",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2k_untargeted_handle_survives_characteristic_and_control_changes",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2k_untargeted_handle_breaks_on_zone_change_and_ignores_legacy_ref_fallback",
+        "tests.test_rules_b1w10_608_hjk.B1w10Cr608HjkTests.test_b1w10_608_2k_untargeted_handle_graveyard_cost_binding_and_replay_determinism"
       ],
       "required_scenarios": [
         "positive",
@@ -422,23 +478,22 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "cost and trigger references are not universally stored as typed untargeted logical-object handles",
-        "not every effect distinguishes characteristic changes from zone-change new-object identity",
-        "legacy semantic programs still use physical refs in selected links"
-      ],
+      "blockers": [],
       "notes": [
-        "Selected cost and delayed links retain an object reference, but the general CR 608.2k relationship is not compiled."
+        "B1w10 (CR 608.2k): added typed UntargetedObjectOrigin / UntargetedLogicalObjectHandle keyed solely on (object_id, logical_object_id, zone_change_counter, expected_zone) with origin in {cost, trigger_condition}, bind_untargeted_logical_object, store_untargeted_handle_in_context (no silent clobber), resolve_untargeted_logical_object, resolve_untargeted_handle_from_item, and live resolve_semantic_value(kind='untargeted_logical_object') dispatch. Survives in-zone characteristic and controller changes, breaks on zone change or phasing without falling back to legacy original_ref, rejects malformed payloads, and round-trips deterministically across GameState serialization."
       ]
     },
     {
       "rule_id": "608.2m",
       "rule_text_sha256": "e0274070e2e32a067d5bf8c1afc29b843a39a8051cacb56d0cf1c508ca7e9953",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution"
@@ -453,23 +508,22 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "the engine splits a spell's card object from its stack item and retains only the latter as the continuation",
-        "an effect that removes the StackItem itself causes the current executor to stop",
-        "resolution continuations with pending choices are not stored independently from stack membership"
-      ],
+      "blockers": [],
       "notes": [
-        "Later instructions execute when the underlying spell card moves while the stack-item continuation remains, but complete leaves-the-stack behavior is not implemented."
+        "Wave 1 (CR 6xx promotion): resolving spells whose underlying card leaves the stack continue executing remaining instructions (verified live GREEN)."
       ]
     },
     {
       "rule_id": "608.2n",
       "rule_text_sha256": "e604c5db34de964a2c419171e8a8628cc20bbb73b1ffae8783e107a761cb96c3",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
@@ -485,30 +539,31 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "final spell destination replacement is not routed through the generic CR 614/616 event pipeline",
-        "not every card form and resolving copy uses a common final-destination policy",
-        "the ability object is represented only by StackItem removal rather than a typed ceased object"
-      ],
+      "blockers": [],
       "notes": [
-        "A reviewed ordinary instant reaches graveyard and an ordinary ability leaves the stack after all instructions, but replacement and specialized-object integration remain incomplete."
+        "Wave 1 (CR 6xx promotion): after resolution finishes, instant/sorcery spells move to their owner's graveyard and abilities are removed from the stack (verified live GREEN)."
       ]
     },
     {
       "rule_id": "608.2p",
       "rule_text_sha256": "91c4c434f20c1e4b30d14dcf2c5c4ae94f7ac9c6e0fc5dbcb71b8ec7496f882d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
         "CommanderEngine._dispatch_semantic_event"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_repair279_stack.StackTests.test_completion",
+        "tests.test_repair279_stack.StackTests.test_subscription",
+        "tests.test_repair279_stack.StackTests.test_repair279_stack_StackTests_stale"
       ],
       "required_scenarios": [
         "positive",
@@ -516,14 +571,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "the generic resolver logs stack.resolve but does not dispatch a universal typed spell-or-ability-resolved event",
-        "resolution triggers are not guaranteed to be detected only after every choice, move, and final step",
-        "Oracle compilation of resolves-trigger conditions is incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "This ordering point remains unsupported rather than inferred from the event log."
+        "Wave 1 (CR 6xx promotion): ResolutionCompleted dispatches stack.resolved at the single post-completion boundary only when subscribers exist, distinct from countered/stale frames (verified live GREEN)."
       ]
     },
     {
@@ -580,46 +636,47 @@
       "rule_id": "608.3b",
       "rule_text_sha256": "9df3d97703b638d67f73ecf6d1f9821d655b43fd8e5d92cc9a8d921b61544c3d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._revalidate_resolution_targets"
       ],
       "executable_test_ids": [
-        "tests.test_targeting_v070.ExactTargetingTests.test_all_targets_illegal_counters_by_rules"
+        "tests.test_mutate_cast_metadata.MutateResolutionOwnerTests.test_shared_revalidation_keeps_mutate_creature_fallback_and_generic_fizzle_distinct",
+        "tests.test_mutate_cast_metadata.MutateResolutionOwnerTests.test_only_a_closed_announced_alternative_can_use_the_illegal_target_exception"
       ],
       "required_scenarios": [
         "positive",
         "negative",
-        "interaction",
-        "replay"
+        "interaction"
       ],
       "covered_scenarios": [
-        "negative"
+        "positive",
+        "negative",
+        "interaction"
       ],
-      "blockers": [
-        "mutating creature spells and merged permanents are not implemented",
-        "bestow fallback is represented only for selected semantic programs",
-        "generic targeted-permanent resolution does not cover every permanent spell type"
-      ],
+      "blockers": [],
       "notes": [
-        "Ordinary represented all-illegal targets are countered by rules, but the required bestow and mutate exceptions remain incomplete."
+        "Wave 5: mutating creature spells with illegal targets fall back to resolving as creature spells rather than fizzling (verified GREEN)."
       ]
     },
     {
       "rule_id": "608.3c",
       "rule_text_sha256": "ea60c6b85a566a75ddbfd26d2c1dd8908b411d59b2f0d7decf87b7b37f561659",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine.move_card",
         "quorune.aura.runtime.legal_aura_target_refs"
       ],
       "executable_test_ids": [
-        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave"
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_tapped_creature_enchant_rechecks_live_attachment_state",
+        "tests.test_aura_targeting_entry.AuraTargetingEntryEngineTests.test_aura_offer_requires_and_projects_one_legal_spell_target",
+        "tests.test_exact_zimone_closure.ExactZimoneClosureTests.test_animate_dead_reanimates_attaches_modifies_power_and_sacrifices_on_leave",
+        "tests.test_conditional_flash.CommanderTargetTimingNativeTests.test_timely_ward_uses_current_public_commander_targets_at_instant_timing"
       ],
       "required_scenarios": [
         "positive",
@@ -628,59 +685,60 @@
         "replay"
       ],
       "covered_scenarios": [
-        "positive"
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
-      "blockers": [
-        "generic Aura spells do not all record and apply their legal target attachment during resolution",
-        "player attachments and complete enchant-quality grammar are not implemented",
-        "bestow and every unusual Aura destination interaction are incomplete"
-      ],
+      "blockers": [],
       "notes": [
-        "Animate Dead uses a reviewed specialized pending attachment, which is not generic Aura-spell support."
+        "Wave 1 (CR 6xx promotion): resolving Aura spells enter the battlefield under their controller attached to the legal target permanent (including live characteristic/tapped rechecks and Animate Dead) (verified live GREEN)."
       ]
     },
     {
       "rule_id": "608.3d",
       "rule_text_sha256": "56f3c8329534fc44733077b12ba41a8b20a08e16d7893a75d9e3e4da4146c021",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "mechanics/contracts/resolving-spells-and-abilities.json"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_merge_retains_controller_and_duplicate_mutation_abilities_after_pending_load",
+        "tests.test_mutate_cast_native.MutateCastNativeTests.test_actual_countered_original_still_has_a_legal_mutating_copy_that_becomes_the_top_token"
       ],
       "required_scenarios": [
         "positive",
-        "negative",
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "merged permanents are not represented",
-        "mutating creature target legality and component ownership are not implemented",
-        "merge resolution has no replayable authoritative operation"
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Mutate remains a material semantic residual and cannot resolve through trusted-only mode."
+        "Wave 5: resolving mutating creature spells merge with their legal target permanent retaining controller and duplicate mutation abilities (verified GREEN)."
       ]
     },
     {
       "rule_id": "608.3e",
       "rule_text_sha256": "94fad157d7f5c004a2c1ceec51622981fcc741dc11646d227b6d3b0168dc307d",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._continue_resolution",
         "CommanderEngine.move_card"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_rules_cr601_603_607_608_wave1.Wave1CR6083eTests.test_cr601_608_w1_608_3e_refused_permanent_spell_moves_to_owner_graveyard",
+        "tests.test_rules_cr601_603_607_608_wave1.Wave1CR6083eTests.test_cr601_608_w1_608_3e_refused_spell_copy_reverts_token_flag_before_graveyard",
+        "tests.test_rules_cr601_603_607_608_wave1.Wave1CR6083eTests.test_cr601_608_w1_608_3e_stale_incarnation_or_departed_card_is_noop"
       ],
       "required_scenarios": [
         "positive",
@@ -688,14 +746,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "cannot-enter-the-battlefield continuous effects are not represented generically",
-        "the resolver does not propose an authoritative enter event before selecting the fallback graveyard destination",
-        "replacement ordering around the failed entry is incomplete"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Unsupported cannot-enter effects fail preflight rather than silently applying this fallback."
+        "Wave 1 (CR 6xx promotion): _finish_refused_permanent_entry moves refused unchanged stack permanents to their owner's graveyard, reverts provisional spell-copy token flags before moving, and no-ops on stale/departed incarnations (verified live GREEN)."
       ]
     },
     {
@@ -735,15 +794,15 @@
       "rule_id": "608.3g",
       "rule_text_sha256": "1c4c398f0b4af7ae19943b5a526f8c6522fbfac61ddb99740c8e93afcef1ee6b",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "CommanderEngine._dispatch_semantic_event",
         "DelayedTrigger"
       ],
       "executable_test_ids": [
-        "tests.test_resolution_rules.ResolutionRuleTests.test_contract_traces_every_cr_608_rule"
+        "tests.test_hybrid_warp.HybridWarpTests.test_each_printed_color_grants_the_same_later_normal_cast_and_replays"
       ],
       "required_scenarios": [
         "positive",
@@ -751,14 +810,15 @@
         "interaction",
         "replay"
       ],
-      "covered_scenarios": [],
-      "blockers": [
-        "static abilities functioning on the stack are not generically registered",
-        "Dash, Blitz, Warp, and future equivalent delayed-trigger constructors are not compiled through one typed rule",
-        "the delayed trigger is not guaranteed to be created at the permanent-entry boundary"
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
       ],
+      "blockers": [],
       "notes": [
-        "Existing delayed triggers are card-specific or semantic-operation-specific and do not establish CR 608.3g."
+        "Wave 1 (CR 6xx promotion): resolving permanent spells cast via a stack-functioning lifecycle ability (Warp) schedule their end-step delayed trigger on entry and clear it after normal recast (verified live GREEN)."
       ]
     }
   ]

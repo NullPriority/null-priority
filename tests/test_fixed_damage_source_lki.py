@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h/120.3f: source identity and characteristics survive departure."""
 
@@ -47,7 +48,7 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         ir = compile_oracle_card(record(text,'Creature — Human'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertIn('damage.source.stack_current_or_lki',ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='damage.source.stack_current_or_lki').update(status='blocked',blockers=['withdrawn'])
         ir = compile_oracle_card(record(text,'Creature — Human'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status)
@@ -110,7 +111,8 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         batch = create_pending_trigger_batch(batch_id='batch-id',ref='batch-ref',items=[item.to_dict()],apnap_order=['A','B','C','D'],turn_sequence=1,priority_epoch=1)
         host = SimpleNamespace(state=SimpleNamespace(stack=[],pending_trigger_batches=[batch],delayed_triggers=[],
             cards={source.object_id:source}),
-            semantics=SimpleNamespace(get=lambda key:None))
+            semantics=SimpleNamespace(get=lambda key:None),
+            _effective_card_data=lambda card, **_: {"keywords": ()})
         with patch('quorune.rules.stack_damage_sources.source_snapshot',return_value=self.snapshot()):
             pin_stack_damage_departures(host,[source])
         current = host.state.pending_trigger_batches[0]

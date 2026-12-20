@@ -219,6 +219,9 @@ def _dynamic_compiled(
     uses_exile = amount_spec.value_source is DynamicEntryCounterValueSource.MAX_EXILED_CARD_MANA_VALUE
     uses_cast_loyalty = amount_spec.value_source is DynamicEntryCounterValueSource.CONTROLLER_INSTANT_SORCERY_CASTS
     uses_cast_revival = amount_spec.value_source is DynamicEntryCounterValueSource.CAST_BY_ENTRY_CONTROLLER
+    uses_mana_spent_total = (
+        amount_spec.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL
+    )
     return (
         DYNAMIC_SELF_ENTRY_COUNTER_TEMPLATE,
         {
@@ -229,7 +232,8 @@ def _dynamic_compiled(
             "amount_spec": amount_spec.to_dict(),
             **({"requires_complete_card_program": True}
                if (amount_spec.mana_color is not None or uses_current_life or uses_public_maximum
-                   or uses_creature_values or uses_exile or uses_commander_history or uses_cast_revival) else {}),
+                   or uses_creature_values or uses_exile or uses_commander_history or uses_cast_revival
+                   or uses_mana_spent_total) else {}),
             "rule_id": (
                 "702.138c"
                 if amount_spec.value_source is DynamicEntryCounterValueSource.ESCAPED
@@ -249,6 +253,7 @@ def _dynamic_compiled(
               if uses_cast_loyalty else ()),
             *((CAST_REVIVAL_ENTRY_CAPABILITY,) if uses_cast_revival else ()),
             *((PAID_COLOR_ENTRY_CAPABILITY,MANA_SPENT_COUNTS_CAPABILITY) if amount_spec.mana_color is not None else ()),
+            *((MANA_SPENT_COUNTS_CAPABILITY,) if uses_mana_spent_total else ()),
             *((PAID_GREEN_PAIRS_ENTRY_CAPABILITY,)
               if amount_spec.calculation is DynamicEntryCounterCalculation.PAID_GREEN_PAIRS else ()),
             *(
@@ -534,6 +539,14 @@ def _dynamic_amount_body(
     *,
     source_name: str,
 ) -> tuple[str, DynamicEntryCounterAmountSpec] | None:
+    if re.fullmatch(
+        r"a number of \+1/\+1 counters on it equal to the amount of mana spent to cast it",
+        body, re.IGNORECASE,
+    ):
+        return "+1/+1", DynamicEntryCounterAmountSpec(
+            value_source=DynamicEntryCounterValueSource.MANA_SPENT_TOTAL,
+            calculation=DynamicEntryCounterCalculation.MULTIPLY,
+        )
     if re.fullmatch(
         r"a number of \+1/\+1 counters on it equal to the (?:greatest|highest) mana value among cards in exile",
         body, re.IGNORECASE,

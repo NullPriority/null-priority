@@ -60,6 +60,42 @@ def other_land_arrival_damage_effect():
     return {"op": "damage", "source": "$source", "target": "$context.controller", "amount": 3}
 
 
+def other_land_arrival_return_effect():
+    return {
+        "op": "choose_cards_apnap",
+        "actor": "$controller",
+        "players": ["$context.controller"],
+        "zone": "battlefield",
+        "predicate": {
+            "zones": ["battlefield"],
+            "owner": None,
+            "controller": None,
+            "types_all": ["land"],
+            "types_any": [],
+            "excluded_types": [],
+            "subtypes_all": [],
+            "supertypes_all": [],
+            "colors_all": [],
+            "colors_any": [],
+            "keywords_all": [],
+            "token": None,
+            "tapped": None,
+            "include_phased_out": False,
+            "known_to_actor": None,
+            "exclude_ref": None,
+        },
+        "count": 1,
+        "then": "return_owner_hand",
+        "prompt": "Choose the required permanent(s) to return.",
+    }
+
+
+def other_land_arrival_return_effect_is_closed(effect):
+    from .replacement.immutable import thaw_value
+
+    return isinstance(effect, Mapping) and thaw_value(effect) == other_land_arrival_return_effect()
+
+
 def land_entry_condition_capabilities(value):
     if isinstance(value,Mapping):
         if value.get('fact')==LAND_ENTRY_FACT:

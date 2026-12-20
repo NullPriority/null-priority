@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -125,7 +126,7 @@ class PublicCollectionReductionTests(unittest.TestCase):
         from quorune.card_programs import bind_card_program_runtime
         from quorune.devotion import DEVOTION_CAPABILITY
         registry=load_default_capability_registry()
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         cases=(
             ("Generic Source's toughness is equal to your devotion to white.",'Creature — Human'),
             ('Target creature gets +X/+X until end of turn, where X is your devotion to green.','Instant'),

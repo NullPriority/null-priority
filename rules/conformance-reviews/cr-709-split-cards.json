@@ -1,0 +1,661 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 709 — Split Cards and Rooms",
+  "cases": [
+    {
+      "rule_id": "709",
+      "rule_text_sha256": "2c8f90ffe4b02b4b92c45eb86bca0b8512cdf0a864ce8b953deac215f29d01a6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.SharedTypeDoorStateTests.test_designations_keep_printed_order_and_validate_closed_state",
+        "tests.test_fuse_rules.FuseTests.test_complete_originals_have_normal_admission"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for CR 709 Split Cards."
+      ]
+    },
+    {
+      "rule_id": "709.1",
+      "rule_text_sha256": "1f812032893cbcfda876dcd5913fe58bbab5c80261c68c85d4d0466422123a25",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair276_faces.FaceOwnerTests.test_split_pair"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Physical layout definition of split cards with two faces and a normal card back."
+      ]
+    },
+    {
+      "rule_id": "709.2",
+      "rule_text_sha256": "6dc2a7f59fdc03364933b8f508bc079e276ce0587ae8ea074abf4b1549b350d9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair276_faces.FaceOwnerTests.test_split_pair",
+        "tests.test_fuse_rules.FuseTests.test_actual_wear_and_tear_can_each_be_cast_alone"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines that each split card is a single card despite having two castable halves."
+      ]
+    },
+    {
+      "rule_id": "709.3",
+      "rule_text_sha256": "a382a702eec8c7cd064a6c52a4cfc2ec7ad0d680e6c57940f37d62148e41c0d7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_actual_wear_and_tear_can_each_be_cast_alone",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_cast_split_permanent_face_controls_battlefield_target_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Player selects which half of a split card is cast before putting it onto the stack."
+      ]
+    },
+    {
+      "rule_id": "709.3a",
+      "rule_text_sha256": "6054528599b3a49887c00f9b343401eccc80bb87ce7162e9e6238cf817fe0104",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_actual_wear_and_tear_can_each_be_cast_alone",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Only the chosen half is evaluated for casting legality and placed onto the stack."
+      ]
+    },
+    {
+      "rule_id": "709.3b",
+      "rule_text_sha256": "de9ec9d90fd4301bd09eecba2216ea6f36028fac4680783e76f48657b0ecac46",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_cast_split_permanent_face_controls_battlefield_target_legality"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "While on the stack, a non-fused split spell has only the chosen half's characteristics."
+      ]
+    },
+    {
+      "rule_id": "709.3c",
+      "rule_text_sha256": "294f390817c4b8070ede13a3754ce1b9181eac15b4b494e2c3ef7bede893a16c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_room_spell_copy_enters_with_its_own_paid_door_lifecycle",
+        "tests.test_closure273_added_rooms.RoomProjectionTests.test_pending_copy_uses_recipient_positions_only"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "A copy of a split card retains both halves separately so either can be cast."
+      ]
+    },
+    {
+      "rule_id": "709.4",
+      "rule_text_sha256": "953352817bf1d7153d49c0ed022d5cfa2f9741888468ac65bc0ebd09ad7e4983",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values",
+        "tests.test_repair276_integrated_split.SplitIntegration.test_search"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Outside the stack, a split card has the combined characteristics of both halves."
+      ]
+    },
+    {
+      "rule_id": "709.4a",
+      "rule_text_sha256": "42be6e0930f8474f86e3b49c0224b739359170d1f067183490b85d7bc30d6d04",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair276_faces.FaceOwnerTests.test_split_pair",
+        "tests.test_repair276_integrated_split.SplitIntegration.test_bound"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Name-choice effects choose one split-card name, and the object matches if either half matches."
+      ]
+    },
+    {
+      "rule_id": "709.4b",
+      "rule_text_sha256": "df375dfa87811303c602b456a06d1caa47d009157e659ba68e2921e35d7f19c9",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_modal_faces_and_split_selected_stack_and_prospective_views_keep_their_values",
+        "tests.test_repair276_integrated_split.SplitIntegration.test_search"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Combined mana cost, colors, mana value, and separate mana symbols outside the stack."
+      ]
+    },
+    {
+      "rule_id": "709.4c",
+      "rule_text_sha256": "0929a6b760bb0877452bf68d3157129f1193c91ec8762ecff84d964fcfdb5217",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair276_integrated_split.SplitIntegration.test_search",
+        "tests.test_repair276_faces.FaceOwnerTests.test_split_pair"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Combined card types and rules text of both halves outside the stack."
+      ]
+    },
+    {
+      "rule_id": "709.4d",
+      "rule_text_sha256": "5fa2c3d0b663ea33559bb3fdba31d0c3334a662c731a710f64d6d9a52af4002a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_fuse_rules.FuseTests.test_complete_originals_have_normal_admission",
+        "tests.test_fuse_rules.FuseTests.test_actual_impulse_permission_allows_each_half_from_exile_but_cannot_fuse",
+        "tests.test_fuse_rules.FuseTests.test_actual_toil_trouble_draws_privately_before_damage"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Fused split spells combine both halves' characteristics on the stack."
+      ]
+    },
+    {
+      "rule_id": "709.5",
+      "rule_text_sha256": "3cff770241be3225e1871c004ffb8cde5db86c0f901c1de2de42bd82f25018df",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_copy_enchantment_copies_both_door_definitions_without_the_unlock_designations",
+        "tests.test_closure273_added_rooms.RoomProjectionTests.test_mask_parity_and_relocking",
+        "tests.test_unlocked_room_count.UnlockedRoomCountTests.test_live_two_doors_type_loss_control_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Shared type line static abilities hide locked halves' name/cost/text and belong to copiable values."
+      ]
+    },
+    {
+      "rule_id": "709.5a",
+      "rule_text_sha256": "7a2fe625e1b52c24cbea8c369af5278e48f2a7297fb2bcfde4cc49030d81ac17",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueTests.test_split_permanent_face_value_provenance_is_independent",
+        "tests.test_nonmodal_face_mana_value.SharedTypeDoorStateTests.test_designations_keep_printed_order_and_validate_closed_state"
+      ],
+      "required_scenarios": [
+        "positive"
+      ],
+      "covered_scenarios": [
+        "positive"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both halves of a shared-type-line permanent share the types and subtypes on the shared type line."
+      ]
+    },
+    {
+      "rule_id": "709.5b",
+      "rule_text_sha256": "9119ed25ab3624bb9b528476db96bb236b48884c535d34faf4676e2ac36854dc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_room_spell_copy_enters_with_its_own_paid_door_lifecycle",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_actual_copy_enchantment_copies_both_door_definitions_without_the_unlock_designations"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Both halves remain part of copiable values even while a shared-type-line card is a spell on the stack."
+      ]
+    },
+    {
+      "rule_id": "709.5c",
+      "rule_text_sha256": "73bccc82697ff2aadccdbd593e89750fe8265447dbde60db7621b1a616d5bb0f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.SharedTypeDoorStateTests.test_designations_keep_printed_order_and_validate_closed_state",
+        "tests.test_closure273_added_rooms.RoomProjectionTests.test_mask_parity_and_relocking"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Left/right half unlocked designations govern whether each half is unlocked or locked."
+      ]
+    },
+    {
+      "rule_id": "709.5d",
+      "rule_text_sha256": "95db7e4f4e458085bef3dc41f820a2cc349a7c5f78423ab821ed2bf8277a344d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_cast_split_permanent_face_controls_battlefield_target_legality",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_room_paid_unlock_replays_and_a_blinked_room_reenters_with_both_doors_locked"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Shared-type-line permanents enter with the cast half unlocked, or neither unlocked if not cast."
+      ]
+    },
+    {
+      "rule_id": "709.5e",
+      "rule_text_sha256": "1df3d80a1311efd4f5e25a890f5de9de29800e21662faefd1606752ba3c433b1",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_room_paid_offer_rechecks_timing_and_resources",
+        "tests.test_batch_b_room_unlock_discount.RoomUnlockDiscountWitnesses.test_room_price_keeps_color_and_controller_filters_and_replays",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_room_paid_unlock_replays_and_a_blinked_room_reenters_with_both_doors_locked"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Paying a locked half's unlock cost is a sorcery-speed special action on an empty stack."
+      ]
+    },
+    {
+      "rule_id": "709.5f",
+      "rule_text_sha256": "b535b5ac76e3aba5459bdd42f5bdff26ed8dcf8050790baa28a728a8d3c644c4",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_native_door_collection_all_sixteen_transitions",
+        "tests.test_closure273_added_rooms.RoomProjectionTests.test_mask_parity_and_relocking"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effects instructing to unlock a half grant the corresponding unlocked designation to a locked half."
+      ]
+    },
+    {
+      "rule_id": "709.5g",
+      "rule_text_sha256": "2fbe33493e8e019847571649065723b69cafb0e4ae7c0fa9527f49d9f32aa52b",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_native_door_collection_all_sixteen_transitions",
+        "tests.test_closure273_added_rooms.RoomProjectionTests.test_mask_parity_and_relocking"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Effects instructing to lock a half remove the corresponding unlocked designation from an unlocked half."
+      ]
+    },
+    {
+      "rule_id": "709.5h",
+      "rule_text_sha256": "bd9d2de03fbcb8df2e3ec4049e5d98bc1403ade6901af124623e7b1045c54176",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_native_opponent_room_unlock_leaves_the_other_watchers_inactive",
+        "tests.test_room_door_count_token.RoomDoorCountTokenTests.test_paid_second_door_sets_one_token_size_and_replays",
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_native_room_entry_doubles_only_the_eerie_entry_branch"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Unlock triggers fire whether the designation was granted on entry or afterward."
+      ]
+    },
+    {
+      "rule_id": "709.5i",
+      "rule_text_sha256": "0a2e90749211dcbe4fdc9c7e4d1cd0de6b6c359b8eb796096172cfd5cb6a39bc",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.NonmodalFaceManaValueRuntimeTests.test_native_door_collection_all_sixteen_transitions",
+        "tests.test_room_door_count_token.RoomDoorCountTokenTests.test_paid_second_door_sets_one_token_size_and_replays"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Fully-unlock triggers fire when a permanent gains its remaining locked designation or both at once."
+      ]
+    },
+    {
+      "rule_id": "709.5j",
+      "rule_text_sha256": "3b6815997ff8854b2302109998919f98752ac776a09d71b8530be7017e28bc7d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.shared_type_doors",
+        "quorune.rules.room_unlock",
+        "quorune.rules.room_copy_values"
+      ],
+      "executable_test_ids": [
+        "tests.test_nonmodal_face_mana_value.SharedTypeDoorStateTests.test_designations_keep_printed_order_and_validate_closed_state"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology rule defining a 'door' of a Room permanent as one of its halves."
+      ]
+    }
+  ]
+}

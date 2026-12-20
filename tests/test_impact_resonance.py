@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -208,7 +209,7 @@ class ImpactResonanceTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index
 
         registry_path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(registry_path.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(registry_path)
         source = self.db.lookup("Impact Resonance")
         original = compile_oracle_card(source, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", original.status, original.material_residuals)

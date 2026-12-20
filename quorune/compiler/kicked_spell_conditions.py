@@ -22,6 +22,10 @@ def kicked_spell_condition_template(text: str, *, compile_component,source_name=
     from .kicked_targets import kicked_target_template
     targeted=kicked_target_template(text,source_name=source_name,compile_component=compile_component)
     if targeted is not None:return targeted
+    from ..rules.half_life_kicked_gain import half_life_kicked_gain_template
+    half_gain = half_life_kicked_gain_template(text)
+    if half_gain is not None:
+        return half_gain
     match = re.fullmatch(r'(?P<prefix>.+?\. )?If this spell was kicked, (?P<body>.+)', text.strip(), re.I)
     if match is None:
         return None

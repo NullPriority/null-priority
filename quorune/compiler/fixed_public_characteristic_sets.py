@@ -46,8 +46,12 @@ def controller_subtype_stat_untap_template(oracle_line: str, *, spell=False):
 
 
 def fixed_public_characteristic_set_effect_template(oracle_line: str):
+    normalized = " ".join(oracle_line.split())
+    if normalized.casefold().startswith("all non-") and " creatures get " in normalized.casefold():
+        normalized = normalized[4:]
+        oracle_line = normalized
     return native.compile_fixed_public_stat_set(
-        oracle_line, " ".join(oracle_line.split()), TargetPlayerStatUntapSpec,
+        oracle_line, normalized, TargetPlayerStatUntapSpec,
         SameNameCreatureStats, same_name_stat_target_schema, SAME_NAME_STAT_MECHANICS, int,
         controlled_characteristic_until_end_of_turn_effect, _public_query, CONTROLLED_FLYING_CREATURES_QUERY,
     )

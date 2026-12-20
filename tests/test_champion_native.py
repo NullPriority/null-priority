@@ -1,5 +1,6 @@
 """CR702.72 originals through normal registration, commands and records."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -36,7 +37,7 @@ class ChampionCompilerTests(unittest.TestCase):
         record=replace(query_record('Champion a creature'),type_line='Creature — Human',keywords=('Champion',))
         self.assertEqual('exact',compile_oracle_card(record,
             capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         for capability in ('keyword.champion.linked_exile','zone.exile.linked_ability_pair',

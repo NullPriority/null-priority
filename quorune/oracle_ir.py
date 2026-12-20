@@ -15,6 +15,7 @@ from .carddb import CardDatabase, CardRecord
 from .compiler.declared_effect_amounts import cast_x_half_life_draw_trigger_compiler, declared_spell_effect_compiler
 from .compiler.card_face_finalization import finalize_card_faces
 from .compiler.face_type_context import PERMANENT_CARD_TYPES as _PERMANENT_CARD_TYPES, face_type_context as _face_type_context
+from .compiler.regex_working_set import source_reference_cache_scope
 from .cast_timing import (
     CAST_PERMISSION_ACTIVE_ZONE,
     CAST_PERMISSION_EVENT,
@@ -168,7 +169,12 @@ from .compiler.tap_state_templates import targeted_tap_state_effect_template
 from .compiler.token_templates import fixed_token_creation_effect_template
 from .fixed_keyword_entry_counters import FIXED_KEYWORD_ENTRY_MECHANICS
 from .rules.capabilities import CapabilityRegistry
-from .rules.source_references import SourceReferenceSpec
+from .rules.source_references import (
+    GrantedSourceReference,
+    SourceReferenceSpec,
+    bind_granted_ability_source_reference,
+    substitute_gained_ability_self_name,
+)
 from .riot import RIOT_MECHANIC
 from .read_ahead import READ_AHEAD_MECHANIC_ID, saga_chapter_numbers
 from .semantics import SemanticProgram, SemanticRegistry
@@ -257,6 +263,16 @@ def _effect_template(
     )
     if regeneration is not None:
         return regeneration.compiled()
+    from .rules.query_temporary_keywords import query_temporary_keyword_template
+
+    query_keyword = query_temporary_keyword_template(normalized)
+    if query_keyword is not None:
+        return query_keyword
+    from .rules.query_counter_placement import query_counter_placement_template
+
+    query_counter = query_counter_placement_template(normalized)
+    if query_counter is not None:
+        return query_counter
     self_return = fixed_self_return_effect_template(normalized)
     if self_return is not None:
         return self_return.compiled()
@@ -513,11 +529,13 @@ def _keyword_node_for_mechanics(
         trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,
         capability_profile=capability_profile,
+        source_name=record.name,
     )
     enchant_target_schema = keyword_target_schema(material_line, mechanics)
     fragment_lowering = lower_ability_keyword_fragments(
         material_line,
         mechanics,
+        source_name=record.name,
     )
     residual_id_values: list[str] = []
     if gate.blockers:
@@ -640,6 +658,14 @@ def _keyword_nodes(
     if entry_keyword is not None:return entry_keyword
     chapter_nodes = ordinary_saga_chapter_nodes(node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name, printed_subtypes=printed_subtypes, declared_chapters=saga_chapters, trusted_mechanics=trusted_mechanics, capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals, effect_template=effect_template)
     if chapter_nodes is not None: return chapter_nodes
+    from .compiler.gift_card_spells import compile_permanent_gift_etb_trigger_node
+    permanent_gift = compile_permanent_gift_etb_trigger_node(
+        node_id=node_id, record=record, keyword_line=material_line, span=span,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if permanent_gift is not None:
+        return (permanent_gift,)
 
     material_line = exact_keyword_material(material_line, keywords)
     mechanics = keyword_mechanics(material_line, keywords) or fixed_keyword_event_effect_mechanics(material_line, keywords) or source_scaled_keyword_event_mechanics(material_line, card_name)
@@ -739,9 +765,14 @@ def _keyword_nodes(
 
 
 _SOURCE_SELF_ZONE_TRIGGER = re.compile(
-    r"(?:when|whenever) (?s:.*?) (?:enters|dies|leaves the battlefield), .+",
+    r"(?:when|whenever) (?P<subject>(?s:.*?)) (?P<event>enters|enter|dies|die|leaves the battlefield)(?P<turn> during your turn)?, (?P<body>.+)",
     re.IGNORECASE,
 )
+_SOURCE_SELF_ZONE_SUBJECTS = frozenset({
+    "this artifact", "this aura", "this card", "this creature",
+    "this enchantment", "this equipment", "this land", "this permanent",
+    "this class", "this siege", "this vehicle",
+})
 
 
 def _source_self_zone_trigger_match(
@@ -751,18 +782,34 @@ def _source_self_zone_trigger_match(
 ) -> re.Match[str] | None:
     """Bind one mandatory source-self public zone-change trigger."""
 
-    if _SOURCE_SELF_ZONE_TRIGGER.fullmatch(material_line) is None:
+    match = _SOURCE_SELF_ZONE_TRIGGER.fullmatch(material_line)
+    if match is None:
+        return None
+    subject = match.group("subject")
+    if match.group("event").casefold() in {"enter", "die"} and subject.casefold().startswith("this "):
+        return None
+    if subject.casefold() in _SOURCE_SELF_ZONE_SUBJECTS or SourceReferenceSpec(card_name).matches(subject):
+        return match
+    low_name = card_name.casefold()
+    if "enters" not in low_name and "enter" not in low_name and "dies" not in low_name and "die" not in low_name and "leaves the battlefield" not in low_name:
         return None
     source_name = SourceReferenceSpec(card_name).regex_pattern
-    return re.fullmatch(
+    match = re.fullmatch(
         rf"(?:when|whenever) "
         rf"(?P<subject>this (?:artifact|aura|card|creature|"
-        rf"enchantment|equipment|land|permanent|class|siege)|{source_name}) "
-        rf"(?P<event>enters|dies|leaves the battlefield), "
+        rf"enchantment|equipment|land|permanent|class|siege|vehicle)|{source_name}) "
+        rf"(?P<event>enters|enter|dies|die|leaves the battlefield)(?P<turn> during your turn)?, "
         rf"(?P<body>.+)",
         material_line,
         re.IGNORECASE,
     )
+    if (
+        match is not None
+        and match.group("event").casefold() in {"enter", "die"}
+        and match.group("subject").casefold().startswith("this ")
+    ):
+        return None
+    return match
 
 
 def _trigger_node(
@@ -809,13 +856,19 @@ def _trigger_node(
         recognized = True
     elif trigger:
         event_phrase = trigger.group("event").casefold()
+        event_phrase = {"enter": "enters", "die": "dies"}.get(event_phrase, event_phrase)
         from .compiler.source_self_effect_templates import (
             compile_source_self_zone_effect, normalized_source_self_zone_event,
         )
         template,effects,target_schema,mechanics,event_condition=compile_source_self_zone_effect(
             trigger.group('body'),card_name=card_name,event_phrase=event_phrase,effect_template=effect_template)
         event = normalized_source_self_zone_event(event_phrase, template)
-        recognized = True
+        if trigger.group("turn") is not None:
+            if event_phrase != "dies" or event_condition is not None or event != "creature.dies.self":
+                template = None
+            else:
+                event_condition = {"field": "source_controller_is_active_player", "op": "eq", "value": True}
+        recognized = template is not None
     diagnostic_binding = None
     if not recognized:
         from .compiler.fixed_counter_trigger_nodes import fixed_counter_trigger_binding
@@ -824,7 +877,8 @@ def _trigger_node(
             event = diagnostic_binding.event.value
             event_condition = diagnostic_binding.event_condition
     diagnostic_body = trigger.group("body") if trigger is not None else diagnostic_binding.body if diagnostic_binding is not None else ""
-    event_known = (recognized or diagnostic_binding is not None) and not re.match(r"or\b", diagnostic_body, re.IGNORECASE)
+    trigger_event_known = trigger is not None and (trigger.group("turn") is None or recognized)
+    event_known = (recognized or trigger_event_known or diagnostic_binding is not None) and not re.match(r"or\b", diagnostic_body, re.IGNORECASE)
     dependencies = (
         "cr-603-handling-triggered-abilities",
         *(
@@ -905,6 +959,19 @@ def _trigger_node(
     )
 
 
+def _first_colon_inside_card_name(line: str, card_name: str) -> bool:
+    """Return True when the line's first ':' lies inside a literal reference to card_name."""
+    if not card_name or ":" not in card_name or ":" not in line:
+        return False
+    first_colon = line.find(":")
+    for match in re.finditer(re.escape(card_name), line, flags=re.IGNORECASE):
+        if match.start() <= first_colon < match.end():
+            return True
+        if match.start() > first_colon:
+            break
+    return False
+
+
 def _activated_or_fixed_event_trigger_node(
     *,
     node_id: str,
@@ -943,14 +1010,19 @@ def _activated_or_fixed_event_trigger_node(
             residuals=residuals, effect_template=effect_template, trigger_effect_template=trigger_effect_template, bargain_spec=bargain_spec))
     if limited is not None:
         return limited
-    activated = activated_oracle_node(
-        node_id=node_id, line=line, span=span,
-        parse_line=activation_parse_line,
-        card_name=card_name, type_line=type_line,
-        keywords=keywords, trusted_mechanics=trusted_mechanics,
-        capability_registry=capability_registry,
-        capability_profile=capability_profile, residuals=residuals,
-        effect_template=effect_template,
+    activation_candidate = line if activation_parse_line is None else activation_parse_line
+    activated = (
+        None
+        if _first_colon_inside_card_name(activation_candidate, card_name)
+        else activated_oracle_node(
+            node_id=node_id, line=line, span=span,
+            parse_line=activation_parse_line,
+            card_name=card_name, type_line=type_line,
+            keywords=keywords, trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals,
+            effect_template=effect_template,
+        )
     )
     if activated is not None:
         return activated
@@ -1026,6 +1098,37 @@ def _typed_whole_spell_face(
     )
     if damage_table is not None:
         return damage_table
+    from .compiler.laezels_acrobatics import compile_laezels_acrobatics_face
+
+    acrobatics = compile_laezels_acrobatics_face(
+        face_id=face_id, face_name=face_name or record.name, oracle_text=oracle_text, material_rows=material_rows,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if acrobatics is not None:
+        return acrobatics
+    from .compiler.slaughter_the_strong import compile_slaughter_the_strong_face
+    from .compiler.command_the_dreadhorde import compile_command_the_dreadhorde_face
+    from .compiler.hostile_negotiations import compile_hostile_negotiations_face
+    from .compiler.chefs_kiss import compile_chefs_kiss_face
+    from .compiler.murmurs_from_beyond import compile_murmurs_from_beyond_face
+    from .compiler.zoyowas_justice import compile_zoyowas_justice_face
+    from .compiler.plunge_into_darkness import compile_plunge_into_darkness_face
+
+    for _compile_w12 in (
+        compile_slaughter_the_strong_face,
+        compile_command_the_dreadhorde_face,
+        compile_hostile_negotiations_face,
+        compile_chefs_kiss_face,
+        compile_murmurs_from_beyond_face,
+        compile_zoyowas_justice_face,
+        compile_plunge_into_darkness_face,
+    ):
+        _w12_face = _compile_w12(
+            face_id=face_id, face_name=face_name or record.name, oracle_text=oracle_text, material_rows=material_rows,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
+        if _w12_face is not None:
+            return _w12_face
     from .compiler.die_table_spell_faces import compile_die_table_spell_face
     if die_table := compile_die_table_spell_face(
         face_id=face_id, face_name=face_name, oracle_text=oracle_text, material_rows=material_rows,
@@ -1454,21 +1557,29 @@ def compile_oracle_card(
                 record.keywords,
             )
         )
-    faces = tuple(
-        _compile_face(
-            record,
-            face_id=face_id,
-            face_name=face_name,
-            type_line=type_line,
-            oracle_text=oracle_text,
-            keywords=keywords,
-            trusted_mechanics=trusted,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
+    scope_names = tuple(dict.fromkeys((record.name, *(face_name for _, face_name, *_ in face_values))))
+    with source_reference_cache_scope(scope_names):
+        faces = tuple(
+            _compile_face(
+                record,
+                face_id=face_id,
+                face_name=face_name,
+                type_line=type_line,
+                oracle_text=oracle_text,
+                keywords=keywords,
+                trusted_mechanics=trusted,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+            for face_id, face_name, type_line, oracle_text, keywords in face_values
         )
-        for face_id, face_name, type_line, oracle_text, keywords in face_values
-    )
     faces=finalize_card_faces(record,faces,material_line_for=_without_parenthetical_reminder,capability_registry=capability_registry,capability_profile=capability_profile)
+    faces = _finalize_p1_w2_card_faces(
+        faces,
+        material_line_for=_without_parenthetical_reminder,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
     oracle_hash = hashlib.sha256(
         record.oracle_text.encode("utf-8")
     ).hexdigest()
@@ -1492,6 +1603,361 @@ def compile_oracle_card(
     )
 
 
+def _finalize_p1_w2_card_faces(
+    faces: tuple[OracleFaceIR, ...],
+    *,
+    material_line_for: Any,
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+) -> tuple[OracleFaceIR, ...]:
+    """Wire reviewed P1-W2 card-specific node lowerings and modular P2 wire handlers."""
+    face_names = {face.face_name for face in faces}
+    if face_names & _P1_W2_FACE_NAMES:
+        if "Bilbo, Thief in the Night" in face_names:
+            from .rules.bilbo_thief_in_the_night import compile_bilbo_faces
+            faces = compile_bilbo_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Kellan, the Kid" in face_names:
+            from .rules.kellan_the_kid import compile_kellan_faces
+            faces = compile_kellan_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Memory Vampire" in face_names:
+            from .rules.memory_vampire import compile_memory_vampire_faces
+            faces = compile_memory_vampire_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Share the Spoils" in face_names:
+            from .rules.share_the_spoils import compile_share_the_spoils_faces
+            faces = compile_share_the_spoils_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Fblthp, Lost on the Range" in face_names:
+            from .rules.fblthp_lost_on_the_range import compile_fblthp_faces
+            faces = compile_fblthp_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if face_names & {"Invasion of Gobakhan", "Lightshield Array"}:
+            from .rules.invasion_of_gobakhan import compile_invasion_of_gobakhan_faces
+            faces = compile_invasion_of_gobakhan_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Master Warcraft" in face_names:
+            from .rules.master_warcraft import compile_master_warcraft_faces
+            faces = compile_master_warcraft_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        if "Possibility Storm" in face_names:
+            from .rules.possibility_storm import compile_possibility_storm_faces
+            faces = compile_possibility_storm_faces(
+                faces,
+                material_line_for=material_line_for,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+    from .compiler.p2_face_registry import dispatch_p2_face_handlers
+    faces = dispatch_p2_face_handlers(
+        faces,
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    return faces
+
+
+_P1_W2_FACE_NAMES: frozenset[str] = frozenset({
+    "Bilbo, Thief in the Night",
+    "Kellan, the Kid",
+    "Memory Vampire",
+    "Share the Spoils",
+    "Fblthp, Lost on the Range",
+    "Invasion of Gobakhan",
+    "Lightshield Array",
+    "Master Warcraft",
+    "Possibility Storm",
+})
+
+
+def _is_cr_607_2h_static_node(node: OracleNode) -> bool:
+    """Return True when a node represents a static ability eligible for CR 607.2h linking."""
+
+    return node.kind == "static_ability" or (
+        node.kind == "keyword_ability" and node.event == "characteristics.evaluate"
+    )
+
+
+def linked_static_paragraph_id(face_id: str, line_number: int) -> str | None:
+    """Return canonical CR 607.2h paragraph provenance ID, or None if malformed."""
+
+    if (
+        type(face_id) is not str
+        or not face_id.strip()
+        or face_id != face_id.strip()
+        or type(line_number) is not int
+        or line_number <= 0
+    ):
+        return None
+    return f"{face_id}:p{line_number}"
+
+
+def linked_static_paragraphs(ir: OracleCardIR) -> dict[tuple[str, int], str]:
+    """Return {(face_id, line): paragraph_id} for CR 607.2h static+trigger paragraphs."""
+
+    result: dict[tuple[str, int], str] = {}
+    for face in ir.faces:
+        by_line: dict[int, list[OracleNode]] = {}
+        for node in face.nodes:
+            line = getattr(getattr(node, "span", None), "line", None)
+            if type(line) is not int or line <= 0:
+                continue
+            by_line.setdefault(line, []).append(node)
+        for line, line_nodes in by_line.items():
+            has_static = any(_is_cr_607_2h_static_node(node) for node in line_nodes)
+            has_trigger = any(node.kind == "triggered_ability" for node in line_nodes)
+            if not (has_static and has_trigger):
+                continue
+            paragraph_id = linked_static_paragraph_id(face.face_id, line)
+            if paragraph_id is not None:
+                result[(face.face_id, line)] = paragraph_id
+    return result
+
+
+def linked_static_paragraph_for_nodes(ir: OracleCardIR) -> dict[str, str]:
+    """Map each CR 607.2h-linked triggered OracleNode.node_id to its paragraph ID."""
+
+    paragraphs = linked_static_paragraphs(ir)
+    if not paragraphs:
+        return {}
+    mapping: dict[str, str] = {}
+    for face in ir.faces:
+        for node in face.nodes:
+            if node.kind != "triggered_ability":
+                continue
+            paragraph_id = paragraphs.get((face.face_id, node.span.line))
+            if paragraph_id is not None:
+                mapping[node.node_id] = paragraph_id
+    return mapping
+
+
+# Strict CR 607.2h allowlist of `(event, template_id)` pairs that may receive
+# `provenance["linked_static_paragraph"]` from the compiler post-pass.
+# `quorune/trigger_discovery.py:semantic_event_matches` fails closed whenever
+# `linked_static_paragraph` is set unless the dispatched event context contains
+# an exact matching `authorizing_paragraph`. No `_dispatch_semantic_event`
+# emitter in `quorune/` currently produces `authorizing_paragraph`; Enlist's
+# reflexive growth trigger is opted in because `quorune/rules/enlist.py` queues
+# it directly by `semantic_key` (bypassing `semantic_event_matches`) and
+# CR 607.2h dispatch tests target it explicitly. Do NOT widen this allowlist
+# for another event/template until its runtime emitter supplies
+# `context["authorizing_paragraph"]` and passes end-to-end runtime tests.
+_LINKED_STATIC_PARAGRAPH_ALLOWLIST: frozenset[tuple[str, str]] = frozenset({
+    ("combat.enlist.reflexive", "printed-enlist-reflexive-growth-v1"),
+})
+
+
+def _program_qualifies_for_linked_static_paragraph(program: SemanticProgram) -> bool:
+    authored_by = str(program.provenance.get("authored_by") or "")
+    if not authored_by.startswith("oracle-ir-v"):
+        return False
+    if not program.ability_id.startswith("trigger:"):
+        return False
+    template_id = program.provenance.get("template_id")
+    if type(template_id) is not str:
+        return False
+    return (program.event, template_id) in _LINKED_STATIC_PARAGRAPH_ALLOWLIST
+
+
+def attach_linked_static_paragraph_provenance(
+    ir: OracleCardIR,
+    programs: Iterable[SemanticProgram],
+) -> list[SemanticProgram]:
+    """Emit CR 607.2h `linked_static_paragraph` provenance on generated trigger programs."""
+
+    paragraphs = linked_static_paragraphs(ir)
+    result: list[SemanticProgram] = []
+    for program in programs:
+        if paragraphs and _program_qualifies_for_linked_static_paragraph(program):
+            face_id = program.provenance.get("face_id")
+            source_span = program.provenance.get("source_span")
+            line = source_span.get("line") if isinstance(source_span, Mapping) else None
+            paragraph_id = (
+                paragraphs.get((face_id, line))
+                if isinstance(face_id, str) and type(line) is int
+                else None
+            )
+            if paragraph_id is not None:
+                program.provenance["linked_static_paragraph"] = paragraph_id
+        result.append(program)
+    return result
+
+
+_GRANTED_ABILITY_NODE_KINDS: frozenset[str] = frozenset({
+    "granted_activated_ability",
+    "granted_mana_ability",
+    "granted_triggered_ability",
+    "granted_static_ability",
+})
+
+
+def _text_references_source_name(text: str, source_name: str) -> bool:
+    """Return True when ability text contains a non-literal CR 201.5/201.5c reference to source_name."""
+
+    if (
+        type(text) is not str
+        or not text
+        or type(source_name) is not str
+        or not source_name.strip()
+    ):
+        return False
+    sentinel = "\x00__CR_201_5_SELF__\x00"
+    while sentinel in text:
+        sentinel += "_"
+    return (
+        substitute_gained_ability_self_name(
+            text,
+            original_name=source_name,
+            recipient_name=sentinel,
+        )
+        != text
+    )
+
+
+def _is_cr_201_5a_granted_source_node(node: OracleNode, face_name: str) -> bool:
+    """Return True when a granted-ability node names its granting source (CR 201.5a)."""
+
+    if node.kind not in _GRANTED_ABILITY_NODE_KINDS:
+        return False
+    # Self-copy retained abilities (e.g. Sakashima's `:copy-ability`) stay on the
+    # same card and are subject to CR 201.5b substitution if gained by another name,
+    # not CR 201.5a foreign-grantor binding.
+    if node.node_id.endswith(":copy-ability"):
+        return False
+    return _text_references_source_name(node.text, face_name)
+
+
+def granted_source_reference_nodes(ir: OracleCardIR) -> dict[str, str]:
+    """Map each CR 201.5a granted-ability node_id to its granting face's printed name."""
+
+    result: dict[str, str] = {}
+    for face in ir.faces:
+        if not face.face_name or not face.face_name.strip():
+            continue
+        for node in face.nodes:
+            if _is_cr_201_5a_granted_source_node(node, face.face_name):
+                result[node.node_id] = face.face_name
+    return result
+
+
+def bind_granted_source_references(
+    ir: OracleCardIR,
+    *,
+    granting_source_object_id: str,
+    granted_to_object_id: str | None = None,
+) -> dict[str, GrantedSourceReference]:
+    """Bind CR 201.5a GrantedSourceReference records for every granting-source reference node."""
+
+    return {
+        node_id: bind_granted_ability_source_reference(
+            granting_source_object_id=granting_source_object_id,
+            printed_name=printed_name,
+            granted_to_object_id=granted_to_object_id,
+        )
+        for node_id, printed_name in granted_source_reference_nodes(ir).items()
+    }
+
+
+def rewrite_gained_ability_node_text(
+    node: OracleNode,
+    *,
+    original_name: str,
+    recipient_name: str,
+) -> str:
+    """Rewrite CR 201.5b self-name references when a different-named object gains a node's ability."""
+
+    return substitute_gained_ability_self_name(
+        node.text,
+        original_name=original_name,
+        recipient_name=recipient_name,
+    )
+
+
+def _program_qualifies_for_granted_source_reference(program: SemanticProgram) -> bool:
+    authored_by = str(program.provenance.get("authored_by") or "")
+    if not authored_by.startswith("oracle-ir-v"):
+        return False
+    return program.provenance.get("granted_only") is True
+
+
+def _granted_source_reference_provenance_index(
+    ir: OracleCardIR,
+) -> dict[tuple[str, int, str | None], dict[str, Any]]:
+    index: dict[tuple[str, int, str | None], dict[str, Any]] = {}
+    for face in ir.faces:
+        if not face.face_name or not face.face_name.strip():
+            continue
+        for node in face.nodes:
+            if not _is_cr_201_5a_granted_source_node(node, face.face_name):
+                continue
+            line = getattr(getattr(node, "span", None), "line", None)
+            if type(line) is not int or line <= 0:
+                continue
+            index[(face.face_id, line, node.template_id)] = {
+                "rule": "201.5a",
+                "granting_source_name": face.face_name,
+                "node_id": node.node_id,
+                "binding": "physical_object",
+                "rebind_on_public_zone_move": True,
+                "preserve_on_copy": True,
+            }
+    return index
+
+
+def attach_granted_source_reference_provenance(
+    ir: OracleCardIR,
+    programs: Iterable[SemanticProgram],
+) -> list[SemanticProgram]:
+    """Emit CR 201.5a `granted_source_reference` provenance on granted-ability programs."""
+
+    index = _granted_source_reference_provenance_index(ir)
+    result: list[SemanticProgram] = []
+    for program in programs:
+        if index and _program_qualifies_for_granted_source_reference(program):
+            face_id = program.provenance.get("face_id")
+            source_span = program.provenance.get("source_span")
+            line = source_span.get("line") if isinstance(source_span, Mapping) else None
+            template_id = program.provenance.get("template_id")
+            if isinstance(face_id, str) and type(line) is int:
+                entry = index.get(
+                    (face_id, line, template_id if isinstance(template_id, str) else None)
+                )
+                if entry is not None:
+                    program.provenance["granted_source_reference"] = dict(entry)
+        result.append(program)
+    return result
+
+
 def generated_programs(
     db: CardDatabase,
     record: CardRecord,
@@ -1505,7 +1971,7 @@ def generated_programs(
 
     from .compiler.program_generation import generated_programs as generate
 
-    return generate(
+    programs = generate(
         db,
         record,
         trust_level=trust_level,
@@ -1513,6 +1979,20 @@ def generated_programs(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
+    needs_linked = any(_program_qualifies_for_linked_static_paragraph(program) for program in programs)
+    needs_granted = any(_program_qualifies_for_granted_source_reference(program) for program in programs)
+    if needs_linked or needs_granted:
+        ir = compile_oracle_card(
+            record,
+            trusted_mechanics=trusted_mechanics,
+            capability_registry=capability_registry,
+            capability_profile=capability_profile,
+        )
+        if needs_linked:
+            programs = attach_linked_static_paragraph_provenance(ir, programs)
+        if needs_granted:
+            programs = attach_granted_source_reference_provenance(ir, programs)
+    return programs
 
 
 def register_generated_programs(
@@ -1534,10 +2014,11 @@ def register_generated_programs(
 
     from .compiler.program_generation import register_generated_programs as register
 
-    return register(
+    record_list = tuple(records)
+    result = register(
         db,
         registry,
-        records,
+        record_list,
         trust_level=trust_level,
         trusted_mechanics=trusted_mechanics,
         capability_registry=capability_registry,
@@ -1552,3 +2033,79 @@ def register_generated_programs(
         ),
         compiled_oracle_irs=compiled_oracle_irs,
     )
+    seen_oracles: set[str] = set()
+    for record in record_list:
+        if record.oracle_id in seen_oracles:
+            continue
+        seen_oracles.add(record.oracle_id)
+        oracle_programs = registry.programs_for_oracle(record.oracle_id)
+        linked_candidates = [
+            program
+            for program in oracle_programs
+            if _program_qualifies_for_linked_static_paragraph(program)
+        ]
+        granted_candidates = [
+            program
+            for program in oracle_programs
+            if _program_qualifies_for_granted_source_reference(program)
+        ]
+        if not linked_candidates and not granted_candidates:
+            continue
+        cached = (
+            compiled_oracle_irs.get(record.oracle_id)
+            if compiled_oracle_irs is not None
+            else None
+        )
+        ir = (
+            cached[1]
+            if cached is not None
+            else compile_oracle_card(
+                record,
+                trusted_mechanics=trusted_mechanics,
+                capability_registry=capability_registry,
+                capability_profile=capability_profile,
+            )
+        )
+        updated: dict[str, SemanticProgram] = {}
+        if linked_candidates:
+            paragraphs = linked_static_paragraphs(ir)
+            if paragraphs:
+                for program in linked_candidates:
+                    face_id = program.provenance.get("face_id")
+                    source_span = program.provenance.get("source_span")
+                    line = source_span.get("line") if isinstance(source_span, Mapping) else None
+                    paragraph_id = (
+                        paragraphs.get((face_id, line))
+                        if isinstance(face_id, str) and type(line) is int
+                        else None
+                    )
+                    if (
+                        paragraph_id is not None
+                        and program.provenance.get("linked_static_paragraph") != paragraph_id
+                    ):
+                        program.provenance["linked_static_paragraph"] = paragraph_id
+                        updated[program.key] = program
+        if granted_candidates:
+            granted_index = _granted_source_reference_provenance_index(ir)
+            if granted_index:
+                for program in granted_candidates:
+                    face_id = program.provenance.get("face_id")
+                    source_span = program.provenance.get("source_span")
+                    line = source_span.get("line") if isinstance(source_span, Mapping) else None
+                    template_id = program.provenance.get("template_id")
+                    entry = (
+                        granted_index.get(
+                            (face_id, line, template_id if isinstance(template_id, str) else None)
+                        )
+                        if isinstance(face_id, str) and type(line) is int
+                        else None
+                    )
+                    if (
+                        entry is not None
+                        and program.provenance.get("granted_source_reference") != entry
+                    ):
+                        program.provenance["granted_source_reference"] = dict(entry)
+                        updated[program.key] = program
+        for program in updated.values():
+            registry.put(program)
+    return result

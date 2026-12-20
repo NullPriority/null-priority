@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -99,7 +100,7 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
                 saved = journal.to_dict()
                 self.assertNotIn("controller_cleanup_turn", saved)
                 self.assertEqual(journal, ResolvedCastRestriction.from_dict(saved))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == NEXT_CLEANUP_CREATURE_OR_PLANESWALKER_CAPABILITY)
         capability.update(status="blocked", blockers=["Next-turn cleanup authority was withdrawn"])
@@ -112,6 +113,7 @@ class KeepCreatureOrPlaneswalkerTests(InheritedNativeFixture, unittest.TestCase)
         add = self.add
         source = add(game.engine, CARD, zone="hand")
         keeper = add(game.engine, "Jace Beleren")
+        keeper.counters["loyalty"] = 3
         bear = add(game.engine, "Grizzly Bears")
         myr = add(game.engine, "Darksteel Myr", seat="B")
         lion = add(game.engine, "Savannah Lions", seat="B")

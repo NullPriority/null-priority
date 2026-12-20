@@ -41,9 +41,21 @@ def _exile_cast_mana_relevant(host):
                for program in host.semantics.programs_for_event("activate"))
 
 
+def _card_has_devoid(host, card) -> bool:
+    keywords = getattr(card, "keywords", ()) or ()
+    effective_fn = getattr(host, "_effective_card_data", None)
+    if callable(effective_fn):
+        keywords = effective_fn(card).get("keywords") or keywords
+    return any(str(k).casefold() == "devoid" for k in keywords)
+
+
 def cast_mana_spend_context(host, seat, card, type_line):
     """Bind spend permission while the offered or announced cast is still in its origin zone."""
     context = host._spell_mana_spend_context(type_line)
+    if _card_has_devoid(host, card):
+        from ...mana_restrictions import with_devoid_spell_fact
+
+        context = with_devoid_spell_fact(context)
     if card.zone == "graveyard":
         from .source_placement import _CastAffordabilityHost
 
@@ -63,6 +75,9 @@ def cast_mana_spend_context(host, seat, card, type_line):
             if permission.get("schema_version") == 3:
                 return granted_spell_mana_spend_context(context, seat, color_only=True)
             return bind_exiled_spell_mana_spending(context, payer=seat)
+        from ..share_the_spoils import share_the_spoils_spend_context
+
+        context = share_the_spoils_spend_context(host, seat, card, context)
     return context
 
 
@@ -70,9 +85,12 @@ def _chosen_monocolored_mana_relevant(host, seat):
     from ...mana_provenance import mana_provenance_lots
     from ...mana_spend_rules import CHOSEN_MONOCOLORED_RESTRICTION, MULTICOLORED_RESTRICTION
 
-    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_only", "colorless_spell_or_ability", "face_down_or_turn_creature_up",
+    tracked = (MULTICOLORED_RESTRICTION, "colorless_spell_only", "colorless_spell_or_ability",
+               "colorless_eldrazi_spell_or_ability", "face_down_or_turn_creature_up",
                "kicked_spell_only", "nonowned_spell_only", "instant_sorcery_or_kicked", "instant_sorcery_or_disturb",
-               "prohibit_spell_from_hand", "nonhand_spell_only", "spell_five_or_x", "creature_four_or_x")
+               "prohibit_spell_from_hand", "nonhand_spell_only", "graveyard_spell_only", "devoid_spell_only",
+               "commander_spell_only", "colorless_or_c_cost_only",
+               "spell_five_or_x", "creature_four_or_x", "x_cost_only")
     player = host.state.players[seat]
     if any(lot.restriction and (lot.restriction in tracked
                                 or lot.restriction.startswith(CHOSEN_MONOCOLORED_RESTRICTION + "|"))
@@ -129,8 +147,21 @@ def spell_payment_colors(host, seat, card, spend_context, *, face_down=False, op
     disturbed = option.get("kind") == "alternate" and option.get("disturb") is not None
     owner = getattr(card, "owner", None)
     foreign = owner in host.state.players and owner != seat
-    flags = ("K" if kicked else "") + ("D" if disturbed else "") + ("F" if foreign else "")
-    nonhand = (origin if origin is not None else card.zone) in {"library", "exile", "command", "graveyard", "stack"}
+    from_zone = origin if origin is not None else card.zone
+    own_graveyard = from_zone == "graveyard" and owner == seat
+    devoid = any(str(kw).casefold() == "devoid" for kw in (effective.get("keywords") or ()))
+    has_c = "{C}" in cost
+    commander = bool(getattr(card, "is_commander", False))
+    flags = (
+        ("K" if kicked else "")
+        + ("D" if disturbed else "")
+        + ("F" if foreign else "")
+        + ("G" if own_graveyard else "")
+        + ("V" if devoid else "")
+        + ("C" if has_c else "")
+        + ("M" if commander else "")
+    )
+    nonhand = from_zone in {"library", "exile", "command", "graveyard", "stack"}
     return with_spell_spend_colors(spend_context, colors, face_down=face_down, cast_flags=flags,
                                    nonhand=nonhand, spell_cost=spell_cost)
 

@@ -1130,5 +1130,196 @@ class PublicCountPreventionCompositionTests(InheritedNativeFixture, unittest.Tes
                 self.global_combat_scene('Respite')
 
 
+class SharedUntilEndOfTurnSequenceTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixture = folder / "shared-eot.json"
+        fixture.write_text(json.dumps({
+            "schema_version": 1,
+            "source": "Shared until-end-of-turn sequence witness rows",
+            "cards": [
+                {
+                    "oracle_id": "test-zealous-persecution-oracle",
+                    "name": "Zealous Persecution",
+                    "mana_cost": "{W}{B}",
+                    "cmc": 2.0,
+                    "type_line": "Instant",
+                    "oracle_text": (
+                        "Until end of turn, creatures you control get +1/+1 "
+                        "and creatures your opponents control get -1/-1."
+                    ),
+                    "colors": ["B", "W"],
+                    "color_identity": ["B", "W"],
+                    "keywords": [],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2009-04-30",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "test-sigil-blessing-oracle",
+                    "name": "Sigil Blessing",
+                    "mana_cost": "{G}{W}",
+                    "cmc": 2.0,
+                    "type_line": "Instant",
+                    "oracle_text": (
+                        "Until end of turn, target creature you control gets +3/+3 "
+                        "and other creatures you control get +1/+1."
+                    ),
+                    "colors": ["G", "W"],
+                    "color_identity": ["G", "W"],
+                    "keywords": [],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2008-10-03",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "test-eot-bear-oracle",
+                    "name": "Test Bear",
+                    "mana_cost": "{1}{G}",
+                    "cmc": 2.0,
+                    "type_line": "Creature — Bear",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2",
+                    "colors": ["G"],
+                    "color_identity": ["G"],
+                    "keywords": [],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2020-01-01",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "test-eot-token-1-1-oracle",
+                    "name": "Test Soldier",
+                    "mana_cost": "{W}",
+                    "cmc": 1.0,
+                    "type_line": "Creature — Soldier",
+                    "oracle_text": "",
+                    "power": "1",
+                    "toughness": "1",
+                    "colors": ["W"],
+                    "color_identity": ["W"],
+                    "keywords": [],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2020-01-01",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "test-eot-commander-oracle",
+                    "name": "Test Commander",
+                    "mana_cost": "{1}{W}{B}{G}",
+                    "cmc": 4.0,
+                    "type_line": "Legendary Creature — Human",
+                    "oracle_text": "",
+                    "power": "2",
+                    "toughness": "2",
+                    "colors": ["B", "G", "W"],
+                    "color_identity": ["B", "G", "W"],
+                    "keywords": [],
+                    "produced_mana": [],
+                    "layout": "normal",
+                    "released_at": "2020-01-01",
+                    "legalities": {"commander": "legal"},
+                },
+                {
+                    "oracle_id": "test-eot-plains-oracle",
+                    "name": "Plains",
+                    "mana_cost": "",
+                    "cmc": 0.0,
+                    "type_line": "Basic Land — Plains",
+                    "oracle_text": "({T}: Add {W}.)",
+                    "colors": [],
+                    "color_identity": ["W"],
+                    "keywords": [],
+                    "produced_mana": ["W"],
+                    "layout": "normal",
+                    "released_at": "2020-01-01",
+                    "legalities": {"commander": "legal"},
+                },
+            ],
+            "rulings": [],
+        }), encoding="utf-8")
+        db_path = folder / "shared-eot.sqlite3"
+        build_fixture_database([fixture], db_path)
+        cls.db = CardDatabase(db_path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Shared EOT", [
+            DeckEntry("Test Commander", 1, "commander"),
+            DeckEntry("Plains", 30),
+        ], ["Test Commander"])
+
+    def test_shared_until_end_of_turn_compiles_positive_and_rejects_bad_pairs(self):
+        for name in ("Zealous Persecution", "Sigil Blessing"):
+            with self.subTest(name=name):
+                card = self.db.lookup(name, fuzzy=False)
+                ir = compile_oracle_card(
+                    card, capability_registry=self.registry, capability_profile="commander_review",
+                )
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                nodes = [n for f in ir.faces for n in f.nodes]
+                self.assertEqual(1, len(nodes))
+                self.assertEqual(2, len(nodes[0].effects))
+                self.assertIn(
+                    "resolution.effect_sequence.fixed_clauses", nodes[0].capability_dependencies,
+                )
+                self.assertIn(
+                    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    nodes[0].capability_dependencies,
+                )
+        for bad in (
+            "Until end of turn, target creature gets +1/+1 and target creature gets -1/-1.",
+            "Until end of turn, creatures you control get +1/+1. Creatures your opponents control get -1/-1.",
+            "Until end of turn, creatures you control get +1/+1 and foo bar baz.",
+        ):
+            with self.subTest(bad=bad):
+                ir = compile_oracle_card(
+                    sequence_record(bad),
+                    capability_registry=self.registry,
+                    capability_profile="commander_review",
+                )
+                self.assertNotEqual("exact", ir.status)
+        # Guard: shared_eot rejects non-duration clause even if independently compilable.
+        self.assertIsNone(fixed_effect_clause_sequence_template(
+            "Until end of turn, creatures you control get +1/+1 and draw a card.",
+            compile_clause=lambda clause: (
+                ("draw-controller-v1", ({"op": "draw", "player": "$controller", "count": 1},), None, ("cr-121-drawing-a-card",))
+                if clause.lower().startswith("draw a card")
+                else ("mass-pump", ({"op": "modify_all_matching_permanents_until_end_of_turn"},), None, ("continuous",))
+            ),
+        ))
+
+    def test_zealous_persecution_runtime_sba_cleanup_and_replay(self):
+        session = self.session(615901)
+        spell = self.add(session.engine, "Zealous Persecution", zone="hand")
+        own_bear = self.add(session.engine, "Test Bear", seat="A", ref="zp-own-bear")
+        opp_bear = self.add(session.engine, "Test Bear", seat="B", ref="zp-opp-bear")
+        opp_soldier = self.add(session.engine, "Test Soldier", seat="C", ref="zp-opp-soldier")
+        self.assert_closed(session, spell)
+        self.prepare(session, mana={"W": 1, "B": 1})
+        self.checkpoint(session)
+        self.cast_for(session, "A", spell)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual("battlefield", session.state.cards[own_bear.object_id].zone)
+        self.assertEqual("battlefield", session.state.cards[opp_bear.object_id].zone)
+        self.assertEqual("graveyard", session.state.cards[opp_soldier.object_id].zone)
+        own_stats = session.engine._effective_card_data(session.state.cards[own_bear.object_id])
+        opp_stats = session.engine._effective_card_data(session.state.cards[opp_bear.object_id])
+        self.assertEqual((3, 3), (int(own_stats["power"]), int(own_stats["toughness"])))
+        self.assertEqual((1, 1), (int(opp_stats["power"]), int(opp_stats["toughness"])))
+        session = self.replay(session, load=True)
+        self.until(session, lambda current: current.state.active_player == "B")
+        own_after = session.engine._effective_card_data(session.state.cards[own_bear.object_id])
+        opp_after = session.engine._effective_card_data(session.state.cards[opp_bear.object_id])
+        self.assertEqual((2, 2), (int(own_after["power"]), int(own_after["toughness"])))
+        self.assertEqual((2, 2), (int(opp_after["power"]), int(opp_after["toughness"])))
+        self.replay(session, load=True)
+
+
 if __name__ == "__main__":
     unittest.main()

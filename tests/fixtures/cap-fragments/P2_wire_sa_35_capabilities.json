@@ -1,0 +1,174 @@
+{
+  "wave": "sa-35",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-35",
+  "branch": "private/sa-35-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-35: 6 newest Commander precon cards (5 residual cards wired, Mana Bloom already exact)",
+  "cards": [
+    {"name": "Lorehold Archivist // Restore Relic", "oracle_id": "a371d035-488e-4b3d-81de-ee7859452c0e"},
+    {"name": "Mana Bloom", "oracle_id": "7c699180-d18e-4599-acd1-27b951d82136"},
+    {"name": "Muddle, the Ever-Changing", "oracle_id": "9a8f6e5e-6cde-49df-861c-a26cb09c9b12"},
+    {"name": "Nev, the Practical Dean", "oracle_id": "42750e30-d022-4623-a290-d91fa80721c9"},
+    {"name": "Prismari Pianist", "oracle_id": "f58117e4-ba85-41b8-8fd5-4245716a84dc"},
+    {"name": "Quintorius, Loremaster", "oracle_id": "c3d38129-b955-4fb5-8486-095f918935b9"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.upkeep.if_gy_artifact_or_creature_3_become_prepared",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["503.1", "503.1a", "603.2", "603.3", "603.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.condition.fixed_public_state",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_lorehold_archivist_faces",
+        "quorune.rules.p2_sa_35.check_lorehold_archivist_upkeep_condition",
+        "quorune.rules.p2_sa_35.resolve_lorehold_archivist_upkeep_trigger",
+        "quorune.rules.p2_sa_35.cast_prepared_spell_copy"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_lorehold_archivist_prepare"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.graveyard.exile_artifact_or_creature_token_copy",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.2", "404.1", "406.1", "608.2b", "608.2c", "707.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "card.exile.public_graveyard_token_copy"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_restore_relic_faces",
+        "quorune.rules.p2_sa_35.resolve_restore_relic_spell"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_restore_relic_token_copy"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.become_copy_nonlegendary_with_myriad",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1", "603.2", "608.2b", "702.116", "702.116a", "702.116b", "707.2", "707.3", "707.9b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.resolution.fixed_source_characteristics_until_end_of_turn",
+        "token.copy.optional_controlled_set",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_muddle_faces",
+        "quorune.rules.p2_sa_35.resolve_muddle_cast_trigger",
+        "quorune.rules.p2_sa_35.resolve_muddle_myriad_tokens"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_muddle_copy_and_myriad"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.first_x_spell_cast.put_x_plus1_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3", "107.3a", "122.1a", "603.2", "603.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.dynamic_self_entry",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_nev_faces",
+        "quorune.rules.p2_sa_35.resolve_nev_first_x_spell_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_nev_first_x_spell"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.elemental_token_scaled_mv5",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3", "111.1", "111.3", "202.3", "202.3e", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_prismari_pianist_faces",
+        "quorune.rules.p2_sa_35.resolve_prismari_pianist_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_prismari_pianist_mv5"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.end_step.exile_gy_noncreature_nonland_create_spirit",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.3", "404.1", "406.1", "513.1", "603.2", "607.1", "607.2a", "608.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_quintorius_faces",
+        "quorune.rules.p2_sa_35.resolve_quintorius_end_step_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_quintorius_linked_exile"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.linked_exile_free_cast_library_bottom",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "118.9a", "118.9d", "602.2", "602.2a", "607.1", "607.2a", "614.1", "614.1a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.selected_zone_change.fixed",
+        "zone.library_bottom.resolving_spell"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_35.compile_quintorius_faces",
+        "quorune.rules.p2_sa_35.resolve_quintorius_activated_ability"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_35.P2WireSA35CompilerTests.test_p2_wire_sa_35_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_35.P2WireSA35RulesTests.test_p2_wire_sa_35_ruling_quintorius_linked_exile"
+      ],
+      "blockers": []
+    }
+  ]
+}

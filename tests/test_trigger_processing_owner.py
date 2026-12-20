@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -274,6 +275,13 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
         for source in (
             "Ward—Discard a card at random.",
             "Ward—Pay life equal to this creature's power.",
+        ):
+            with self.subTest(closed_source=source):
+                supported = lower_ability_keyword_fragments(source, ("ward",))
+                self.assertIsNone(supported.residual_kind)
+                self.assertTrue(supported.handlers)
+
+        for source in (
             "Ward—Sacrifice two creatures with different powers.",
             "Ward—{2}, Pay life equal to this creature's power.",
         ):
@@ -753,7 +761,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
 
     def test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger(self):
         unsupported = lower_ability_keyword_fragments(
-            "Ward—Discard a card at random.", ("ward",)
+            "Ward—Sacrifice two creatures with different powers.", ("ward",)
         )
         self.assertEqual("unsupported_ward_cost", unsupported.residual_kind)
 
@@ -1461,7 +1469,7 @@ class ExperienceWardNativeTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
 
         registry = Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json"
-        without_authority = json.loads(registry.read_bytes())
+        without_authority = read_capability_registry_document(registry)
         without_authority["capabilities"] = [
             row for row in without_authority["capabilities"] if row["id"] != WARD_EXPERIENCE_CAPABILITY
         ]

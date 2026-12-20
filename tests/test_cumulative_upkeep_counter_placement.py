@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -314,7 +315,7 @@ class CumulativeUpkeepCompilerTests(unittest.TestCase):
         )
 
     def test_dependency_and_compiler_mutations_fail_closed(self):
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]
@@ -348,7 +349,7 @@ class CumulativeUpkeepCompilerTests(unittest.TestCase):
         self.assertTrue(mutated.material_residuals)
 
     def test_fixed_life_dependency_and_compiler_mutations_fail_closed(self):
-        registry = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry["capabilities"]

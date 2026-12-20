@@ -207,20 +207,21 @@ class AnnouncedXDamageSetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(0,sum(s.state.players['A'].mana_pool.values()));self.finish(s,private)
 
     def test_actual_damage_event_fault_rolls_back_entire_set_then_retries(self):
+        from quorune import damage as damage_module
         from quorune.errors import GameRuleError
         from quorune.record import authoritative_state_hash
         s=self.session(711060);source=self.add(s.engine,'Earthquake',zone='hand')
         bear=self.add(s.engine,'Grizzly Bears',seat='B')
         private=self.add(s.engine,'Counterspell',seat='C',zone='hand',ref='rollback-private')
         self.prepare(s,mana={'C':2,'R':1});self.checkpoint(s);self.cast_x(s,source,2)
-        original=s.engine._dispatch_semantic_event;observed=[];failed=None
-        def fault(event,context,**kwargs):
-            result=original(event,context,**kwargs)
-            if event=='damage.dealt':
-                observed.append(([s.state.players[p].life for p in 'ABCD'],s.state.cards[bear.object_id].marked_damage))
-                raise GameRuleError('Injected X damage-set event failure')
-            return result
-        with patch.object(s.engine,'_dispatch_semantic_event',side_effect=fault):
+        original=damage_module.dispatch_life_loss_records;observed=[];failed=None
+        def fault(*args,**kwargs):
+            result=original(*args,**kwargs)
+            # CR 120.4b dispatches damage.dealt before life/damage commit; life-loss
+            # result dispatch runs immediately after commit inside the transaction.
+            observed.append(([s.state.players[p].life for p in 'ABCD'],s.state.cards[bear.object_id].marked_damage))
+            raise GameRuleError('Injected X damage-set event failure')
+        with patch.object(damage_module,'dispatch_life_loss_records',side_effect=fault):
             for _ in range(8):
                 self.assertEqual('priority',s.state.pending_decision.kind)
                 principal=s.pending_principals()[0];before=authoritative_state_hash(s.state)
@@ -236,18 +237,29 @@ class AnnouncedXDamageSetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual('graveyard',s.state.cards[bear.object_id].zone);self.finish(s,private)
 
     def test_actual_lethal_player_and_creature_packets_finish_before_state_based_actions(self):
+        from quorune import damage as damage_module
         s=self.session(711070);source=self.add(s.engine,'Earthquake',zone='hand')
         bear=self.add(s.engine,'Grizzly Bears',seat='B')
         self.prepare(s,mana={'C':2,'R':1})
         for seat in 'ABCD':s.state.players[seat].life=2
         self.checkpoint(s);self.cast_x(s,source,2)
         original=s.engine._dispatch_semantic_event;observed=[]
+        original_loss=damage_module.dispatch_life_loss_records;committed=[]
         def observe(event,context,**kwargs):
             if event=='damage.dealt':observed.append(([s.state.players[p].life for p in 'ABCD'],
                 s.state.cards[bear.object_id].zone,s.state.cards[bear.object_id].marked_damage))
             return original(event,context,**kwargs)
-        with patch.object(s.engine,'_dispatch_semantic_event',side_effect=observe):self.assertIsNone(self.resolve(s))
-        self.assertEqual([([0]*4,'battlefield',2)]*5,observed)
+        def observe_loss(*args,**kwargs):
+            committed.append(([s.state.players[p].life for p in 'ABCD'],
+                s.state.cards[bear.object_id].zone,s.state.cards[bear.object_id].marked_damage))
+            return original_loss(*args,**kwargs)
+        with (patch.object(s.engine,'_dispatch_semantic_event',side_effect=observe),
+              patch.object(damage_module,'dispatch_life_loss_records',side_effect=observe_loss)):
+            self.assertIsNone(self.resolve(s))
+        # CR 120.4b dispatches damage.dealt before state changes commit; post-commit
+        # life-loss dispatch observes lethal totals before SBAs remove players/creature.
+        self.assertEqual([([2]*4,'battlefield',0)]*5,observed)
+        self.assertEqual([([0]*4,'battlefield',2)],committed)
         self.assertTrue(all(not s.state.players[p].in_game for p in 'ABCD'));self.replay(s,load=True)
 
     def test_fresh_zero_amount_mutant_is_killed_after_positive_paid_batch_witness(self):

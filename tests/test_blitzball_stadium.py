@@ -1,4 +1,5 @@
 """Native witnesses for announced support and a temporary combat-damage grant."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -75,7 +76,7 @@ class BlitzballStadiumCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(text.replace(old, new), registry).status)
 
     def test_each_new_authority_is_required_and_unrelated_effects_remain_exact(self):
-        original = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_bytes())
+        original = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform" / "capability-evidence-declarations.json")
         known_test_ids = set(discover_tests(ROOT).values())
         for omitted in CAPABILITIES:

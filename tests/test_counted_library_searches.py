@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -699,7 +700,7 @@ class CountedLibrarySearchTests(unittest.TestCase):
             malformed = copy.deepcopy(effect)
             malformed[field] = value
             self.assertEqual((), fixed_counted_library_search_node_capabilities(effects=(malformed,), target_schema=None, mechanic_ids=template.compiled()[3]))
-        registry_data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        registry_data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in registry_data["capabilities"] if row["id"] == CAPABILITY)
         row["status"] = "blocked"
         row["blockers"] = ["Deliberately blocked owner"]
@@ -1010,3 +1011,79 @@ class CountedLibrarySearchTests(unittest.TestCase):
         self.assertEqual("library", session.state.cards[hawks[3].object_id].zone)
         self.assertTrue(all(set(session.engine.seats) <= set(session.state.cards[card.object_id].known_to) for card in selected))
         self.assert_replay(session)
+
+    def test_welkin_hawk_reveal_that_card_named_search_and_replay(self):
+        from dataclasses import replace
+
+        fixture_cards = [
+            {
+                "oracle_id": "4547625a-0caf-4ecc-a65f-0fd2cad70294",
+                "name": "Welkin Hawk",
+                "mana_cost": "{1}{W}", "cmc": 2.0,
+                "type_line": "Creature — Bird",
+                "oracle_text": (
+                    "Flying\n"
+                    "When this creature dies, you may search your library for a card named Welkin Hawk, "
+                    "reveal that card, put it into your hand, then shuffle."
+                ),
+                "power": "1", "toughness": "1", "loyalty": None, "defense": None,
+                "colors": ["W"], "color_identity": ["W"], "keywords": ["Flying"],
+                "produced_mana": [], "layout": "normal", "legalities": {"commander": "legal"},
+                "released_at": "1998-06-15",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            fixture = Path(tmp) / "welkin_hawk.json"
+            fixture.write_text(json.dumps({
+                "schema_version": 1, "source": "Pinned Welkin Hawk witness", "cards": fixture_cards,
+            }), encoding="utf-8")
+            db_path = Path(tmp) / "welkin_hawk.sqlite3"
+            from scripts.build_test_database import build_fixture_database
+            build_fixture_database([
+                *compact_ci_fixture_paths(root=ROOT),
+                fixture,
+            ], db_path)
+            db = CardDatabase(db_path)
+            try:
+                rec = db.lookup("Welkin Hawk", fuzzy=False)
+                registry = load_default_capability_registry()
+                options = {"capability_registry": registry, "capability_profile": "commander_review"}
+                ir = compile_oracle_card(rec, **options)
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                prog = compile_best_available_card_program(db, rec, semantic_registry=SemanticRegistry(), **options)
+                bound = bind_card_program_runtime(prog, capability_registry=registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound)
+                self.assertEqual("capability_closed", bound["trust_basis"])
+                # Negative: mismatched pronoun fails closed.
+                bad = replace(rec, oracle_text=rec.oracle_text.replace("reveal that card,", "reveal those cards,"))
+                self.assertNotEqual("exact", compile_oracle_card(bad, **options).status)
+
+                saved = self.db
+                try:
+                    self.db = db
+                    session, _ = self.setup_cast("Welkin Hawk", 70123999)
+                    hawk_bf = self.card(session, "Welkin Hawk", "battlefield")
+                    hawk_lib = self.card(session, "Welkin Hawk", "library")
+                    other_lib = self.card(session, "Sol Ring", "library")
+                    session.engine.move_card(hawk_bf.object_id, "graveyard", reason="Welkin Hawk death witness", semantic_events=True)
+                    session.engine._grant_priority("A")
+                    session.engine.pump()
+                    session.initial_checkpoint = checkpoint_envelope(session.state)
+                    session.commands.clear()
+                    session.decisions.clear()
+                    decision = self.reach_search(session)
+                    schema = decision["legal_actions"][0]["choice_schema"]
+                    self.assertIn(hawk_lib.ref, schema["legal_refs"])
+                    self.assertNotIn(other_lib.ref, schema["legal_refs"])
+                    before = authoritative_state_hash(session.state)
+                    self.assertFalse(session.act("pilot:A", {"action_id": "choose", "search_cards": [other_lib.ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(session.state))
+                    res = session.act("pilot:A", {"action_id": "choose", "search_cards": [hawk_lib.ref]})
+                    self.assertTrue(res.ok, res.summary)
+                    self.assertEqual("hand", session.state.cards[hawk_lib.object_id].zone)
+                    self.assertTrue(set(session.engine.seats) <= set(session.state.cards[hawk_lib.object_id].known_to))
+                    self.assert_replay(session)
+                finally:
+                    self.db = saved
+            finally:
+                db.close()

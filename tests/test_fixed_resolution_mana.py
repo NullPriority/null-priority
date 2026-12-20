@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -40,7 +41,7 @@ class FixedResolutionManaCompilerTests(unittest.TestCase):
         shape={'op':'mana','player':'$controller','color':'B','amount':3,'source':'$source'}
         for change in ({'amount':True},{'amount':0},{'color':'secret'},{'extra':1}):
             self.assertFalse(fixed_resolution_mana_capabilities(effects=({**shape,**change},),target_schema=None,mechanic_ids=('fixed-resolution-mana',)))
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in value['capabilities'] if c['id']=='mana.production.fixed_resolution').update(status='blocked',blockers=['missing mana effect owner'])
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in value['capabilities'] if c['id']=='mana.production.fixed_resolution').update(status='blocked',blockers=['missing mana effect owner'])
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Add {B}{B}{B}.'),type_line='Instant'),capability_registry=registry).status)
 
@@ -65,7 +66,7 @@ class FixedResolutionManaCompilerTests(unittest.TestCase):
 
         text = "Add {C}{C}. This mana can't be spent to cast spells."
         card = replace(query_record(text), type_line="Instant")
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         registry = load_default_capability_registry()
         ir = compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
@@ -133,7 +134,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
                     pieces-=residuals
                     pieces|={'residual.card_form.ordinary-saga-chapter-event-binding',
                         'residual.effect_clause.exact-typed-chapter-effect-body'}
-                supported = record.name in {'Cabal Ritual', 'Valki, God of Lies // Tibalt, Cosmic Impostor'}
+                supported = record.name in {'Cabal Ritual', 'Lake of the Dead', 'Valki, God of Lies // Tibalt, Cosmic Impostor'}
                 if supported:
                     pieces-=residuals
                 ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile='commander_review')
@@ -354,7 +355,7 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup("Neheb, the Eternal", fuzzy=False)
         exact = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", exact.status, exact.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Postcombat history authority withheld"])
         copy = CapabilityRegistry(raw)

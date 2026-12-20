@@ -1,4 +1,5 @@
 """Actual activation payments retain the union of their battlefield card types."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -144,7 +145,7 @@ class BoundedSacrificeCardTypesTests(InheritedNativeFixture, unittest.TestCase):
                               ("you gain 3 life", "you gain 4 life")):
             changed = replace(source, oracle_text=source.oracle_text.replace(before, after))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-        registry_raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        registry_raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in registry_raw["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Test-only withdrawal of the committed paid card types"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

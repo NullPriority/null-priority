@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR611.3/702: an attached keyword applies to its actual permanent subject."""
 
@@ -183,7 +184,7 @@ class AttachedObjectKeywordTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap,names in (('continuous.attached.fixed_characteristics',('Relic Ward','Indestructibility','Hardlight Containment')),
                 ('target.protection.shroud_permanent',('Relic Ward',)),('permanent.indestructible.ordinary',('Indestructibility',)),

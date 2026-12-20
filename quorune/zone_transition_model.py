@@ -2,7 +2,7 @@ from __future__ import annotations
 
 """Typed boundary values for authoritative zone transitions."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from _quorune_rules_native import ZoneTransitionModel
 from typing import TYPE_CHECKING, Any, Mapping, Protocol, Sequence
@@ -174,10 +174,12 @@ class ZoneDepartureSnapshot:
     cast_option: str | None = None
     paid_entry_copy: Mapping[str, Any] | None = None
     multikicker_paid: Mapping[str, Any] | None = None
+    paired_kicker_paid: Mapping[str, Any] | None = None
     declared_cast_costs: Mapping[str, Any] | None = None
     counters: Mapping[str, int] | None = None
     conditional_returns: tuple[ConditionalExileBinding, ...] = ()
     putting_player: str | None = None
+    exiling_controller: str | None = None
     paid_beheld_exile: PaidBeheldExile | None = None
 
     @classmethod
@@ -190,9 +192,11 @@ class ZoneDepartureSnapshot:
         source_characteristics: Mapping[str, Mapping[str, Any]],
         paid_entry_copy: Mapping[str, Any] | None = None,
         multikicker_paid: Mapping[str, Any] | None = None,
+        paired_kicker_paid: Mapping[str, Any] | None = None,
         declared_cast_costs: Mapping[str, Any] | None = None,
         putting_player: str | None = None,
         copy_snapshot: Mapping[str, Any] | None = None,
+        exiling_controller: str | None = None,
     ) -> ZoneDepartureSnapshot:
         """Adapt the historical engine facade's event facts at their typed boundary."""
         return cls(
@@ -200,7 +204,9 @@ class ZoneDepartureSnapshot:
             characteristics=characteristics, counters=counters, copy_snapshot=copy_snapshot,
             attachments=tuple(attachments), attached_to=attached_to, cast_option=cast_option, paid_entry_copy=paid_entry_copy,
             multikicker_paid=multikicker_paid,
+            paired_kicker_paid=paired_kicker_paid,
             declared_cast_costs=declared_cast_costs, putting_player=putting_player,
+            exiling_controller=exiling_controller,
             trigger_sources=DepartureTriggerSnapshot(
                 sources=tuple(sources), source_zones=dict(source_zones),
                 source_characteristics=dict(source_characteristics),
@@ -261,10 +267,17 @@ def capture_simultaneous_departure(
     return ZoneTransitionModel.capture(host, card, source_snapshot, putting_player)
 
 
-def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players):
+def capture_simultaneous_departures(host, changes, *, source_snapshot, putting_players, exiling_controllers=None):
     """Retain one read frame until all pre-move facts have been detached."""
     with characteristic_read_frame(host):
-        return ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
+        snapshots = ZoneTransitionModel.capture_batch(host, changes, source_snapshot, dict(putting_players or {}))
+    if not exiling_controllers:
+        return snapshots
+    return tuple(
+        (card, replace(departure, exiling_controller=exiling_controllers[card.object_id])
+         if card.object_id in exiling_controllers else departure)
+        for card, departure in snapshots
+    )
 
 
 def prepare_entry_replacement_for_move(host, card, destination, *, controller, entry_characteristics,

@@ -1,4 +1,5 @@
 """Typed current-turn history conditions keep occurrence custody and time."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -137,6 +138,56 @@ class PublicHistoryQueryCompilerTests(unittest.TestCase):
         for condition in ('a creature died under your control last turn','you will gain life this turn','a creature of the chosen type died this turn'):
             self.assertIsNone(fixed_public_state_condition(condition,source_name='Generic Observer'))
 
+    def test_opponent_entered_history_condition_compiles_lictor_and_checks_actor(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.semantics import SemanticRegistry
+
+        condition = "a creature entered the battlefield under an opponent's control this turn"
+        parsed = fixed_public_state_condition(condition, source_name="Lictor")
+        self.assertIsNotNone(parsed)
+        self.assertEqual("permanent_entered", parsed.history_query.event)
+        self.assertEqual("opponents", parsed.history_query.relation)
+        self.assertEqual(("creature",), parsed.history_query.types_all)
+        state = SimpleNamespace(
+            turn_sequence=2,
+            players={s: SimpleNamespace(in_game=True) for s in "AB"},
+            turn_history=TurnHistory(turn_sequence=2, events=[
+                TurnHistoryEvent("permanent_entered", actor="A", object_incarnation="own@1", types=("creature",)),
+            ]),
+        )
+        self.assertEqual(0, public_history_query_value(state, "A", parsed.history_query))
+        state.turn_history = TurnHistory(turn_sequence=2, events=[
+            TurnHistoryEvent("permanent_entered", actor="B", object_incarnation="opp@1", types=("land",)),
+        ])
+        self.assertEqual(0, public_history_query_value(state, "A", parsed.history_query))
+        state.turn_history = TurnHistory(turn_sequence=2, events=[
+            TurnHistoryEvent("permanent_entered", actor="B", object_incarnation="opp@2", types=("creature",)),
+        ])
+        self.assertEqual(1, public_history_query_value(state, "A", parsed.history_query))
+        self.assertIsNone(fixed_public_state_condition(
+            "two creatures entered the battlefield under an opponent's control this turn",
+            source_name="Lictor",
+        ))
+        record = replace(
+            query_record(
+                "Pheromone Trail — When this creature enters, if a creature entered the battlefield "
+                "under an opponent's control this turn, create a 3/3 green Tyranid Warrior creature token with trample."
+            ),
+            name="Lictor", type_line="Creature — Tyranid", mana_cost="{3}{G}{G}", power="4", toughness="4",
+        )
+        registry = load_default_capability_registry()
+        ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        class NoRulings:
+            def rulings(self, card): return ()
+        program = _compile_best_available_card_program_from_ir(
+            NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+            capability_registry=registry, capability_profile="commander_review",
+        )
+        bound = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+        self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+
     def test_ignoring_sealed_event_actor_mutant_is_killed(self):
         import quorune.public_history_query_model as owner
         state=SimpleNamespace(turn_sequence=1,players={s:SimpleNamespace(in_game=True) for s in 'AB'},
@@ -151,7 +202,7 @@ class PublicHistoryQueryCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in value['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['history query owner withdrawn'])
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in value['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['history query owner withdrawn'])
         registry=CapabilityRegistry(value);index=build_index(registry_value=value,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
         text='At the beginning of your end step, if a creature died under your control this turn, draw a card.'
@@ -297,7 +348,8 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
         game = self.session(1647001)
         engine = game.engine
         source = self.add(engine, "Smuggler's Share")
-        self.add(engine, "Narset, Parter of Veils", seat="B")
+        narset = self.add(engine, "Narset, Parter of Veils", seat="B")
+        narset.counters["loyalty"] = 5
         main_draw = self.add(engine, "Quick Study", seat="C", zone="hand")
         late_draw = self.add(engine, "Reach Through Mists", seat="B", zone="hand")
         borrowed = self.add(engine, "Azorius Guildgate", seat="D", zone="hand")

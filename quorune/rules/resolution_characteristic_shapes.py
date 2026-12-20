@@ -16,6 +16,7 @@ from ..target_land_type_model import (
     FIXED_TARGET_LAND_TYPE_CAPABILITY, FIXED_TARGET_LAND_TYPE_MECHANIC, FixedTargetLandTypeSpec,
     SOURCE_PRESENT_LAND_TYPE_CAPABILITY, NEXT_UNTAP_LAND_TYPE_CAPABILITY, SOURCE_EXIT_LAND_TYPE_CAPABILITY,
 )
+from ..zone_object_subtype_grants import LOCKED_CREATURE_SUBTYPE_CAPABILITY
 from ..resolution_characteristic_model import (
     CountedTargetLandAnimationSpec, COUNTED_TARGET_LAND_ANIMATION_CAPABILITY, COUNTED_TARGET_LAND_ANIMATION_VERSION,
     GATE_COUNT_LAND_ANIMATION_CAPABILITY,
@@ -50,6 +51,7 @@ _CONTINUOUS_EFFECT_MECHANIC_OWNERS = frozenset({
     "continuous.resolution.declaration_rules_until_end_of_turn",
     "combat.declaration.source_block_pair",
     "continuous.resolution.fixed_keyword_zone_object",
+    LOCKED_CREATURE_SUBTYPE_CAPABILITY,
     INDEFINITE_SOURCE_ANIMATION_CAPABILITY,
     INDEFINITE_ENCHANTMENT_FORM_CAPABILITY,
     FIXED_TARGET_COLOR_CAPABILITY,

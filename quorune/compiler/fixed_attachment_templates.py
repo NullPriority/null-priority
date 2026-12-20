@@ -237,6 +237,7 @@ def fixed_source_attachment_effect_template(
             )
     aura = re.fullmatch(
         r"Attach this Aura to target creature"
+        r"(?P<controlled> you control)?"
         r"(?P<other> other than enchanted creature)?\.?",
         normalized,
         re.IGNORECASE,
@@ -248,7 +249,7 @@ def fixed_source_attachment_effect_template(
         return FixedSourceAttachmentTemplate(
             template_id="fixed-source-aura-attach-v1",
             attachment_kind="aura",
-            controller_only=False,
+            controller_only=aura.group("controlled") is not None,
             exclude_current_attachment=aura.group("other") is not None,
         )
     return None

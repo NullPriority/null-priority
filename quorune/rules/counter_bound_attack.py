@@ -3,6 +3,7 @@
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..continuous_effect_state import commit_continuous_effect
 from ..counter_bound_attack_model import CounterBoundAttackRestrictionIntent, ResolvedCounterBoundAttackRestriction
+from ..maximum_hand_size import collect_game_rule_effects
 
 
 def apply_counter_bound_attack_restriction(host, intent: CounterBoundAttackRestrictionIntent):
@@ -31,8 +32,9 @@ def apply_counter_bound_attack_restriction(host, intent: CounterBoundAttackRestr
 
 def counter_bound_attack_options(state, attacker, defenders, planeswalkers):
     protected = {
-        effect.protected_player for effect in state.continuous_effects or ()
-        if isinstance(effect, ResolvedCounterBoundAttackRestriction) and effect.applies(attacker)
+        entry.spec.protected_player
+        for entry in collect_game_rule_effects(state.continuous_effects or ())
+        if entry.kind == "counter_bound_attack_restriction" and entry.spec.applies(attacker)
     }
     if not protected:
         return tuple(defenders)

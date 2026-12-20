@@ -264,6 +264,8 @@ def _validate_plan(host: MillHost, plan: MillPlan) -> tuple[str, ...]:
 def commit_mill(
     host: MillHost, plan: MillPlan, *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+    graveyard_orders: Any = None,
+    require_graveyard_order: bool = False,
 ) -> MillResult:
     """Commit one validated simultaneous library-to-graveyard instruction."""
 
@@ -276,6 +278,8 @@ def commit_mill(
             reason=plan.request.reason,
             log=False,
             replacement_selections=replacement_selections,
+            graveyard_orders=graveyard_orders,
+            require_graveyard_order=require_graveyard_order,
         )
         if object_ids
         else ()
@@ -333,10 +337,16 @@ def _finish_mill(
 def mill_cards(
     host: MillHost, request: MillRequest, *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+    graveyard_orders: Any = None,
+    require_graveyard_order: bool = False,
 ) -> MillResult:
     (amount,), remaining = resolve_mill_amounts(host, (request,), replacement_selections)
     plan = prepare_mill(host, request, effective_count=amount if amount != request.count else None)
-    return commit_mill(host, plan, replacement_selections=remaining)
+    return commit_mill(
+        host, plan, replacement_selections=remaining,
+        graveyard_orders=graveyard_orders,
+        require_graveyard_order=require_graveyard_order,
+    )
 
 
 def current_public_milled_cards(
@@ -401,6 +411,8 @@ def current_public_milled_card(
 def mill_player_batch(
     host: MillHost, requests: Sequence[MillRequest], *,
     replacement_selections: Sequence[str | None | Mapping[str, Any]] = (),
+    graveyard_orders: Any = None,
+    require_graveyard_order: bool = False,
 ) -> tuple[MillResult, ...]:
     """Validate every player's top snapshot before one simultaneous zone move."""
     requests = tuple(requests)
@@ -421,6 +433,8 @@ def mill_player_batch(
             reason=requests[0].reason,
             log=False,
             replacement_selections=movement_selections,
+            graveyard_orders=graveyard_orders,
+            require_graveyard_order=require_graveyard_order,
         ) if object_ids else ()
     )
     results = []
@@ -438,10 +452,101 @@ def mill_player_batch(
     return committed
 
 
+def resolve_linked_milled_cards(
+    host: MillHost,
+    result: MillResult,
+    *,
+    predicate: Any = None,
+) -> tuple[CardInstance, ...]:
+    """CR 701.17c: find milled cards still occupying their public destination zones."""
+    cards = current_public_milled_cards(host, result)
+    if predicate is None:
+        return cards
+    if not callable(predicate):
+        raise GameRuleError("Linked milled-card predicate must be callable")
+    return tuple(card for card in cards if predicate(card))
+
+
+def _require_single_mill_result(result: MillResult) -> None:
+    if not isinstance(result, MillResult):
+        raise GameRuleError("Expanded single-Mill consumers require a typed MillResult")
+    if result.requested_count != 1:
+        raise GameRuleError("CR 701.17d applies only to instructions that mill a single card")
+
+
+def resolve_expanded_single_mill_info(
+    host: MillHost,
+    result: MillResult,
+    info_fn: Any,
+) -> tuple[Any, ...]:
+    """CR 701.17d: gather one answer per public milled card when 1 card becomes N."""
+    _require_single_mill_result(result)
+    if not callable(info_fn):
+        raise GameRuleError("Expanded single-Mill info consumer must be callable")
+    return tuple(info_fn(card) for card in current_public_milled_cards(host, result))
+
+
+def sum_expanded_single_mill_value(
+    host: MillHost,
+    result: MillResult,
+    value_fn: Any,
+) -> int:
+    """CR 701.17d: sum numeric answers across all public cards milled by a replaced single Mill."""
+    values = resolve_expanded_single_mill_info(host, result, value_fn)
+    total = 0
+    for value in values:
+        if type(value) is not int:
+            raise GameRuleError("Expanded single-Mill variable value must be an exact int")
+        total += value
+    return total
+
+
+def expanded_single_mill_permissions(
+    host: MillHost,
+    result: MillResult,
+    permission_kind: str,
+) -> tuple[tuple[CardInstance, str], ...]:
+    """CR 701.17d: grant 'that card' cast/play permission to each public milled card."""
+    _require_single_mill_result(result)
+    if permission_kind not in {"cast", "play"}:
+        raise GameRuleError("Expanded single-Mill permission must be 'cast' or 'play'")
+    return tuple((card, permission_kind) for card in current_public_milled_cards(host, result))
+
+
+def expanded_single_mill_targets(
+    host: MillHost,
+    result: MillResult,
+    *,
+    quantifier: str,
+    chosen_ref: str | None = None,
+) -> tuple[CardInstance, ...]:
+    """CR 701.17d: 'the' card affects every public milled card; 'a' card requires controller choice."""
+    _require_single_mill_result(result)
+    cards = current_public_milled_cards(host, result)
+    if quantifier == "the":
+        return cards
+    if quantifier == "a":
+        if not cards:
+            return ()
+        if len(cards) == 1:
+            if chosen_ref is not None and chosen_ref != cards[0].ref:
+                raise GameRuleError("Chosen milled card is not among the public milled cards")
+            return cards
+        if type(chosen_ref) is not str or not chosen_ref:
+            raise GameRuleError("Controller must choose which milled card is affected")
+        selected = next((card for card in cards if card.ref == chosen_ref), None)
+        if selected is None:
+            raise GameRuleError("Chosen milled card is not among the public milled cards")
+        return (selected,)
+    raise GameRuleError("Expanded single-Mill quantifier must be 'the' or 'a'")
+
+
 __all__ = [
     "commit_mill",
     "current_public_milled_card",
     "current_public_milled_cards",
+    "expanded_single_mill_permissions",
+    "expanded_single_mill_targets",
     "MilledCardResult",
     "MillHost",
     "MillObjectIdentity",
@@ -452,4 +557,7 @@ __all__ = [
     "mill_cards",
     "mill_player_batch",
     "prepare_mill",
+    "resolve_expanded_single_mill_info",
+    "resolve_linked_milled_cards",
+    "sum_expanded_single_mill_value",
 ]

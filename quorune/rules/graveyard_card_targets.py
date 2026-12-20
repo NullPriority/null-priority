@@ -1004,6 +1004,13 @@ def same_turn_own_permanent_return_schema():
             "token": False, GRAVEYARD_BATTLEFIELD_ARRIVAL_FIELD: True}
 
 
+def same_turn_own_permanent_up_to_one_return_schema():
+    return {
+        **{k: v for k, v in same_turn_own_permanent_return_schema().items() if k != "count"},
+        "up_to": 1,
+    }
+
+
 def targeted_own_graveyard_return_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -1016,12 +1023,38 @@ def targeted_own_graveyard_return_node_capabilities(
         if target_schema is None and EVENT_CARD_RETURN_MECHANIC in mechanic_ids and dict(effects[0]) == event_card_return_effect():
             return (EVENT_CARD_RETURN_CAPABILITY, 'card.return.own_graveyard_to_owner_hand', 'zone.change.destination_replacement')
         return ()
+    from .graveyard_return_subtype_draw import FIELD as SUBTYPE_DRAW_FIELD, graveyard_return_subtype_draw_node_capabilities
+    if any(isinstance(e, Mapping) and SUBTYPE_DRAW_FIELD in e for e in effects):
+        return graveyard_return_subtype_draw_node_capabilities(effects, target_schema, mechanic_ids)
     mechanics = {str(value).casefold() for value in mechanic_ids}
     if (
         not {"return-to-owner-hand", "cr-115-targets"}.issubset(mechanics)
-        or len(effects) != 1
         or not isinstance(target_schema, Mapping)
     ):
+        return ()
+    if len(effects) == 2:
+        from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
+
+        optional_schema = same_turn_own_permanent_up_to_one_return_schema()
+        if (
+            RING_MECHANIC in mechanics
+            and target_schema == optional_schema
+            and target_schema["graveyard_from_battlefield_this_turn"] is True
+            and target_schema["token"] is False
+            and type(target_schema["up_to"]) is int
+            and effects[0] == {"op": GRAVEYARD_RETURN_OPERATION, "card": "$target.0"}
+            and effects[1] == {"op": RING_TEMPTATION_OPERATION, "player": "$controller"}
+        ):
+            from ..public_zone_moves import PublicZoneSeatRelation, same_turn_graveyard_return_history_query
+
+            return (
+                "card.return.own_graveyard_to_owner_hand",
+                "target.revalidate_resolution",
+                *same_turn_graveyard_return_history_query(PublicZoneSeatRelation.ACTOR).capability_dependencies,
+                RING_TEMPTATION_CAPABILITY,
+            )
+        return ()
+    if len(effects) != 1:
         return ()
     effect = effects[0]
     if (target_schema == same_turn_own_permanent_return_schema()

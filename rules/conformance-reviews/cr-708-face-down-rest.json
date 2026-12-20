@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 708 — Remaining face-down rules",
+  "cases": [
+    {
+      "rule_id": "708.2a",
+      "rule_text_sha256": "09b025690ed3d4db4737ceeef6f3aa9b160022b2436de3f30c026f1e6251913c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.face_down_characteristics_model",
+        "quorune.morph",
+        "quorune.manifest"
+      ],
+      "executable_test_ids": [
+        "tests.test_face_down_copy.FaceDownCopyNativeTests.test_actual_morph_spell_copy_exposes_only_anonymous_status_values_to_opponents",
+        "tests.test_public_face_down_creature_characteristics.PublicFaceDownCreatureTests.test_native_casts_count_both_seats_and_remove_the_bonus_before_lethal_state_actions",
+        "tests.test_face_down_copy.FaceDownCopyNativeTests.test_actual_face_down_token_copy_keeps_listed_ward_and_pays_its_real_tax"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Face-down permanents default to colorless 2/2 creatures with no text/name/subtypes/mana cost unless otherwise specified, as copiable values."
+      ]
+    },
+    {
+      "rule_id": "708.2b",
+      "rule_text_sha256": "fcd778dc14c21b9e859565d3278857b0f478b7a618fb4b838c51ab161451676f",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.face_down_characteristics_model",
+        "quorune.morph",
+        "quorune.manifest"
+      ],
+      "executable_test_ids": [
+        "tests.test_face_status_copy.FaceStatusCopyTests.test_face_down_and_cleanup_expire_their_own_layer_in_either_order",
+        "tests.test_repair278_face.FaceTests.test_flip"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Turning an already face-down permanent face down is a no-op that does not alter characteristics."
+      ]
+    },
+    {
+      "rule_id": "708.6",
+      "rule_text_sha256": "71e5a1c15eb4eac43322cacde5492c82abebf133fc396994066bac9f5140204c",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.face_down_characteristics_model",
+        "quorune.morph",
+        "quorune.manifest"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair287_face.Hidden.test_distinct_history_after_reload",
+        "tests.test_face_down_exile_visibility.FaceDownExileVisibilityTests.test_explicit_a_only_look_and_authenticated_cast_keep_owner_and_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Multiple face-down spells and permanents maintain distinguishable identity, origin, and ordering history across reload."
+      ]
+    },
+    {
+      "rule_id": "708.7",
+      "rule_text_sha256": "8742444a086442c52a402ca1911c3de81053a82ca470859a264703250eb950c7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.face_down_characteristics_model",
+        "quorune.morph",
+        "quorune.manifest",
+        "quorune.face_up_effect_model"
+      ],
+      "executable_test_ids": [
+        "tests.test_face_up_effects.FaceUpEffectCompilerTests.test_targeted_face_up_has_exact_face_status_and_controller_scope",
+        "tests.test_face_down_spending.FaceDownSpendingTests.test_face_down_cast_and_face_up_creature_payment_replay"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Face-down permanents may be turned face up by their granting ability/rule; spells normally cannot."
+      ]
+    }
+  ]
+}

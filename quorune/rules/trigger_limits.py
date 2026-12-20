@@ -221,9 +221,21 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
     from .modal_selection import has_distinct_turn_trigger_modes
     from .combat_enchantment_copy import CAPABILITY as COMBAT_ENCHANTMENT_COPY_CAPABILITY
     from .token_entry_resolution_ordinal import TEMPLATE as TOKEN_ENTRY_ORDINAL_TEMPLATE
+    from .landfall_resolution_ordinal import TEMPLATE as LANDFALL_ORDINAL_TEMPLATE
+    from .tap_enchanted_unattach_equipment import TEMPLATE as TAP_ENCHANTED_UNATTACH_TEMPLATE
+    from .self_death_exile_reflexive import TEMPLATE as SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE
+    from .entry_pay_life_counters import TEMPLATE as ENTRY_PAY_LIFE_COUNTERS_TEMPLATE
+    from .hit_counter_combat_exile import TEMPLATE as HIT_COUNTER_COMBAT_EXILE_TEMPLATE
+    from .sacrifice_reveal_creature_demon import TEMPLATE as SACRIFICE_REVEAL_DEMON_TEMPLATE
 
     if (COMBAT_ENCHANTMENT_COPY_CAPABILITY in program.capability_dependencies
-            or program.provenance.get("template_id") == TOKEN_ENTRY_ORDINAL_TEMPLATE):
+            or program.provenance.get("template_id") in {
+                TOKEN_ENTRY_ORDINAL_TEMPLATE, LANDFALL_ORDINAL_TEMPLATE,
+                TAP_ENCHANTED_UNATTACH_TEMPLATE, SELF_DEATH_EXILE_REFLEXIVE_TEMPLATE,
+                ENTRY_PAY_LIFE_COUNTERS_TEMPLATE,
+                HIT_COUNTER_COMBAT_EXILE_TEMPLATE,
+                SACRIFICE_REVEAL_DEMON_TEMPLATE,
+            }):
         return {'source_logical_object_id':source.logical_object_id}
 
     if (has_distinct_turn_trigger_modes(program.target_schema)
@@ -377,6 +389,18 @@ class OptionalActionObservation:
             if self.measure(host, actor, self.operation) <= self.before:
                 return
         commit_optional_result_usage(host, item, actor)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"operation": self.operation, "turn": self.turn, "before": self.before}
+
+    @classmethod
+    def from_dict(cls, value: Any) -> "OptionalActionObservation":
+        if not isinstance(value, Mapping) or set(value) != {"operation", "turn", "before"}:
+            raise ValueError("Optional action observation fields are closed")
+        operation, turn, before = value["operation"], value["turn"], value["before"]
+        if type(operation) is not str or not operation or type(turn) is not int or type(before) is not int or before < 0:
+            raise ValueError("Optional action observation values are invalid")
+        return cls(operation, turn, before)
 
 
 def trigger_usage_plan(state: Any, source: Any, program: Any, pending: Any, *, grant=None) -> TriggerUsagePlan | None:

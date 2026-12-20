@@ -1,0 +1,1961 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "CR 702 — Unreviewed keyword headings, cross-references, and pure definitions",
+  "cases": [
+    {
+      "rule_id": "702.1",
+      "rule_text_sha256": "2aa16ca53bef7f6237b3a37fc6bec104ab8ab6204d938319cb955e4456058277",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "General introduction describing keyword abilities and reminder text; individual rules are reviewed independently."
+      ]
+    },
+    {
+      "rule_id": "702.1d",
+      "rule_text_sha256": "b46ae85b4f6970bd3f8c9405e19af3d8624186d59cb6a6184a73968b7b474ebe",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology equivalence between 'with [keyword ability]' and 'with a [keyword ability] ability.'"
+      ]
+    },
+    {
+      "rule_id": "702.4",
+      "rule_text_sha256": "f6148c61d5e8434572e816d52f60154f4a379f55e4e6239062e8aaaf5e61d861",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "mechanics/contracts/double-strike.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules",
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_keyword_contracts_trace_the_pinned_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Double Strike; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.4a",
+      "rule_text_sha256": "13c5976ba180d5608e2b8208d0cadcd456d639b4b207571f3b468efba3d7a9ed",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "mechanics/contracts/double-strike.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules",
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_keyword_contracts_trace_the_pinned_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies double strike as a static ability modifying the combat damage step (cross-reference to CR 510)."
+      ]
+    },
+    {
+      "rule_id": "702.5",
+      "rule_text_sha256": "148895a41b43e7a4f6f8fa4081b802ddf63fce7f131aec485669c4fe9806fc0c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Enchant; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.5b",
+      "rule_text_sha256": "caedb16c56a69e085c0b4e7b34ba30ee01319a98a5502d0251ec6175d80bcece",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference to CR 303 for general Aura rules."
+      ]
+    },
+    {
+      "rule_id": "702.6",
+      "rule_text_sha256": "885fd3041d12884b56119a71af7e84e4ad73261a7232419852d00c134dd10c05",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Equip; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.6b",
+      "rule_text_sha256": "79659c95008aaa4a430b0b79b0559f6aa215198727a350a9fbf142bcca07c8ac",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference to CR 301 for general Equipment rules."
+      ]
+    },
+    {
+      "rule_id": "702.7",
+      "rule_text_sha256": "41acea51a292ebc074149563df4ab2de38df91254ca3504dedebad4691a1a23a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "mechanics/contracts/first-strike.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules",
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_keyword_contracts_trace_the_pinned_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for First Strike; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.7a",
+      "rule_text_sha256": "b4fc8d4b2d25235aad3080d49dcbe75ff7f683bc9df266ddfb2cbeb4ca0b8ce3",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "mechanics/contracts/first-strike.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules",
+        "tests.test_combat_keyword_rules.CombatDamageStepUnitTests.test_keyword_contracts_trace_the_pinned_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies first strike as a static ability modifying the combat damage step (cross-reference to CR 510)."
+      ]
+    },
+    {
+      "rule_id": "702.9",
+      "rule_text_sha256": "75a4c2fe3b9e4d3cd2bd3d7787c7c138adf405fad5c27011227787947baf9b14",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Flying; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.9a",
+      "rule_text_sha256": "1076b60b67c9dc30f92457102bd8baf7bd72f8ecd71c53997ad58c4d06216be2",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies flying as an evasion ability."
+      ]
+    },
+    {
+      "rule_id": "702.10",
+      "rule_text_sha256": "de3b46da4da8a98c381a34e6ef1326411f01962e4bb094b007055b41e1d37ce4",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Haste; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.10a",
+      "rule_text_sha256": "82e90699f2c552766dfaa923c323f5ef42058376a2320ee8c655c491d14ce6e8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies haste as a static ability."
+      ]
+    },
+    {
+      "rule_id": "702.11",
+      "rule_text_sha256": "7374e95bc1210293041803a407e9959f06c8026d22e218011830f038374bb550",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Hexproof; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.11a",
+      "rule_text_sha256": "77b0c1affcd61c6a86f7c6ee4a19105283d438b5d209e4d240b958108dc89fb1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies hexproof as a static ability."
+      ]
+    },
+    {
+      "rule_id": "702.12",
+      "rule_text_sha256": "f4e52cab09f7e110477b3b3b9137d44f0cb898e955232c8b317e9d127b9d63b6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Indestructible; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.12a",
+      "rule_text_sha256": "c2944857e5bbad1c1aa948dc4779c46d6dae09109e38f2396fe309261a5568ec",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies indestructible as a static ability."
+      ]
+    },
+    {
+      "rule_id": "702.16",
+      "rule_text_sha256": "0e97ad021672d434a066dc50b8681813907da9f1f706aa1fa4402b9c4ba4c006",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Protection; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.19a",
+      "rule_text_sha256": "e1aa48ffbcf3f5e2137cb240ae145ea515c8728d07a42b375ae782592e37dbcb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies trample as a static ability modifying attacking combat damage assignment (cross-reference to CR 510)."
+      ]
+    },
+    {
+      "rule_id": "702.22a",
+      "rule_text_sha256": "2dd5e7448d4a742a0cb5e105e336353d951f0b2b2e90731ac2e5dea5aac8eecb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classifies banding as a static ability modifying combat rules."
+      ]
+    },
+    {
+      "rule_id": "702.50",
+      "rule_text_sha256": "a93d389804ee0490f1903ab26500a66a695ce65fa7ecb074d79771857d074355",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Epic; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.55",
+      "rule_text_sha256": "ced82aa494f6f084b5b5d0c6d48724846f928a6fe426f4bf5114c222ed22f2ac",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Haunt; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.64",
+      "rule_text_sha256": "171418c643055da90c1d2823941068bcc0341b8aca6305f23a18a23e1249607a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Absorb; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.65",
+      "rule_text_sha256": "748cf07809471a28aab68b71d353fd168b023476a953fae0a67bcfa8c032e803",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Aura Swap; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.67",
+      "rule_text_sha256": "71430d35df0f88028d6def9aa38f453c042c2110fc7a345ec590b63069cdb1cf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Fortify; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.67b",
+      "rule_text_sha256": "aca579a3ef9b3c83dff5c26046c368b93b2293d14920da25276eb258c91850ae",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference to CR 301 for general Fortification rules."
+      ]
+    },
+    {
+      "rule_id": "702.68",
+      "rule_text_sha256": "148b8f01ccb30c07d3bd3fb26370f7976cdc4a08a1e1d2c6be996306d8cc274e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Frenzy; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.70",
+      "rule_text_sha256": "573c8b628420891981b2eb72fec57c17cfa2cade0f4010bcd47c87c019783164",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Poisonous; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.71",
+      "rule_text_sha256": "1891b1b9b62129576f7d28a604cfbd1f433f82e43ec08f52c3b6f32ec43b0e26",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Transfigure; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.72b",
+      "rule_text_sha256": "a73b3281c56036aefdb4d046a7209388cc7c2b5c8cce0c9957f810835fbb5613",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference stating champion's two abilities are linked under CR 607."
+      ]
+    },
+    {
+      "rule_id": "702.72c",
+      "rule_text_sha256": "180acfe837e54e89ea965282296807f9f6d5e056bcdc5d25593f3ac1355a4223",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'championed' permanent relationship."
+      ]
+    },
+    {
+      "rule_id": "702.75",
+      "rule_text_sha256": "3390e0957d106eb2d228623ea49dbcf4bfcc3ef022f687abfbf41f5610c7b916",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Hideaway; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.75b",
+      "rule_text_sha256": "42d2e39abf6b87b11c19b2807675463641a5bbde4afd87999a87e98527b761eb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical Oracle errata note describing pre-change Hideaway cards."
+      ]
+    },
+    {
+      "rule_id": "702.76",
+      "rule_text_sha256": "a1c335317372cd4afd4ff838b2352eb9694af8ad1c78394a50af1611c9e83fe7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Prowl; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.82b",
+      "rule_text_sha256": "e34a53c9341391980a8a1e91d82a0ce906604b71c32ac59e6f58cd127fd9005f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'it devoured' referring to creatures sacrificed to devour."
+      ]
+    },
+    {
+      "rule_id": "702.84",
+      "rule_text_sha256": "910430a6e65b3f69574878f456f8ad92af8697121f5160dc01d66b5a79aa68a8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Unearth; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.87b",
+      "rule_text_sha256": "1d4d7d7d79d6135a2318ce340fb073510e17bcbce5fab1c74299a75e0ab4a447",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Card-layout definition of leveler cards with cross-reference to CR 711."
+      ]
+    },
+    {
+      "rule_id": "702.87c",
+      "rule_text_sha256": "b242b8aa5433a5e01062d856bcb1fd3ca2c56b00edbb62f2a6fae955eae7785b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Disambiguation note that Class levels are distinct from level up and cross-reference to CR 717."
+      ]
+    },
+    {
+      "rule_id": "702.89b",
+      "rule_text_sha256": "181bb53d697a7d5636e0837d1de12bf644791847afe9700cebccd283e31dc819",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical Oracle errata note renaming totem armor to umbra armor."
+      ]
+    },
+    {
+      "rule_id": "702.96c",
+      "rule_text_sha256": "c8a42716f8104def2284cbc21860df4c04eb6c3c8969814d6b953e74f3267518",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classification cross-reference stating overload's second ability is a text-changing effect under CR 612."
+      ]
+    },
+    {
+      "rule_id": "702.97",
+      "rule_text_sha256": "9c8bc29988c01bcff3367b85a3585990348931c8840989f86935b973d4ec5ac9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Scavenge; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.99b",
+      "rule_text_sha256": "3a27a4073601c220143747e4945bd80c93c15bb4732c11ae57dd796e6c02e73b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'encoded' relationship for cipher cards in exile."
+      ]
+    },
+    {
+      "rule_id": "702.106",
+      "rule_text_sha256": "a762f316239b918a4f18a783ba3396253b22a6987d6be9f417e5c2b8a88373d3",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Hidden Agenda; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.110b",
+      "rule_text_sha256": "2537b32e1c7dbf273d097b1f1dcac004be6408432a0981e853ff8a441242c589",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a creature with exploit 'exploiting a creature.'"
+      ]
+    },
+    {
+      "rule_id": "702.117",
+      "rule_text_sha256": "4082237fd31a87c89b6215904b4e7304a46e421d4ea6f4b8b7ebaff6bddf68d6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Surge; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.128b",
+      "rule_text_sha256": "6d5f28f9ba515bc9bdcf284ef1384cc990c87b5f5e8bee6c35c71f180aea6de8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of an 'embalmed' token."
+      ]
+    },
+    {
+      "rule_id": "702.131c",
+      "rule_text_sha256": "975e9931e065db12b5c745bae224d6ac71ff60f23183e723140e76f1cdf94c8e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines the city's blessing as a marker designation with no standalone rules meaning."
+      ]
+    },
+    {
+      "rule_id": "702.133",
+      "rule_text_sha256": "1a36576de72d123f6793e12e0dcf77ddf81b252b8f8f651e0f33ab861a0876b2",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Jump-Start; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.137",
+      "rule_text_sha256": "052cc708c349936230cda3b1df104fb304c66040f07b92a2efc492d10b8a2c0a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Spectacle; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.138b",
+      "rule_text_sha256": "d0fc2f8901c1dd9ccfdcdba7dc3e670679a3a67e77a6a200e2db7be5061574b9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a spell or permanent having 'escaped.'"
+      ]
+    },
+    {
+      "rule_id": "702.139",
+      "rule_text_sha256": "1dadb3284b8b358259ac6c0d3fb12e6884aa8d566282a1277d2a06a026d12c4f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Companion; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.141",
+      "rule_text_sha256": "3812004b1ace905a5750f12683fd2ae066128769b8d39d3a460ea8a2bce04b99",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Encore; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.142b",
+      "rule_text_sha256": "bb9ccde5bdfbdbb90ac4f3208386352f0ea8c393052c996ca26d743249edff69",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a creature 'boasting.'"
+      ]
+    },
+    {
+      "rule_id": "702.143",
+      "rule_text_sha256": "e1ae62a2fcb03734b74a35063cd04a6ed9bc6e8c35720fc60f54267a3d8a70d7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Foretell; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.143b",
+      "rule_text_sha256": "33e8ee0b97d8254ee965d0239baeaf2b0704f1e79cb48004a23d02dba1482328",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference classifying foretell exile as a special action under CR 116."
+      ]
+    },
+    {
+      "rule_id": "702.143c",
+      "rule_text_sha256": "1fa17c9f94736206392408d8fd5c039480a39d14a0d32b289ffd6b33b09cefb7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'foretelling' and 'foretold' cards or spells."
+      ]
+    },
+    {
+      "rule_id": "702.148b",
+      "rule_text_sha256": "916bedbd22e5d7c80e6e94643e1e590c3e036886b222da3547bba8c0366370b5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classification cross-reference stating cleave's second ability is a text-changing effect under CR 612."
+      ]
+    },
+    {
+      "rule_id": "702.150",
+      "rule_text_sha256": "74e3d8bbe0449b5cb81c797ae01ca8ce2419a90ddfaf53bd5b770daeba746fdf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Compleated; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.154b",
+      "rule_text_sha256": "eb09726a7f4a5ef1b3a19b2070a38478e188b07fe8f4bc46dbd8dae95696882d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference classifying enlist's abilities as an optional attack cost (CR 508.1g) and linked trigger (CR 607.2h)."
+      ]
+    },
+    {
+      "rule_id": "702.154c",
+      "rule_text_sha256": "5bc650386c528d46456ed0d83188f78e101186d7f26f69223764bbf5e7b470fd",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a creature 'enlisting' another creature."
+      ]
+    },
+    {
+      "rule_id": "702.158",
+      "rule_text_sha256": "ec4585346a2b487501a5e305a9ba3766e45c6972dc4dd98dda0e984c7ad8625a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Space Sculptor; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.158a",
+      "rule_text_sha256": "0d59e61810ebb1d4576a4af91ae3041c00236c2ceb1c7592fc10d9af3bd02543",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory framing rule identifying Space Sculptor and sector designations."
+      ]
+    },
+    {
+      "rule_id": "702.158e",
+      "rule_text_sha256": "bb0ce972c320da35cfd7327ab6be67573a39529c601cb5f2a14ece6ce5ef06e1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of two permanents being 'in the same sector.'"
+      ]
+    },
+    {
+      "rule_id": "702.159",
+      "rule_text_sha256": "1c8ac867f052ea4adb4598c4e3789bbf7b5f758cc7ebab7cfe746f180f43f91e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Visit; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.159b",
+      "rule_text_sha256": "ab4bb4a48e9d3ab5bd92783d96e180cd579f4209bc5f76b474cbc44a692dfc0f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'claim the prize' text on Attraction cards."
+      ]
+    },
+    {
+      "rule_id": "702.161",
+      "rule_text_sha256": "7f832bdd89f5f633ae50383bd82e59f24c1c89e7b600c41783f780017321f791",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Living Metal; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.162",
+      "rule_text_sha256": "3318e94a7eeb548948dc074d7ad3be9de7ecc01a64e1344aa8a89ba9e00ebf48",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for More Than Meets the Eye; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.166b",
+      "rule_text_sha256": "42835f24f56a2da8d5876042f3805b46ff30dc2a53e9a4b4e3a9384e41b7b8a5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a spell having been 'bargained.'"
+      ]
+    },
+    {
+      "rule_id": "702.167",
+      "rule_text_sha256": "57f64bf9715866ab48f46478ad5c82c1180031954ae27aadfbbbfc7be96e0427",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Craft; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.168",
+      "rule_text_sha256": "03bf10496520a845ec7d35e287fd0414782c1139107120b1163aff110cb26372",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Disguise; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.168c",
+      "rule_text_sha256": "a2b8adc092540e3ef64eca1ab09ab566428eb189f4c5ef4b4551826128a28b85",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Framing statement noting that cards cannot normally be cast face down except via disguise."
+      ]
+    },
+    {
+      "rule_id": "702.168f",
+      "rule_text_sha256": "675d7730f69b5444184b9dfd3b1aad9426c934fc0931cc571b54776c82e37289",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference to CR 708 for face-down spell and permanent rules for disguise."
+      ]
+    },
+    {
+      "rule_id": "702.169",
+      "rule_text_sha256": "eb858c458b64e0a89a5f814287a0bba9bf543f8e83289b18278257645914cb13",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Solved; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.169a",
+      "rule_text_sha256": "98a6c6ecf7fd4cf79d0269896b2547dfeb7f2d5f1f907187e00115bfbb890b9b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory classification of Solved abilities on Case cards with cross-reference to CR 720."
+      ]
+    },
+    {
+      "rule_id": "702.170b",
+      "rule_text_sha256": "6b24fde3661377b47b36c052ff4d71a4c2baf495fe0562cabe6585e83126d436",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference classifying plotting as a special action under CR 116."
+      ]
+    },
+    {
+      "rule_id": "702.170c",
+      "rule_text_sha256": "061bede565a91425dcf3a025bf3d49fa6c8a7711733bb3a7f7123b7d9ff151f5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Framing note that spells and abilities can also make cards in exile become plotted."
+      ]
+    },
+    {
+      "rule_id": "702.170e",
+      "rule_text_sha256": "94c9d4e85f940e78b24f83f5c940ae462485bfdb8239f09124346e9410ae827b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'plotting a card.'"
+      ]
+    },
+    {
+      "rule_id": "702.171b",
+      "rule_text_sha256": "2ae4aacb48ab6bcb848cee1174107ba4408ae4236e6a3794cc7283bc13737cc0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Defines the saddled designation as a non-copiable marker with no standalone rules meaning."
+      ]
+    },
+    {
+      "rule_id": "702.171c",
+      "rule_text_sha256": "8136a6d3a333bfe90e2380c564057c24dcb92cca1e95698bba1c1bfc7ce71517",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a creature 'saddling' a permanent."
+      ]
+    },
+    {
+      "rule_id": "702.172b",
+      "rule_text_sha256": "a64b624e652a62fbd9c1cbca1efb42caf79ee111e0219bd301b5b8244f4b77d2",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Visual reminder note stating Spree's plus-sign icons have no additional rules meaning."
+      ]
+    },
+    {
+      "rule_id": "702.173",
+      "rule_text_sha256": "a199d96fa1aed65e60633da7df1d6f9fcb41cf5d5c3d6e9f3718e4a4bd9f7e4b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Freerunning; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.174k",
+      "rule_text_sha256": "e2fe1e59aebfd8286ba614a8e9ddd6bdc28e039450a9fec1a77d9eb2ff71a01c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a spell's gift having been 'promised.'"
+      ]
+    },
+    {
+      "rule_id": "702.181",
+      "rule_text_sha256": "8b937ea127c7d610d6f502d591b666c7cf2eab805964c7a5a049f74066a969f1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Mobilize; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.185b",
+      "rule_text_sha256": "7f81f243629527953bd94534d87d2f86982a231090da1cffc3362da3ab26c659",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a 'warped' card in exile."
+      ]
+    },
+    {
+      "rule_id": "702.185c",
+      "rule_text_sha256": "91bb6656a7f271193588412dbde73c0af67f60ad026e4b6c22bab63899f0fd41",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of whether 'a spell was warped this turn.'"
+      ]
+    },
+    {
+      "rule_id": "702.186",
+      "rule_text_sha256": "3ae6b3850391f39d411d99910a916dcb4ccfb08e5c2b5d8992250a5aa774f7a0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for ∞ (Infinity); subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.186a",
+      "rule_text_sha256": "a77fad18747c26826ccc2fb7e2227b056c41657d5ec951396836405b8a771dbe",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory classification of the infinity symbol keyword on Infinity cards."
+      ]
+    },
+    {
+      "rule_id": "702.187a",
+      "rule_text_sha256": "8ab01619049ca434acbd885c630ab22959544540e405a1c194ff3c50be0515b8",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Classification framing stating mayhem is a static ability functioning in a player's graveyard."
+      ]
+    },
+    {
+      "rule_id": "702.188",
+      "rule_text_sha256": "9765171a5a696e91865f2ef80e68c52d2595f65670cadf1ffd363059e8e59b05",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Web-slinging; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.194",
+      "rule_text_sha256": "4a84556e7fd02081e0e92242b82822cce9eb6bae14aec2590bbf14c24e74930e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Teamwork; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    },
+    {
+      "rule_id": "702.194b",
+      "rule_text_sha256": "8df261fbf2bf0a494ea1bd97d19b1d6ff2fb6b72a5efeb69b91be0cb6daea3c0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of a spell cast 'using teamwork.'"
+      ]
+    },
+    {
+      "rule_id": "702.196",
+      "rule_text_sha256": "97463101a7191c4e6c944ae1e3c06188b785570e59078d8bf31366755bb82137",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr702_reviews.Cr702DefinitionTraceabilityTests.test_definition_only_entries_trace_pinned_cr702_rules"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Keyword heading for Beam me up; subrules are reviewed independently and no behavior is implied by this heading."
+      ]
+    }
+  ]
+}

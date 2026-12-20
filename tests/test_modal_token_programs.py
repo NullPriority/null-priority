@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 111/602/700.2: modal token definitions retain closed child programs."""
 
@@ -87,7 +88,7 @@ class ModalTokenProgramCompilerTests(unittest.TestCase):
                         text.replace('You gain 2 life.', 'Rewrite history.')):
             self.assertNotEqual('exact', compile_oracle_card(record(altered, 'Sorcery'),
                 capability_registry=self.registry, capability_profile='commander_review').status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == CAPABILITY).update(status='blocked', blockers=['typed token owner withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record(text, 'Sorcery'),
             capability_registry=CapabilityRegistry(raw), capability_profile='commander_review').status)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -197,7 +198,7 @@ class DevoidCompilerTests(unittest.TestCase):
         )
 
     def test_devoid_dependency_and_compiler_mutations_fail_closed(self):
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in raw["capabilities"]

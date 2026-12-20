@@ -1,13 +1,15 @@
 import { useId, useMemo, useState } from "react";
-import type { DeckTileData, FollowedDeck, SavedDeck } from "./api";
+import type { DeckTileData, FollowedDeck, PreconSummary, SavedDeck } from "./api";
+import { cardImageUrl } from "./CardSurface";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
 
-const collections = ["saved", "followed", "liked"] as const;
+const collections = ["saved", "followed", "liked", "precon"] as const;
 type Collection = typeof collections[number];
-const names = { saved: "Saved", followed: "Followed", liked: "Liked" };
+const names = { saved: "Saved", followed: "Followed", liked: "Liked", precon: "Precons" };
 const pageSize = 24;
 
 export function collectionOf(id: string): Collection {
+  if (id.startsWith("precon:")) return "precon";
   return id.startsWith("followed:") ? "followed" : id.startsWith("liked:") ? "liked" : "saved";
 }
 
@@ -15,10 +17,22 @@ function sharedOptions(items: FollowedDeck[], source: "followed" | "liked") {
   return items.flatMap(({ id, deck }) => deck ? [{ ...deck, id: source + ":" + id }] : []);
 }
 
-export function RoomDeckPicker({ saved, followed, liked, selectedId, onChoose, busy, meridian, loading }: {
+export function preconOptions(items: PreconSummary[]): DeckTileData[] {
+  return items.map((precon) => ({
+    id: "precon:" + precon.id,
+    name: precon.name,
+    commanders: precon.commanders,
+    commander_art: precon.commander_art,
+    format: "commander",
+    creator: [precon.code, precon.year].filter(Boolean).join(" "),
+  }));
+}
+
+export function RoomDeckPicker({ saved, followed, liked, precons = [], selectedId, onChoose, busy, meridian, loading }: {
   saved: SavedDeck[];
   followed: FollowedDeck[];
   liked: FollowedDeck[];
+  precons?: PreconSummary[];
   selectedId: string;
   onChoose: (id: string, name?: string) => void;
   busy: boolean;
@@ -33,7 +47,8 @@ export function RoomDeckPicker({ saved, followed, liked, selectedId, onChoose, b
     saved,
     followed: sharedOptions(followed, "followed"),
     liked: sharedOptions(liked, "liked"),
-  }), [saved, followed, liked]);
+    precon: preconOptions(precons),
+  }), [saved, followed, liked, precons]);
   const active = selectedId ? collectionOf(selectedId) : source;
   const decks = library[active];
   const terms = query.trim().toLowerCase().split(/\s+/);
@@ -107,5 +122,39 @@ export function RoomDeckPicker({ saved, followed, liked, selectedId, onChoose, b
           onClick={() => changePage(current + 1)}>›</button>
       </div>}
     </div>
+    {active === "precon" && visible.length > 0 && (
+      <div className="room-precon-tiles" role="list" aria-label="Commander precons">
+        {visible.map(deck => {
+          const isSelected = deck.id === selectedId;
+          return <button
+            key={deck.id}
+            type="button"
+            className="room-precon-tile"
+            aria-pressed={isSelected}
+            disabled={busy}
+            onClick={() => choose(deck.id)}
+          >
+            <span className="room-precon-tile-art" aria-hidden="true">
+              {deck.commander_art && deck.commander_art.length > 0
+                ? deck.commander_art.map(({ cid, name }) => (
+                  <img
+                    key={cid}
+                    alt=""
+                    loading="lazy"
+                    src={cardImageUrl({ n: name, cid }, "art_crop")}
+                    onError={(event) => { event.currentTarget.hidden = true; }}
+                  />
+                ))
+                : <span className="room-precon-tile-placeholder">{deck.creator || "Precon"}</span>}
+            </span>
+            <span className="room-precon-tile-copy">
+              <strong>{deck.name}</strong>
+              {deck.commanders.length > 0 && <small>{deck.commanders.join(" · ")}</small>}
+              {deck.creator && <small className="room-precon-tile-meta">{deck.creator}</small>}
+            </span>
+          </button>;
+        })}
+      </div>
+    )}
   </div>;
 }

@@ -1,0 +1,167 @@
+{
+  "wave": "P2-wire-sa-73",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-73",
+  "branch": "private/sa-73-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-73) wired via quorune/compiler/p2_wire_sa_73.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Lock and Load", "oracle_id": "9355db6e-d8eb-43be-9c1d-04f1806dc366"},
+    {"name": "Mari, the Killing Quill", "oracle_id": "5f1fdc23-9af0-41a1-aeba-7288f9642734"},
+    {"name": "Nashi, Moon Sage's Scion", "oracle_id": "d04b6c2c-50fc-464d-9991-230efec70d2b"},
+    {"name": "Orochi Soul-Reaver", "oracle_id": "6d9ab641-ba99-4b27-a84e-8c2ae57a2fc1"},
+    {"name": "Pyretic Charge", "oracle_id": "01766d9b-b2af-4a27-9e65-08c82e7d7637"},
+    {"name": "Sand Scout", "oracle_id": "ca9f9017-c952-4e89-b284-02396e6be0af"}
+  ],
+  "capabilities": [
+    {
+      "id": "spell.draw.one_plus_other_instant_sorcery_cast_this_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "121.2", "601.2", "601.2i"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.resolve_lock_and_load_draw_count",
+        "quorune.compiler.p2_wire_sa_73.compile_lock_and_load_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_lock_and_load_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_lock_and_load_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.death.opponent_creature_exile_with_hit_counter",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.6c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.move.fixed_public_set"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.resolve_mari_opponent_creature_dies_exile",
+        "quorune.compiler.p2_wire_sa_73.compile_mari_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_mari_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_mari_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.grant.assassins_mercenaries_rogues_deathtouch_hit_combat_trigger",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "510.3a", "603.2", "613.1f", "702.2a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.ability.fixed_subtype_composite_grant",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.MARI_GRANTED_SUBTYPES",
+        "quorune.rules.p2_sa_73.mari_grants_abilities",
+        "quorune.rules.p2_sa_73.resolve_mari_granted_combat_damage",
+        "quorune.compiler.p2_wire_sa_73.compile_mari_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_mari_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_mari_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.exile_each_top_play_one_pay_life",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "118.9a", "118.9b", "510.3a", "603.2", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.exile.combat_damage_opponent_library_cast"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.resolve_nashi_combat_damage_exile",
+        "quorune.rules.p2_sa_73.resolve_nashi_play_choice",
+        "quorune.compiler.p2_wire_sa_73.compile_nashi_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_nashi_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_nashi_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.one_or_more_treasure_and_manifest_top",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.3a", "603.2", "701.34a", "701.34b", "708.2", "708.6"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "permanent.manifest.end_step_optional_and_exile_play",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.resolve_orochi_combat_damage_trigger",
+        "quorune.compiler.p2_wire_sa_73.compile_orochi_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_orochi_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_orochi_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.wheel.discard_hand_draw_four_pump_per_discarded",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "611.2c", "613.1g", "701.8a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.characteristics.query_count_modifier",
+        "zone.move.fixed_public_set"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.resolve_pyretic_charge",
+        "quorune.compiler.p2_wire_sa_73.compile_pyretic_charge_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_pyretic_charge_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_pyretic_charge_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.zone_change.land_to_graveyard_once_each_turn_sand_warrior",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.2c", "603.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_73.resolve_sand_scout_land_to_graveyard",
+        "quorune.compiler.p2_wire_sa_73.compile_sand_scout_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_sand_scout_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_73.P2WireSa73Tests.test_p2_wire_sa_73_sand_scout_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

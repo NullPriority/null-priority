@@ -1,0 +1,222 @@
+{
+  "wave": "sa-34",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-34",
+  "branch": "private/sa-34-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-34: 6 newest Commander precon cards (all 6 cards have residual nodes wired; all already-exact nodes and Maestro's Gift face preserved untouched)",
+  "cards": [
+    {"name": "Hateful Eidolon", "oracle_id": "a3b39590-34b7-4fd0-877f-748e6df30e88"},
+    {"name": "Herald of Amity", "oracle_id": "6c25c6b5-d98c-4eb4-aacd-b6960a8779a9"},
+    {"name": "Inspired Skypainter // Maestro's Gift", "oracle_id": "d751580b-bb72-4d1d-be27-d0410f883b2a"},
+    {"name": "Intermediate Chirography", "oracle_id": "6c948f71-5c86-450c-8828-df4d8deaf1dd"},
+    {"name": "Killian, Decisive Mentor", "oracle_id": "9c54bd34-667d-415c-ad26-82e0eb0ff409"},
+    {"name": "Leitmotif Composer", "oracle_id": "61816f98-9d1a-4b16-9194-cb7249880710"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.dies.enchanted_creature_draw_per_controlled_aura",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "603.2", "603.10a", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.simple_object",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_hateful_eidolon_faces",
+        "quorune.rules.p2_sa_34.resolve_hateful_eidolon_dies_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_hateful_eidolon_lki"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.exile_top_eight_may_cast_aura_free_rest_bottom_random",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.9", "118.9d", "303.4b", "401.1", "406.1", "603.2", "608.2g"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.simple_object",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.impulse_access.declared_count"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_herald_of_amity_faces",
+        "quorune.rules.p2_sa_34.resolve_herald_of_amity_etb_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_herald_of_amity_etb"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb_and_token_combat_damage.become_prepared",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.1", "510.2", "603.2", "723.1", "723.2", "723.3", "723.4", "723.5"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "card.preparation.fixed_entry_spell",
+        "card.preparation.source_result",
+        "trigger.event.normalized_damage",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_inspired_skypainter_faces",
+        "quorune.rules.p2_sa_34.resolve_inspired_skypainter_prepare_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_preserves_exact_nodes_and_faces",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_inspired_skypainter_prepare"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.first_life_loss_each_turn.put_plus_one_counter_target_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.2g", "716.2a", "716.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "permanent.class.fixed_lifecycle",
+        "trigger.event.normalized_life_loss",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_intermediate_chirography_faces",
+        "quorune.rules.p2_sa_34.resolve_intermediate_chirography_level2_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_intermediate_chirography"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.end_step.if_modified_creature_died_create_inkling",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "513.1", "513.1a", "603.2", "603.4", "700.9", "702.9", "716.2a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "permanent.class.fixed_lifecycle",
+        "token.creation.fixed_definition",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_intermediate_chirography_faces",
+        "quorune.rules.p2_sa_34.is_modified_creature",
+        "quorune.rules.p2_sa_34.resolve_intermediate_chirography_level3_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_intermediate_chirography"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.enchantment_enters.tap_up_to_one_and_goad",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "608.2c", "701.15", "701.15a", "701.15b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.goad.fixed_instruction",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_killian_decisive_mentor_faces",
+        "quorune.rules.p2_sa_34.resolve_killian_enchantment_etb_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_killian_etb_and_attack"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.enchanted_by_controlled_aura_draw_card",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["303.4", "508.1", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.aura.simple_object",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_killian_decisive_mentor_faces",
+        "quorune.rules.p2_sa_34.resolve_killian_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_killian_etb_and_attack"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.spell_cast.instant_or_sorcery_mv5_create_self_copy_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "202.3", "202.3e", "603.2", "707.2", "707.3", "707.4", "707.5"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_copy",
+        "trigger.event.normalized_spell_cast",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_leitmotif_composer_faces",
+        "quorune.rules.p2_sa_34.resolve_leitmotif_composer_cast_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_leitmotif_composer"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.creatures_named_self_cant_be_blocked_this_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["509.1b", "602.2", "602.2a", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.resolution.source_optional_unblockable"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_34.compile_leitmotif_composer_faces",
+        "quorune.rules.p2_sa_34.resolve_leitmotif_composer_unblockable_activation"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_34.P2WireSA34CompilerTests.test_p2_wire_sa_34_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_34.P2WireSA34RulesTests.test_p2_wire_sa_34_ruling_leitmotif_composer"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Stage A sa-34 uses auto-discovered quorune/compiler/p2_wire_sa_34.py P2_FACE_HANDLERS (zero edits to oracle_ir.py, capability-registry.json, capability-evidence*.json, or platform/test-shards.json)."
+}

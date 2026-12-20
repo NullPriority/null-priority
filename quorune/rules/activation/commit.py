@@ -41,7 +41,10 @@ from ...mana_activation import complete_mana_activation
 from ..creature_ability_activation import capture_creature_ability_activation, publish_creature_ability_activation
 from ..chosen_color_draw_price import draw_spend_context
 from ..hand_artifact_mana import artifact_hand_selection_for_commit
-from ...mana_restrictions import ability_mana_spend_context
+from ...mana_restrictions import (
+    ability_has_c_if_relevant, ability_has_x_if_relevant, ability_mana_spend_context,
+    ability_source_colors_if_relevant,
+)
 from ...mana_undo import clear_mana_undo_stack
 from ...model import StackItem, YieldPolicy
 from ...control_effects import capture_control_duration
@@ -252,6 +255,21 @@ def _revalidate_activation(
                 raise ValueError("Activation quote changed before payment")
             if ability.waterbend is not None:
                 expected = _recheck_waterbend(host, proposal.seat, source, ability, expected, details.get("waterbend_payment"))
+            raw_option = details.get("mana_cost_option")
+            if raw_option is not None:
+                from ..casting.optional_life_costs import (
+                    BLACK_LIFE_ACTIVATION_OPTION_PREFIX, select_black_life_activation_option,
+                )
+                proposed = ActivationManaCostOption.from_dict(raw_option)
+                if not proposed.option_id.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX):
+                    raise ValueError("The selected ability no longer has a complex mana cost")
+                mana_option = select_black_life_activation_option(
+                    host, proposal.seat, source, ability, expected, proposed.option_id,
+                    exclude_sources={source.object_id} if ability.tap_source else (),
+                )
+                if mana_option.to_dict() != proposed.to_dict():
+                    raise ValueError("The activation black-to-life cost changed after proposal construction")
+                expected = dict(mana_option.requirements)
             if expected != dict(thaw_json(proposal.requirements)):raise ValueError('Activation mana price changed after proposal')
             if ability.waterbend is None:validate_activation_x_payment(host,proposal.seat,source,ability,expected)
         except ValueError as exc:raise ActivationProposalError(str(exc),reason='stale_activation_price') from exc
@@ -290,10 +308,14 @@ def _revalidate_activation(
                 reason="stale_activation_mana_cost",
             )
     elif raw_option is not None:
-        raise ActivationProposalError(
-            "The selected ability no longer has a complex mana cost",
-            reason="stale_activation_mana_cost",
-        )
+        from ..casting.optional_life_costs import BLACK_LIFE_ACTIVATION_OPTION_PREFIX
+        proposed = ActivationManaCostOption.from_dict(raw_option)
+        if not proposed.option_id.startswith(BLACK_LIFE_ACTIVATION_OPTION_PREFIX):
+            raise ActivationProposalError(
+                "The selected ability no longer has a complex mana cost",
+                reason="stale_activation_mana_cost",
+            )
+        mana_option = proposed
     return source, ability, mana_option, original
 
 
@@ -391,6 +413,15 @@ def _commit_resource_costs(
         mana_option.life_payment if mana_option is not None else 0
     )
     if life_payment:
+        if not ability.mana_ability:
+            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+            if cast_activate_life_payment_prohibited(host, proposal.seat):
+                raise ActivationProposalError(
+                    "Players can't pay life to activate abilities that aren't mana abilities",
+                    status="unpayable",
+                    reason="life_payment_prohibited",
+                )
         try:
             pay_life_cost(host, proposal.seat, life_payment, source_ref=source.ref)
         except LifeStateError as exc:
@@ -538,7 +569,11 @@ def _pay_activation_object_choices(host, proposal, source, ability, response):
                 choice=ability.choices[0],
                 response=response,
                 tap_source=ability.tap_source,
-                source_zone='hand' if ability.forecast else 'battlefield',
+                source_zone=(
+                    'hand'
+                    if ability.forecast
+                    else ('graveyard' if ability.zones == ('graveyard',) else 'battlefield')
+                ),
             )
         except FixedTapActivationCostError as exc:
             raise ActivationProposalError(
@@ -676,7 +711,10 @@ def _pay_object_and_mana_costs(
         from ..class_level_restricted_mana import class_level_context
         base_context=draw_spend_context(host,source,ability,ability_mana_spend_context(
             str(host._effective_card_data(source).get("type_line") or ""),
-            source_zone=source_zone,source_type_line=source_type_line,activation_id=ability.ability_id,payer=proposal.seat))
+            source_zone=source_zone,source_type_line=source_type_line,activation_id=ability.ability_id,payer=proposal.seat,
+            source_colors=ability_source_colors_if_relevant(host, proposal.seat, source),
+            has_x=ability_has_x_if_relevant(host, proposal.seat, ability),
+            has_c=ability_has_c_if_relevant(host, proposal.seat, ability)))
         mana_payment = host._pay_for_cost(
             proposal.seat,
             requirements,
@@ -1140,6 +1178,47 @@ def _dispatch_completed_activation_triggers(host, proposal, item, program, abili
     publish_nonmana_activation_copy_occurrence(
         host, item, source_types=creature_activation.nonmana_source_types if creature_activation else (),
     )
+    from ..unbound_flourishing import (
+        COPY_MARKER_FIELD,
+        COPY_X_OPERATION,
+        MECHANIC as UNBOUND_MECHANIC,
+        UNBOUND_NAME,
+        unbound_flourishing_activation_trigger_descriptors,
+    )
+
+    uf_descriptors = unbound_flourishing_activation_trigger_descriptors(
+        host, item=item, ability=ability,
+    )
+    if uf_descriptors:
+        cards_by_ref = {
+            str(getattr(card, "ref", "")): card
+            for card in getattr(getattr(host, "state", None), "cards", {}).values()
+        }
+        uf_triggers: list[StackItem] = []
+        for desc in uf_descriptors:
+            src_card = cards_by_ref.get(desc.get("source_ref", ""))
+            ref = host._next_ref("S")
+            uf_triggers.append(
+                StackItem(
+                    stack_id=host._stable_runtime_id("stack", ref),
+                    ref=ref,
+                    kind="triggered_ability",
+                    controller=desc["controller"],
+                    label=f"{UNBOUND_NAME} — copy {item.label}",
+                    source_object_id=(
+                        src_card.object_id if src_card is not None else item.source_object_id
+                    ),
+                    semantic_key=f"{UNBOUND_MECHANIC}:copy_ability",
+                    visibility=list(host.seats),
+                    context={
+                        "op": COPY_X_OPERATION,
+                        COPY_MARKER_FIELD: 1,
+                        "unbound_flourishing_descriptor": copy.deepcopy(desc),
+                        "stack": item.ref,
+                    },
+                )
+            )
+        enqueue_trigger_batch(host, uf_triggers)
     from ..creature_ability_activation import publish_loyalty_ability_activation
 
     publish_loyalty_ability_activation(host, item, ability)
@@ -1309,9 +1388,19 @@ def _commit_activation_costs_and_stack(
 
     from contextlib import nullcontext
     from ...mana_activation import pending_mana_ability
+    from ..casting.commit import active_process_draw_hold, process_draw_hold_scope
 
     guard = pending_mana_ability(host, source, ability.ability_id) if ability.mana_ability else nullcontext()
-    with guard:
+    draw_guard = (
+        nullcontext()
+        if ability.mana_ability and active_process_draw_hold() is not None
+        else process_draw_hold_scope(
+            host,
+            process_kind="activate",
+            process_id=f"activate:{proposal.fingerprint}",
+        )
+    )
+    with guard, draw_guard:
         return _pay_and_publish_activation(
             host, proposal, response, source, ability, mana_option, original, loyalty_payment, program,
             creature_activation, source_logical_object_id, mana_supertypes, source_was_treasure,
@@ -1385,9 +1474,26 @@ def _pay_and_publish_activation(
     from ..target_announcements import announce_initial_target_triggers
     initial_targets_announced = announce_initial_target_triggers(host, announcement)
     previous_activation = activation_marker(source) if ability.mana_ability else None
+    capture_lots = (
+        ability.mana_ability
+        and getattr(host.state, "mana_undo_version", None) == 2
+        and (sum(ability.mana.values()) or ability.mana_cost_options)
+    )
+    lots_before = ()
+    if capture_lots:
+        from ...mana_provenance import mana_origin_lots
+        from ...printed_mana_cost_model import records_mana_origins
+
+        if records_mana_origins(host.state):
+            lots_before = mana_origin_lots(host.state.players[proposal.seat])
     paid_objects, activations, spent, special_cost_context = commit_activation_payments(
         host, proposal, source, ability, response, mana_option,
     )
+    consumed_lots = ()
+    if capture_lots and lots_before and not activations:
+        from ...mana_provenance import diff_consumed_lots, mana_origin_lots
+
+        consumed_lots = diff_consumed_lots(lots_before, mana_origin_lots(host.state.players[proposal.seat]))
     origin, mana_source_information, sacrificed_source_facts = _activation_source_and_mana_information(
         host, proposal, program, source, ability, response, source_logical_object_id, paid_objects, special_cost_context,
     )
@@ -1449,6 +1555,7 @@ def _pay_and_publish_activation(
             source_information=mana_source_information or chosen_source_information or artifact_hand_selection_for_commit(proposal, ability),
             mana_payment=spent,
             trigger_source=trigger_source, creature_activation=creature_activation,
+            spent_lots=consumed_lots,
         )
         return True
     item = _activation_stack_item(

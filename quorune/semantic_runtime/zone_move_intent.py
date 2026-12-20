@@ -474,8 +474,6 @@ class MillCardsIntent:
             raise ValueError("Mill batch recipients must be distinct typed players")
         if isinstance(self.count, OpponentHandMillCount) and (not players or self.actor in players):
             raise ValueError("Hand-count Mill intents require an opponent batch")
-        if isinstance(self.count, SelectedGraveyardMillCount) and not players:
-            raise ValueError("Graveyard-count Mill intents require the selected player batch")
         if isinstance(self.followup, RadMillFollowup):
             if players or self.actor != self.player or type(self.count) is not int or self.count <= 0:
                 raise ValueError("Radiation requires resolved single-player Mill on its controller")

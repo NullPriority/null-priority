@@ -22,8 +22,8 @@ EffectCompiler = Callable[[str], CompiledEffectTemplate | None]
 
 _OPTIONAL_EFFECT = re.compile(r"you may (?P<body>.+)", re.IGNORECASE)
 _OPTIONAL_HAVE_RESULT = re.compile(
-    r"have (?P<subject>this (?:creature|artifact|enchantment|permanent)|target [^,.]+?) "
-    r"(?P<verb>deal|gain|get|lose|draw|discard|mill) (?P<result>.+)", re.IGNORECASE,
+    r"have (?P<subject>this (?:creature|artifact|enchantment|land|permanent|planeswalker)|target [^,.]+?) "
+    r"(?P<verb>deal|gain|get|lose|draw|discard|mill|become) (?P<result>.+)", re.IGNORECASE,
 )
 
 
@@ -35,12 +35,17 @@ def _optional_source_departure_pair_is_closed(effects, target_schema, mechanics)
     from ..rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
     from .direct_target import DirectPermanentTargetSpec
 
-    expected_target = DirectPermanentTargetSpec(
-        types_any=("creature",), controller_relation="opponent",
-    ).to_target_schema()
+    expected_targets = (
+        DirectPermanentTargetSpec(
+            types_any=("creature",), controller_relation="opponent",
+        ).to_target_schema(),
+        DirectPermanentTargetSpec(
+            types_none=("land",), controller_relation="opponent",
+        ).to_target_schema(),
+    )
     expected_spec = LinkedExileReturnSpec(schema_version=2, timing="source_departure").to_dict()
     return (
-        target_schema == expected_target
+        target_schema in expected_targets
         and effects[0].get("spec") == expected_spec
         and bool(linked_exile_return_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
@@ -280,7 +285,7 @@ def fixed_optional_effect_template(
     have_result = _OPTIONAL_HAVE_RESULT.fullmatch(body)
     if have_result is not None:
         verb = {"deal": "deals", "gain": "gains", "get": "gets", "lose": "loses",
-                "draw": "draws", "discard": "discards", "mill": "mills"}[
+                "draw": "draws", "discard": "discards", "mill": "mills", "become": "becomes"}[
             have_result["verb"].casefold()
         ]
         body = f"{have_result['subject']} {verb} {have_result['result']}"

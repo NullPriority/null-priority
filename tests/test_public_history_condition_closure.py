@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.4/608.2i: sealed look-back facts, not current object counts."""
 
@@ -71,7 +72,7 @@ class PublicHistoryConditionCompilerTests(unittest.TestCase):
                 'Whenever this creature attacks, if its toughness is 3 or less, put a +1/+1 counter on it.'),
                 capability_registry=registry).status)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'trigger.condition.fixed_public_state').update(
             status='blocked', blockers=['source condition authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(record(
@@ -157,7 +158,7 @@ class PublicHistoryConditionRuntimeContractTests(unittest.TestCase):
             TurnHistoryEvent("player_gained_life", target="A", amount=1),
             TurnHistoryEvent("player_lost_life", target="B", amount=1),
         ])
-        state = SimpleNamespace(turn_history=history, turn_sequence=4,
+        state = SimpleNamespace(turn_history=history, turn_sequence=4, turn_order=list("ABCD"),
                                 players={seat:SimpleNamespace(in_game=True) for seat in "ABCD"})
         resolver = _FixedPublicStateSnapshotResolver(state, None, None)
         source = SimpleNamespace(controller="A")

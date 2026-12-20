@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.118: printed and granted Skulk use the holder's current power."""
 
@@ -53,7 +54,7 @@ class GrantedSkulkCompilerTests(unittest.TestCase):
         ir = compile_oracle_card(record('Creatures you control have skulk and an unrepresented ability.'),
             capability_registry=registry, capability_profile='commander_review')
         self.assertNotEqual('exact', ir.status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'combat.block.skulk').update(status='blocked', blockers=['withdrawn'])
         ir = compile_oracle_card(record('Creatures you control have skulk.'),
             capability_registry=CapabilityRegistry(raw), capability_profile='commander_review')

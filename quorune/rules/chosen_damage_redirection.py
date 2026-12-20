@@ -10,9 +10,12 @@ from .effect_shape_walkers import contains_nested_key
 
 
 CAPABILITY = "damage.redirection.next_event_from_chosen_source_to_self"
+CONTROLLER_REDIRECTION_CAPABILITY = "damage.redirection.next_event_from_chosen_source_to_controlled_creature"
 MECHANIC = "fixed-chosen-source-next-event-damage-redirection"
 TEMPLATE = "fixed-chosen-source-next-event-damage-redirection-v1"
+CONTROLLER_REDIRECTION_TEMPLATE = "fixed-chosen-source-controller-to-creature-redirection-v1"
 VERSION_FIELD = "chosen_source_redirection_version"
+CONTROLLER_REDIRECTION_VERSION = 2
 _PROMPT = "Choose the source whose damage will be redirected."
 
 
@@ -20,7 +23,16 @@ def chosen_redirection_source_predicate():
     return ObjectQuerySpec(zones=REPRESENTED_DAMAGE_SOURCE_ZONES, known_to_actor=True).to_dict()
 
 
-def _redirection():
+def _redirection(*, version=1):
+    if version == CONTROLLER_REDIRECTION_VERSION:
+        return {
+            "op": "create_damage_redirection",
+            VERSION_FIELD: CONTROLLER_REDIRECTION_VERSION,
+            "source": "$source",
+            "subject": "$controller",
+            "destination": "$target.0",
+            "duration": "until_end_of_turn",
+        }
     return {
         "op": "create_damage_redirection",
         VERSION_FIELD: 1,
@@ -31,25 +43,27 @@ def _redirection():
     }
 
 
-def chosen_damage_redirection_instruction():
+def chosen_damage_redirection_instruction(*, version=1):
     return {
         "op": "choose_damage_source",
         "prompt": _PROMPT,
         "source_predicate": chosen_redirection_source_predicate(),
-        "redirection": _redirection(),
+        "redirection": _redirection(version=version),
     }
 
 
-def chosen_damage_redirection_target():
+def chosen_damage_redirection_target(*, version=1):
+    if version == CONTROLLER_REDIRECTION_VERSION:
+        return DirectPermanentTargetSpec(types_any=("creature",), controller_relation="you").to_target_schema()
     return DirectPermanentTargetSpec(types_any=("creature",)).to_target_schema()
 
 
-def _has_fixed_mana_price(cost):
+def _has_fixed_mana_price(cost, *, text="{1}{W}", generic=1, white=1):
     if not isinstance(cost, Mapping):
         return False
     expected = {
-        "text": "{1}{W}",
-        "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": 1, "R": 0, "U": 0, "W": 1},
+        "text": text,
+        "mana": {"B": 0, "C": 0, "G": 0, "GENERIC": generic, "R": 0, "U": 0, "W": white},
         "complex_symbols": [], "tap_source": False, "untap_source": False,
         "discard_source": False, "sacrifice_source": False, "exile_source": False,
         "life_payment": 0, "energy_payment": 0, "loyalty_delta": None,
@@ -66,16 +80,26 @@ def _has_fixed_mana_price(cost):
 
 
 def chosen_damage_redirection_capabilities(*, effects, target_schema, mechanics, active_zone, cost_schema):
+    if MECHANIC not in mechanics or active_zone != "battlefield" or len(effects) != 1:
+        return ()
+    redirection = effects[0].get("redirection") if isinstance(effects[0], Mapping) else None
+    version = redirection.get(VERSION_FIELD) if isinstance(redirection, Mapping) else None
+    if type(version) is not int or version not in {1, CONTROLLER_REDIRECTION_VERSION}:
+        return ()
+    if version == CONTROLLER_REDIRECTION_VERSION:
+        price_ok = _has_fixed_mana_price(cost_schema, text="{3}", generic=3, white=0)
+        cap = CONTROLLER_REDIRECTION_CAPABILITY
+    else:
+        price_ok = _has_fixed_mana_price(cost_schema)
+        cap = CAPABILITY
     if (
-        MECHANIC not in mechanics or active_zone != "battlefield"
-        or not _has_fixed_mana_price(cost_schema)
-        or thaw_value(target_schema) != chosen_damage_redirection_target()
-        or type(target_schema["count"]) is not int or len(effects) != 1
-        or thaw_value(effects[0]) != chosen_damage_redirection_instruction()
-        or type(effects[0]["redirection"][VERSION_FIELD]) is not int
+        not price_ok
+        or thaw_value(target_schema) != chosen_damage_redirection_target(version=version)
+        or type(target_schema["count"]) is not int
+        or thaw_value(effects[0]) != chosen_damage_redirection_instruction(version=version)
     ):
         return ()
-    return (CAPABILITY, "target.revalidate_resolution")
+    return (cap, "target.revalidate_resolution")
 
 
 def uses_chosen_damage_redirection(effects):
@@ -128,14 +152,16 @@ def is_closed_chosen_damage_redirection(program):
 
 
 def validate_chosen_redirection_result(effect, *, selected=False):
-    fields = set(_redirection())
+    version = effect.get(VERSION_FIELD) if isinstance(effect, Mapping) else None
+    if type(version) is not int or version not in {1, CONTROLLER_REDIRECTION_VERSION}:
+        raise ValueError("A chosen source requires a complete whole-damage redirection")
+    fields = set(_redirection(version=version))
     if selected:
         fields.update(("chosen_source", "source_predicate"))
     if (
         not isinstance(effect, Mapping)
         or set(effect) - {"_runtime_source", "_replacement_selections", "reason"} != fields
         or effect.get("op") != "create_damage_redirection"
-        or type(effect.get(VERSION_FIELD)) is not int or effect[VERSION_FIELD] != 1
         or effect.get("duration") != "until_end_of_turn"
     ):
         raise ValueError("A chosen source requires a complete whole-damage redirection")
@@ -147,29 +173,45 @@ def validate_chosen_redirection_result(effect, *, selected=False):
 
 
 def chosen_damage_redirection_subjects(host, effect, *, actor):
-    """Bind both permanent roles to the resolving activation and its original target."""
+    """Bind both roles to the resolving activation and its original target."""
     from .damage_snapshots import recipient_snapshot
     from ..damage_modifier_state import DamageSubject
     from ..errors import GameRuleError
     from ..selection.target_query import target_identity_matches_snapshot
 
     validate_chosen_redirection_result(effect, selected=True)
+    version = effect[VERSION_FIELD]
     item = next((frame for frame in reversed(host.state.stack)
                  if frame.context.get("currently_resolving") is True), None)
     if (
         item is None or item.kind != "activated_ability" or item.controller != actor
-        or item.context.get("targets_revalidated") is not True or list(item.targets) != [effect["subject"]]
-        or effect["source"] != effect["destination"]
+        or item.context.get("targets_revalidated") is not True
     ):
         raise GameRuleError("Chosen-source redirection requires its own original source and revalidated target")
     program = host.semantics.get(item.semantic_key)
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or not chosen_damage_redirection_runtime_dependencies(program)):
         raise GameRuleError("Chosen-source redirection requires its own trusted activation")
-    destination = host.state.cards.get(item.source_object_id)
     original_source = item.context.get("source_logical_object_id")
     if type(original_source) is not str or not original_source:
         raise GameRuleError("Chosen-source redirection requires the activation's original incarnation")
+    if version == CONTROLLER_REDIRECTION_VERSION:
+        if list(item.targets) != [effect["destination"]] or effect["subject"] != actor:
+            raise GameRuleError("Controller-to-creature redirection requires its original controller and target")
+        snapshot = item.context.get("target_snapshots", {}).get(effect["destination"])
+        if not isinstance(snapshot, Mapping) or not target_identity_matches_snapshot(host, effect["destination"], snapshot):
+            return None
+        destination = recipient_snapshot(host, effect["destination"], actor=actor)
+        if "creature" not in destination.types or destination.controller != actor:
+            return None
+        return (
+            DamageSubject(actor, "player", actor),
+            DamageSubject(destination.ref, destination.kind, destination.controller,
+                          destination.object_id, destination.logical_object_id, destination.owner),
+        )
+    if list(item.targets) != [effect["subject"]] or effect["source"] != effect["destination"]:
+        raise GameRuleError("Chosen-source redirection requires its own original source and revalidated target")
+    destination = host.state.cards.get(item.source_object_id)
     if destination is None or destination.zone != "battlefield" or destination.logical_object_id != original_source:
         return None
     if destination.ref != effect["destination"]:

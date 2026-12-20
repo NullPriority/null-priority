@@ -648,11 +648,14 @@ def public_zone_move_set_payload_dependencies(value: Mapping[str, Any]) -> tuple
         same_turn_graveyard_return_history_query(spec.seat_relation).capability_dependencies
         if spec.schema_version in SAME_TURN_GRAVEYARD_RETURN_VERSIONS else ()
     )
+    from ..target_controller_information import TARGET_OWNER_INFORMATION_CAPABILITY
+
     return (
         "zone.move.fixed_public_set",
         *history,
         *(("zone.move.current_turn_graveyard_arrivals",) if spec.schema_version == ARRIVAL_BATCH_VERSION else ()),
         *object_query_capabilities(spec.query),
+        *((TARGET_OWNER_INFORMATION_CAPABILITY,) if isinstance(spec.target_seat, Mapping) else ()),
         *((CAST_NAME_RETURN_CAPABILITY,) if spec.schema_version == CAST_NAME_RETURN_VERSION else ()),
         *((PUBLIC_GRAVEYARD_POWER_RETURN_CAPABILITY,)
           if spec.schema_version == PUBLIC_GRAVEYARD_POWER_RETURN_VERSION else ()),
@@ -668,6 +671,10 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
 
     if ISLAND_TOUGHNESS in value:
         return island_dependencies(value)
+    from .hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, payload_dependencies as hand_size_power_dependencies
+
+    if HAND_SIZE_POWER_EXILE in value:
+        return hand_size_power_dependencies(value)
     raw = value["set"]
     from ..public_zone_moves import is_mixed_zone_exile_spec
 
@@ -695,10 +702,11 @@ def public_zone_move_set_runtime_dependencies(value: Mapping[str, Any]) -> tuple
     spec = PublicZoneMoveSetSpec.from_dict(raw)
     if spec.schema_version in PUBLIC_CHOSEN_GRAVEYARD_RETURN_VERSIONS:
         raise ValueError("Chosen graveyard return is generated only by its original public choice")
-    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION
+    from ..public_zone_moves import PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION
 
     return public_zone_move_set_payload_dependencies(value) if spec.schema_version in {
-        *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION, PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION,
+        *PUBLIC_AURA_ENTRY_VERSIONS, PUBLIC_GRAVEYARD_POWER_RETURN_VERSION,
+        PUBLIC_NONHISTORIC_NONLAND_RETURN_VERSION, PUBLIC_NEGATIVE_POWER_EXILE_VERSION,
     } else ()
 
 
@@ -921,6 +929,13 @@ def fixed_public_zone_move_set_node_capabilities(
             return island_dependencies(effect) if target_schema is None else ()
         except (TypeError, ValueError):
             return ()
+    from .hand_size_power_exile import FIELD as HAND_SIZE_POWER_EXILE, payload_dependencies as hand_size_power_dependencies
+
+    if HAND_SIZE_POWER_EXILE in effect:
+        try:
+            return hand_size_power_dependencies(effect) if target_schema is None else ()
+        except (TypeError, ValueError):
+            return ()
     if effect.get("op") == "choose_option":
         color_return = chosen_color_permanent_return_capabilities(effect, target_schema, mechanics)
         if color_return:
@@ -1081,7 +1096,20 @@ def fixed_public_tap_state_set_node_capabilities(
     ):
         return ()
     from ..affected_permanents import COMBAT_PLAYER_LAND_TAP_FIELD, decode_combat_player_land_tap
+    from .opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_FIELD,
+        decode_opponent_mana_tap_lands,
+    )
 
+    if OPPONENT_MANA_TAP_LANDS_FIELD in effects[0]:
+        if target_schema is not None or "cr-115-targets" in mechanics:
+            return ()
+        try:
+            group = decode_opponent_mana_tap_lands(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return ("permanent.tap_state.fixed_set", "trigger.event.normalized_public_action",
+                *object_query_capabilities(group.query))
     if COMBAT_PLAYER_LAND_TAP_FIELD in effects[0]:
         if target_schema is not None or "cr-115-targets" in mechanics:
             return ()

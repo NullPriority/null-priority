@@ -1,4 +1,5 @@
 """Paid and replayed announced-value copies of the controller's graveyard cards."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -185,7 +186,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
         baseline = compile_card(card, self.registry)
         self.assertEqual("exact", baseline.status, baseline.material_residuals)
-        document = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in document["capabilities"] if row["id"] == ANNOUNCED_GRAVEYARD_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Announced graveyard copy authority withdrawn."])
         withdrawn = CapabilityRegistry(document)

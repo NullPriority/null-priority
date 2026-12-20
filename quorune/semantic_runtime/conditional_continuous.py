@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from typing import Any, Mapping
 
 from ..conditional_recipient_model import (
-    ATTACHED_CREATURE_CONDITION_SUBJECT, attached_creature_no_other_creatures_condition,
+    ATTACHED_CREATURE_CONDITION_SUBJECT,
+    attached_creature_another_creature_condition,
+    attached_creature_no_other_creatures_condition,
 )
 from ..continuous_conditions import (
     FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID,
@@ -332,10 +334,13 @@ class FixedPublicStateCharacteristicsHandler:
             or "recipient" in descriptor
             or target_kind != "attached" or subject_types_all != ("creature",)
             or target_controller is not None or predicate is not None or exclude_source
-            or source_condition != attached_creature_no_other_creatures_condition()
-            or abilities != ("Intimidate",) or power or toughness or fragments
+            or (source_condition, abilities) not in {
+                (attached_creature_no_other_creatures_condition(), ("Intimidate",)),
+                (attached_creature_another_creature_condition(), ("Shroud",)),
+            }
+            or power or toughness or fragments
         ):
-            raise SemanticNodeError("An attached-creature condition requires its exact Intimidate result")
+            raise SemanticNodeError("An attached-creature condition requires its exact keyword result")
         return FixedPublicStateCharacteristicsNode(
             source_condition=source_condition,
             target_kind=target_kind,

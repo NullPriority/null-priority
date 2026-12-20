@@ -68,6 +68,18 @@ VALID_EFFECT_OPERATIONS = {
     "linked_exile_return",
     "return_linked_exiled_objects",
     "choose_card_name",
+    "look_random_hand_card",
+    "grant_announced_unblockable_power2_eot",
+    "damage_target_creature_and_controller_draw_x",
+    "schedule_turn_opponent_graveyard_life_loss",
+    "goad_target_draw_and_add_red",
+    "roll_d4_treasures_and_pass_control_right",
+    "target_creature_become_prepared",
+    "create_multi_zone_artifact_token_copies",
+    "exile_graveyard_card_for_ghost_vacuum",
+    "return_ghost_vacuum_creatures_as_spirits",
+    "sacrifice_other_creatures_then_return_prior_graveyard",
+    "grant_graveyard_adventure_permission",
     "choose_creature_type",
     "choose_objects",
     "choose_option",
@@ -93,6 +105,7 @@ VALID_EFFECT_OPERATIONS = {
     "death_return_with_counter",
     "create_token",
     "create_token_batch",
+    "create_token_copy_with_haste_and_delayed_sac_unless_pay",
     "create_token_if_no_controlled_subtype",
     "create_treasure",
     "create_modified_token_copy",
@@ -122,6 +135,7 @@ VALID_EFFECT_OPERATIONS = {
     "offer_draw",
     "end_turn",
     "encore_tokens",
+    "etb_mana_spent_graveyard_return",
     "explore",
     "fabricate",
     "fixed_self_counter_keyword_action",
@@ -188,6 +202,7 @@ VALID_EFFECT_OPERATIONS = {
     "exchange_artifact_zones",
     "veil_of_summer",
     "pay_or_lose",
+    "player_draw_mana_tax",
     "populate_with_haste",
     "put_land_from_hand",
     "protection_from_everything_until_next_turn",
@@ -214,6 +229,8 @@ VALID_EFFECT_OPERATIONS = {
     "return_transformed",
     "transmute_artifact",
     "transform",
+    "unbound_flourishing_copy_x_object",
+    "unbound_flourishing_double_x",
 }
 
 
@@ -722,10 +739,11 @@ class SemanticRegistry:
                 raise ValueError("card_programs must be an object")
             from .card_programs import CardProgram
             from .card_programs.descriptor_requirements import descriptor_requirement_snapshot
+            from .card_programs.runtime_requirements import deck_requirement_snapshot
             from .rules.effect_shape_walkers import decoded_effect_shapes
 
             parsed = {}
-            with descriptor_requirement_snapshot():
+            with descriptor_requirement_snapshot(), deck_requirement_snapshot():
                 for oracle_id, value in serialized_card_programs.items():
                     with decoded_effect_shapes():
                         parsed[str(oracle_id)] = CardProgram.from_dict(value)

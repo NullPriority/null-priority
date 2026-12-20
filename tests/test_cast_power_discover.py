@@ -1,4 +1,5 @@
 """Native evidence for power-qualified Discover from a committed spell."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -70,7 +71,7 @@ class CastPowerDiscoverTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(excluded=after):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after, 1))
                 self.assertTrue(compile_oracle_card(changed, **options).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         definition = next(row for row in raw["capabilities"] if row["id"] == CAST_CREATURE_DISCOVER_CAPABILITY)
         definition.update(status="blocked", blockers=["Power-qualified Discover capability withdrawn"])
         disabled = CapabilityRegistry(raw)

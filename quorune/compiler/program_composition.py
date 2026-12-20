@@ -541,10 +541,27 @@ def _node_group_provenance(
         for node in nodes
         for handler in node.handlers
     )
+    raw_linked_paragraph = (
+        None
+        if composed_spell
+        else getattr(nodes[0], "linked_static_paragraph", None)
+    )
+    linked_static_paragraph = (
+        raw_linked_paragraph
+        if type(raw_linked_paragraph) is str
+        and bool(raw_linked_paragraph.strip())
+        and raw_linked_paragraph == raw_linked_paragraph.strip()
+        else None
+    )
     return {
         "source_oracle_hash": ir.oracle_hash,
         **({'fuse_source': fuse_source} if fuse_source is not None else {}),
         **({'requires_complete_card_program': True} if requires_declared_source else {}),
+        **(
+            {"linked_static_paragraph": linked_static_paragraph}
+            if linked_static_paragraph is not None
+            else {}
+        ),
         "source_rulings_hash": rulings_hash,
         "authored_by": authored_by,
         "review_status": (

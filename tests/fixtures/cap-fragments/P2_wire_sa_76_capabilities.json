@@ -1,0 +1,155 @@
+{
+  "wave": "P2-wire-sa-76",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-76",
+  "branch": "private/sa-76-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-76) wired via quorune/compiler/p2_wire_sa_76.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Battle of Hoover Dam", "oracle_id": "91596da5-5b1a-430c-a878-7757ae366b6b"},
+    {"name": "Behemoth of Vault 0", "oracle_id": "7d05ffe2-e52b-42af-87ca-6aae488b9f41"},
+    {"name": "Bloatfly Swarm", "oracle_id": "fc50e254-71bc-46b3-93e6-c6eb820a3473"},
+    {"name": "Brotherhood Outcast", "oracle_id": "79d0cdc1-2e27-48c5-8840-430490068f68"},
+    {"name": "Brotherhood Scribe", "oracle_id": "e22bb590-9c9a-4a99-8cd7-1dbe742f4cdd"},
+    {"name": "Butch DeLoria, Tunnel Snake", "oracle_id": "20f92504-d03c-437e-9814-b25ee384b3ba"}
+  ],
+  "capabilities": [
+    {
+      "id": "replacement.etb.choose_ncr_or_legion_branch_triggers",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "122.1h", "513.1", "603.10a", "614.1c", "707.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.rule.finality",
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.reanimate.fixed_target",
+        "zone.return.own_graveyard_choice"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_76.choose_battle_of_hoover_dam_mode",
+        "quorune.rules.p2_sa_76.resolve_battle_of_hoover_dam_ncr_trigger",
+        "quorune.rules.p2_sa_76.resolve_battle_of_hoover_dam_legion_trigger",
+        "quorune.rules.p2_sa_76.apply_finality_counter_zone_replacement",
+        "quorune.compiler.p2_wire_sa_76.compile_battle_of_hoover_dam_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_battle_of_hoover_dam_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_battle_of_hoover_dam_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.pay_energy_mv_reflexive_destroy_nonland",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "118.3", "603.2", "603.12", "608.2b", "701.7a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "cost.energy.fixed_resolution_payment",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_76.resolve_behemoth_of_vault_0_dies_trigger",
+        "quorune.rules.p2_sa_76.resolve_behemoth_of_vault_0_reflexive_destroy",
+        "quorune.compiler.p2_wire_sa_76.compile_behemoth_of_vault_0_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_behemoth_of_vault_0_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_behemoth_of_vault_0_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "replacement.damage.prevent_remove_plus1_counters_give_rad",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "614.1a", "615.1", "615.12", "725.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "damage.prevention.fixed_self_counter_removal",
+        "variant.rad.inherent_resolution"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_76.resolve_bloatfly_swarm_damage_replacement",
+        "quorune.compiler.p2_wire_sa_76.compile_bloatfly_swarm_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_bloatfly_swarm_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_bloatfly_swarm_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.modal_reanimate_aura_equipment_or_shield_counter",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1c", "303.4f", "603.2", "603.6a", "700.2a", "700.2b", "704.5g"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.reanimate.fixed_target",
+        "zone.return.own_graveyard_choice"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_76.resolve_brotherhood_outcast_etb",
+        "quorune.rules.p2_sa_76.apply_shield_counter_replacement",
+        "quorune.compiler.p2_wire_sa_76.compile_brotherhood_outcast_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_brotherhood_outcast_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_brotherhood_outcast_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.energy_gain.your_turn_creatures_pump_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.14", "603.2", "603.2c", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_76.brotherhood_scribe_should_trigger",
+        "quorune.rules.p2_sa_76.resolve_brotherhood_scribe_trigger",
+        "quorune.compiler.p2_wire_sa_76.compile_brotherhood_scribe_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_brotherhood_scribe_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_brotherhood_scribe_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.rogue_snake_pump_and_activated_menace_rogue",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1b", "602.2", "603.2", "608.2h", "613.1d", "702.111a", "702.111b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.menace",
+        "continuous.layer4.chosen_creature_type_addition_multi_zone",
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_76.resolve_butch_deloria_attack_trigger",
+        "quorune.rules.p2_sa_76.resolve_butch_deloria_activate",
+        "quorune.compiler.p2_wire_sa_76.compile_butch_deloria_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_butch_deloria_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_76.P2WireSa76Tests.test_p2_wire_sa_76_butch_deloria_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

@@ -360,7 +360,40 @@ class SurveilChoiceHandler:
         )
 
 
+def can_decline_optional_surveil(effect: Mapping[str, Any]) -> bool:
+    """Return True iff an isolated Surveil variant explicitly authorizes declining."""
+    if not isinstance(effect, Mapping) or effect.get("op") != "surveil":
+        raise SemanticChoiceError("Expected a surveil effect mapping")
+    optional = effect.get("optional", False)
+    if type(optional) is not bool:
+        raise SemanticChoiceError("Surveil optional flag must be an exact bool")
+    return optional
+
+
+def validate_targeted_surveil_actor(
+    effect: Mapping[str, Any],
+    *,
+    chooser: str,
+    target_player: str,
+) -> None:
+    """CR 701.25a: only the surveilling player looks at and arranges their own library."""
+    if not isinstance(effect, Mapping) or effect.get("op") != "surveil":
+        raise SemanticChoiceError("Expected a surveil effect mapping")
+    if type(chooser) is not str or not chooser or type(target_player) is not str or not target_player:
+        raise SemanticChoiceError("Targeted Surveil requires exact chooser and target player seats")
+    if chooser != target_player:
+        raise SemanticChoiceError("Only the surveilling player may look at and partition their library")
+    count = effect.get("count")
+    if type(count) is not int or count <= 0:
+        raise SemanticChoiceError("Targeted Surveil requires a positive exact integer count")
+
+
 SURVEIL_CHOICE_HANDLERS = (SurveilChoiceHandler(),)
 
 
-__all__ = ["SURVEIL_CHOICE_HANDLERS", "SurveilChoiceHandler"]
+__all__ = [
+    "can_decline_optional_surveil",
+    "SURVEIL_CHOICE_HANDLERS",
+    "SurveilChoiceHandler",
+    "validate_targeted_surveil_actor",
+]

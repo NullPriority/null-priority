@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -237,13 +238,16 @@ class ManifestChoiceModelTests(unittest.TestCase):
         for changed in ({**effects[0], 'mode': 'unknown'}, {**effects[0], 'player': '$opponent'},
             {**effects[0], 'unknown': True}):
             self.assertEqual((), manifest_node_capabilities(effects=(changed,), target_schema=None, mechanics={'manifest'}))
-        with patch('quorune.compiler.manifest_templates.manifest_effect_template', return_value=None):
+        with (
+            patch('quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE', None),
+            patch('quorune.compiler.manifest_templates.manifest_effect_template', return_value=None),
+        ):
             self.assertNotEqual('exact', compile_oracle_card(manifest_record('Manifest dread.'),
                 capability_registry=load_default_capability_registry()).status)
         import json
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'keyword_action.manifest.card').update(
             status='blocked', blockers=['Manifest authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(manifest_record('Manifest dread.'),

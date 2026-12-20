@@ -98,6 +98,11 @@ def printed_keyword_parts(material_line: str) -> tuple[str, ...]:
                 if is_qualified_ward_clause(candidate):
                     part = candidate
                     index += 1
+                elif index + 1 < len(fields):
+                    candidate3 = candidate + ", " + fields[index + 1].strip()
+                    if is_qualified_ward_clause(candidate3):
+                        part = candidate3
+                        index += 2
             parts.append(part)
     return tuple(parts)
 
@@ -161,8 +166,12 @@ def keyword_mechanics(
         return ('kicker',)
     if "evoke" in known and re.match(r"Evoke\s*[—–-]", material, re.I):
         return ("evoke",)
-    if "echo" in known and re.match(r"Echo\s*[—–-]", material, re.I):
-        return ("echo",)
+    if "echo" in known:
+        if re.match(r"Echo\s*[—–-]", material, re.I):
+            return ("echo",)
+        from .echo_nodes import parse_variable_echo_cost
+        if parse_variable_echo_cost(material) is not None:
+            return ("echo",)
     # Apply the same metadata contract to every printed instance, including
     # catalogs listing each specific landcycling keyword separately.
     cycling_parts = [part.strip() for part in material.split(",")]
@@ -202,6 +211,10 @@ def keyword_mechanics(
         return ("escape",)
     if 'buyback' in known and re.match(r'Buyback[—–-]', material, re.I):
         return ('buyback',)
+    if "suspend" in known and re.match(r"Suspend\s+X[\-\u2013\u2014\ufffd]", material, re.I):
+        from ..rules.variable_suspend import compile_variable_suspend
+        if compile_variable_suspend(material_line=text.strip(), oracle_line=text.strip(), line_index=0) is not None:
+            return ("suspend",)
     if (
         "partner with" in known
         and partner_with_spec_for_material_line(material) is not None

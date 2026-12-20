@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 509.1b/400.7: one blocker is restricted against one source incarnation."""
 
@@ -453,7 +454,7 @@ class SourceBlockPairTests(unittest.TestCase):
     def test_canonically_verified_pair_owner_withdrawal_leaves_all_originals_residual(self):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['withdrawn source-pair authority'])
         registry = CapabilityRegistry(raw)
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

@@ -39,6 +39,14 @@ def source_protection_choice_template(text, *, source_is_permanent, source_card_
         if OutcomeTemplates.white_creature_protection_spell_text(material):
             return ("white-creature-protection-choice-v1", (white_creature_protection_choice(),),
                     None, ("protection", "cr-611-continuous-effects"))
+    if (
+        source_is_permanent is False
+        and material.casefold() == "choose a color. creatures you control gain protection from the chosen color until end of turn."
+    ):
+        from ..rules.source_protection_choice_shapes import white_creature_protection_choice
+
+        return ("controlled-creature-protection-choice-v1", (white_creature_protection_choice(white_only=False),),
+                None, ("protection", "cr-611-continuous-effects"))
     if source_is_permanent is not True or "creature" not in {str(value).casefold() for value in source_card_types}:
         return None
     subject = rf"(?:this creature|{SourceReferenceSpec(source_name).regex_pattern})" if source_name else r"this creature"

@@ -1,4 +1,5 @@
 """Native chosen-type reveal prefix, entry, and shuffle."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -173,7 +174,7 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
                                                                   "two cards of that type"))
         self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry,
                                                        capability_profile=self.profile).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY).update(
             status="blocked", blockers=["chosen-type entry authority withdrawn"])
         registry = CapabilityRegistry(raw)

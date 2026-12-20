@@ -248,13 +248,24 @@ def state_qualified_damage_runtime_dependencies(program):
             or _uses_damage_source_fact(program.event_condition)):
         from .replacement.immutable import FrozenMap
 
-        expected = {"op": "offer_draw", "player": "$controller", "drawer": "$controller",
-                    "count": 1, "private": True}
+        expected_draw = {"op": "offer_draw", "player": "$controller", "drawer": "$controller",
+                         "count": 1, "private": True}
+        expected_discard = {
+            "op": "choose_cards_apnap", "actor": "$controller", "players": ["$context.target"],
+            "zone": "hand",
+            "predicate": {
+                "zones": ["hand"], "owner": None, "controller": None, "types_all": [], "types_any": [],
+                "excluded_types": [], "subtypes_all": [], "supertypes_all": [], "colors_all": [], "colors_any": [],
+                "keywords_all": [], "token": None, "tapped": None, "include_phased_out": False,
+                "known_to_actor": None, "exclude_ref": None,
+            },
+            "count": 1, "then": "discard", "hidden": True, "prompt": "Choose the required card(s) to discard.",
+        }
         if (program.event != "damage.dealt" or program.active_zone != "battlefield"
                 or FrozenMap(program.event_condition) != FrozenMap(countered_creature_combat_damage_condition())
                 or program.target_schema is not None or program.handlers or len(program.effects) != 1
-                or FrozenMap(program.effects[0]) != FrozenMap(expected)):
-            raise ValueError("Countered creature damage requires the exact controlled combat draw occurrence")
+                or FrozenMap(program.effects[0]) not in {FrozenMap(expected_draw), FrozenMap(expected_discard)}):
+            raise ValueError("Countered creature damage requires the exact controlled combat draw or discard occurrence")
         return (COUNTERED_DAMAGE_SOURCE_CAPABILITY,)
     return _state_event_dependencies(program,prefix='source_'+PERMANENT_EVENT_STATE_PREFIX,
         events={'damage.dealt'},capability=STATE_QUALIFIED_DAMAGE_CAPABILITY)

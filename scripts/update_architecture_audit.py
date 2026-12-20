@@ -902,7 +902,8 @@ def _compiler_metrics(
     oracle = _load_json(ROOT / "coverage" / "oracle-coverage.json")
     commander = _load_json(ROOT / "coverage" / "oracle-coverage-commander.json")
     mechanics = _load_json(ROOT / "coverage" / "mechanics-coverage.json")
-    capabilities = _load_json(CAPABILITY_REGISTRY)
+    from quorune.rules.capabilities import read_capability_registry_document
+    capabilities = read_capability_registry_document(CAPABILITY_REGISTRY)
     from quorune.rules.evidence_storage import read_evidence_document
     capability_evidence = read_evidence_document(CAPABILITY_EVIDENCE)
     card_program_schema = _load_json(CARD_PROGRAM_SCHEMA)

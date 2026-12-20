@@ -1,4 +1,5 @@
 """The original Fetch Quest selects from the public results of its own Mill."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -456,7 +457,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.mill_templates.committed_mill_card_template", return_value=None):
             self.assertNotEqual("exact", compile_card(self.registry).status)
         for dependency in (PUBLIC_MILLED_CARDS_CAPABILITY, MILL_PERMANENT_ENTRY_CAPABILITY):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             row = next(item for item in raw["capabilities"] if item["id"] == dependency)
             row.update(status="blocked", blockers=["Withdraw the exact committed Mill dependency"])
             untrusted = compile_card(CapabilityRegistry(raw))

@@ -1,4 +1,5 @@
 """Fixed Mutate metadata is not casting or complete-card admission."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from pathlib import Path
 from types import SimpleNamespace
@@ -105,7 +106,7 @@ class MutateCastMetadataTests(unittest.TestCase):
     def test_every_pinned_mutate_cost_lowers_but_blocked_integration_never_admits_it(self):
         records=json.loads(FIXTURE.read_text(encoding="utf-8"))['cards'];originals=[r for r in records if 'Mutate' in r['keywords']]
         self.assertEqual(34,len(originals))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==MUTATE_CAPABILITY).update(
             status='blocked',blockers=['Mutate executable authority withdrawn'])
         registry=CapabilityRegistry(raw)

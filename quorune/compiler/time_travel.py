@@ -6,9 +6,19 @@ _REMINDER = (
 
 
 def time_travel_template(text: str):
-    if " ".join(text.split()) not in {"Time travel", "Time travel.", "Time travel." + _REMINDER}:
+    from .oracle_source_text import without_parenthetical_reminder
+
+    normalized = " ".join(without_parenthetical_reminder(text).split()).casefold().removesuffix(".")
+    counts = {
+        "time travel": 1,
+        "time travel, then time travel": 2,
+        "time travel three times": 3,
+    }
+    count = counts.get(normalized)
+    if count is None:
         return None
-    return "time-travel-v1", ({"op": "time_travel"},), None, ("time-travel",)
+    template_id = "time-travel-v1" if count == 1 else f"time-travel-{count}-v1"
+    return template_id, tuple({"op": "time_travel"} for _ in range(count)), None, ("time-travel",)
 
 
 def targeted_time_template(text, card_name):

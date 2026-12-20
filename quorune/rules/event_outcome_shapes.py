@@ -363,8 +363,11 @@ def _cast_trigger_sacrifice_counter_program_dependencies(program):
 
 
 def event_outcome_node_capabilities(*, effects, target_schema, mechanic_ids):
+    from .combat_damage_controller_reflection import reflection_node_capabilities
     from .received_damage_watch import watched_damage_node_capabilities
 
+    if required := reflection_node_capabilities(effects, target_schema):
+        return required
     if required := watched_damage_node_capabilities(effects, target_schema):
         return required
     del mechanic_ids
@@ -429,6 +432,38 @@ def event_outcome_runtime_dependencies(program):
     from .airbend import airbend_creature_set_program_dependencies
     if dependencies := airbend_creature_set_program_dependencies(program):
         return dependencies
+    from .airbend_target_announcement import target_announcement_airbend_program_dependencies
+    if dependencies := target_announcement_airbend_program_dependencies(program):
+        return dependencies
+    from .legend_of_yangchen import (
+        YANGCHEN_CH1_OPERATION,
+        airbend_other_nonland_program_dependencies,
+        yangchen_ch1_dependencies,
+        yangchen_ch2_program_dependencies,
+    )
+    if dependencies := airbend_other_nonland_program_dependencies(program):
+        return dependencies
+    if dependencies := yangchen_ch2_program_dependencies(program):
+        return dependencies
+    if any(effect.get("op") == YANGCHEN_CH1_OPERATION for effect in getattr(program, "effects", ())):
+        required = yangchen_ch1_dependencies(program.effects, program.target_schema)
+        if not required:
+            raise ValueError("Yangchen chapter I requires its exact APNAP exile choice")
+        return required
+    from .summon_brynhildr import summon_brynhildr_program_dependencies
+    if dependencies := summon_brynhildr_program_dependencies(program):
+        return dependencies
+    from .liliana_heretical_healer import (
+        liliana_emblem_program_dependencies,
+        liliana_front_program_dependencies,
+        liliana_minus_x_program_dependencies,
+    )
+    if dependencies := (
+        liliana_front_program_dependencies(program)
+        or liliana_minus_x_program_dependencies(program)
+        or liliana_emblem_program_dependencies(program)
+    ):
+        return dependencies
     from .attack_trigger_copy import program_dependencies as attack_copy_dependencies
 
     if dependencies := attack_copy_dependencies(program):
@@ -445,6 +480,10 @@ def event_outcome_runtime_dependencies(program):
 
     if dependencies := meld_pair_runtime_dependencies(program):
         return dependencies
+    from .redoubled_stormsinger import redoubled_stormsinger_runtime_dependencies
+
+    if dependencies := redoubled_stormsinger_runtime_dependencies(program):
+        return dependencies
     from .main_phase_combats import main_phase_combat_program_dependencies
     if dependencies := main_phase_combat_program_dependencies(program):
         return dependencies
@@ -456,8 +495,11 @@ def event_outcome_runtime_dependencies(program):
 
     if dependencies := arrival_program_dependencies(program):
         return dependencies
+    from .combat_damage_controller_reflection import reflection_runtime_dependencies
     from .received_damage_watch import watched_damage_runtime_dependencies
 
+    if required := reflection_runtime_dependencies(program):
+        return required
     if required := watched_damage_runtime_dependencies(program):
         return required
     from .combat_receiving_life import combat_receiving_life_runtime_dependencies
@@ -583,10 +625,18 @@ def _conditional_event_outcome_dependencies(program):
             from ..cast_source_sacrifice_payment import cast_source_sacrifice_runtime_dependencies
             required.update(cast_source_sacrifice_runtime_dependencies(program,effect))
         if effect.get('op') == 'counter_stack_target' and effect.get('stack') == '$context.stack':
-            if (dict(effect) != _COUNTER or program.target_schema is not None or program.event != 'spell.cast'
+            if (dict(effect) == _COUNTER and program.target_schema is None
+                    and program.event == 'object.became_target' and program.active_zone == 'battlefield'
+                    and program.event_condition == {'field': 'card', 'op': 'eq', 'value': '$source.ref'}):
+                from .target_announcements import TARGET_ANNOUNCEMENT_CAPABILITY
+                from .trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY
+                required.update((TARGET_ANNOUNCEMENT_CAPABILITY, TRIGGER_ONCE_PER_TURN_CAPABILITY,
+                                 'stack.counter.effect'))
+            elif (dict(effect) != _COUNTER or program.target_schema is not None or program.event != 'spell.cast'
                     or program.active_zone not in {'battlefield','command'}):
                 raise ValueError('Cast-event counter requires the sealed cast spell and nontargeted trigger')
-            required.update((CAST_EVENT_COUNTER_CAPABILITY, 'stack.counter.effect', 'trigger.event.normalized_spell_cast'))
+            else:
+                required.update((CAST_EVENT_COUNTER_CAPABILITY, 'stack.counter.effect', 'trigger.event.normalized_spell_cast'))
         if effect.get('op') == 'lose_game':
             if effect.get("player") == "$target.0":
                 if (not _is_target_player_loss(program.effects, program.target_schema)

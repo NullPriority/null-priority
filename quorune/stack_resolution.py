@@ -112,6 +112,7 @@ def prepare_resolving_stack_effects(host, item, effects):
 
         validate_delayed_receipt(host.state, item)
 
+    permanent_gift_item = False
     if item.kind in {"spell", "spell_copy"}:
         # A compiled subscription cannot double as the resolving spell program.
         program = host.semantics.get(item.semantic_key)
@@ -121,7 +122,15 @@ def prepare_resolving_stack_effects(host, item, effects):
             raise GameRuleError("A spell requires its own stack resolution program")
         if (GIFT_CARD_PROMISE_FIELD in item.context
                 and (getattr(item, "default_destination", None) == "battlefield" or item.context.get("copy_permanent_spell"))):
-            raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
+            from .rules.casting.gift_card_costs import permanent_gift_promise_for_stack_item
+
+            try:
+                permanent_gift_promise = permanent_gift_promise_for_stack_item(host, item)
+            except (TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
+            if permanent_gift_promise is None:
+                raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
+            permanent_gift_item = True
 
     if "craft_materials" in item.context or "craft_exile_identity" in item.context:
         from .zone_object_state import live_craft_materials
@@ -141,9 +150,11 @@ def prepare_resolving_stack_effects(host, item, effects):
     prepared = bind_ability_resolution_ordinals(host, item, effects)
     prepared = bind_target_permanent_shuffle_reveal_owner(host, item, prepared)
     try:
-        prepared = prepare_gift_card_resolution(host, item, prepared)
+        if not permanent_gift_item:
+            prepared = prepare_gift_card_resolution(host, item, prepared)
         prepared = prepare_creature_cohort_addendum(host, item, prepared)
-        dispatch_resolving_spell_gift(host, item)
+        if not permanent_gift_item:
+            dispatch_resolving_spell_gift(host, item)
         return prepared
     except (TypeError, ValueError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -156,10 +167,48 @@ def bind_ability_resolution_ordinals(host, item, effects):
     prepared = [dict(effect) for effect in effects]
     from .rules.magecraft_rummage_ordinal import bind_magecraft_result
     from .rules.token_entry_resolution_ordinal import bind_token_entry_ordinal
+    from .rules.landfall_resolution_ordinal import bind_landfall_ordinal
+    from .rules.opponent_upkeep_impulse_draw_replacement import bind_opponent_upkeep_impulse_draw_replacement
+    from .rules.noncreature_cast_collection_sacrifice import bind_noncreature_cast_collection_sacrifice
+    from .rules.draw_step_exile_land_or_free_cast import bind_draw_step_exile_land_or_free_cast
+    from .rules.linked_exile_counter_reanimate import (
+        bind_counter_put_linked_exile_reanimate,
+        bind_linked_combat_graveyard_exile,
+    )
+    from .rules.attached_attack_power_unblockable import bind_attached_attack_power_unblockable
+    from .rules.tap_enchanted_unattach_equipment import bind_tap_enchanted_unattach_equipment
+    from .rules.end_step_total_toughness import bind_end_step_total_toughness
 
     token_entry = bind_token_entry_ordinal(host, item, prepared, _preview_ability_resolution_ordinal)
     if token_entry is not None:
         return token_entry
+    landfall = bind_landfall_ordinal(host, item, prepared, _preview_ability_resolution_ordinal)
+    if landfall is not None:
+        return landfall
+    urabrask_draw = bind_opponent_upkeep_impulse_draw_replacement(host, item, prepared)
+    if urabrask_draw is not None:
+        return urabrask_draw
+    levy_collect = bind_noncreature_cast_collection_sacrifice(host, item, prepared)
+    if levy_collect is not None:
+        return levy_collect
+    omen_step = bind_draw_step_exile_land_or_free_cast(host, item, prepared)
+    if omen_step is not None:
+        return omen_step
+    linked_exile = bind_linked_combat_graveyard_exile(host, item, prepared)
+    if linked_exile is not None:
+        return linked_exile
+    linked_reanimate = bind_counter_put_linked_exile_reanimate(host, item, prepared)
+    if linked_reanimate is not None:
+        return linked_reanimate
+    attached_unblockable = bind_attached_attack_power_unblockable(host, item, prepared)
+    if attached_unblockable is not None:
+        return attached_unblockable
+    tap_unattach = bind_tap_enchanted_unattach_equipment(host, item, prepared)
+    if tap_unattach is not None:
+        return tap_unattach
+    betor = bind_end_step_total_toughness(host, item, prepared)
+    if betor is not None:
+        return betor
 
     magecraft = bind_magecraft_result(host,item,prepared,_preview_ability_resolution_ordinal)
     if magecraft is not None:
@@ -633,6 +682,15 @@ def complete_stack_resolution(host: StackResolutionCompletionHost,*,item: StackI
     from .mentor import dispatch_resolved_mentor
 
     dispatch_resolved_mentor(host, item)
+    from .attack_counter_triggers import (
+        TRAINING_PLACED_COUNTERS_FIELD,
+        dispatch_resolved_training,
+    )
+
+    training_placed = item.context.pop(TRAINING_PLACED_COUNTERS_FIELD, 0)
+    dispatch_resolved_training(
+        host, item, placed_plus_one_counters=training_placed
+    )
     _finish_pending_ordinal(host, item)
     FirebendingResolved.observe(host, item)
     # CR 608.2p. A counter or a failed intervening condition bypasses
@@ -783,6 +841,20 @@ def _complete_stack_resolution(
         stack_identity = card.logical_object_id
         # CR 608.3f/707.10f: this same spell-copy object becomes a token
         # permanent. It is not a newly created token.
+        from .gift_card_model import GIFT_CARD_PROMISE_FIELD
+
+        permanent_gift_promise = None
+        if GIFT_CARD_PROMISE_FIELD in item.context:
+            from .rules.casting.gift_card_costs import permanent_gift_promise_for_stack_item
+
+            try:
+                permanent_gift_promise = permanent_gift_promise_for_stack_item(host, item)
+            except (TypeError, ValueError) as exc:
+                raise GameRuleError(str(exc)) from exc
+            if permanent_gift_promise is None:
+                raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
+            if permanent_gift_promise.recipient is not None:
+                card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
         card.object_kind = "token"
         card.is_token = True
         with resolving_spell_control(host.state, item):
@@ -798,6 +870,9 @@ def _complete_stack_resolution(
                 semantic_events=True,
             )
         _finish_refused_permanent_entry(host, card, stack_identity, spell_copy=True)
+        if (permanent_gift_promise is not None and permanent_gift_promise.recipient is not None
+                and card.zone != "battlefield"):
+            card.annotations.pop(GIFT_CARD_PROMISE_FIELD, None)
         return
     if not item.card_object_id:
         return
@@ -822,6 +897,20 @@ def _complete_stack_resolution(
     final_destination = fixed_cast_lifecycle_resolution_destination(
         item, destination, replacement_prepared=prepared_replacement is not None,
     ) or "graveyard"
+    from .gift_card_model import GIFT_CARD_PROMISE_FIELD
+
+    permanent_gift_promise = None
+    if final_destination == "battlefield" and GIFT_CARD_PROMISE_FIELD in item.context:
+        from .rules.casting.gift_card_costs import permanent_gift_promise_for_stack_item
+
+        try:
+            permanent_gift_promise = permanent_gift_promise_for_stack_item(host, item)
+        except (TypeError, ValueError) as exc:
+            raise GameRuleError(str(exc)) from exc
+        if permanent_gift_promise is None:
+            raise GameRuleError("Permanent Gift requires an entry trigger, not inline delivery")
+        if permanent_gift_promise.recipient is not None:
+            card.annotations[GIFT_CARD_PROMISE_FIELD] = permanent_gift_promise.to_dict()
     with (resolving_spell_control(host.state, item) if final_destination == "battlefield" else nullcontext()):
         host.move_card(
             card.object_id,
@@ -857,6 +946,8 @@ def _complete_stack_resolution(
         applied_replacement_effect_ids=applied_replacement_effect_ids,
         granted_blitz_cleanup=granted_blitz_cleanup,
     )
+    from .rules.death_exile_life_grant import finalize_death_exile_life_entry
+    finalize_death_exile_life_entry(host, card, stack_ref=item.ref)
     from .adventure import complete_adventure_resolution
     complete_adventure_resolution(item,card)
     if final_destination == "library" and omen_resolution_binding(item) is not None:
@@ -864,6 +955,9 @@ def _complete_stack_resolution(
                              shuffling_player=item.controller)
     if evoked and card.zone != "battlefield":
         card.annotations.pop("evoked", None)
+    if (permanent_gift_promise is not None and permanent_gift_promise.recipient is not None
+            and card.zone != "battlefield"):
+        card.annotations.pop(GIFT_CARD_PROMISE_FIELD, None)
 
 
 __all__ = [

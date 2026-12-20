@@ -558,6 +558,17 @@ def is_unblocked_attacker_after_declaration(
     )
 
 
+def is_blocked_attacker_after_declaration(
+    combat: CombatState, card: Any, *, step: str | None = None,
+) -> bool:
+    """Return whether a current attacker holds blocked status after declaration."""
+    return (
+        current_attacker(combat, card)
+        and (combat.blockers_declared or step in {"combat_damage", "end_combat"})
+        and card.object_id in combat.blockers
+    )
+
+
 def commit_blocked_status(
     combat: CombatState, card: Any, *, logical_object_id: str, step: str | None = None,
 ) -> bool:
@@ -568,6 +579,30 @@ def commit_blocked_status(
         return False
     combat.blockers[card.object_id] = []
     return True
+
+
+def commit_unblocked_status(
+    combat: CombatState, card: Any, *, logical_object_id: str, step: str | None = None,
+) -> tuple[str, ...] | None:
+    """Clear an attacker's blocked status while preserving detached blocker roles (CR 509.1h)."""
+
+    if (not is_blocked_attacker_after_declaration(combat, card, step=step)
+            or card.logical_object_id != logical_object_id):
+        return None
+    former = combat.blockers.pop(card.object_id)
+    detached = combat.detached_blocker_ids
+    newly_detached: tuple[str, ...] = ()
+    if detached is not None and former:
+        still_blocking = {
+            blocker_id
+            for assigned in combat.blockers.values()
+            for blocker_id in assigned
+        }
+        to_detach = [blocker_id for blocker_id in former if blocker_id not in still_blocking]
+        if to_detach:
+            detached[:] = sorted(set(detached).union(to_detach))
+            newly_detached = tuple(sorted(set(to_detach)))
+    return newly_detached
 
 
 def remove_combat_relationships(
@@ -635,6 +670,8 @@ __all__ = [
     "CombatRelationshipStateError",
     "commit_block_declaration",
     "commit_blocked_status",
+    "commit_unblocked_status",
+    "is_blocked_attacker_after_declaration",
     "is_unblocked_attacker_after_declaration",
     "commit_attack_declaration",
     "remove_combat_relationships",

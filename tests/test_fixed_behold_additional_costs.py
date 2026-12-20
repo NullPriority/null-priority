@@ -1,4 +1,5 @@
 """CR701.4/701.20: choosing a controlled permanent and revealing a hand card differ."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -250,7 +251,7 @@ class FixedBeholdCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_granted_skulk import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==BEHOLD_ADDITIONAL_COST_CAPABILITY).update(status='blocked',blockers=['Behold casting cost owner withdrawn'])
         registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

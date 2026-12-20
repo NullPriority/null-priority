@@ -23,15 +23,23 @@ def source_fixed_protection_capabilities(*, effects, target_schema, mechanic_ids
         keywords, fragments = decode_temporary_ability_grant(grant)
         if (grant['op'] != 'apply_source_characteristics_until_end_of_turn'
                 or grant['schema_version'] != 7 or grant['card'] != '$source.zone_object'
-                or keywords or len(fragments) != 1 or grant['exclude_source'] or grant['printed_only']):
+                or grant['exclude_source'] or grant['printed_only'] or not fragments):
             return ()
-        spec = ability_fragment_from_dict(fragments[0])
+        specs = tuple(ability_fragment_from_dict(fragment) for fragment in fragments)
     except (TypeError, ValueError, KeyError):
         return ()
-    if not isinstance(spec, ProtectionSpec) or spec.quality not in {'W', 'U', 'B', 'R', 'G'}:
+    if (not all(isinstance(spec, ProtectionSpec) and spec.quality in {'W', 'U', 'B', 'R', 'G'} for spec in specs)
+            or len({spec.quality for spec in specs}) != len(specs)):
         return ()
-    return tuple(sorted((CAPABILITY, 'protection.typed.debt',
-        'continuous.resolution.fixed_characteristics_until_end_of_turn')))
+    if not keywords:
+        if len(specs) != 1:
+            return ()
+        return tuple(sorted((CAPABILITY, 'protection.typed.debt',
+            'continuous.resolution.fixed_characteristics_until_end_of_turn')))
+    if keywords == ('Flying',) and len(specs) == 2 and 'flying' in set(mechanic_ids):
+        return tuple(sorted((CAPABILITY, 'protection.typed.debt',
+            'continuous.resolution.fixed_characteristics_until_end_of_turn', 'combat.block.flying')))
+    return ()
 
 
 def _declares_each_color_protection(program):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -532,7 +533,7 @@ class LandManaPotentialTests(unittest.TestCase):
         ):
             with self.subTest(oracle=changed):
                 self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
-        raw_registry = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         changed_registry = deepcopy(raw_registry)
         for row in changed_registry["capabilities"]:
             if row["id"] == LAND_MANA_POTENTIAL_CAPABILITY:
@@ -755,7 +756,7 @@ class LandManaPotentialTests(unittest.TestCase):
         binding = bind_card_program_runtime(program, capability_registry=self.registry, profile="commander_review")
         self.assertTrue(binding["strict_capability_ready"], binding)
         self.assertEqual("capability_closed", program.trust_closure["trust_basis"])
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         owner = next(row for row in raw["capabilities"]
                      if row["id"] == LAND_MANA_POTENTIAL_SOURCE_COUNTER_CAPABILITY)
         owner.update(status="blocked", blockers=["source counter production owner withdrawn"])

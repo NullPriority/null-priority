@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -712,9 +713,7 @@ class CommanderPairingTests(unittest.TestCase):
                         mechanic_ids=(PARTNER_WITH_SEARCH_MECHANIC_ID,),
                     ),
                 )
-        registry_value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         dependencies = (
             "library.search.partner_with_named_to_hand",
             "target.revalidate_resolution",

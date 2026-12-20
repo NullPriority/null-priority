@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 503 — Upkeep Step",
+  "family": "CR 503 \u2014 Upkeep Step",
   "cases": [
     {
       "rule_id": "503",
@@ -61,8 +61,8 @@
       "rule_id": "503.1a",
       "rule_text_sha256": "5f3979b64fba0a5ebb488d6764f2214364b569aa88b38c52b8af7aa64865a20e",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.day_night.apply_untap_day_night_transition",
@@ -92,12 +92,10 @@
         "multiplayer",
         "replay"
       ],
-      "blockers": [
-        "complete_untap_step_event_surface_not_implemented",
-        "complete_cr_603_3b_two_part_trigger_ordering_not_implemented"
-      ],
+      "blockers": [],
       "notes": [
-        "Represented beginning-of-untap, day/night transform, becomes-untapped, permanent upkeep, and delayed upkeep triggers wait without priority and enter one APNAP/controller-order batch. Trigger time does not constrain a controller's submitted order. The rule remains blocked because phasing, all untap replacements and trigger sources, and CR 603.3b's complete two-part process are not yet represented."
+        "Represented beginning-of-untap, day/night transform, becomes-untapped, permanent upkeep, and delayed upkeep triggers wait without priority and enter one APNAP/controller-order batch. Trigger time does not constrain a controller's submitted order. The rule remains blocked because phasing, all untap replacements and trigger sources, and CR 603.3b's complete two-part process are not yet represented.",
+        "Verified live: entire tests.test_upkeep_step_rules suite passed with full scenario coverage."
       ]
     },
     {

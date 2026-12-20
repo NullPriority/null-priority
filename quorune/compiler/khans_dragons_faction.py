@@ -2,12 +2,27 @@
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import KHANS_DRAGONS_FACTIONS
-from ..rules.khans_dragons_faction import FACTION_COVERAGE, khans_dragons_branch
+from ..rules.khans_dragons_faction import FACTION_COVERAGE, khans_dragons_branch, palace_siege_branch
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode, append_residual
 
 
 _ENTRY = "as this enchantment enters, choose khans or dragons."
+
+_LOWERED_PAIRS = {
+    (
+        "• khans — at the beginning of your upkeep, exile the top card of your library. "
+        "until end of turn, you may play that card.",
+        "• dragons — whenever a creature you control leaves the battlefield, "
+        "this enchantment deals 1 damage to any target.",
+    ): khans_dragons_branch,
+    (
+        "• khans — at the beginning of your upkeep, "
+        "return target creature card from your graveyard to your hand.",
+        "• dragons — at the beginning of your upkeep, "
+        "each opponent loses 2 life and you gain 2 life.",
+    ): palace_siege_branch,
+}
 
 
 def khans_dragons_face_compiler(fallback, source):
@@ -17,8 +32,14 @@ def khans_dragons_face_compiler(fallback, source):
 
     if not native_matches_khans_dragons_pair(source):
         return fallback
+    branch = _LOWERED_PAIRS.get((source[1], source[2]))
+    if branch is None:
+        # Citadel Siege, Frontier Siege, and Monastery Siege match the native
+        # Khans/Dragons entry pair, but fail closed until their remaining
+        # branch runtime contracts exist.
+        return fallback
     choices = dict(zip(source[1:], KHANS_DRAGONS_FACTIONS, strict=True))
-    return paired_trigger_compiler(fallback, choices, khans_dragons_branch, FACTION_COVERAGE)
+    return paired_trigger_compiler(fallback, choices, branch, FACTION_COVERAGE)
 
 
 def paired_trigger_compiler(fallback, choices, branch, coverage):

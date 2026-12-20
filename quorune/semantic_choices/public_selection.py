@@ -24,6 +24,10 @@ from .linked_loyalty_exile import (
 )
 from ..rules.linked_creature_settlement import FIELD as LINKED_CREATURE_SETTLEMENT, CHOICE_OFFERED as LINKED_CREATURE_OFFERED
 from ..rules.linked_death_upkeep import FIELD as LINKED_DEATH_UPKEEP, OFFERED as LINKED_DEATH_UPKEEP_OFFERED
+from ..rules.nonland_discard_cast import (
+    NONLAND_DISCARD_CAST_FIELD,
+    NONLAND_DISCARD_OFFERED_FIELD,
+)
 from ..rules.controlled_return import CONTROLLED_RETURN_FIELD
 from ..rules.controller_damage_redirection import (
     CHOICE_FIELD as DAMAGE_REDIRECTION_CHOICE, CHOSEN as DAMAGE_REDIRECTION_CHOSEN,
@@ -216,6 +220,7 @@ class PublicObjectChoiceHandler:
         LINKED_LOYALTY_EXILE_FIELD,
         LINKED_LOYALTY_CHOICE_OFFERED, LINKED_CREATURE_SETTLEMENT, LINKED_CREATURE_OFFERED,
         LINKED_DEATH_UPKEEP, LINKED_DEATH_UPKEEP_OFFERED, "binding_id",
+        NONLAND_DISCARD_CAST_FIELD, NONLAND_DISCARD_OFFERED_FIELD,
         "meld_pair",
         "meld_choice_candidates",
         "schema_version",
@@ -253,6 +258,10 @@ class PublicObjectChoiceHandler:
             from .meld_partner import prepare_meld_partner
 
             return prepare_meld_partner(effect, context)
+        if "linked_exile_reanimate_choice" in effect:
+            from .linked_exile_counter_reanimate import prepare_linked_exile_reanimate
+
+            return prepare_linked_exile_reanimate(effect, context)
         if "_committed_token_sweep" in effect:
             from .token_sweep import prepare_token_sweep
 
@@ -262,6 +271,7 @@ class PublicObjectChoiceHandler:
             return prepare_linked_settlement(effect,context)
         if any(field in effect for field in (
             LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
         )):
             return prepare_linked_loyalty_exile(effect, context)
         if is_selected_conditional_exile(effect):
@@ -405,6 +415,10 @@ class PublicObjectChoiceHandler:
             from .meld_partner import complete_meld_partner
 
             return complete_meld_partner(continuation, response, query)
+        if "linked_exile_reanimate_choice" in effect:
+            from .linked_exile_counter_reanimate import complete_linked_exile_reanimate
+
+            return complete_linked_exile_reanimate(continuation, response, query)
         if "_committed_token_sweep" in effect:
             from .token_sweep import complete_token_sweep
 
@@ -414,6 +428,7 @@ class PublicObjectChoiceHandler:
             return complete_linked_settlement_order(continuation,response,query)
         if any(field in effect for field in (
             LINKED_LOYALTY_EXILE_FIELD, LINKED_CREATURE_SETTLEMENT, LINKED_DEATH_UPKEEP,
+            NONLAND_DISCARD_CAST_FIELD,
         )):
             return complete_linked_loyalty_exile(continuation, response, query)
         if is_selected_conditional_exile(effect):
@@ -977,6 +992,7 @@ class ProliferateChoiceHandler:
     rule_references: tuple[str, ...] = (
         "CR 701.34",
         "CR 701.34a",
+        "CR 701.34b",
         "CR 122.1",
     )
     capability_dependencies: tuple[str, ...] = (
@@ -987,6 +1003,10 @@ class ProliferateChoiceHandler:
         "_legal_refs",
         "_stack_label",
         "_source_ref",
+        "_thg_poison_pending_teams",
+        "_thg_poison_recipients",
+        "_thg_poison_subjects",
+        "_thg_poison_choose_phase_out",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = (
@@ -1012,6 +1032,13 @@ class ProliferateChoiceHandler:
             from .proliferate_phase_out import prepare_counter_phase_out_choice
 
             return prepare_counter_phase_out_choice(effect, context)
+        from ..rules.proliferate_team_poison import (
+            is_team_poison_repeat_effect,
+            prepare_team_poison_choice,
+        )
+
+        if is_team_poison_repeat_effect(effect):
+            return prepare_team_poison_choice(effect, context)
         try:
             if uses_proliferate_phase_out(effect):
                 validate_proliferate_phase_out(effect)
@@ -1078,6 +1105,15 @@ class ProliferateChoiceHandler:
             from .proliferate_phase_out import complete_counter_phase_out_choice
 
             return complete_counter_phase_out_choice(continuation, response, query)
+        from ..rules.proliferate_team_poison import (
+            build_team_poison_repeat_effect,
+            complete_team_poison_choice,
+            is_team_poison_repeat_effect,
+            shared_poison_conflicts,
+        )
+
+        if is_team_poison_repeat_effect(continuation.effect):
+            return complete_team_poison_choice(continuation, response, query)
         choose_phase_out = uses_proliferate_phase_out(continuation.effect)
         if choose_phase_out:
             try:
@@ -1140,18 +1176,33 @@ class ProliferateChoiceHandler:
                     )
                 )
         actor = str(continuation.effect["_choice_actor"])
+        stack_label = str(continuation.effect["_stack_label"])
+        source_ref = (
+            str(continuation.effect["_source_ref"])
+            if continuation.effect.get("_source_ref") is not None
+            else None
+        )
+        shared_poison_groups = getattr(query, "shared_poison_groups", ())
+        conflicts = shared_poison_conflicts(subjects, shared_poison_groups)
+        if conflicts:
+            return SemanticChoiceCompletion(
+                repeat_effect=build_team_poison_repeat_effect(
+                    subjects=subjects,
+                    conflicts=conflicts,
+                    actor=actor,
+                    stack_label=stack_label,
+                    source_ref=source_ref,
+                    choose_phase_out=choose_phase_out,
+                )
+            )
         return SemanticChoiceCompletion(
             intents=(
                 ProliferateIntent(
                     actor=actor,
                     subjects=tuple(subjects),
                     choose_phase_out=choose_phase_out,
-                    reason=str(continuation.effect["_stack_label"]),
-                    source_ref=(
-                        str(continuation.effect["_source_ref"])
-                        if continuation.effect.get("_source_ref") is not None
-                        else None
-                    ),
+                    reason=stack_label,
+                    source_ref=source_ref,
                 ),
             )
         )

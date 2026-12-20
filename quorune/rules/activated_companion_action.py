@@ -18,12 +18,30 @@ def _role(host,seat):
     return raw
 
 
+def _is_dungeon_record(record) -> bool:
+    if not isinstance(getattr(record, "type_line", None), str):
+        return False
+    from ..characteristic_evaluation import type_parts
+
+    return (
+        getattr(record, "layout", None) == "dungeon"
+        or any("dungeon" in type_parts(line.partition("—")[0])[0] for line in record.type_line.split("//"))
+        or any("dungeon" in type_parts((face.get("type_line") or "").partition("—")[0])[0] for face in (getattr(record, "faces", None) or ()))
+    )
+
+
 def paid_companion_entry(host, card, destination):
     """The action marks exactly this outside incarnation used after successful payment."""
     role = _role(host, card.owner)
-    return bool(role and role["used"] and destination == "hand" and card.owner == card.controller
-                and role["object_id"] == card.object_id and role["outside_identity"] == card.logical_object_id
-                and role["ref"] == card.ref)
+    if not (role and role["used"] and destination == "hand" and card.owner == card.controller
+            and role["object_id"] == card.object_id and role["outside_identity"] == card.logical_object_id
+            and role["ref"] == card.ref):
+        return False
+    # CR 309.2d: only venturing into the dungeon can bring a dungeon card into the game.
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None and _is_dungeon_record(card_db.by_oracle_id(card.oracle_id)):
+        return False
+    return True
 
 
 def _current_card_and_program(host,seat):
@@ -40,6 +58,9 @@ def _current_card_and_program(host,seat):
     if CAPABILITY not in required or not set(required)<=set(program.capability_dependencies):return None
     from .commander_companion_roles import companion_available_by_name
     if not companion_available_by_name(host, seat, card):
+        return None
+    card_db = getattr(host, "card_db", None)
+    if card_db is not None and _is_dungeon_record(card_db.by_oracle_id(card.oracle_id)):
         return None
 
     return card,program

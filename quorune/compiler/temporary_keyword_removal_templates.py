@@ -16,6 +16,7 @@ _TYPED_TARGET_REMOVALS = {
     'target creature loses protection from black until end of turn': PROTECTION_FROM_BLACK,
     'target creature loses all landwalk abilities until end of turn': ALL_LANDWALK_ABILITIES,
 }
+_BANDING_AND_BANDS_WITH_OTHER = 'target creature loses banding and all "bands with other" abilities until end of turn'
 
 
 def temporary_keyword_removal_template(text,*,source_name,source_is_permanent,source_card_types):
@@ -31,14 +32,18 @@ def temporary_keyword_removal_template(text,*,source_name,source_is_permanent,so
     ):
         return ('fixed-temporary-keyword-removal-v1', (paired_prohibition(),), None,
                 ('cr-611-continuous-effects', MECHANIC, PAIR_MECHANIC, 'hexproof', 'shroud'))
+    banding_clause = normalized.rstrip('.').replace('“', '"').replace('”', '"').casefold() == _BANDING_AND_BANDS_WITH_OTHER
     parsed=re.fullmatch(r'(?P<subject>.+?) (?:(?:gets? (?P<p>[+-]\d+)/(?P<t>[+-]\d+) and )|(?:gains? (?P<before>.+?) and ))?loses? (?P<remove>.+?)(?: and gains? (?P<after>.+))?',body,re.I)
     if parsed is None or parsed['before'] and parsed['after']:return None
     typed_removal = _TYPED_TARGET_REMOVALS.get(normalized.rstrip('.').casefold())
-    removed = (typed_removal,) if typed_removal else _keyword_list(parsed['remove'],extended=True)
+    removed = ('Banding',) if banding_clause else (typed_removal,) if typed_removal else _keyword_list(parsed['remove'],extended=True)
     added=_keyword_list(parsed['before'] or parsed['after'],extended=True) if parsed['before'] or parsed['after'] else ()
     if removed is None or added is None or not removed or set(removed).intersection(added):return None
     if body.casefold() == "permanents your opponents control lose hexproof and indestructible":
         selection, schema = {"predicate": opponent_permanent_keyword_removal_query().to_dict()}, None
+    elif body.casefold() == "all creatures and vehicles lose indestructible":
+        from .qualified_destruction_queries import creatures_and_vehicles_query
+        selection, schema = {"predicate": creatures_and_vehicles_query().to_dict()}, None
     else:
         selected = _subject(parsed['subject'], source_name=source_name, source_is_permanent=source_is_permanent,
                             source_card_types=source_card_types)

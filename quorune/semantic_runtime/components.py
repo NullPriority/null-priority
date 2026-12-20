@@ -177,6 +177,38 @@ def validate_runtime_handler_descriptors(
             None,
         )
         if registry is None:
+            from ..bestow import VARIABLE_BESTOW_HANDLER_ID
+            if handler_id == VARIABLE_BESTOW_HANDLER_ID:
+                from .bestow import VariableManaBestowHandler
+                VariableManaBestowHandler().validate(descriptor)
+                continue
+            from ..rules.cast_activation_life_prohibition import (
+                CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER,
+                CastActivateLifeProhibitionHandler,
+            )
+            if handler_id == CAST_ACTIVATE_LIFE_PROHIBITION_HANDLER:
+                CastActivateLifeProhibitionHandler().validate(descriptor)
+                continue
+            from ..morph import VARIABLE_X_FACE_DOWN_METHOD_HANDLER_IDS
+            if handler_id in VARIABLE_X_FACE_DOWN_METHOD_HANDLER_IDS.values():
+                from .morph import default_variable_x_morph_registry
+                default_variable_x_morph_registry().validate(descriptor)
+                continue
+            from ..beam_me_up import (
+                BEAM_ME_UP_TEMPLATE_ID,
+                CANT_BE_BEAMED_UP_TEMPLATE_ID,
+                SCOTTY_GRANT_TEMPLATE_ID,
+            )
+            if handler_id in (
+                BEAM_ME_UP_TEMPLATE_ID,
+                CANT_BE_BEAMED_UP_TEMPLATE_ID,
+                SCOTTY_GRANT_TEMPLATE_ID,
+            ):
+                if descriptor.get("schema_version") != 1:
+                    raise SemanticNodeError(
+                        f"Unsupported schema_version for runtime handler {handler_id!r}"
+                    )
+                continue
             raise SemanticNodeError(
                 f"Unknown runtime handler ID {handler_id!r}"
             )

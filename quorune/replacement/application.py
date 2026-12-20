@@ -51,9 +51,11 @@ from .operations import (
     CreateNestedEvent,
     DiscardInsteadOfDraw,
     EXILE_TURN_PLAY_DRAW_RESULT,
+    LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
     WIN_INSTEAD_OF_EMPTY_DRAW,
     WinInsteadOfEmptyDraw,
     ExileTopForTurnPlayInsteadOfDraw,
+    LinkedExileDrawInsteadOfDraw,
     DredgeDraw,
     GrantAffectedObjectKeyword,
     MultiplyAmount,
@@ -61,8 +63,10 @@ from .operations import (
     MultiplyTokenCreation,
     ReplaceCreatureTokenDefinition,
     ReplacePredefinedArtifactTokenSet,
+    COMBAT_DAMAGE_COUNTERS_MILL_APPLIED,
     PreventAmount,
     PreventDraw,
+    ReplaceCombatDamageWithCountersMill,
     ReplaceDrawWithScheduledResult,
     ReplaceDrawWithLibraryChoice,
     PreventUsingShield,
@@ -74,6 +78,10 @@ from .operations import (
 
 
 from ..rad_counter_model import ENTRY_RAD_CHOICE_FIELD, ENTRY_RAD_CHOICE_HANDLER
+from ..rules.effect_discard_library_top import EFFECT_DISCARD_LIBRARY_TOP_FIELD
+from ..rules.entry_basic_land_sacrifice import ENTRY_LAND_SACRIFICE_FIELD
+from ..rules.turn_controlled_graveyard_exile_return import COSMIC_INTERVENTION_RETURN_FIELD
+from ..self_graveyard_exile_model import SELF_DEATH_LIBRARY_POSITION_FIELD
 
 
 _LIFE_LOSS_DIRECTION = "loss"
@@ -81,7 +89,7 @@ _LIFE_LOSS_DIRECTION = "loss"
 
 _SET_FIELDS = {
     "damage": {"amount", "prevented", "prevented_by", "target"},
-    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD},
+    "zone.change": {"destination", "read_ahead_chapter", "tapped", "entry_linked_loyalty_emblem", "entry_chosen_card_name", "entry_chosen_color", "entry_chosen_number", "entry_chosen_creature_type", "entry_chosen_basic_land_type", "entry_basic_land_type_life_available", "entry_basic_land_type_life_decided", "entry_chosen_faction", "entry_chosen_jeskai_temur_faction", "entry_chosen_temur_sultai_faction", "entry_chosen_opponent", "entry_linked_card_type", "entry_copy", "entry_copy_source", "entry_copy_form", "object_types", 'entry_revealed_hand_card','entry_land_discard','entry_prepared','_counter_permissions',ENTRY_COPY_HISTORY_FIELD,DAY_ENTRY_FIELD,EXILE_LINK_FIELD,ZONE_LIFE_FIELD,"zone_replacement_token_trigger",ENTRY_RAD_CHOICE_FIELD,SELF_DEATH_LIBRARY_POSITION_FIELD,EFFECT_DISCARD_LIBRARY_TOP_FIELD,ENTRY_LAND_SACRIFICE_FIELD,COSMIC_INTERVENTION_RETURN_FIELD},
     "token.create": {"quantity", "created_types", "created_subtypes"},
     "counter.place": {"amount"},
     "counter.add": {"amount", "quantity"},
@@ -769,6 +777,17 @@ def _apply_draw_operation(event, payload, children, operation, *, effect_id) -> 
             raise ReplacementEffectError("Exile play requires one unresolved draw")
         payload.update(is_draw=False, result_kind=EXILE_TURN_PLAY_DRAW_RESULT)
         return
+    if isinstance(operation, LinkedExileDrawInsteadOfDraw):
+        if event.kind != "draw" or payload.get("is_draw") is not True:
+            raise ReplacementEffectError("Linked draw exile requires one unresolved draw")
+        payload.update(
+            is_draw=False,
+            result_kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            linked_exile_source_object_id=operation.source_object_id,
+            linked_exile_source_logical_object_id=operation.source_logical_object_id,
+            linked_exile_ability_pair=operation.ability_pair,
+        )
+        return
     if isinstance(operation, ReplaceDrawWithScheduledResult):
         if event.kind != "draw" or payload.get("is_draw") is not True:
             raise ReplacementEffectError("A scheduled result requires an unresolved draw")
@@ -1029,6 +1048,36 @@ def _apply_operation(
         payload["amount"] = available - prevented
         payload["prevented"] = int(payload.get("prevented", 0)) + prevented
         return entry_scope
+    if isinstance(operation, ReplaceCombatDamageWithCountersMill):
+        if event.kind != "damage":
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement can apply only to a damage event"
+            )
+        if payload.get("combat") is not True or payload.get("target_kind") != "player":
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires combat damage to a player"
+            )
+        if payload.get("source") != operation.source_ref:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires its bound source"
+            )
+        available = payload.get("amount")
+        if type(available) is not int or available <= 0:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires positive damage"
+            )
+        damaged_player = payload.get("target")
+        if type(damaged_player) is not str or not damaged_player:
+            raise ReplacementEffectError(
+                "Combat damage counters/mill replacement requires the damaged player"
+            )
+        # Non-prevention replacement (CR 614.1a): applies even when damage
+        # can't be prevented (CR 120.7, 615.12) and never increments prevented.
+        receipts = dict(payload.get(COMBAT_DAMAGE_COUNTERS_MILL_APPLIED) or {})
+        receipts[effect_id] = available
+        payload[COMBAT_DAMAGE_COUNTERS_MILL_APPLIED] = receipts
+        payload["amount"] = 0
+        return entry_scope
     if isinstance(operation, PreventUsingShield):
         raise ReplacementEffectError(
             "Durable shield prevention requires a replacement batch boundary"
@@ -1082,7 +1131,7 @@ def _apply_operation(
         return entry_scope
     if isinstance(operation, (ReplaceDrawWithScheduledResult, PreventDraw, DiscardInsteadOfDraw,
                               ReplaceDrawWithLibraryChoice, CreateResultDraws,
-                              ExileTopForTurnPlayInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
+                              ExileTopForTurnPlayInsteadOfDraw, LinkedExileDrawInsteadOfDraw, WinInsteadOfEmptyDraw, DredgeDraw)):
         _apply_draw_operation(event, payload, children, operation, effect_id=effect_id)
         return entry_scope
     raise ReplacementEffectError("Unknown typed replacement operation")

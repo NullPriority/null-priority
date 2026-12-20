@@ -49,12 +49,39 @@ def dispatch_player_attack_declaration(host, event, *, receivers, trigger_batch)
     if not event.assignments:
         return ()
     threshold_subscriber = event_has_capability_subscriber(host, EVENT, THRESHOLD_CAPABILITY)
-    if not (threshold_subscriber or event_has_capability_subscriber(host, EVENT, CAPABILITY)):
+    mana_subscriber = event_has_capability_subscriber(host, EVENT, CAPABILITY)
+    semantics = getattr(host, "semantics", None)
+    programs = tuple(semantics.programs_for_event(EVENT)) if semantics is not None else ()
+    # General CR 508.3c / 508.3d subscribers outside the two closed legacy capabilities.
+    general_subscriber = any(
+        CAPABILITY not in program.capability_dependencies
+        and THRESHOLD_CAPABILITY not in program.capability_dependencies
+        for program in programs
+    )
+    if not (threshold_subscriber or mana_subscriber or general_subscriber):
         return ()
     context = {"event_id": event.transition_id, "player": event.active_player,
                "attack_transition": event.to_dict()}
     if threshold_subscriber:
         context[COUNT_FIELD] = len(event.assignments)
+    if general_subscriber:
+        participants_by_id = {p.object_id: p for p in getattr(event, "participants", ())}
+        qualifying = tuple(
+            (assignment, participant)
+            for assignment in event.assignments
+            if (participant := participants_by_id.get(assignment.attacker_object_id)) is not None
+            and participant.is_creature
+            and participant.controller == event.active_player
+        )
+        if not (threshold_subscriber or mana_subscriber) and not qualifying:
+            return ()
+        if not threshold_subscriber:
+            context[COUNT_FIELD] = len(qualifying)
+        context["attacker_refs"] = [p.reference for _assignment, p in qualifying]
+        context["attack_types"] = ["creature"] if qualifying else []
+        context["attack_keywords"] = sorted({kw for _assignment, p in qualifying for kw in p.keywords})
+        context["defending_players"] = sorted({assignment.recipient.defending_player for assignment, _p in qualifying})
+        context["recipient_kinds"] = sorted({assignment.recipient.kind.value for assignment, _p in qualifying})
     return host._dispatch_semantic_event(
         EVENT, context,
         sources=receivers, trigger_batch=trigger_batch,

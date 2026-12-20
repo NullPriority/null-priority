@@ -1,4 +1,5 @@
 """A departing artifact's previous controller owns the trigger qualification."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -202,7 +203,7 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
         from quorune.fixed_mana_results import FIXED_MANA_LIFE_GAIN_CAPABILITY
         from quorune.rules.capabilities import CapabilityRegistry
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == FIXED_MANA_LIFE_GAIN_CAPABILITY)
         entry.update(status="blocked", blockers=["Mana life result withdrawn"])
         withdrawn = CapabilityRegistry(raw)

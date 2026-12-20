@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 205.4/302.6/602.2/605.3: selected taps are not tap symbols."""
 
@@ -114,7 +115,7 @@ class LegendaryTapCompilerTests(unittest.TestCase):
                     self.assertEqual(3,node.cost["choices"][0]["tap_schema_version"])
                     self.assertEqual(node.text,card.oracle_text[node.span.start:node.span.end])
                     self.assertEqual("mana_ability" if name=="Relic of Legends" else "activated_ability",node.kind)
-                    raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                    raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
                     next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status="blocked",blockers=["new qualifier withdrawn"])
                     blocked=CapabilityRegistry(raw);blocked.mark_evidence_verified(registry.evidence_fingerprint)
                     self.assertNotEqual("exact",compile_oracle_card(card,capability_registry=blocked,capability_profile="commander_review").status)

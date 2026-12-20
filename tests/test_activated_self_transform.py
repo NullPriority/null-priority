@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -187,7 +188,7 @@ class ActivatedTransformCompilerTests(unittest.TestCase):
         effect={'op':'transform','card':'$source.zone_object','expected_transform_count':'$source.transform_count'}
         for change in ({'card':'$target.0'},{'expected_transform_count':True},{'extra':1}):
             self.assertFalse(source_transform_node_capabilities(effects=({**effect,**change},),target_schema=None,mechanic_ids=('fixed-activated-source-transform',)))
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in data['capabilities'] if c['id']=='permanent.transform.face_change').update(status='blocked',blockers=['missing transform owner'])
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in data['capabilities'] if c['id']=='permanent.transform.face_change').update(status='blocked',blockers=['missing transform owner'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(query_record('{6}: Transform this creature.'),capability_registry=registry).status)
 
@@ -791,7 +792,7 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         record = self.db.lookup("Faithful Squire // Kaiso, Memory of Loyalty", fuzzy=False)
         result = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", result.status, result.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == FLIP_SOURCE_CAPABILITY)
         capability.update(status="blocked", blockers=["The original source flip authority was withheld"])
         withheld = CapabilityRegistry(raw)

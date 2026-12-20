@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR701.9b: random selection replaces the affected player's choice."""
 
@@ -35,7 +36,7 @@ class RandomDiscardCompilerTests(unittest.TestCase):
                      'Target player discards two cards at random unless they pay 2 life.'):
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Sorcery'),capability_registry=load_default_capability_registry()).status,text)
         from quorune.rules.capabilities import CapabilityRegistry
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('zone.discard.fixed_random','zone.discard.typed_cause','zone.change.destination_replacement'):
             changed={**data,'capabilities':[{**r,'status':'blocked','blockers':['test:blocked']} if r['id']==cap else r for r in data['capabilities']]}
             ir=compile_oracle_card(record('Target player discards two cards at random.','Sorcery'),capability_registry=CapabilityRegistry(changed))

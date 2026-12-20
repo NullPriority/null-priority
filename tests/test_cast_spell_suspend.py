@@ -1,4 +1,5 @@
 """Native spell copies and counters suspend only the original cards they exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -56,7 +57,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
                          ("it gains suspend", "it gains haste")):
             changed = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == "token.creation.defined_transforming")
         row.update(status="blocked", blockers=["Test-only physical copy faces withdrawn"])
         current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")
@@ -326,7 +327,7 @@ class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
             changed = replace(card, oracle_text=card.oracle_text.replace(before, after, 1))
             self.assertNotEqual("exact", compile_oracle_card(changed, **options).status)
 
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         entry = next(row for row in raw["capabilities"] if row["id"] == COUNTER_SUSPEND_CAPABILITY)
         entry.update(status="blocked", blockers=["Test-only counter suspension authority withdrawal"])
         current = read_evidence_document(ROOT / "quorune/rules/capability-evidence.json")

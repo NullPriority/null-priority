@@ -11030,17 +11030,7 @@
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "PR 616 closes all 2,588 capabilities, repairs Phase A-C semantics and fixtures, and reconciles the merged PR 615 base; compiler identity advances from v1266 without claiming an isolated harvest delta.",
-      "catalog_snapshot_change": {
-        "base": {
-          "oracle_source_sha256": "f641b253b3cdfd294af4fbeb9b2bc1218cf70b32521127d61f5cf56a7c254139",
-          "rulings_source_sha256": "72ff5bb5e01bbabb28d9aeab750de99b7476a93a546fee6a81901d2730e23721"
-        },
-        "head": {
-          "oracle_source_sha256": "0ec26cce4105ca96083453d98cfa50974b149de096aeb276f4844394bfd9a813",
-          "rulings_source_sha256": "d17efb7e398585dc3e7316d509ef5b462591cd13f0e580f3b555ce0feb1c60ea"
-        }
-      }
+      "non_harvest_reason": "PR 616 closes all 2,588 capabilities, repairs Phase A-C semantics and fixtures, and reconciles the merged PR 615 base; compiler identity advances from v1266 without claiming an isolated harvest delta."
     },
     "forecast_corrections": [
       {

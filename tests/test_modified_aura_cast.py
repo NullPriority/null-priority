@@ -1,4 +1,5 @@
 """Native Aura affinity and cast-time modified target qualification."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -273,7 +274,7 @@ class ModifiedAuraCastTests(InheritedNativeFixture, unittest.TestCase):
         altered = replace(program, event_condition={**modified_aura_cast_condition(), "value": 1})
         self.assertFalse(bind_semantic_program_runtime(altered, capability_registry=self.registry, profile=profile)["strict"])
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = (entry for entry in raw["capabilities"] if entry["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["withdrawn original modified target authority"])
         registry = CapabilityRegistry(raw)

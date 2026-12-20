@@ -1,0 +1,1142 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Wave 3 CR 100-123, 200-205 & 800/806 pure definitions and enumerations",
+  "cases": [
+    {
+      "rule_id": "100.2d",
+      "rule_text_sha256": "fdf13d0677d6e81a1bdd1d0c2af7ba86dcf3c7e288a762f11440a2e3818dbb09",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference stating some formats allow supplementary nontraditional decks (CR 108.2a/718/901/904)."
+      ]
+    },
+    {
+      "rule_id": "100.4",
+      "rule_text_sha256": "fa6c0b0ef9527e4eb63cfe4a01523f450ae9ecc8d6ebf22f745e5e514e60df51",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of sideboard as additional cards used between games of a match, pointing to Tournament Rules."
+      ]
+    },
+    {
+      "rule_id": "102.4",
+      "rule_text_sha256": "7b6ca1897b9521cc9f6d3bb593b19f5b9db487e264082a37d9dfd5b2aff8b6a9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Shorthand terminology definition: 'your team' means 'you' outside multiplayer team games."
+      ]
+    },
+    {
+      "rule_id": "107.10",
+      "rule_text_sha256": "2184ad5f06cf70f085fe0a61a0f805ad4a573256b3efef44c4b1a0fc90a44b77",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay rule: Future Sight type icon has no effect on gameplay."
+      ]
+    },
+    {
+      "rule_id": "107.13",
+      "rule_text_sha256": "0c9e16693b6509febdadb5719961b078d296b483e205f92cb216185ba1009f94",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference defining the circular color indicator symbol (see CR 202/204)."
+      ]
+    },
+    {
+      "rule_id": "107.17",
+      "rule_text_sha256": "750a299d48ca4015319b8453ab310771ddd85776585331fac2c07f7893de472c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of the ticket symbol {TK} representing one ticket counter."
+      ]
+    },
+    {
+      "rule_id": "107.18",
+      "rule_text_sha256": "3469fed599f8594f1912abb05f3f4f5f1fd49e9d1fe2624eafaf3ef3c64cbb87",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of the pawprint symbol {P} as a modal marker with no cost/mana/counter/resource meaning (CR 700.2i)."
+      ]
+    },
+    {
+      "rule_id": "107.4",
+      "rule_text_sha256": "db0403aee6bccc233e57e91993eaf24fcb9b6f6687d8b34b270297ad7c91d846",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Enumeration of mana symbol families (colored, numerical, variable, hybrid, Phyrexian, snow, colorless)."
+      ]
+    },
+    {
+      "rule_id": "107.4a",
+      "rule_text_sha256": "6fb4e6d3c8d0e5d00f15c72710693cdd4497933a0c7f7a2925373bc701b6d3bb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of the five primary colored mana symbols {W}, {U}, {B}, {R}, {G}."
+      ]
+    },
+    {
+      "rule_id": "107.4d",
+      "rule_text_sha256": "07e99294f7bba73f01f49d1ff48ad56ff1ef2de2930c374d42e12d504a46b69f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of {0} as zero mana placeholder with cross-reference to CR 118.5."
+      ]
+    },
+    {
+      "rule_id": "107.4g",
+      "rule_text_sha256": "775663f6e3327ce482dc17be53e6618d0ba74e92095b8bd3412f38c293a458d6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Shorthand definition stating {H} means any of the fifteen Phyrexian mana symbols."
+      ]
+    },
+    {
+      "rule_id": "107.9",
+      "rule_text_sha256": "6d6cebb553a3201b3816b418302eefe002005976c2a23e9c0db64a9fb5b95e95",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay rule: Odyssey tombstone icon has no effect on gameplay."
+      ]
+    },
+    {
+      "rule_id": "109.1",
+      "rule_text_sha256": "1bf95bd0cc691ae706669eb9563fe769fe75901a5ae2b89e187c84e53506cc9c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Enumeration of the seven object categories (stack ability, card, card copy, token, spell, permanent, emblem)."
+      ]
+    },
+    {
+      "rule_id": "109.3",
+      "rule_text_sha256": "85125d87a87cf8959eb4aa46b39487268b03caef51f5a02a9c7b6ee28afb99a9",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Enumeration of object characteristics (name, mana cost, color, color indicator, types, text, abilities, P/T, loyalty, defense, modifiers)."
+      ]
+    },
+    {
+      "rule_id": "113.1",
+      "rule_text_sha256": "5ac92fbe6dc9fed7543db1d6e35f25a1444a3e4db19fa97f45531e9fef1156ae",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory taxonomy header stating an ability can be one of three things."
+      ]
+    },
+    {
+      "rule_id": "113.2",
+      "rule_text_sha256": "fedda43b96abcb33144fa84f37492cd8e75a8a9f331b2089892fae3a5369dbf2",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory descriptive statement that abilities affect objects and/or players."
+      ]
+    },
+    {
+      "rule_id": "113.2a",
+      "rule_text_sha256": "e9b0c26886b3e9a7e8fae59f5e3f540e11646ecb9338f1c2f8d155c301955184",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Descriptive statement that abilities can be beneficial or detrimental."
+      ]
+    },
+    {
+      "rule_id": "113.3",
+      "rule_text_sha256": "0590d9eaffa26e186070364139fe0662e6278e69bad28a7d201b5a142ef76ae7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory taxonomy header for the four general categories of abilities."
+      ]
+    },
+    {
+      "rule_id": "114.5",
+      "rule_text_sha256": "a282f081a6c2425fcc4185bed317583d8c5c3142c067e6ffb6104dae0e4fbeee",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition stating an emblem is neither a card nor a permanent nor a card type."
+      ]
+    },
+    {
+      "rule_id": "116.1",
+      "rule_text_sha256": "c77447f2734d829cd95e9ee2c879d1d085bb4d49d9ad0edec1a99405f283781b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition distinguishing special actions (priority, non-stack) from turn-based actions."
+      ]
+    },
+    {
+      "rule_id": "116.2",
+      "rule_text_sha256": "7988ac9f78d8d35469d3dc3ba6f5fcdc060aff9ef412f532fc53c07c79c4deeb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory header listing the twelve special actions."
+      ]
+    },
+    {
+      "rule_id": "118.4",
+      "rule_text_sha256": "0d984dc2a8c36b5ac6b4cb740ecc2ceabd7594f5127226bf5843a40e2e563f7d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference noting some costs include {X} or X (see CR 107.3)."
+      ]
+    },
+    {
+      "rule_id": "119.1c",
+      "rule_text_sha256": "a0d5a06ee1f3e51b9b86c7a39eef64945cf23a92af63871cc9d176900416dab6",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Cross-reference stating Commander starting life total is 40 (see CR 903)."
+      ]
+    },
+    {
+      "rule_id": "123.1",
+      "rule_text_sha256": "21a815b0005ddd34a08b556e7df7ddfc9482e6bcadf7138cd75e2b9c8cd55ea4",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of a sticker as a marker (not an object or counter) placed on an object."
+      ]
+    },
+    {
+      "rule_id": "123.2",
+      "rule_text_sha256": "b1a9008abd165dda57b93610fa0d85fa99dce25ba304a7263d402be7a73aac5b",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of Unfinity sticker inserts as the source of stickers."
+      ]
+    },
+    {
+      "rule_id": "123.4",
+      "rule_text_sha256": "c9a3e5a9703de7037d535f0cd52273565be36aaadcea1075608b69a51da88478",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Terminology definition of 'stickered' for an object with any sticker on it."
+      ]
+    },
+    {
+      "rule_id": "123.9",
+      "rule_text_sha256": "890cf0a89a0aa17cca1d1de0622679ce5b942d0799edd71a943072de93dec822",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay rule: an art sticker has no effect on gameplay other than as a marker."
+      ]
+    },
+    {
+      "rule_id": "202.1",
+      "rule_text_sha256": "d95846406c57327157dd0d35af48d73a464c6637c13f1406263e171d3f37cef7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Layout definition stating a card's mana cost is indicated by mana symbols near the top of the card (CR 107.4)."
+      ]
+    },
+    {
+      "rule_id": "202.2a",
+      "rule_text_sha256": "734efeab0ba2415f65247111a98833ad5732686f2dcb3f5fada303d7d220549f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Enumeration of the five colors and their corresponding mana symbols."
+      ]
+    },
+    {
+      "rule_id": "205.1",
+      "rule_text_sha256": "d472b17dca6d4e27e0455a3f0bd4df616475dfd33291ad981c4251af5b98ccea",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Layout definition describing the printed type line containing supertypes, card types, and subtypes."
+      ]
+    },
+    {
+      "rule_id": "205.2",
+      "rule_text_sha256": "17136b4ad4d850e05b53f64d53f402466d6d3c49fcdfeb81018831456bed1060",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Subheading for Card Types."
+      ]
+    },
+    {
+      "rule_id": "205.2a",
+      "rule_text_sha256": "7a02274e68d6fd7f81e8c1401206cbc5456a20714a138431543626f80f09e2e4",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Enumeration of the fifteen card types."
+      ]
+    },
+    {
+      "rule_id": "205.3a",
+      "rule_text_sha256": "354ebbed7fb1e091492ee66d8f1d19b5a26864a54266642ccc79969ae15dc0d1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Structural statement that a card can have one or more subtypes printed on its type line."
+      ]
+    },
+    {
+      "rule_id": "205.3b",
+      "rule_text_sha256": "78f4b8325609a4aaeabcaea809cf55a8f1a4820770c1c1b75474a1f433c5ff5d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Printed formatting rule stating non-creature/non-plane subtypes are single words after a long dash."
+      ]
+    },
+    {
+      "rule_id": "205.3f",
+      "rule_text_sha256": "b2e738882e5dd40022ed2736d858ca2988dfb2ba6b0b81196f728365805110a4",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Reference rule directing canonical obsolete/retroactive subtypes to the Oracle card reference."
+      ]
+    },
+    {
+      "rule_id": "205.3g",
+      "rule_text_sha256": "7df19d697bbe399557a3b80f7c09c9defeca451b065deb72f2add1071474f87c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of artifact subtypes."
+      ]
+    },
+    {
+      "rule_id": "205.3h",
+      "rule_text_sha256": "0e633dc7c67cbb967505641dccc77e4596fe0d8448a2e75c0c3fd238d9b2eb54",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of enchantment subtypes."
+      ]
+    },
+    {
+      "rule_id": "205.3i",
+      "rule_text_sha256": "6dc5577acbbb8fa40fe9850ab7790fbe9f39affdc269032482ab8684ea37dd3c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of land subtypes."
+      ]
+    },
+    {
+      "rule_id": "205.3j",
+      "rule_text_sha256": "ff733da21850b866ac370432c286e44f59f4b88d67db6ea884d1f7f5febb8574",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of planeswalker subtypes."
+      ]
+    },
+    {
+      "rule_id": "205.3k",
+      "rule_text_sha256": "b8a7ac948f17ea613a125eb2929bbf0977a69a33c1832704d345a1f49c84becc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of spell (instant/sorcery) subtypes."
+      ]
+    },
+    {
+      "rule_id": "205.3p",
+      "rule_text_sha256": "bc33cacfd61d896fe315f8ddffae47b342f661bbd9027f5ebefeb0d1be3bb0bc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of dungeon subtypes (Undercity)."
+      ]
+    },
+    {
+      "rule_id": "205.3q",
+      "rule_text_sha256": "bb2409f1f8e371f85185c8aae2a1f721c5b70f89a5447ee1e73bde72d381ae55",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static enumeration of battle subtypes (Siege)."
+      ]
+    },
+    {
+      "rule_id": "205.3r",
+      "rule_text_sha256": "1053a4d88191d44dd0db05f7f0e23ba4181867190e7e5c82d130728339b58275",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Static definition that phenomenon, scheme, vanguard, and conspiracy cards have no subtypes."
+      ]
+    },
+    {
+      "rule_id": "800",
+      "rule_text_sha256": "c910d474dcd724bff83ddedeb06bf1eceaf9fb3af7c76bb282be057f36e6dffa",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for Multiplayer Rules."
+      ]
+    },
+    {
+      "rule_id": "800.1",
+      "rule_text_sha256": "7b6b5bcdf92f653cc6f8fc236752e40e6cf3f7038994561a04a92fd758989a4a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of a multiplayer game (more than two players) and Section 8 scope."
+      ]
+    },
+    {
+      "rule_id": "800.2",
+      "rule_text_sha256": "c0fa91c180e8b4b5b2a486dfaec61b23515d87fe0ab5f5915275b9006eba74bd",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Framing statement distinguishing multiplayer options from variants."
+      ]
+    },
+    {
+      "rule_id": "800.4",
+      "rule_text_sha256": "7406683a60039786bdf3ff384268eb54f6f974500086e656775489649ca9decf",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Overview statement that multiplayer games continue after players leave (details in 800.4a-p)."
+      ]
+    },
+    {
+      "rule_id": "800.5",
+      "rule_text_sha256": "005fcda72f49525527ab58341a1772c5a804f7c67c2ea33fd662c892a829d270",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Table seating convention determined by mutually agreeable method."
+      ]
+    },
+    {
+      "rule_id": "806.1",
+      "rule_text_sha256": "2dc3e1d93ea9085f7f59d37b7a861165a9624d92134a3c9d462a3bf7eeded57a",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of Free-for-All multiplayer games where players compete as individuals."
+      ]
+    },
+    {
+      "rule_id": "806.2",
+      "rule_text_sha256": "2df345c98d14990f7c7b128d0bfd2760d4dc6b1bf333196290f565b584e6798f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory statement that Free-for-All default options are determined before play."
+      ]
+    },
+    {
+      "rule_id": "806.2a",
+      "rule_text_sha256": "3fa31b483e38f2d049d6c47740db47a62177bf849e372cd127d29d96b75cb31d",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Default option statement that limited range of influence is usually not used in Free-for-All (CR 801)."
+      ]
+    },
+    {
+      "rule_id": "806.2b",
+      "rule_text_sha256": "a019d1e912ef5b35f97089001cbc4f22cdf3e38a2ea8dcfa577babf8afddc90c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Default option statement requiring exactly one attack option (CR 802/803; Commander selects 802 per CR 903.2)."
+      ]
+    },
+    {
+      "rule_id": "806.2c",
+      "rule_text_sha256": "8f536ed1f9b20a9ffa430e2b790b0d21b5b09506fb67c6a4e941b31d48350528",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Default option statement that deploy creatures is not used in Free-for-All."
+      ]
+    },
+    {
+      "rule_id": "806.3",
+      "rule_text_sha256": "71fa88f7c9c164e4d7b9812e31417d93f4d47099cb70e25b0ef95f7cf4559302",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave3.RulesCompendiumWave3Tests.test_wave3_definitions_and_headings_are_pinned_and_traceable"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Table seating statement that Free-for-All players are randomly seated."
+      ]
+    }
+  ]
+}

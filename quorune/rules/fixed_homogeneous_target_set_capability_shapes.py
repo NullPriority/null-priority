@@ -161,12 +161,18 @@ def fixed_homogeneous_target_set_node_capabilities(
         target_schema = {key: value for key, value in target_schema.items() if key != 'owner_seat'}
         event_owner = (DAMAGED_PLAYER_GRAVEYARD_EXILE_CAPABILITY,)
     from .announced_destruction_controller_tokens import (
-        optional_graveyard_controller_token_dependencies, uses_optional_graveyard_controller_tokens,
+        optional_graveyard_controller_token_dependencies, optional_legendary_junk_token_dependencies,
+        uses_optional_graveyard_controller_tokens, uses_optional_legendary_junk_tokens,
     )
 
     if uses_optional_graveyard_controller_tokens(effect):
         try:
             return optional_graveyard_controller_token_dependencies(effect, target_schema)
+        except (KeyError, TypeError, ValueError):
+            return ()
+    if uses_optional_legendary_junk_tokens(effect):
+        try:
+            return optional_legendary_junk_token_dependencies(effect, target_schema)
         except (KeyError, TypeError, ValueError):
             return ()
     operation = effect.get("op")
@@ -256,6 +262,24 @@ def fixed_homogeneous_target_set_node_capabilities(
     elif operation == "return_graveyard_targets_to_owner_hand":
         if same_owner:
             return ()
+        shared_creature_type = singular.pop("shared_creature_type", False)
+        if type(shared_creature_type) is not bool:
+            return ()
+        if shared_creature_type:
+            from ..shared_creature_type_model import SHARED_CREATURE_TYPE_QUERY_CAPABILITY
+
+            if (
+                bounds != (2, 2)
+                or singular != {
+                    "zones": ["graveyard"],
+                    "categories": ["card"],
+                    "owner_relation": "you",
+                    "types_any": ["creature"],
+                    "count": 1,
+                }
+            ):
+                return ()
+            predicate_capabilities = (SHARED_CREATURE_TYPE_QUERY_CAPABILITY,)
         try:
             OwnGraveyardCardTargetSpec.from_target_schema(singular)
         except (GraveyardCardTargetError, TypeError):
@@ -342,23 +366,47 @@ def announced_target_set_node_capabilities(
         return phase_out_node_capabilities(effects, target_schema)
     from .target_characteristic_sets import OPERATION, target_characteristic_set_capabilities
     characteristic = effect.get('op') == OPERATION
+    reanimation = effect.get('op') == 'reanimate_targets'
     fields = {"op", "cards", "maximum_targets", "announced_target_count"}
     if effect.get("op") == "exile_permanent_targets" and "followup" in effect:
         fields.add("followup")
     if characteristic:
         fields.update(('schema_version', 'power', 'toughness', 'keywords'))
+    if reanimation:
+        fields.update(('schema_version', 'battlefield_controller', 'battlefield_tapped'))
     if (set(effect) != fields
             or effect.get("announced_target_count") is not True):
         return ()
+    if reanimation and (
+        type(effect.get('schema_version')) is not int
+        or effect['schema_version'] != 2
+        or effect.get('battlefield_controller') != 'actor'
+        or effect.get('battlefield_tapped') is not False
+    ):
+        return ()
     try:
+        from ..target_cardinality import AnnouncedTargetCardinality
+
         maximum = CastXAmountSpec.from_dict(effect["maximum_targets"])
-        if maximum.coefficient != 1 or not isinstance(target_schema, Mapping) or "count_parameter" not in target_schema:
+        if not isinstance(target_schema, Mapping) or "count_parameter" not in target_schema:
+            return ()
+        count_param = AnnouncedTargetCardinality.from_dict(target_schema["count_parameter"])
+        if (count_param.parameter != "x"
+                or maximum.coefficient != count_param.coefficient
+                or (count_param.schema_version == 4 and (
+                    count_param.coefficient != 2
+                    or effect.get("op") != "exile_public_graveyard_targets"
+                ))):
             return ()
         schema = bind_announced_target_schema(target_schema, 2)
     except (TypeError, ValueError):
         return ()
+    if reanimation and (schema.get('owner_relation') != 'you' or schema.get('types_any') != ['creature']):
+        return ()
     fixed = {key: value for key, value in effect.items() if key != "announced_target_count"}
-    fixed["maximum_targets"] = 2
+    fixed["maximum_targets"] = 2 * maximum.coefficient
+    if reanimation:
+        fixed["schema_version"] = 1
     owner = target_characteristic_set_capabilities if characteristic else fixed_homogeneous_target_set_node_capabilities
     owned = owner(effects=(fixed,), target_schema=schema,
         mechanic_ids=mechanics | {FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC})
@@ -432,6 +480,10 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
         return owned
     parameterized = isinstance(schema, Mapping) and "count_parameter" in schema
     if parameterized:
+        from .announced_x_decayed_counters import announced_x_decayed_dependencies
+
+        if decayed := announced_x_decayed_dependencies(program.effects, schema, set(program.coverage)):
+            return decayed
         from .combat_departure import COHORT, FIELD, dependencies as departure_dependencies
 
         if any(effect.get(FIELD) == COHORT for effect in program.effects):
@@ -453,10 +505,35 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
                     or program.event_condition is not None or program.handlers):
                 raise ValueError("Announced linked exile requires its exact ordinary spell and paired return")
             return owned
+        from ..semantic_runtime.announced_unblockable_power import (
+            ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION,
+            announced_unblockable_power2_runtime_dependencies,
+        )
+
+        if any(effect.get("op") == ANNOUNCED_UNBLOCKABLE_POWER2_OPERATION for effect in program.effects):
+            return announced_unblockable_power2_runtime_dependencies(program)
     from ..phasing_model import PHASE_OUT_OPERATION
     from .target_characteristic_sets import OPERATION
-    effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}
-        and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping)))
+    def _is_announced_effect(effect):
+        op = effect.get("op")
+        if op == "reanimate_targets":
+            # Only Return to the Ranks (schema_version=2 with CastXAmountSpec maximum_targets)
+            # uses count_parameter target sets; animated/distinct-MV reanimation schemas own their own checks.
+            from ..query_effect_amount_model import CastXAmountSpec
+
+            maximum = effect.get("maximum_targets")
+            return (
+                type(effect.get("schema_version")) is int
+                and effect.get("schema_version") == 2
+                and effect.get("announced_target_count") is True
+                and isinstance(maximum, Mapping)
+                and dict(maximum) == CastXAmountSpec().to_dict()
+            )
+        return (
+            op in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}
+            and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping))
+        )
+    effects = tuple(effect for effect in program.effects if _is_announced_effect(effect))
     if not parameterized and not effects:
         return ()
     if not parameterized or not effects:
@@ -494,11 +571,13 @@ def is_closed_announced_target_set_program(program: Any) -> bool:
                     or not set(activation_x_capabilities(symbols=cost.get('announced_x_symbols'),
                         sacrifice_source=cost.get('sacrifice_source',False),
                         discard_cards=bool(cost.get('choices')),
-                        discard_source=cost.get('discard_source', False))).issubset(program.capability_dependencies)
+                        discard_source=cost.get('discard_source', False),
+                        exile_source=cost.get('exile_source', False))).issubset(program.capability_dependencies)
                     or activation_x_symbols(str(cost.get("text") or ""),
                         allow_source_sacrifice=cost.get('sacrifice_source') is True,
                         allow_fixed_discard=bool(cost.get('choices')),
-                        allow_source_discard=cost.get('discard_source') is True) != cost["announced_x_symbols"]):
+                        allow_source_discard=cost.get('discard_source') is True,
+                        allow_source_exile=cost.get('exile_source') is True) != cost["announced_x_symbols"]):
                 return False
     required = announced_target_set_node_capabilities(effects=program.effects,
         target_schema=program.target_schema, mechanic_ids=program.coverage)

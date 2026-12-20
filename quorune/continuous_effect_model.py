@@ -7,7 +7,7 @@ from typing import Any, Mapping
 from quorune.native_rules import translated_wire as _generated_wire
 
 from .activated_ability_descriptor import validate_activated_ability_descriptor
-from .attachment_duration import AttachmentDuration
+from .attachment_duration import AttachmentDuration, validate_attachment_duration
 from .granted_activation_model import GrantedActivatedAbilitySpec
 from .object_predicate import ObjectQuerySpec
 from .source_continuity import SourceContinuitySnapshot
@@ -613,7 +613,6 @@ def _validate_continuous_effect_duration(
     effect: "ContinuousEffect",
     locked: tuple[ContinuousObjectIdentity, ...],
 ) -> None:
-    from .attachment_duration import validate_attachment_duration
     try:
         validate_attachment_duration(effect, locked)
     except ValueError as exc:
@@ -850,15 +849,12 @@ class ContinuousEffect:
     controller_cleanup_turn: int | None = None
 
     def __post_init__(self) -> None:
-        for name, value in (
-            ("effect_id", self.effect_id),
-            ("source_id", self.source_id),
-            ("sublayer", self.sublayer),
-        ):
-            if type(value) is not str or not value:
-                raise ContinuousEffectError(
-                    f"Continuous effect {name} must be a nonempty string"
-                )
+        if type(self.effect_id) is not str or not self.effect_id:
+            raise ContinuousEffectError("Continuous effect effect_id must be a nonempty string")
+        if type(self.source_id) is not str or not self.source_id:
+            raise ContinuousEffectError("Continuous effect source_id must be a nonempty string")
+        if type(self.sublayer) is not str or not self.sublayer:
+            raise ContinuousEffectError("Continuous effect sublayer must be a nonempty string")
         if type(self.timestamp) is not int or self.timestamp < 0:
             raise ContinuousEffectError(
                 "Continuous effect timestamps must be nonnegative integers"
@@ -867,54 +863,66 @@ class ContinuousEffect:
             raise ContinuousEffectError(
                 "Continuous effect characteristic_defining must be boolean"
             )
-        if not isinstance(self.layer, Layer) and type(self.layer) is not int:
-            raise ContinuousEffectError(
-                "Continuous effect layer must be an integer layer"
-            )
-        try:
-            object.__setattr__(self, "layer", Layer(self.layer))
-            object.__setattr__(
-                self, "origin", ContinuousEffectOrigin(self.origin)
-            )
-            object.__setattr__(
-                self, "duration", ContinuousEffectDuration(self.duration)
-            )
-            object.__setattr__(
-                self, "relation", ContinuousEffectRelation(self.relation)
-            )
-        except (TypeError, ValueError) as exc:
-            raise ContinuousEffectError(
-                "Continuous effect layer, origin, duration, or relation is invalid"
-            ) from exc
+        if type(self.layer) is not Layer:
+            if not isinstance(self.layer, Layer) and type(self.layer) is not int:
+                raise ContinuousEffectError(
+                    "Continuous effect layer must be an integer layer"
+                )
+            try:
+                object.__setattr__(self, "layer", Layer(self.layer))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
+        if type(self.origin) is not ContinuousEffectOrigin:
+            try:
+                object.__setattr__(self, "origin", ContinuousEffectOrigin(self.origin))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
+        if type(self.duration) is not ContinuousEffectDuration:
+            try:
+                object.__setattr__(self, "duration", ContinuousEffectDuration(self.duration))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
+        if type(self.relation) is not ContinuousEffectRelation:
+            try:
+                object.__setattr__(self, "relation", ContinuousEffectRelation(self.relation))
+            except (TypeError, ValueError) as exc:
+                raise ContinuousEffectError(
+                    "Continuous effect layer, origin, duration, or relation is invalid"
+                ) from exc
         if self.sublayer not in _LAYER_SUBLAYERS[self.layer]:
             raise ContinuousEffectError(
                 f"Sublayer {self.sublayer!r} is not in layer {self.layer}"
             )
-        try:
-            operations = tuple(self.operations)
-        except TypeError as exc:
-            raise ContinuousEffectError(
-                "Continuous effects require typed operations"
-            ) from exc
-        object.__setattr__(self, "operations", operations)
+        if type(self.operations) is tuple:
+            operations = self.operations
+        else:
+            try:
+                operations = tuple(self.operations)
+            except TypeError as exc:
+                raise ContinuousEffectError(
+                    "Continuous effects require typed operations"
+                ) from exc
+            object.__setattr__(self, "operations", operations)
         if not operations:
             raise ContinuousEffectError(
                 "Continuous effects require at least one operation"
             )
-        if not all(
-            isinstance(operation, ContinuousOperation)
-            for operation in operations
-        ):
-            raise ContinuousEffectError(
-                "Continuous effects require typed operations"
-            )
-        if any(
-            _OPERATION_LAYERS[operation.op] is not self.layer
-            for operation in operations
-        ):
-            raise ContinuousEffectError(
-                "Continuous operations must be placed in their represented layer"
-            )
+        layer = self.layer
+        for operation in operations:
+            if type(operation) is not ContinuousOperation:
+                raise ContinuousEffectError(
+                    "Continuous effects require typed operations"
+                )
+            if _OPERATION_LAYERS[operation.op] is not layer:
+                raise ContinuousEffectError(
+                    "Continuous operations must be placed in their represented layer"
+                )
         if any(op.op == "modify_power_toughness_if_no_abilities" for op in operations) and (
             len(operations) != 1 or self.sublayer != "7c"
             or self.origin is not ContinuousEffectOrigin.STATIC_ABILITY

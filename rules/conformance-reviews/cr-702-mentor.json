@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.134 — Mentor",
+  "family": "CR 702.134 \u2014 Mentor",
   "cases": [
     {
       "rule_id": "702.134",
@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/mentor.json"],
-      "executable_test_ids": ["tests.test_mentor_rules.MentorModelAndCompilerTests.test_mentor_compiles_with_precise_spans_and_capability_closure"],
+      "implementation_components": [
+        "mechanics/contracts/mentor.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_mentor_compiles_with_precise_spans_and_capability_closure"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; ordinary printed triggering, targeting, and counter placement are owned by counter.producer.mentor while the aggregate remains incomplete because CR 702.134c listeners are unsupported."]
+      "notes": [
+        "Keyword heading; ordinary printed triggering, targeting, and counter placement are owned by counter.producer.mentor while the aggregate remains incomplete because CR 702.134c listeners are unsupported."
+      ]
     },
     {
       "rule_id": "702.134a",
@@ -25,12 +31,46 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.mentor.MentorTriggerOccurrence", "quorune.mentor.derive_mentor_trigger_occurrences", "quorune.relative_power_target.RelativePowerTargetCondition", "quorune.relative_power_target.pin_relative_power_source_departures", "quorune.trigger_targeting.begin_pending_trigger_target_selection", "quorune.counter_placement.place_counters_on_refs"],
-      "executable_test_ids": ["tests.test_mentor_rules.MentorModelAndCompilerTests.test_relative_power_departure_preparation_is_transactional", "tests.test_mentor_rules.MentorModelAndCompilerTests.test_noncreature_departure_pins_absent_power", "tests.test_mentor_rules.MentorRuntimeTests.test_mentor_offers_only_attacking_creatures_with_lesser_power", "tests.test_mentor_rules.MentorRuntimeTests.test_mentor_places_replacement_aware_counter_after_target_revalidation", "tests.test_mentor_rules.MentorRuntimeTests.test_current_power_change_can_make_mentor_target_illegal", "tests.test_mentor_rules.MentorRuntimeTests.test_illegal_mentor_target_rejects_without_mutation", "tests.test_mentor_rules.MentorRuntimeTests.test_departed_mentor_source_uses_public_last_known_power", "tests.test_mentor_rules.MentorRuntimeTests.test_departure_pins_power_after_trigger_creation", "tests.test_mentor_rules.MentorRuntimeTests.test_no_lesser_attacker_removes_mandatory_target_trigger", "tests.test_mentor_rules.MentorRuntimeTests.test_mentor_target_choice_and_counter_replay_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.mentor.MentorTriggerOccurrence",
+        "quorune.mentor.derive_mentor_trigger_occurrences",
+        "quorune.relative_power_target.RelativePowerTargetCondition",
+        "quorune.relative_power_target.pin_relative_power_source_departures",
+        "quorune.trigger_targeting.begin_pending_trigger_target_selection",
+        "quorune.counter_placement.place_counters_on_refs"
+      ],
+      "executable_test_ids": [
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_relative_power_departure_preparation_is_transactional",
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_noncreature_departure_pins_absent_power",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_mentor_offers_only_attacking_creatures_with_lesser_power",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_mentor_places_replacement_aware_counter_after_target_revalidation",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_current_power_change_can_make_mentor_target_illegal",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_illegal_mentor_target_rejects_without_mutation",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_departed_mentor_source_uses_public_last_known_power",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_departure_pins_power_after_trigger_creation",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_no_lesser_attacker_removes_mandatory_target_trigger",
+        "tests.test_mentor_rules.MentorRuntimeTests.test_mentor_target_choice_and_counter_replay_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["The bounded ordinary printed ability derives after one sealed declaration, chooses only a current lesser-power attacker, revalidates identity, attacking status, and current-or-LKI power, then uses the canonical replacement-aware permanent-counter owner."]
+      "notes": [
+        "The bounded ordinary printed ability derives after one sealed declaration, chooses only a current lesser-power attacker, revalidates identity, attacking status, and current-or-LKI power, then uses the canonical replacement-aware permanent-counter owner."
+      ]
     },
     {
       "rule_id": "702.134b",
@@ -39,26 +79,79 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.ability_fragments.CombatKeywordTriggerSpec", "quorune.mentor.derive_mentor_trigger_occurrences"],
-      "executable_test_ids": ["tests.test_mentor_rules.MentorModelAndCompilerTests.test_mentor_occurrences_preserve_multiplicity_and_identity", "tests.test_mentor_rules.MentorModelAndCompilerTests.test_mentor_compiles_with_precise_spans_and_capability_closure"],
-      "required_scenarios": ["positive", "replay"],
-      "covered_scenarios": ["positive", "replay"],
+      "implementation_components": [
+        "quorune.ability_fragments.CombatKeywordTriggerSpec",
+        "quorune.mentor.derive_mentor_trigger_occurrences"
+      ],
+      "executable_test_ids": [
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_mentor_occurrences_preserve_multiplicity_and_identity",
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_mentor_compiles_with_precise_spans_and_capability_closure"
+      ],
+      "required_scenarios": [
+        "positive",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Each represented typed Mentor fragment receives a distinct source span, instance index, immutable occurrence identity, and independently targeted trigger."]
+      "notes": [
+        "Each represented typed Mentor fragment receives a distinct source span, instance index, immutable occurrence identity, and independently targeted trigger."
+      ]
     },
     {
       "rule_id": "702.134c",
       "rule_text_sha256": "5662a756ec3cea1eb93dd5b9dabdb1078409b4dc054f14cb6a730060916e608a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/mentor.json"],
-      "executable_test_ids": ["tests.test_mentor_rules.MentorModelAndCompilerTests.test_unsupported_mentor_wording_and_blocked_dependency_fail_closed"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["successful Mentor resolution does not yet emit a typed mentors-another-creature occurrence", "generic listeners for the exact Mentor source and target pair are not compiled", "simultaneous listener placement, copy, control-change, and exact replay evidence are absent"],
-      "notes": ["The ordinary Mentor counter result is implemented, but no downstream ability is told that one creature mentored another; such listeners remain material residuals."]
+      "implementation_components": [
+        "mechanics/contracts/mentor.json",
+        "quorune.mentor.MENTOR_RESOLVED_EVENT",
+        "quorune.mentor.MentorResolvedOccurrence",
+        "quorune.mentor.dispatch_resolved_mentor",
+        "quorune.attack_transition_engine_adapter._controller_matches_occurrence",
+        "quorune.attack_transition_engine_adapter.prepare_attack_keyword_trigger_resolution",
+        "quorune.stack_resolution.complete_stack_resolution",
+        "quorune.compiler.keyword_event_effect_nodes._completion_listener",
+        "quorune.rules.kw_mentor_training_cards.aegis_should_trigger_on_mentor",
+        "quorune.rules.kw_mentor_training_cards.resolve_aegis_mentor_shield_trigger",
+        "quorune.compiler.p2_wire_kw_mentor_training._compile_aegis_faces"
+      ],
+      "executable_test_ids": [
+        "tests.test_mentor_rules.MentorModelAndCompilerTests.test_unsupported_mentor_wording_and_blocked_dependency_fail_closed",
+        "tests.test_rules_b14w11_mentor_train_partner.RulesB14w11MentorResolvedTests.test_b14w11_mentor_resolved_occurrence_roundtrip_and_dispatch",
+        "tests.test_rules_rc4_702b.RulesRc4MentorTests.test_rc4_mentor_emits_source_target_pair_and_survives_prevention_and_departure",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingCompilerAndModelTests.test_kw_mt_mentor_compiler_fail_closed_and_exact_with_capability",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_normal_solemnity_departure_fizzle_countered",
+        "tests.test_rules_kw_mentor_training.KwMentorTrainingLiveTests.test_kw_mt_mentor_live_copy_control_change_privacy_and_replay",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_cross_controller_stack_copy_mentor_and_training_4p",
+        "tests.test_rules_kw2_beam_partner_mt.Kw2BeamPartnerMtTests.test_kw2_aegis_of_the_legion_and_savior_of_ollenbock_4p"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped to all printed Commander-legal non-sticker cards' CR 702.134c keyword mechanism (Aegis of the Legion is the sole printed card mentioning 'mentors' in candidate287).",
+        "Cross-controller stack copies (CR 707.10) are now accepted in attack_transition_engine_adapter.py and mentor.py only for explicit trigger copies (kind=='triggered_ability_copy' or copied_from_stack), while tampered non-copies still fail closed.",
+        "Aegis of the Legion resolution-time attachment listener and canonical shield counter placement are wired via quorune/rules/kw_mentor_training_cards.py and quorune/compiler/p2_wire_kw_mentor_training.py, gated on trigger.event.creature.mentors (Batch 11) and trigger.mentor.aegis_shield_counter (KW2_beam_partner_mt_capabilities.json)."
+      ]
     }
   ]
 }

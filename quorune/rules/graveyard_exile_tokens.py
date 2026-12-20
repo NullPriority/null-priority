@@ -42,10 +42,18 @@ def graveyard_exile_token_node_capabilities(*, effects, target_schema, **kwargs)
     try:
         dependencies = graveyard_exile_token_payload_dependencies(effects[0])
         spec = graveyard_exile_token_result(effects[0]["result"])
-        schema = (graveyard_exile_copy_token_target_schema(spec) if isinstance(spec, GraveyardExileCopyTokenSpec)
-                  else graveyard_exile_branch_target_schema())
-        count_key = "up_to" if "up_to" in schema else "count"
-        return dependencies if type(target_schema.get(count_key)) is int and thaw_value(target_schema) == schema else ()
+        if isinstance(spec, GraveyardExileCopyTokenSpec):
+            schemas = (graveyard_exile_copy_token_target_schema(spec),)
+        else:
+            schemas = (
+                graveyard_exile_branch_target_schema(owner_relation='any'),
+                graveyard_exile_branch_target_schema(owner_relation='opponent'),
+            )
+        decoded = thaw_value(target_schema)
+        return dependencies if any(
+            type(target_schema.get("up_to" if "up_to" in schema else "count")) is int and decoded == schema
+            for schema in schemas
+        ) else ()
     except (TypeError, ValueError):
         return ()
 

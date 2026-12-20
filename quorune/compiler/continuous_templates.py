@@ -6,7 +6,9 @@ from .attached_transformation_templates import attached_transformation_modifier 
 from typing import Any, Mapping
 
 from ..conditional_recipient_model import (
-    ATTACHED_CREATURE_CONDITION_SUBJECT, attached_creature_no_other_creatures_condition,
+    ATTACHED_CREATURE_CONDITION_SUBJECT,
+    attached_creature_another_creature_condition,
+    attached_creature_no_other_creatures_condition,
 )
 from ..object_predicate import ObjectQuerySpec
 from ..ability_fragments import (
@@ -1370,12 +1372,18 @@ def fixed_public_state_characteristics_handler(
 
     material = " ".join(oracle_line.casefold().replace("\u2019", "'").split())
     attached_creature = re.fullmatch(
-        r"enchanted creature has intimidate as long as its controller controls no other creatures\.?"
-        r"(?: \(it can't be blocked except by artifact creatures and/or creatures that share a color with it\.\))?",
+        r"enchanted creature has (?P<kw>intimidate) as long as its controller controls no other creatures\.?"
+        r"(?: \(it can't be blocked except by artifact creatures and/or creatures that share a color with it\.\))?"
+        r"|enchanted creature has (?P<shroud>shroud) as long as its controller controls another creature\.?"
+        r"(?: \(it can't be the target of spells or abilities\.\))?",
         material,
     )
     parsed = (
-        (attached_creature_no_other_creatures_condition(), "Enchanted creature has intimidate.")
+        (
+            (attached_creature_another_creature_condition(), "Enchanted creature has shroud.")
+            if attached_creature["shroud"]
+            else (attached_creature_no_other_creatures_condition(), "Enchanted creature has intimidate.")
+        )
         if attached_creature
         else fixed_public_state_parts(oracle_line, source_name=source_name)
     )

@@ -18,7 +18,11 @@ from ..rules.opponent_draw_followup import (
 from ..model import CardInstance, GameState
 from ..next_draw_replacement_model import ResolvedNextDrawReplacement
 from ..player_result_events import CardDrawEvent, dispatch_card_draw_event
-from ..replacement.operations import EXILE_TURN_PLAY_DRAW_RESULT, WIN_INSTEAD_OF_EMPTY_DRAW
+from ..replacement.operations import (
+    EXILE_TURN_PLAY_DRAW_RESULT,
+    LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+    WIN_INSTEAD_OF_EMPTY_DRAW,
+)
 from ..turn_history_model import DRAWN_HAND_CARD_EVENT
 from ..zone_trigger_events import ZoneTransitionKind
 from .captured_hand import CaptureDrawnHandCard
@@ -104,6 +108,7 @@ class DrawCommitResult:
         if self.kind not in {
             "draw",
             EXILE_TURN_PLAY_DRAW_RESULT,
+            LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
             WIN_INSTEAD_OF_EMPTY_DRAW,
             "empty",
             "prevented",
@@ -362,6 +367,8 @@ def _record_draw(
     host: DrawCommitHost,
     prepared: PreparedDrawEvent,
     object_id: str,
+    *,
+    held_face_down: bool = False,
 ) -> None:
     resolution = prepared.resolution
     if resolution is None:
@@ -413,7 +420,7 @@ def _record_draw(
             "cards": [card.printed_name],
             _REASON_FIELD: resolution.reason,
         },
-        visibility=[resolution.player, "analyst"],
+        visibility=["analyst"] if held_face_down else [resolution.player, "analyst"],
         importance=0 if resolution.private else 1,
         changed_objects=[object_id],
         changed_players=[resolution.player],
@@ -449,12 +456,20 @@ def _apply_source_linked_reveals(
     prepared: PreparedDrawEvent,
     card: CardInstance,
     type_line: str,
-) -> None:
-    """Apply CR 121.9 reveals before the drawn card enters its hand."""
+    *,
+    defer_reveal: bool = False,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Apply CR 121.9 reveals before the drawn card enters its hand.
+
+    When ``defer_reveal`` is true (CR 121.8), validates every source link
+    immediately and returns the semantic events to defer until the enclosing
+    cast or activation completes.
+    """
 
     resolution = prepared.resolution
     if resolution is None:
         raise DrawError("A pending draw has no reveal-as-drawn actions")
+    deferred_events: list[tuple[str, dict[str, Any]]] = []
     for action in resolution.post_draw_actions:
         if not isinstance(action, RevealDrawnCardBySource):
             continue
@@ -471,8 +486,24 @@ def _apply_source_linked_reveals(
             raise DrawError(
                 "The source-linked draw reveal changed before commit"
             )
-        card.revealed_to = sorted(host.state.players)
         card_types, subtypes, supertypes = host._type_parts(type_line)
+        event_context = {
+            "player": resolution.player,
+            "object": card.ref,
+            "source": source.ref,
+            "reveal_source_object_id": source.object_id,
+            "reveal_source_logical_object_id": (
+                source.logical_object_id
+            ),
+            "revealed_card_types": sorted(card_types),
+            "revealed_card_subtypes": sorted(subtypes),
+            "revealed_card_supertypes": sorted(supertypes),
+            _REASON_FIELD: resolution.reason,
+        }
+        if defer_reveal:
+            deferred_events.append(("card.draw.revealed_by_source", event_context))
+            continue
+        card.revealed_to = sorted(host.state.players)
         host._log(
             resolution.player,
             "card.draw.reveal",
@@ -489,20 +520,9 @@ def _apply_source_linked_reveals(
         )
         host._dispatch_semantic_event(
             "card.draw.revealed_by_source",
-            {
-                "player": resolution.player,
-                "object": card.ref,
-                "source": source.ref,
-                "reveal_source_object_id": source.object_id,
-                "reveal_source_logical_object_id": (
-                    source.logical_object_id
-                ),
-                "revealed_card_types": sorted(card_types),
-                "revealed_card_subtypes": sorted(subtypes),
-                "revealed_card_supertypes": sorted(supertypes),
-                _REASON_FIELD: resolution.reason,
-            },
+            event_context,
         )
+    return deferred_events
 
 
 def _apply_drawn_card_actions(
@@ -510,6 +530,8 @@ def _apply_drawn_card_actions(
     prepared: PreparedDrawEvent,
     object_id: str,
     type_line: str,
+    *,
+    defer_reveal: bool = False,
 ) -> None:
     """Apply ordered CR 121.6c actions to the exact drawn object."""
 
@@ -547,6 +569,8 @@ def _apply_drawn_card_actions(
                 "post-draw actions completed"
             )
         if isinstance(action, RevealDrawnCard):
+            if defer_reveal:
+                continue
             current.revealed_to = sorted(host.state.players)
             host._log(
                 resolution.player,
@@ -632,6 +656,11 @@ def _commit_ordinary_draw(
             kind="empty",
             player=resolution.player,
         )
+    from ..rules.casting.commit import (
+        active_process_draw_hold,
+        hold_drawn_card_for_active_process,
+    )
+
     object_id = player.zones[_LIBRARY_ZONE][-1]
     card = host.state.cards[object_id]
     type_line = (
@@ -639,12 +668,23 @@ def _commit_ordinary_draw(
         if resolution.post_draw_actions
         else ""
     )
-    _apply_source_linked_reveals(host, prepared, card, type_line)
+    hold_active = active_process_draw_hold() is not None
+    deferred_semantic_events = _apply_source_linked_reveals(
+        host,
+        prepared,
+        card,
+        type_line,
+        defer_reveal=hold_active,
+    )
     source_linked_reveal = any(
         isinstance(action, RevealDrawnCardBySource)
         for action in resolution.post_draw_actions
     )
-    if miracle is not None:
+    post_draw_reveal = any(
+        isinstance(action, RevealDrawnCard)
+        for action in resolution.post_draw_actions
+    )
+    if miracle is not None and not hold_active:
         card.revealed_to = sorted(host.state.players)
         host._log(
             resolution.player, "card.draw.reveal", f"{resolution.player} revealed {card.printed_name}.",
@@ -656,9 +696,36 @@ def _commit_ordinary_draw(
         "hand",
         reason=resolution.reason,
         log=False,
-        reveal_to=(sorted(host.state.players) if source_linked_reveal or miracle is not None else None),
+        reveal_to=(
+            None
+            if hold_active
+            else (
+                sorted(host.state.players)
+                if source_linked_reveal or miracle is not None
+                else None
+            )
+        ),
     )
-    if miracle is not None:
+    if hold_active:
+        if miracle is not None:
+            deferred_semantic_events.append((
+                MIRACLE_TRIGGER_EVENT.removesuffix(".self"),
+                {
+                    "card": card.ref,
+                    "player": resolution.player,
+                    "miracle_opportunity": miracle.to_dict(),
+                },
+            ))
+        hold_drawn_card_for_active_process(
+            host,
+            resolution.player,
+            card,
+            reveal_requested=bool(
+                source_linked_reveal or miracle is not None or post_draw_reveal
+            ),
+            deferred_semantic_events=deferred_semantic_events,
+        )
+    if miracle is not None and not hold_active:
         # CR121.9's reveal occurs before movement. The normalized linked event
         # captures the resulting hand incarnation before ordinary draw triggers.
         # Its ongoing disclosure is derived from the original trigger's live
@@ -668,8 +735,14 @@ def _commit_ordinary_draw(
             MIRACLE_TRIGGER_EVENT.removesuffix(".self"),
             {"card": card.ref, "player": resolution.player, "miracle_opportunity": miracle.to_dict()},
         )
-    _record_draw(host, prepared, object_id)
-    _apply_drawn_card_actions(host, prepared, object_id, type_line)
+    _record_draw(host, prepared, object_id, held_face_down=hold_active)
+    _apply_drawn_card_actions(
+        host,
+        prepared,
+        object_id,
+        type_line,
+        defer_reveal=hold_active,
+    )
     return DrawCommitResult(
         kind="draw",
         player=resolution.player,
@@ -822,6 +895,56 @@ def commit_prepared_draw_result(
             duration=ImpulseAccessDuration.END_OF_TURN, reason=f"Draw replacement for {resolution.reason}",
         ))
         return DrawCommitResult(kind=EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player)
+    if resolution.kind == LINKED_EXILE_TURN_PLAY_DRAW_RESULT:
+        from ..continuous_effect_model import ContinuousObjectIdentity
+        from ..linked_ability_exile_state import exile_for_linked_ability
+
+        library = host.state.players[resolution.player].zones[_LIBRARY_ZONE]
+        if not library:
+            host._log(
+                resolution.player,
+                "card.draw.replaced.linked_exile_empty",
+                f"{resolution.player}'s draw was replaced with exiling nothing.",
+                {_REASON_FIELD: resolution.reason},
+                importance=1,
+                changed_players=[resolution.player],
+            )
+            return DrawCommitResult(kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT, player=resolution.player)
+        card = host.state.cards[library[-1]]
+        source = ContinuousObjectIdentity(
+            resolution.linked_exile_source_object_id,
+            resolution.linked_exile_source_logical_object_id,
+        )
+        moved = exile_for_linked_ability(
+            host,
+            card=card,
+            source=source,
+            ability_pair=resolution.linked_exile_ability_pair,
+            reason=f"Draw replacement for {resolution.reason}",
+        )
+        moved_ids: tuple[str, ...] = ()
+        if card.zone == "exile" and not card.face_down:
+            card.annotations["linked_exile_draw_turn"] = {
+                "player": resolution.player,
+                "turn_sequence": host.state.turn_sequence,
+                "exiled_logical_object_id": card.logical_object_id,
+            }
+            moved_ids = (card.object_id,)
+        elif moved:
+            moved_ids = (card.object_id,)
+        host._log(
+            resolution.player,
+            "card.draw.replaced.linked_exile",
+            f"{resolution.player} exiled a card instead of drawing.",
+            {_REASON_FIELD: resolution.reason, "card_ref": card.ref},
+            importance=1,
+            changed_players=[resolution.player],
+        )
+        return DrawCommitResult(
+            kind=LINKED_EXILE_TURN_PLAY_DRAW_RESULT,
+            player=resolution.player,
+            moved_object_ids=moved_ids,
+        )
     if resolution.kind == "prevented":
         host._log(
             resolution.player,

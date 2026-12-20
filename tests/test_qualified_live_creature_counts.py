@@ -1,4 +1,5 @@
 """Typed public creature counts at instruction resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -96,7 +97,7 @@ class QualifiedLiveCreatureCountTests(unittest.TestCase):
         node, = ir.faces[0].nodes
         self.assertEqual((0, len(text)), (node.span.start, node.span.end))
         self.assertIn(LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY, node.capability_dependencies)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(item for item in raw['capabilities'] if item['id'] == LIVE_QUALIFIED_CREATURE_COUNT_CAPABILITY)
         row.update(status='blocked', blockers=['Qualified live count capability mutation'])
         altered = CapabilityRegistry(raw)

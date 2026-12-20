@@ -240,6 +240,30 @@ class SemanticEventInterestTests(unittest.TestCase):
         self.assertTrue(_can_supply_observer(grant_effect, "creature.enter"))
         self.assertTrue(_can_supply_observer(object(), "creature.enter"))
 
+    def test_plain_tap_observer_proof_accepts_only_valid_activation_history(self):
+        from quorune.native_observer_interest import _plain_tap_battlefield_source
+
+        def source(annotations):
+            return SimpleNamespace(
+                zone="battlefield", object_kind="card", oracle_id="fixture", is_token=False,
+                face_down=False, phased_out=False, active_face=None, shared_type_doors=None,
+                permanent_composition=None, attached_to=None, suspected_at=None,
+                annotations=annotations, counters={}, attachments=[], temporary_keywords=[],
+            )
+
+        self.assertTrue(_plain_tap_battlefield_source(source({})))
+        self.assertTrue(_plain_tap_battlefield_source(source({"last_permanent_activation": ["inc-1", 0]})))
+        self.assertTrue(_plain_tap_battlefield_source(source({"last_permanent_activation": ["inc-1", 3]})))
+        for bad in (
+            {"last_permanent_activation": ["", 0]},
+            {"last_permanent_activation": ["inc-1", -1]},
+            {"last_permanent_activation": ["inc-1", True]},
+            {"last_permanent_activation": ("inc-1", 0)},
+            {"last_permanent_activation": ["inc-1", 0], "extra": 1},
+            {"granted_ability_fragments": []},
+        ):
+            self.assertFalse(_plain_tap_battlefield_source(source(bad)), bad)
+
     def test_shared_keyword_paths_remain_available_for_their_actual_events(self):
         self.assertTrue(_source_may_observe_event(SimpleNamespace(annotations={}), "spell.cast", ()))
         cases = (

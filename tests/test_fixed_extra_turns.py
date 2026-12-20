@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -69,7 +70,7 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
             with self.subTest(neighbor=neighbor):
                 self.assertTrue(self.compile(prefix + neighbor, type_line="Artifact").material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == FIXED_NEXT_TURN_CONTROL_CAPABILITY).update(
             status="blocked", blockers=["next-turn control unavailable"],
         )
@@ -139,7 +140,7 @@ class FixedExtraTurnCompilerTests(unittest.TestCase):
             target_schema=None, mechanic_ids=node.mechanics))
         self.assertNotIn("turn.extra.fixed_after_current", capability_dependencies_for_node(
             effects=({**effect, "quantity": True},), target_schema=node.target_schema, mechanic_ids=node.mechanics))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "turn.extra.fixed_after_current").update(
             status="blocked", blockers=["extra turn scheduler unavailable"])
         blocked = compile_oracle_card(turn_record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")
@@ -307,7 +308,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
         self.assertEqual("exact", result.status, result.material_residuals)
         node, = (node for face in result.faces for node in face.nodes if node.kind == "triggered_ability")
         self.assertEqual(oracle[node.span.start:node.span.end], node.text)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"]
                           if row["id"] == TARGET_PLAYER_UNTAP_SKIP_TAP_CAPABILITY)
         capability.update(status="blocked", blockers=["The related untap skip and tap authority was withheld"])
@@ -377,7 +378,7 @@ class ScheduledTurnSkipCompilerTests(unittest.TestCase):
                 self.assertIsNone(scheduled_turn_skip_effect_template(text))
 
         text = "Target player skips their next draw step."
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == TURN_SKIP_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn for the dependency test"])
         self.assertNotEqual("exact", compile_oracle_card(turn_record(text), capability_registry=CapabilityRegistry(raw)).status)

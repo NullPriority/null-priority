@@ -72,6 +72,11 @@ def exert_permanent(host: Any, card: Any, *, actor: str, linked_program: str | N
                else "Permanent was exerted as a mana ability cost.")
     host._log(actor, 'permanent.exerted', summary,
               context, changed_objects=[card.object_id], changed_players=[actor])
+    # `linked_exert_program` is the dedicated, strictly finer-grained CR 607.2h/701.43
+    # guard for `permanent.exerted` (binding exact `semantic_key`, enforced by
+    # `compiler/exert_nodes.py` and `rules/exert.py`); `oracle_ir.py` intentionally
+    # omits `linked_static_paragraph` on these triggers, so `authorizing_paragraph`
+    # is not emitted here to keep event-log and replay payloads unchanged.
     host._dispatch_semantic_event('permanent.exerted', context, trigger_batch=trigger_batch)
 
 
@@ -371,6 +376,7 @@ def set_permanent_tapped(
     untap_cost: bool = False,
     untap_restraint: PendingSourceUntapRestraint | None = None,
     activation_lock_source_id: str | None = None,
+    card: Any = None,
 ) -> str:
     """Commit one validated tap-state intent through authoritative state."""
 
@@ -390,14 +396,24 @@ def set_permanent_tapped(
         or tapped is not True or revert or untap_cost
     ):
         raise TapStateError("Untap restraint requires a typed resolution tap instruction")
-    card = next(
-        (
-            candidate
-            for candidate in host.state.cards.values()
-            if candidate.ref == object_ref
-        ),
-        None,
-    )
+    if card is None:
+        card = next(
+            (
+                candidate
+                for candidate in host.state.cards.values()
+                if candidate.ref == object_ref
+            ),
+            None,
+        )
+    elif card.ref != object_ref or host.state.cards.get(card.object_id) is not card:
+        card = next(
+            (
+                candidate
+                for candidate in host.state.cards.values()
+                if candidate.ref == object_ref
+            ),
+            None,
+        )
     if card is None:
         card = host._resolve_object(
             actor,

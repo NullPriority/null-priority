@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned attached-object occurrences preserve their source and incarnation."""
 
@@ -275,7 +276,7 @@ class AttachedOccurrenceTests(unittest.TestCase):
         batches=session.state.pending_trigger_batches;self.assertEqual(1,len(batches));self.assertEqual(1,len(batches[0].items))
         item=batches[0].items[0].to_dict();self.assertEqual('A',item['controller']);self.assertEqual(artifact.ref,item['context']['card'])
         self.assertIn(source.ref,item['context']['attachments']);self.checkpoint(session)
-        session=self.replay(session,load=True);session.engine.permissions.invalidate_current();session.state.pending_decision=None;session.engine.pump()
+        session=self.replay(session,load=True);session.engine.permissions.invalidate_current();session.state.pending_decision=None;session.state.priority_player=None;session.state.priority_passes=[];session.engine.pump()
         for _ in range(12):
             if not session.state.pending_trigger_batches:break
             decision=session.state.pending_decision;self.assertIsNotNone(decision)
@@ -312,7 +313,7 @@ class AttachedOccurrenceTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for cap,names in (('resolution.event_object.fixed_result',('Blight','Brink of Disaster','Relic Putrescence')),
                 ('permanent.destroy.effect',('Blight','Brink of Disaster','Pooling Venom')),

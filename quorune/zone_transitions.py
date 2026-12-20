@@ -65,6 +65,7 @@ from .semantic_runtime.explore import capture_explore_source_departure
 from .counter_placement_events import dispatch_counter_event_trees
 from .resolving_library_exile import resolved_library_exile_trigger_batch
 from .trigger_processing import enqueue_trigger_batch, pin_zone_departure_trigger_facts
+from .rules.paired_kicker_entry_life import needs_paired_kicker_entry_fact as _needs_paired_kicker_entry_fact
 from .zone_object_state import (
     apply_library_exile_visibility, mark_card_manifested, reset_card_after_zone_change,
     stack_entry_cast_facts, validate_face_down_library_entry, validate_library_face_down_exile_move,
@@ -122,6 +123,7 @@ class ZoneTransitionOwner:
         self.host = host
         self._staged_library_ids = frozenset()
         self._entry_sticker_stamps = {}
+        self._revealed_library_reordered: set[str] = set()
 
     @property
     def state(self) -> GameState:
@@ -381,35 +383,255 @@ class ZoneTransitionOwner:
         from .composition_departure_commit import depart_composition
         return depart_composition(self,object_id,destination,**kwargs)
 
+    def _is_permanent_spell_card(self, card: CardInstance) -> bool:
+        effective = getattr(self.host, "_effective_card_data", None)
+        type_parts = getattr(self.host, "_type_parts", None)
+        if not callable(effective) or not callable(type_parts):
+            return True
+        data = effective(card)
+        types, _, _ = type_parts(str(data.get("type_line") or ""))
+        if not types:
+            return True
+        permanent_types = {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
+        if types.intersection({"instant", "sorcery"}) and not types.intersection(permanent_types):
+            return False
+        return True
+
+    @staticmethod
+    def _static_granted_ability_key(op: Any) -> str | None:
+        if op.op == "add_ability":
+            return op.value if type(op.value) is str and op.value else None
+        if op.op == "add_ability_fragment":
+            value = op.value
+            if isinstance(value, Mapping):
+                key = value.get("semantic_key") or value.get("ability_id")
+                if type(key) is str and key:
+                    return key
+            return str(value) if value is not None else None
+        if op.op == "add_rules_text":
+            return op.value if type(op.value) is str and op.value else None
+        return None
+
+    def _source_permits_static_continuation(
+        self,
+        card: CardInstance,
+        source_id_or_ref: str,
+        *,
+        by_ref: bool = False,
+    ) -> bool:
+        if by_ref:
+            source = next(
+                (candidate for candidate in self.state.cards.values() if candidate.ref == source_id_or_ref),
+                None,
+            )
+        else:
+            source = self.state.cards.get(source_id_or_ref)
+        if source is None or source.object_id == card.object_id:
+            return True
+        return source.zone == "battlefield" and not source.phased_out
+
+    def _expire_static_ability_continuations(self, card: CardInstance) -> None:
+        from .continuous_effect_model import ContinuousEffect, ContinuousEffectOrigin, ContinuousObjectIdentity
+        from .rules.object_continuation import (
+            STATIC_ABILITY_CONTINUATION_FIELD,
+            ObjectContinuationError,
+            StaticAbilityContinuation,
+        )
+
+        journal = self.state.continuous_effects
+        if not journal:
+            return
+        identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        tracked_ids: set[str] = set()
+        raw = card.annotations.get(STATIC_ABILITY_CONTINUATION_FIELD)
+        if raw is not None:
+            try:
+                cont = StaticAbilityContinuation.from_dict(raw)
+                tracked_ids.update(ability.effect_id for ability in cont.abilities)
+            except ObjectContinuationError:
+                pass
+        retained = [
+            effect
+            for effect in journal
+            if not (
+                isinstance(effect, ContinuousEffect)
+                and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+                and (
+                    effect.related_object == identity
+                    or (tracked_ids and effect.effect_id in tracked_ids)
+                )
+            )
+        ]
+        if len(retained) != len(journal):
+            journal[:] = retained
+
+    def _rebind_cast_cost_provenance(
+        self,
+        card: CardInstance,
+        *,
+        origin_logical_id: str,
+        destination_logical_id: str,
+        is_permanent_spell: bool,
+        identity_version: int | None,
+    ) -> None:
+        from .rules.object_continuation import (
+            CAST_COST_PROVENANCE_FIELD,
+            CastCostProvenance,
+            ObjectContinuationError,
+            carry_cast_cost_provenance,
+        )
+
+        raw = card.annotations.get(CAST_COST_PROVENANCE_FIELD)
+        if raw is None:
+            return
+        if not is_permanent_spell:
+            card.annotations.pop(CAST_COST_PROVENANCE_FIELD, None)
+            return
+        try:
+            existing = CastCostProvenance.from_dict(raw)
+            rebound = carry_cast_cost_provenance(
+                object_id=card.object_id,
+                origin_zone="stack",
+                destination_zone="battlefield",
+                origin_logical_id=origin_logical_id,
+                destination_logical_id=destination_logical_id,
+                is_permanent_spell=is_permanent_spell,
+                caster=existing.caster,
+                cast_origin=existing.cast_origin,
+                origin_owner=existing.origin_owner,
+                stack_ref=existing.stack_ref,
+                declared_costs=dict(existing.declared_costs),
+                mana_spent=dict(existing.mana_spent_by_type),
+                treasure_mana_spent=existing.treasure_mana_spent,
+                is_spell_copy=existing.is_spell_copy,
+                identity_version=identity_version,
+            )
+        except ObjectContinuationError as exc:
+            raise GameRuleError(str(exc)) from exc
+        if rebound is None:
+            card.annotations.pop(CAST_COST_PROVENANCE_FIELD, None)
+        else:
+            card.annotations[CAST_COST_PROVENANCE_FIELD] = rebound.to_dict()
+
     def _advance_resolving_permanent(self, card: CardInstance) -> None:
-        """Carry supported CR 400.7a effects without reviving stale spell references."""
+        """Carry supported CR 400.7a/b/d continuations without reviving stale spell references."""
         from dataclasses import replace
-        from .continuous_effect_model import ContinuousObjectIdentity
+        from .continuous_effect_model import (
+            ContinuousEffect,
+            ContinuousEffectOrigin,
+            ContinuousEffectRelation,
+            ContinuousObjectIdentity,
+            Layer,
+        )
         from .continuous_effect_state import stack_resolution_effects
+        from .rules.object_continuation import (
+            STATIC_ABILITY_CONTINUATION_FIELD,
+            STATIC_ABILITY_GRANTED_FIELD,
+            ObjectContinuationError,
+            StaticGrantedAbility,
+            carry_static_granted_abilities,
+        )
         from .stack_resolution_authority_model import permanent_entry_counter
 
-        counter = permanent_entry_counter(card.zone_change_counter, self.state.permanent_entry_identity_version)
-        if counter == card.zone_change_counter:
-            return
-        effects = stack_resolution_effects(self.state, card)
-        if not effects:
-            card.zone_change_counter = counter
-            return
-        origin = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
+        identity_version = self.state.permanent_entry_identity_version
+        origin_logical_id = card.logical_object_id
+        counter = permanent_entry_counter(card.zone_change_counter, identity_version)
+        origin = ContinuousObjectIdentity(card.object_id, origin_logical_id)
         successor = replace(card, zone_change_counter=counter)
         arrival = ContinuousObjectIdentity(card.object_id, successor.logical_object_id)
-        # Only transfer recognized spell effects which also apply on the
+        is_permanent_spell = self._is_permanent_spell_card(card)
+
+        self._rebind_cast_cost_provenance(
+            card,
+            origin_logical_id=origin_logical_id,
+            destination_logical_id=successor.logical_object_id,
+            is_permanent_spell=is_permanent_spell,
+            identity_version=identity_version,
+        )
+
+        # CR 400.7b: gather non-Blitz static abilities granting battlefield-functioning
+        # abilities to this permanent spell (both live STATIC_ABILITY ContinuousEffects
+        # and serialized stack-side StaticGrantedAbility annotations).
+        journal = self.state.continuous_effects or ()
+        static_effects: list[ContinuousEffect] = []
+        static_abilities: list[StaticGrantedAbility] = []
+        for effect in journal:
+            if (
+                isinstance(effect, ContinuousEffect)
+                and effect.origin is ContinuousEffectOrigin.STATIC_ABILITY
+                and effect.layer is Layer.ABILITY
+                and effect.relation is ContinuousEffectRelation.SOURCE_OBJECT
+                and effect.related_object == origin
+                and (
+                    not effect.source_present
+                    or self._source_permits_static_continuation(card, effect.source_id, by_ref=False)
+                )
+            ):
+                zones = tuple(effect.applies.zones) if effect.applies is not None else ()
+                matched_any = False
+                for op in effect.operations:
+                    ability_key = self._static_granted_ability_key(op)
+                    if ability_key is None:
+                        continue
+                    matched_any = True
+                    static_abilities.append(
+                        StaticGrantedAbility(
+                            effect_id=effect.effect_id,
+                            source_ref=effect.source_id,
+                            ability_key=ability_key,
+                            applies_zones=zones,
+                        )
+                    )
+                if matched_any:
+                    static_effects.append(effect)
+
+        raw_granted = card.annotations.get(STATIC_ABILITY_GRANTED_FIELD)
+        if raw_granted is not None:
+            if not isinstance(raw_granted, (list, tuple)):
+                raise GameRuleError("Static granted abilities annotation must be a sequence")
+            try:
+                for entry in raw_granted:
+                    ability = StaticGrantedAbility.from_dict(entry)
+                    if self._source_permits_static_continuation(card, ability.source_ref, by_ref=True):
+                        static_abilities.append(ability)
+            except ObjectContinuationError as exc:
+                raise GameRuleError(str(exc)) from exc
+
+        carried_static = carry_static_granted_abilities(
+            object_id=card.object_id,
+            origin_zone="stack",
+            destination_zone="battlefield",
+            origin_logical_id=origin_logical_id,
+            destination_logical_id=successor.logical_object_id,
+            is_permanent_spell=is_permanent_spell,
+            abilities=static_abilities,
+            identity_version=identity_version,
+        )
+        if carried_static is not None:
+            card.annotations[STATIC_ABILITY_CONTINUATION_FIELD] = carried_static.to_dict()
+        else:
+            card.annotations.pop(STATIC_ABILITY_CONTINUATION_FIELD, None)
+
+        if counter == card.zone_change_counter:
+            return
+
+        transfers: dict[int, ContinuousEffect] = {}
+        # CR 400.7a: Only transfer recognized spell effects which also apply on the
         # battlefield. Preserve their sources, timestamps and other recipients.
-        transfers = {
-            id(effect): replace(effect, locked_objects=tuple(
-                arrival if target == origin else target for target in effect.locked_objects
-            ))
-            for effect in effects
-            if "battlefield" in effect.applies.zones
-        }
+        effects = stack_resolution_effects(self.state, card)
+        for effect in effects:
+            if not effect.applies.zones or "battlefield" in effect.applies.zones:
+                transfers[id(effect)] = replace(effect, locked_objects=tuple(
+                    arrival if target == origin else target for target in effect.locked_objects
+                ))
+        if carried_static is not None and static_effects:
+            carried_ids = {ability.effect_id for ability in carried_static.abilities}
+            for effect in static_effects:
+                if effect.effect_id in carried_ids:
+                    transfers[id(effect)] = replace(effect, related_object=arrival)
         if transfers:
-            journal = self.state.continuous_effects
-            journal[:] = [transfers.get(id(effect), effect) for effect in journal]
+            live_journal = self.state.continuous_effects
+            live_journal[:] = [transfers.get(id(effect), effect) for effect in live_journal]
         card.zone_change_counter = successor.zone_change_counter
 
     def reset_zone_change(
@@ -426,6 +648,8 @@ class ZoneTransitionOwner:
         origin = card.zone
         if revealed_library_reorder and (origin != LIBRARY_ZONE or destination != LIBRARY_ZONE):
             raise GameRuleError("A revealed library reorder requires a current library object")
+        if revealed_library_reorder:
+            self._revealed_library_reordered.add(card.object_id)
         creates_new_object = (
             origin != destination or origin in {EXILE_ZONE, "command"} or revealed_library_reorder
         )
@@ -437,6 +661,7 @@ class ZoneTransitionOwner:
         stack_to_battlefield = origin == "stack" and destination == "battlefield"
         if origin in {"battlefield", "stack"} and not stack_to_battlefield:
             expire_zone_departure_effects(self.state, card)
+            self._expire_static_ability_continuations(card)
         self.host._remove_object_from_combat(
             card,
             reason=f"zone change to {destination}",
@@ -483,6 +708,82 @@ class ZoneTransitionOwner:
     def _preflight_departure(self, card):
         validate_departure_attachments(self.state.cards, card, players=self.state.players)
 
+    @staticmethod
+    def _validate_face_down_entry_move(
+        card: CardInstance,
+        destination: str,
+        *,
+        controller: str | None,
+        enter_face: str | None,
+        entry_instruction: str | None,
+        manifest_entry: bool,
+        cloak_entry: bool,
+        effect_face_down: bool,
+    ) -> None:
+        if type(effect_face_down) is not bool or effect_face_down and (
+            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
+            or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
+            or entry_instruction is not None
+        ):
+            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
+        validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
+
+    def _validate_private_move_options(
+        self,
+        card: CardInstance,
+        destination: str,
+        *,
+        controller: str | None,
+        putting_player: str | None,
+        reveal_to: Iterable[str] | None,
+        unviewed_library_exile: bool,
+        private_library_exile_viewer: str | None,
+        private_library_cast_source: str | PrivateLibrarySearchPlaySource | None,
+        private_replacement_journal: bool,
+        hidden_search_result_viewer: str | None,
+    ) -> None:
+        validate_library_face_down_exile_move(
+            card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
+            private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
+            active_seats=self.host.active_seats, stack=self.state.stack, private_replacement_journal=private_replacement_journal,
+        )
+        validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
+                                              putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
+
+    def _move_entry_characteristics(
+        self,
+        card: CardInstance,
+        destination: str,
+        *,
+        enter_face: str | None,
+        library_face_down_entry: bool,
+        cloak_entry: bool,
+        meld_entry: Any,
+        resolution_entry_subtype: EntrySubtypeGrant | None,
+        resolution_entry_enchantment: EntryEnchantmentSetting | None,
+    ) -> tuple[dict[str, Any], str]:
+        if resolution_entry_subtype is not None and destination == "battlefield":
+            from .continuous_effect_state import ResolutionEffectSource
+            from .continuous_effect_model import ContinuousEffectOrigin
+
+            if (not isinstance(resolution_entry_subtype, EntrySubtypeGrant)
+                    or resolution_entry_subtype.origin is not ContinuousEffectOrigin.RESOLUTION
+                    or library_face_down_entry or meld_entry is not None or resolution_entry_enchantment is not None):
+                raise GameRuleError("Expected one typed resolving subtype on a face-up entry")
+            # Use the simultaneous-entry Rust projection before replacement discovery.
+            addition = entry_results.EntryCharacteristicAddition(
+                ResolutionEffectSource(resolution_entry_subtype.effect_id), (),
+                (resolution_entry_subtype.subtype,), prospective=True,
+            )
+            entry_characteristics = entry_results.prospective_entry_characteristics(
+                self.host, card=card, enter_face=enter_face, addition=addition,
+            )
+            return entry_characteristics, entry_characteristics["type_line"]
+        return prepare_move_entry_characteristics(
+            self.host, card, enter_face, library_face_down_entry, destination, cloaked=cloak_entry, meld_entry=meld_entry,
+            type_setting=resolution_entry_enchantment,
+        )
+
     def move_card(
         self,
         object_id: str,
@@ -514,6 +815,7 @@ class ZoneTransitionOwner:
         _devour_batch: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_player: str | None = None,
+        exiling_controller: str | None = None,
         private_library_exile_viewer: str | None = None,
         unviewed_library_exile: bool = False,
         private_replacement_journal: bool = False,
@@ -535,13 +837,14 @@ class ZoneTransitionOwner:
             return card
         if zone_transition_is_prohibited(self.host, card, destination, transition_kind, triggered_movement_cause):
             return card
-        validate_library_face_down_exile_move(
-            card, destination=destination, reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
-            private_library_exile_viewer=private_library_exile_viewer, private_library_cast_source=private_library_cast_source,
-            active_seats=self.host.active_seats, stack=self.state.stack, private_replacement_journal=private_replacement_journal,
+        self._validate_private_move_options(
+            card, destination, controller=controller, putting_player=putting_player,
+            reveal_to=reveal_to, unviewed_library_exile=unviewed_library_exile,
+            private_library_exile_viewer=private_library_exile_viewer,
+            private_library_cast_source=private_library_cast_source,
+            private_replacement_journal=private_replacement_journal,
+            hidden_search_result_viewer=hidden_search_result_viewer,
         )
-        validate_hidden_search_result_journal(card, destination, reveal_to=reveal_to, controller=controller,
-                                              putting_player=putting_player, hidden_search_result_viewer=hidden_search_result_viewer)
         # Staying on the battlefield is not an entry event.
         if card.zone == destination == "battlefield":
             if putting_player is not None and putting_player not in self.host.active_seats:
@@ -560,13 +863,11 @@ class ZoneTransitionOwner:
                 replacement_selections=replacement_selections,transition_kind=transition_kind,
                 prepared_replacement=prepared_replacement)
             return next((member for member in moved if member.object_id==object_id),card)
-        if type(effect_face_down) is not bool or effect_face_down and (
-            card.zone != "graveyard" or destination != "battlefield" or card.owner != controller
-            or card.object_kind != "card" or manifest_entry or cloak_entry or enter_face is not None
-            or entry_instruction is not None
-        ):
-            raise ValueError("Effect-only face-down entry requires its owner's graveyard card")
-        validate_face_down_library_entry(card, destination, manifest_entry, cloak_entry)
+        self._validate_face_down_entry_move(
+            card, destination, controller=controller, enter_face=enter_face,
+            entry_instruction=entry_instruction, manifest_entry=manifest_entry,
+            cloak_entry=cloak_entry, effect_face_down=effect_face_down,
+        )
         # Reject broken graphs before offering replacement choices.
         # The batch path checks the complete graph before detachment.
         if not _devour_batch:
@@ -603,7 +904,7 @@ class ZoneTransitionOwner:
             putting_player = entry_putting_player(self.host, card, "battlefield", card.owner)
         prepared = plan.prepared_replacement
         self._validate_move_origin(card.object_id, plan.requested_destination, prepared)
-        if (prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard) and not _devour_batch:
+        if (prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard or prepared.entry_basic_land_sacrifice) and not _devour_batch:
             from .zone_devour import commit_single_devour_entry
             return commit_single_devour_entry(self,plan,reason=reason,log=log,aura_target_ref=aura_target_ref,
                 semantic_events=semantic_events, putting_player=putting_player)
@@ -620,6 +921,7 @@ class ZoneTransitionOwner:
             card,
             semantic_events=semantic_events,
             putting_player=putting_player,
+            exiling_controller=exiling_controller,
         )
         exposure = self._departure_exposure((card,)) if not _devour_batch else ()
         self._commit_move(
@@ -655,7 +957,8 @@ class ZoneTransitionOwner:
             semantic_events=semantic_events,
             transition_kind=transition_kind,
             defer_control_sync=defer_control_sync, discard_effect_origin=discard_effect_origin,
-            counter_results=_counter_results, zone_life_records=zone_life_records, committed_reveals=reveals,
+            counter_results=_counter_results, zone_life_records=zone_life_records,
+            committed_reveals=tuple(row for row in reveals if row.object_id in self._revealed_library_reordered),
             replacement_journal_viewer=(
                 private_library_exile_viewer if private_replacement_journal else hidden_search_result_viewer
             ),
@@ -747,28 +1050,12 @@ class ZoneTransitionOwner:
         if self._departed_token_cannot_move(card, requested_destination):
             journal_prevented_token_move(self.host, card, origin, requested_destination, log=log)
             return card
-        if resolution_entry_subtype is not None and destination == "battlefield":
-            from .continuous_effect_state import ResolutionEffectSource
-            from .continuous_effect_model import ContinuousEffectOrigin
-
-            if (not isinstance(resolution_entry_subtype, EntrySubtypeGrant)
-                    or resolution_entry_subtype.origin is not ContinuousEffectOrigin.RESOLUTION
-                    or library_face_down_entry or meld_entry is not None or resolution_entry_enchantment is not None):
-                raise GameRuleError("Expected one typed resolving subtype on a face-up entry")
-            # Use the simultaneous-entry Rust projection before replacement discovery.
-            addition = entry_results.EntryCharacteristicAddition(
-                ResolutionEffectSource(resolution_entry_subtype.effect_id), (),
-                (resolution_entry_subtype.subtype,), prospective=True,
-            )
-            entry_characteristics = entry_results.prospective_entry_characteristics(
-                self.host, card=card, enter_face=enter_face, addition=addition,
-            )
-            destination_type_line = entry_characteristics["type_line"]
-        else:
-            entry_characteristics, destination_type_line = prepare_move_entry_characteristics(
-                self.host, card, enter_face, library_face_down_entry, destination, cloaked=cloak_entry, meld_entry=meld_entry,
-                type_setting=resolution_entry_enchantment,
-            )
+        entry_characteristics, destination_type_line = self._move_entry_characteristics(
+            card, destination, enter_face=enter_face, library_face_down_entry=library_face_down_entry,
+            cloak_entry=cloak_entry, meld_entry=meld_entry,
+            resolution_entry_subtype=resolution_entry_subtype,
+            resolution_entry_enchantment=resolution_entry_enchantment,
+        )
         if (
             destination == "battlefield"
             and card.is_card_object
@@ -829,13 +1116,18 @@ class ZoneTransitionOwner:
             return card
         prepared_life_payment = prepare_move_entry_life_payment(self.host, replacement)
         from .face_down_characteristics_model import reveals_face_down_departure
+        from .self_graveyard_exile_model import SELF_DEATH_LIBRARY_POSITION_FIELD
+        resolved_library_position = replacement_library_position(replacement, library_position)
+        if replacement.destination == "library" and SELF_DEATH_LIBRARY_POSITION_FIELD in replacement.event.payload:
+            resolved_library_position = replacement.event.payload[SELF_DEATH_LIBRARY_POSITION_FIELD]
+            if resolved_library_position not in {"top", "bottom"}: raise GameRuleError("Self death library position must be 'top' or 'bottom'")
         return ZoneMovePlan(
             card=card,
             requested_destination=requested_destination,
             destination=aura_move.destination,
             origin=origin,
             origin_identity_public=origin_identity_public,
-            library_position=replacement_library_position(replacement, library_position),
+            library_position=resolved_library_position,
             destination_type_line=destination_type_line,
             enter_face=enter_face,
             prepared_replacement=replacement,
@@ -858,6 +1150,7 @@ class ZoneTransitionOwner:
         *,
         semantic_events: bool,
         putting_player: str | None = None,
+        exiling_controller: str | None = None,
     ) -> ZoneDepartureSnapshot:
         from .conditional_exile_model import source_conditional_bindings
         from .creature_power_damage import with_occurrence_power_departure
@@ -893,6 +1186,7 @@ class ZoneTransitionOwner:
             characteristics=characteristics,
             counters=dict(card.counters) if semantic_events else None,
             putting_player=putting_player,
+            exiling_controller=exiling_controller,
             attachments=attachments,
             attached_to=attached_to,
             trigger_sources=capture_departure_trigger_sources(
@@ -902,7 +1196,11 @@ class ZoneTransitionOwner:
             ),
             copy_snapshot=(token_copy_snapshot(self.host, card)
                            if semantic_events and card.zone == "battlefield" else None),
-            **stack_entry_cast_facts(card, include_multikicker_result=needs_multikicker_entry_fact(self.host, card)),
+            **stack_entry_cast_facts(
+                card,
+                include_multikicker_result=needs_multikicker_entry_fact(self.host, card),
+                include_paired_kicker_result=_needs_paired_kicker_entry_fact(self.host, card),
+            ),
         )
 
     def _commit_move(
@@ -997,7 +1295,8 @@ class ZoneTransitionOwner:
                 unviewed=unviewed_library_exile, cast_source=private_library_cast_source,
             )
             from .rules.linked_graveyard_play import committed_linked_graveyard_exile
-            committed_linked_graveyard_exile(self.host, card, plan.prepared_replacement)
+            from .rules.turn_controlled_graveyard_exile_return import schedule_cosmic_intervention_return
+            committed_linked_graveyard_exile(self.host, card, plan.prepared_replacement); schedule_cosmic_intervention_return(self.host, card, plan.prepared_replacement)
 
     def _prepared_entry_doors(self, plan, enter_face):
         if plan.destination != "battlefield" or plan.library_face_down_entry:
@@ -1253,6 +1552,7 @@ class ZoneTransitionOwner:
                 **death_copy_dispatch_facts(self.host, departure, plan.destination),
                 **{key: value for key, value in _entry_facts(departure, card.zone).items()
                    if key != "putting_player" or value is not None},
+                committed_reveals=committed_reveals,
                 trigger_batch=trigger_batch,
             )
         if not defer_control_sync:
@@ -1380,6 +1680,8 @@ class ZoneTransitionOwner:
         discard_effect_origin: DiscardEffectOrigin | None = None,
         discard_batch_member: bool = False,
         discard_was_revealed: bool = False,
+        committed_reveals: Sequence[Any] = (),
+        superseded_arrival_of: CardInstance | None = None,
     ) -> tuple[ZoneChangeOccurrence, list[StackItem], bool]:
         from .rules.city_blessing import synchronize_citys_blessing
         synchronize_citys_blessing(self.host,reason='zone transition before trigger facts')
@@ -1405,6 +1707,8 @@ class ZoneTransitionOwner:
             departure_source_characteristics=sources.source_characteristics,
             trigger_batch=event_triggers,
             history_pre_recorded=history_pre_recorded,
+            committed_reveals=committed_reveals,
+            superseded_arrival_of=superseded_arrival_of,
         )
         if occurrence.transition_kind is ZoneTransitionKind.DISCARD and not discard_batch_member:
             dispatch_committed_discard_groups(self.host, (occurrence,), trigger_batch=event_triggers)
@@ -1451,6 +1755,7 @@ class ZoneTransitionOwner:
         require_graveyard_order: bool = False,
         discard_effect_origin: DiscardEffectOrigin | None = None,
         putting_players: Mapping[str, str] | None = None,
+        exiling_controllers: Mapping[str, str] | None = None,
         private_top_exile=None,
         simultaneous_life=None,
         battle_protectors: Mapping[str, str] | None = None,
@@ -1669,7 +1974,8 @@ class ZoneTransitionOwner:
                 battle_protectors=battle_protectors, counter_results=committed_counters,
                 discard_effect_origin=discard_effect_origin, equipment_entry_targets=equipment_entry_targets,
                 library_positions=positions, ordered_ids=ordered_ids,
-                entry_additions=entry_additions, component_stamps=component_stamps)
+                entry_additions=entry_additions, component_stamps=component_stamps,
+                exiling_controllers=exiling_controllers)
         finally:
             self._staged_library_ids = prior_staging
             self._entry_sticker_stamps = prior_stickers
@@ -1698,7 +2004,7 @@ class ZoneTransitionOwner:
         for oid, _ in changes:
             self._preflight_departure(self.state.cards[oid])
 
-    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None,library_positions=None,ordered_ids=(),entry_additions=(),component_stamps=None):
+    def _commit_simultaneous_zone_batch(self,changes,prepared,kinds,controllers,aura_targets,faces,source_snapshot,*,reason,log,destination_timestamp=None,entry_players=None,private_top_exile=None,battle_protectors=None,counter_results=None,discard_effect_origin=None,equipment_entry_targets=None,library_positions=None,ordered_ids=(),entry_additions=(),component_stamps=None,exiling_controllers=None):
         """Commit an already validated group without publishing partial facts."""
         self._validate_prepared_batch(changes, prepared)
         for object_id, destination in changes:
@@ -1709,6 +2015,7 @@ class ZoneTransitionOwner:
         reveals = prepare_zone_side_effects(self.host, prepared.values())
         snapshots = capture_simultaneous_departures(
             self.host, changes, source_snapshot=source_snapshot, putting_players=entry_players,
+            exiling_controllers=exiling_controllers,
         )
         self.pin_characteristic_departures(
             tuple(snapshot[0] for snapshot in snapshots)
@@ -1918,9 +2225,9 @@ class ZoneTransitionOwner:
         from .rules.graveyard_entry_copy import expand_graveyard_copy_zone_plans
         changes,prepared,kinds=expand_devour_zone_plans(self.host,changes,prepared,kinds)
         changes,prepared,kinds=expand_graveyard_copy_zone_plans(self.host,changes,prepared,kinds)
-        from .semantic_runtime.entry_cost_preparation import expand_entry_land_discards
-
+        from .semantic_runtime.entry_cost_preparation import expand_entry_land_discards, expand_entry_land_sacrifices
         changes,prepared,kinds=expand_entry_land_discards(self.host,changes,prepared,kinds,error_type=GameRuleError)
+        changes,prepared,kinds=expand_entry_land_sacrifices(self.host,changes,prepared,kinds,error_type=GameRuleError)
         for oid,destination in changes:
             self._validate_batch_replacement(oid, destination, prepared[oid], controllers, entry_characteristics, kinds)
         from .semantic_runtime.zone_life_followup import validate_zone_life_batches

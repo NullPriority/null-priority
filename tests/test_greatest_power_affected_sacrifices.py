@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -198,6 +199,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         token = engine._resolve_object("C", token_ref, zones={"battlefield"})
         low_c = self.add(engine, "Walking Corpse", seat="C", ref="mana-low-c")
         walker = self.add(engine, "The Wanderer", seat="B")
+        walker.counters["loyalty"] = 5
         creature = self.add(engine, "Hill Giant", seat="B")
         low_b = self.add(engine, "Walking Corpse", seat="B", ref="mana-low-b")
         protected = self.add(engine, "Ancient Brontodon", seat="D", ref="mana-protected-d")
@@ -434,7 +436,7 @@ class GreatestPowerAffectedSacrificeTests(InheritedNativeFixture, unittest.TestC
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (SACRIFICE, MAXIMUM, HISTORY):

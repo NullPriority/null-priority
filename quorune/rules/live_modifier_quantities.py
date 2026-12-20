@@ -257,6 +257,10 @@ def current_modifier_quantity(host,source,quantity,*,enforce_applicability=True)
         if type(amount) is not int or amount < 0:
             raise ValueError("Current unspent green mana must be a nonnegative integer")
         return amount
+    if quantity.scope is CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA:
+        if any(type(amount) is not int or amount < 0 for amount in controller.mana_pool.values()):
+            raise ValueError("Current unspent mana must be nonnegative integers")
+        return sum(controller.mana_pool.values())
     if quantity.scope is CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS:
         return controller_turn_life_loss(host.state, controller_id)
     if quantity.scope is CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS:

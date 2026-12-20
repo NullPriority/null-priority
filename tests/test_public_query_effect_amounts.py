@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -218,7 +219,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
             capability_profile='commander_review',trust_level='trusted')
         self.assertTrue(bind_card_program_runtime(trusted,capability_registry=self.capabilities,
             profile='commander_review')['strict_capability_ready'])
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=copy.deepcopy(raw)
         next(row for row in changed['capabilities'] if row['id']=='quantity_expression.public_player_count').update(status='blocked',blockers=['public roster producer withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)
@@ -257,7 +258,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
             text+' Then create copies of those tokens.',
         ):
             self.assertTrue(self.compile(query_amount_record(altered,suffix=363130008)).residuals,altered)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('state_query.devotion.current',PUBLIC_QUERY_AMOUNT_CAPABILITY,'token.creation.fixed_definition'):
             changed=copy.deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['counted token dependency withdrawal'])
@@ -2215,3 +2216,46 @@ class FewerCreaturesTests(unittest.TestCase):
                                          suffix=1238110 + suffix, type_line='Creature — Elf Druid')
             ir = compile_oracle_card(record, capability_registry=load_default_capability_registry())
             self.assertEqual(suffix == 0, ir.status == 'exact', ir.material_residuals)
+
+    def test_pronoun_for_each_damage_compiles_lotleth_giant_and_soulhunter_rakshasa_closed(self):
+        from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
+        from quorune.card_programs.binding import bind_card_program_runtime
+        from quorune.oracle_ir import compile_oracle_card
+        from quorune.semantics import SemanticRegistry
+
+        registry = load_default_capability_registry()
+        class NoRulings:
+            def rulings(self, card): return ()
+        cases = (
+            (
+                "Lotleth Giant",
+                "Undergrowth — When this creature enters, it deals 1 damage to target opponent "
+                "for each creature card in your graveyard.",
+                "Creature — Zombie Giant",
+            ),
+            (
+                "Soulhunter Rakshasa",
+                "When this creature enters, if you cast it from your hand, "
+                "it deals 1 damage to target opponent for each Swamp you control.",
+                "Creature — Cat Demon",
+            ),
+        )
+        for index, (name, text, type_line) in enumerate(cases):
+            with self.subTest(name=name):
+                record = replace(
+                    query_amount_record(text, suffix=1238200 + index, type_line=type_line),
+                    name=name,
+                )
+                ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
+                self.assertEqual("exact", ir.status, ir.material_residuals)
+                program = _compile_best_available_card_program_from_ir(
+                    NoRulings(), record, ir, semantic_registry=SemanticRegistry(),
+                    capability_registry=registry, capability_profile="commander_review",
+                )
+                bound = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
+                self.assertTrue(bound["strict_capability_ready"], bound["blockers"])
+                node, = (a for a in program.abilities if a.event == "permanent.enter.self")
+                self.assertEqual("damage", node.effects[0]["op"])
+                self.assertEqual("$source", node.effects[0]["source"])
+                self.assertEqual("$target.0", node.effects[0]["target"])
+                self.assertEqual("public_query_effect_amount", node.effects[0]["amount"]["kind"])

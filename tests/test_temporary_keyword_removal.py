@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 611.2c/613.1f: resolved removal locks incarnations, not a live set."""
 
@@ -49,7 +50,7 @@ class TemporaryKeywordRemovalCompilerTests(unittest.TestCase):
         text='Target creature loses flying until end of turn.'
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record(text),capability_registry=registry,capability_profile='commander_review').status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in (CAPABILITY,'continuous.resolution.fixed_characteristics_until_end_of_turn','target.revalidate_resolution','combat.block.flying'):
             changed=deepcopy(raw);next(row for row in changed['capabilities'] if row['id']==cap).update(status='blocked',blockers=['withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record(text),capability_registry=CapabilityRegistry(changed),capability_profile='commander_review').status,cap)
@@ -394,7 +395,7 @@ class TemporaryKeywordRemovalRuntimeTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_controller_creature_keyword_absence import register_card
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for missing, retained in ((OWNER, {"Bonds of Mortality", "Disenchant"}), (CAPABILITY, {"Disenchant"})):

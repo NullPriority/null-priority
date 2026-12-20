@@ -68,6 +68,54 @@ def _target_cost_value(host, card, *, spell=None):
         raise GameRuleError(str(exc)) from exc
 
 
+def _target_group_requires_characteristics(group: TargetGroup) -> bool:
+    """Return whether ``group`` requires object characteristics per CR 406.3a."""
+
+    if (
+        group.types_any
+        or group.types_all
+        or group.subtypes_any
+        or group.supertypes_any
+        or group.keywords_all
+        or group.colors_any
+        or group.colors_all
+        or group.colorless is False
+        or (group.color_count_min is not None and group.color_count_min > 0)
+        or (group.color_count_equal is not None and group.color_count_equal > 0)
+        or (group.mana_value_min is not None and group.mana_value_min > 0)
+        or (group.mana_value_equal is not None and group.mana_value_equal != 0)
+        or group.land is True
+        or group.creature is True
+        or group.artifact is True
+        or group.enchantment is True
+        or group.characteristic_forms_any
+        or group.numeric_characteristic is not None
+        or group.entry_exchange_target is not None
+    ):
+        return True
+    if not group.predicate:
+        return False
+    from ..entry_designations import (
+        CHOSEN_COLOR_TARGET_PREDICATE,
+        CHOSEN_CREATURE_TYPE_TARGET_PREDICATE,
+    )
+    from ..linked_ability_exile_model import LINKED_EXILE_COPY_TARGET_PREDICATE
+    from ..relative_power_target import RELATIVE_POWER_TARGET_PREDICATES
+
+    return group.predicate in {
+        "permanent_card",
+        "artifact_or_enchantment_or_nonbasic_land",
+        "damageable",
+        "damageable_other_than_source",
+        "player_or_planeswalker",
+        "player_or_creature_or_planeswalker",
+        CHOSEN_COLOR_TARGET_PREDICATE,
+        CHOSEN_CREATURE_TYPE_TARGET_PREDICATE,
+        LINKED_EXILE_COPY_TARGET_PREDICATE,
+        *RELATIVE_POWER_TARGET_PREDICATES,
+    }
+
+
 def _target_characteristic_row_values(
     data: Mapping[str, Any],
     *,
@@ -534,12 +582,21 @@ class TargetSelectionOwnerMixin:
                     if zone == "battlefield" and card.phased_out:
                         continue
                     concealed_exile = is_face_down_exile(card)
+                    concealed_non_battlefield = concealed_exile or (
+                        card.face_down
+                        and controller not in card.known_to
+                        and zone != "battlefield"
+                    )
                     if concealed_exile:
+                        if _target_group_requires_characteristics(group):
+                            continue
                         data = {}
                     elif card.face_down and controller not in card.known_to:
                         # A face-down object in a public zone remains a public,
                         # targetable object.  Candidate generation must use only
                         # its public characteristics and never its hidden front.
+                        if zone != "battlefield" and _target_group_requires_characteristics(group):
+                            continue
                         data = {
                             "type_line": (
                                 "Creature" if zone == "battlefield" else ""
@@ -563,7 +620,8 @@ class TargetSelectionOwnerMixin:
                             "controller": card.controller,
                             "owner": card.owner,
                             **_target_characteristic_row_values(
-                                data, card=None if concealed_exile else card,
+                                data,
+                                card=None if concealed_non_battlefield else card,
                             ),
                             "card": card,
                         }
@@ -832,7 +890,7 @@ class TargetSelectionOwnerMixin:
             or len(plan.groups) != 2 or plan.shared_permanent_type_pair is not None
             or len(plan.same_player_groups) != 1
             or not all(type(group) is TargetGroup and group.min_targets == 1 and not (
-                group.distinct_controllers or group.distinct_mana_values or group.same_owner
+                group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type or group.same_owner
             ) for group in plan.groups)
         ):
             return None
@@ -873,7 +931,7 @@ class TargetSelectionOwnerMixin:
             and type(candidates) is dict and not plan.same_player_groups and plan.shared_permanent_type_pair is None
             and len(plan.groups) > 1
             and all(type(group) is TargetGroup and not (
-                group.distinct_controllers or group.distinct_mana_values or group.different_from_groups or group.same_owner
+                group.distinct_controllers or group.distinct_mana_values or group.shared_creature_type or group.different_from_groups or group.same_owner
             ) for group in plan.groups)
         ):
             return tuple((group.min_targets, candidates.get(group.group_id, ())) for group in plan.groups)
@@ -952,6 +1010,23 @@ class TargetSelectionOwnerMixin:
                     value = graveyard_target_mana_value(snapshot(ref))
                     if value is None or any(
                         value == graveyard_target_mana_value(snapshot(other)) for other in own
+                    ):
+                        continue
+                if group.shared_creature_type and own:
+                    from ..shared_creature_type_model import canonical_creature_types
+
+                    def _creature_types(snap):
+                        subtypes = snap.get("subtypes")
+                        if isinstance(subtypes, (list, tuple, set, frozenset)) and subtypes:
+                            return frozenset(canonical_creature_types(subtypes))
+                        type_line = str(snap.get("type_line") or "")
+                        if "—" in type_line:
+                            return frozenset(canonical_creature_types(type_line.split("—", 1)[1].split()))
+                        return frozenset()
+
+                    candidate_types = _creature_types(snapshot(ref))
+                    if not candidate_types or not all(
+                        candidate_types.intersection(_creature_types(snapshot(other))) for other in own
                     ):
                         continue
                 if plan.globally_distinct and ref in globally_used:

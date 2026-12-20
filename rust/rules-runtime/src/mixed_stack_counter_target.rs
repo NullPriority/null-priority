@@ -5,9 +5,11 @@ use pyo3::prelude::*;
 use pyo3::types::{PyBool, PyDict, PyInt, PyList, PySlice, PyString, PyTuple};
 
 const INSTANT_SORCERY_OR_TRIGGERED: &str = "instant_sorcery_or_triggered_ability";
+const INSTANT_SORCERY_OR_ABILITY: &str = "instant_sorcery_or_activated_triggered_ability";
 const SPELL_FROM_OUTSIDE_HAND: &str = "spell_from_outside_hand";
 const OTHER_ABILITY: &str = "activated or triggered ability you don't control";
 const STACK_CONTROLLER_OR_CREATURE: &str = "stack_targets_controller_or_controlled_creature_v1";
+const STACK_CREATURE: &str = "stack_targets_creature_v1";
 const STACK_CONTROLLED_PERMANENT: &str = "stack_targets_controlled_permanent_v1";
 const STACK_CONTROLLED_POWER_SEVEN: &str = "stack_targets_controlled_power_seven_creature_v1";
 const DESTINATION: &str =
@@ -123,6 +125,11 @@ const DOMAINS: &[Domain] = &[
         text: "non-faerie spell",
         categories: Spell,
         filter: NotFaerie,
+    },
+    Domain {
+        text: "creature spell with power or toughness 2 or less",
+        categories: Spell,
+        filter: Predicate("creature_spell_power_or_toughness_le_2"),
     },
     Domain {
         text: "creature spell",
@@ -309,6 +316,11 @@ const DOMAINS: &[Domain] = &[
         categories: Both,
         filter: Predicate(INSTANT_SORCERY_OR_TRIGGERED),
     },
+    Domain {
+        text: "instant spell, sorcery spell, activated ability, or triggered ability",
+        categories: Both,
+        filter: Predicate(INSTANT_SORCERY_OR_ABILITY),
+    },
 ];
 
 type Object<'py> = Bound<'py, PyAny>;
@@ -357,6 +369,7 @@ fn native_stack_subject_counter_predicate(text: &str) -> Option<&'static str> {
     let subject = subject.strip_suffix('.').unwrap_or(subject);
     match (kind, subject) {
         ("spell or ability", "you or a creature you control") => Some(STACK_CONTROLLER_OR_CREATURE),
+        ("spell or ability", "a creature") => Some(STACK_CREATURE),
         ("spell or ability", "a permanent you control") => Some(STACK_CONTROLLED_PERMANENT),
         ("instant or aura spell", "a permanent you control") => {
             Some("instant_or_aura_targets_controlled_permanent_v1")
@@ -398,7 +411,10 @@ fn native_stack_power_reduction_predicate(subject: &str) -> Option<&'static str>
 fn native_stack_subject_includes_abilities(predicate: &str) -> bool {
     matches!(
         predicate,
-        STACK_CONTROLLER_OR_CREATURE | STACK_CONTROLLED_PERMANENT | STACK_CONTROLLED_POWER_SEVEN
+        STACK_CONTROLLER_OR_CREATURE
+            | STACK_CREATURE
+            | STACK_CONTROLLED_PERMANENT
+            | STACK_CONTROLLED_POWER_SEVEN
     )
 }
 
@@ -457,6 +473,7 @@ fn native_stack_subject_matches<'py>(
         | STACK_CONTROLLED_PERMANENT => return Ok(true),
         "spell_targets_creature_v1"
         | "spell_targets_controlled_creature_v1"
+        | STACK_CREATURE
         | STACK_CONTROLLER_OR_CREATURE => &["creature"],
         "spell_targets_enchantment_v1" => &["enchantment"],
         "spell_targets_controlled_artifact_or_creature_v1" => &["artifact", "creature"],
@@ -562,24 +579,47 @@ fn native_validate_direct_counter<'py>(
     let no_mana = spec.getattr("only_if_no_mana_spent")?;
     let exact_x = spec.getattr("only_if_mana_value_equals_x")?;
     let more_creatures = spec.getattr("only_if_controller_has_more_creatures")?;
+    let controller_poisoned = spec.getattr("only_if_controller_is_poisoned")?;
+    let greatest_mv = spec.getattr("only_if_mana_value_le_greatest_permanent")?;
+    let shares_color = spec.getattr("only_if_shares_color_with_controlled_creature")?;
     let ordinary = value.eq("spell")? && numeric.is_none() && destination.is_none();
-    if !strict_bool(&no_mana) || no_mana.is_truthy()? && !ordinary {
-        return Err(bad(
+    let conditional_flags = [
+        (
+            &no_mana,
             "Zero mana spent is a resolution condition on the ordinary spell counter",
-        ));
-    }
-    if !strict_bool(&exact_x) || exact_x.is_truthy()? && (!ordinary || no_mana.is_truthy()?) {
-        return Err(bad(
+        ),
+        (
+            &exact_x,
             "Announced X equality is a resolution condition on an ordinary spell counter",
-        ));
-    }
-    if !strict_bool(&more_creatures)
-        || more_creatures.is_truthy()?
-            && (!ordinary || no_mana.is_truthy()? || exact_x.is_truthy()?)
-    {
-        return Err(bad(
+        ),
+        (
+            &more_creatures,
             "Creature-count comparison is a resolution condition on the ordinary spell counter",
-        ));
+        ),
+        (
+            &controller_poisoned,
+            "Controller poisoned check is a resolution condition on the ordinary spell counter",
+        ),
+        (
+            &greatest_mv,
+            "Greatest permanent mana-value check is a resolution condition on the ordinary spell counter",
+        ),
+        (
+            &shares_color,
+            "Shared creature color check is a resolution condition on the ordinary spell counter",
+        ),
+    ];
+    let mut active_count = 0usize;
+    for (flag, message) in conditional_flags {
+        if !strict_bool(flag) {
+            return Err(bad(message));
+        }
+        if flag.is_truthy()? {
+            if !ordinary || active_count > 0 {
+                return Err(bad(message));
+            }
+            active_count += 1;
+        }
     }
     if !destination.is_none() {
         destination_fields.call1((&destination,))?;
@@ -632,6 +672,18 @@ fn native_counter_template_id<'py>(
         (
             "only_if_controller_has_more_creatures",
             "counter-target-spell-if-controller-has-more-creatures-v1",
+        ),
+        (
+            "only_if_controller_is_poisoned",
+            "counter-target-spell-if-controller-is-poisoned-v1",
+        ),
+        (
+            "only_if_mana_value_le_greatest_permanent",
+            "counter-target-spell-if-mana-value-le-greatest-permanent-v1",
+        ),
+        (
+            "only_if_shares_color_with_controlled_creature",
+            "counter-target-spell-if-shares-color-with-controlled-creature-v1",
         ),
     ] {
         if spec.getattr(field)?.is_truthy()? {
@@ -693,6 +745,30 @@ fn native_counter_effects<'py>(
         .is_truthy()?
     {
         result.set_item(host.get("_creature_count_counter_field")?.call0()?, 1)?;
+    }
+    if spec
+        .getattr("only_if_controller_is_poisoned")?
+        .is_truthy()?
+    {
+        result.set_item(host.get("_controller_poisoned_counter_field")?.call0()?, 1)?;
+    }
+    if spec
+        .getattr("only_if_mana_value_le_greatest_permanent")?
+        .is_truthy()?
+    {
+        result.set_item(
+            host.get("_greatest_permanent_mv_counter_field")?.call0()?,
+            1,
+        )?;
+    }
+    if spec
+        .getattr("only_if_shares_color_with_controlled_creature")?
+        .is_truthy()?
+    {
+        result.set_item(
+            host.get("_shared_creature_color_counter_field")?.call0()?,
+            1,
+        )?;
     }
     let destination = spec.getattr("counter_destination")?;
     if !destination.is_none() {
@@ -773,6 +849,18 @@ fn native_direct_counter_template<'py>(
         (
             r"Counter target spell if you control more creatures than that spell['’]s controller[.]?",
             "only_if_controller_has_more_creatures",
+        ),
+        (
+            r"Counter target spell if its controller is poisoned[.]?",
+            "only_if_controller_is_poisoned",
+        ),
+        (
+            r"Counter target spell if its mana value is less than or equal to the greatest mana value among permanents you control[.]?",
+            "only_if_mana_value_le_greatest_permanent",
+        ),
+        (
+            r"Counter target spell if it shares a color with a creature you control[.]?",
+            "only_if_shares_color_with_controlled_creature",
         ),
     ] {
         if host

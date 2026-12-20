@@ -17,10 +17,13 @@ from .ir_model import SourceSpan
 
 def multi_keyword_nodes(**values: Any):
     compile_sibling = values.pop('compile_single_keyword', None)
-    from .repeated_keyword_event_nodes import repeated_numeric_keyword_nodes
+    from .repeated_keyword_event_nodes import mixed_numeric_keyword_nodes, repeated_numeric_keyword_nodes
     repeated = repeated_numeric_keyword_nodes(**values)
     if repeated is not None:
         return repeated
+    mixed = mixed_numeric_keyword_nodes(compile_sibling=compile_sibling, **values)
+    if mixed is not None:
+        return mixed
     if 'champion' in values['mechanics']:
         from .champion_nodes import champion_keyword_nodes
         champion = champion_keyword_nodes(**{key: values[key] for key in (

@@ -1,4 +1,5 @@
 """Chainer's committed one-use casts and original-entry haste through exact replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -238,7 +239,7 @@ class ChainerGraveyardHasteTests(InheritedNativeFixture, unittest.TestCase):
 
         original, _ = register_card(self.db, self.registry, "Serpent's Soul-Jar")
         self.assertTrue(original["strict_capability_ready"], original["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Linked death cast authority withdrawn"])
         withdrawn = CapabilityRegistry(raw)

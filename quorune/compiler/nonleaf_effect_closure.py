@@ -59,6 +59,72 @@ def direct_effect_program_is_closed(program):
 
     if is_closed_life_gain_loss(program):
         return True
+    if (
+        len(program.effects) == 1
+        and program.target_schema is None
+        and set(program.effects[0]) == {"op", "card"}
+        and program.effects[0].get("op") == "destroy"
+        and isinstance(program.effects[0].get("card"), dict)
+        and program.effects[0]["card"].get("kind") == "source_attachment"
+        and {"permanent.destroy.effect", "attachment.reference.current_or_lki"} <= set(program.capability_dependencies)
+    ):
+        from ..attachment_references import AttachmentReferenceSpec
+
+        try:
+            AttachmentReferenceSpec.from_dict(program.effects[0]["card"])
+        except (KeyError, TypeError, ValueError):
+            return False
+        return True
+    from ..rules.currency_converter_linked import (
+        linked_discard_exile_runtime_dependencies,
+        uses_linked_discard_exile,
+        uses_spend_linked_exile,
+    )
+
+    if any(uses_linked_discard_exile(e) or uses_spend_linked_exile(e) for e in program.effects):
+        try:
+            required = linked_discard_exile_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
+    from ..rules.ascent_of_the_worthy import (
+        ascent_runtime_dependencies,
+        uses_creature_redirection_next_turn,
+        uses_flying_angel_warrior_reanimation,
+    )
+
+    if any(
+        uses_creature_redirection_next_turn(e) or uses_flying_angel_warrior_reanimation(e)
+        for e in program.effects
+    ):
+        try:
+            required = ascent_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
+    from ..rules.combat_damage_reflection import (
+        eye_mirror_runtime_dependencies,
+        uses_eye_for_an_eye,
+        uses_mirror_strike,
+    )
+
+    if any(uses_eye_for_an_eye(e) or uses_mirror_strike(e) for e in program.effects):
+        try:
+            required = eye_mirror_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
+    from ..rules.rottenmouth_viper import (
+        blight_punisher_runtime_dependencies,
+        uses_blight_punisher,
+    )
+
+    if any(uses_blight_punisher(e) for e in program.effects):
+        try:
+            required = blight_punisher_runtime_dependencies(program)
+        except (TypeError, ValueError, KeyError):
+            return False
+        return bool(required) and set(required) <= set(program.capability_dependencies)
     from ..extra_combat_model import is_closed_main_combat_spell
     from ..rules.event_damage_sources import is_closed_combat_damage_other_opponents_program
     from ..rules.commander_entry_counter_riders import FIELD as COMMANDER_COUNTER_RIDERS, program_dependencies
@@ -345,6 +411,12 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if closed_shared_return(program):
         return True
     if is_closed_optional_sacrifice_stat_program(program):return True
+    from ..rules.attack_sacrifice_combat_mana import is_closed_program as is_closed_attack_sac_mana
+    if is_closed_attack_sac_mana(program):
+        return True
+    from ..rules.etb_discard_draw_nonland_tokens import is_closed_program as is_closed_pyro_etb
+    if is_closed_pyro_etb(program):
+        return True
     from ..rules.recover import is_closed_recover_program
     if is_closed_recover_program(program):return True
     from ..rules.paradigm import is_closed_paradigm_program

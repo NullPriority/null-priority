@@ -163,7 +163,7 @@ def _analyze_test_module(text, filename, parse_source, walk_tree, syntax_types):
 
 # Retain a full current test inventory and room for edited or isolated cases.
 # A cache smaller than an ordered scan evicts every entry on the next scan.
-@lru_cache(maxsize=4096)
+@lru_cache(maxsize=8192)
 def _cached_test_module_facts(text, filename, analyzer, analyzer_code,
                               parse_source, walk_tree, syntax_types):
     # The code object also invalidates in-place changes to the analysis policy.

@@ -344,6 +344,110 @@ def dispatch_controlled_subtype_damage_batches(host, result, *, sources, source_
             host._dispatch_semantic_event(
                 event, context, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
             )
+    _dispatch_opponent_combat_subtype_batches(
+        host, result, registry, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
+    )
+    _dispatch_base_power_zero_combat_batches(
+        host, result, registry, sources=sources, source_zones=source_zones, trigger_batch=trigger_batch,
+    )
+
+
+OPPONENT_COMBAT_SUBTYPE_EVENT = "damage.dealt.opponent_combat_by_subtype"
+BASE_POWER_ZERO_COMBAT_EVENT = "damage.dealt.controlled_base_power_zero_combat_player"
+
+
+def _dispatch_opponent_combat_subtype_batches(host, result, registry, *, sources, source_zones, trigger_batch):
+    programs = tuple(
+        program for program in registry.programs_for_event(OPPONENT_COMBAT_SUBTYPE_EVENT)
+        if host.semantic_program_is_current_trusted(program)
+    )
+    if not programs:
+        return
+    from ..team import TeamLedger
+
+    active_seats = frozenset(host.active_seats)
+    teams = TeamLedger.read(host.state)
+    subtypes_wanted = set()
+    for program in programs:
+        cond = thaw_value(program.event_condition)
+        if not isinstance(cond, Mapping) or "all" not in cond:
+            continue
+        for term in cond["all"]:
+            if isinstance(term, Mapping) and term.get("field") == "source_subtypes":
+                vals = term.get("value")
+                if isinstance(vals, list) and len(vals) == 1 and isinstance(vals[0], str):
+                    subtypes_wanted.add(vals[0])
+    if not subtypes_wanted:
+        return
+    observer_controllers = sorted({
+        src.controller for src in sources
+        if src.controller in active_seats and any(
+            host.semantic_program_is_current_trusted(p)
+            for p in registry.programs_for_oracle(src.oracle_id)
+            if p.event == OPPONENT_COMBAT_SUBTYPE_EVENT
+        )
+    })
+    for subtype in sorted(subtypes_wanted):
+        hits = [
+            ev for ev in result.events
+            if ev.combat and ev.was_dealt and ev.target_kind == "player"
+            and ev.target in active_seats and subtype in ev.source_subtypes
+        ]
+        if not hits:
+            continue
+        for ctrl in observer_controllers:
+            damaged = sorted({ev.target for ev in hits if teams.are_opponents(ctrl, ev.target)})
+            if damaged:
+                host._dispatch_semantic_event(
+                    OPPONENT_COMBAT_SUBTYPE_EVENT,
+                    {
+                        "event_id": f"{result.event_batch_id}:opp-combat:{subtype}:{ctrl}",
+                        "source_controller": ctrl,
+                        "source_subtypes": [subtype],
+                        "combat": True,
+                        "damaged_opponents": damaged,
+                    },
+                    sources=sources,
+                    source_zones=source_zones,
+                    trigger_batch=trigger_batch,
+                )
+
+
+def _dispatch_base_power_zero_combat_batches(host, result, registry, *, sources, source_zones, trigger_batch):
+    programs = tuple(
+        program for program in registry.programs_for_event(BASE_POWER_ZERO_COMBAT_EVENT)
+        if host.semantic_program_is_current_trusted(program)
+    )
+    if not programs:
+        return
+    active_seats = frozenset(host.active_seats)
+    groups = {}
+    for ev in _committed_combat_damage_to_players(result.events, active_seats):
+        if "creature" not in ev.source_types:
+            continue
+        card = host.state.cards.get(ev.source_object_id)
+        if card is None or card.logical_object_id != ev.source_logical_object_id or card.zone != "battlefield":
+            continue
+        base_power = host._effective_card_data(card, include_base_power=True).get("base_power")
+        if type(base_power) is not int or base_power != 0:
+            continue
+        groups.setdefault((ev.source_controller, ev.target), []).append(ev)
+    for (controller, player), hits in sorted(groups.items()):
+        host._dispatch_semantic_event(
+            BASE_POWER_ZERO_COMBAT_EVENT,
+            {
+                "event_id": f"{result.event_batch_id}:base-power-0-combat:{controller}:{player}",
+                "source_controller": controller,
+                "combat": True,
+                "target_kind": "player",
+                "target": player,
+                "player": player,
+                "amount": _specified_damage(hits),
+            },
+            sources=sources,
+            source_zones=source_zones,
+            trigger_batch=trigger_batch,
+        )
 
 
 def _current_grouped_damage_contexts(host, result, registry, event):

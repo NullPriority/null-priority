@@ -30,6 +30,8 @@ def _hand_intent(actor,progress):
 
 
 def _decline(actor, progress):
+    if progress.bottom_random:
+        return (), (_finish_effect(actor, replace(progress, candidate_ref=None)),)
     if progress.private_search_parent is not None or progress.nonland_cast_limit is not None:
         return (_hand_intent(actor, progress),), ()
     if progress.supplier is not None or progress.name_scan is not None:
@@ -99,7 +101,9 @@ class DiscoverCastChoiceHandler:
                 'The discovered card cannot be cast and goes to hand.' if progress.amount is not None else (
                 'The supplied card cannot be cast and returns with the other exiled cards.' if finish
                 else 'The supplied card cannot be cast and stays exiled.'))
-            if progress.nonland_cast_limit is not None:
+            if progress.bottom_random:
+                reason = "The exiled cards go to the bottom of your library in a random order."
+            elif progress.nonland_cast_limit is not None:
                 reason = "The exiled card goes to hand."
             return SemanticChoicePreparation(request=None,continuation_effect=FrozenMap(effect),
                 preparation_intents=intents, auto_continue=AutoContinue(reason=reason, prepend_effects=finish))
@@ -109,6 +113,8 @@ class DiscoverCastChoiceHandler:
             prompt = 'Cast the exiled card without paying its mana cost, or return it with the other exiled cards?'
         elif progress.amount is not None:
             prompt = 'Cast the discovered card without paying its mana cost, or put it into your hand?'
+        elif progress.bottom_random:
+            prompt = 'Cast the exiled card without paying its mana cost, or put the exiled cards on the bottom of your library in a random order?'
         elif progress.nonland_cast_limit is not None:
             prompt = 'Cast the exiled card without paying its mana cost, or put it into your hand?'
         elif all(option["id"].startswith("energy-nonland:") for option in options):

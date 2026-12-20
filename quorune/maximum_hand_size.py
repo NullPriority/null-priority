@@ -6,10 +6,35 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Protocol
 
 from .ability_fragments import StaticComponentSpec
+from .all_player_turn_rule_model import ResolvedAllPlayerTurnRule
+from .as_unblocked_rule import AsUnblockedAssignmentRule
+from .block_capacity_rule_model import ResolvedBlockCapacityRule
 from .characteristic_read_frames import characteristic_read_method
+from .chosen_attack_turn_model import ResolvedChosenAttackTurn
 from .composition_characteristics import copied_static_component_instances
+from .counter_bound_attack_model import ResolvedCounterBoundAttackRestriction
+from .damage_prevention_permission import ResolvedDamagePreventionProhibition
+from .declaration_rule_effects import (
+    ResolutionDeclarationRuleEffect,
+    ResolvedActivationProhibition,
+)
 from .game_hand_size_model import ResolvedNoMaximumHandSize
+from .library_search_model import ResolvedLibrarySearchProhibition
+from .life_gain_permission import ResolvedLifeGainProhibition
+from .next_spell_cost_model import ResolvedNextSpellCostReduction
+from .next_turn_attack_restriction_model import (
+    ResolvedDirectionalAttackRestriction,
+    ResolvedNextTurnAttackRestriction,
+)
+from .protected_attack_payment_model import ResolvedProtectedAttackPayment
 from .rules.linked_entry_opponent import current_linked_entry_opponent
+from .sacrifice_prohibition_model import ResolvedSacrificeProhibition
+from .source_block_pair_model import ResolvedSourceBlockPair
+from .source_untap_rule_model import ResolvedSourceUntapRestraint
+from .static_player_restriction_model import StaticPlayerRestrictionSpec
+from .temporary_cast_rule_model import ResolvedCastRestriction, ResolvedNextTurnSorceryTiming
+from .toughness_assignment_rule import ResolvedToughnessAssignmentRule
+from .turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from quorune.native_rules import translated_wire as _generated_decode
 
 
@@ -153,6 +178,181 @@ _HAND_SIZE_SPECS = {
     HAND_SIZE_ADJUSTMENT_HANDLER_ID: FixedHandSizeAdjustmentSpec,
 }
 
+_GAME_RULE_EFFECT_SPEC_TYPES = {
+    "hand_size_no_max": NoMaximumHandSizeSpec,
+    "hand_size_setting": FixedHandSizeSettingSpec,
+    "hand_size_adjustment": FixedHandSizeAdjustmentSpec,
+    "player_restriction": StaticPlayerRestrictionSpec,
+    "player_turn_rule": ResolvedAllPlayerTurnRule,
+    "cast_restriction": ResolvedCastRestriction,
+    "next_turn_sorcery_timing": ResolvedNextTurnSorceryTiming,
+    "next_turn_attack_restriction": ResolvedNextTurnAttackRestriction,
+    "directional_attack_restriction": ResolvedDirectionalAttackRestriction,
+    "counter_bound_attack_restriction": ResolvedCounterBoundAttackRestriction,
+    "protected_attack_payment": ResolvedProtectedAttackPayment,
+    "toughness_assignment_rule": ResolvedToughnessAssignmentRule,
+    "as_unblocked_rule": AsUnblockedAssignmentRule,
+    "block_capacity_rule": ResolvedBlockCapacityRule,
+    "library_search_prohibition": ResolvedLibrarySearchProhibition,
+    "life_gain_prohibition": ResolvedLifeGainProhibition,
+    "damage_prevention_prohibition": ResolvedDamagePreventionProhibition,
+    "activation_prohibition": ResolvedActivationProhibition,
+    "sacrifice_prohibition": ResolvedSacrificeProhibition,
+    "source_untap_restraint": ResolvedSourceUntapRestraint,
+    "source_block_pair": ResolvedSourceBlockPair,
+    "turn_match_outcome_protection": ResolvedTurnMatchOutcomeProtection,
+    "chosen_attack_turn": ResolvedChosenAttackTurn,
+    "resolution_declaration_rule": ResolutionDeclarationRuleEffect,
+}
+
+_JOURNAL_GAME_RULE_KINDS = (
+    (ResolvedAllPlayerTurnRule, "player_turn_rule"),
+    (ResolvedCastRestriction, "cast_restriction"),
+    (ResolvedNextTurnSorceryTiming, "next_turn_sorcery_timing"),
+    (ResolvedNextTurnAttackRestriction, "next_turn_attack_restriction"),
+    (ResolvedDirectionalAttackRestriction, "directional_attack_restriction"),
+    (ResolvedCounterBoundAttackRestriction, "counter_bound_attack_restriction"),
+    (ResolvedProtectedAttackPayment, "protected_attack_payment"),
+    (ResolvedToughnessAssignmentRule, "toughness_assignment_rule"),
+    (AsUnblockedAssignmentRule, "as_unblocked_rule"),
+    (ResolvedBlockCapacityRule, "block_capacity_rule"),
+    (ResolvedLibrarySearchProhibition, "library_search_prohibition"),
+    (ResolvedLifeGainProhibition, "life_gain_prohibition"),
+    (ResolvedDamagePreventionProhibition, "damage_prevention_prohibition"),
+    (ResolvedActivationProhibition, "activation_prohibition"),
+    (ResolvedSacrificeProhibition, "sacrifice_prohibition"),
+    (ResolvedSourceUntapRestraint, "source_untap_restraint"),
+    (ResolvedSourceBlockPair, "source_block_pair"),
+    (ResolvedTurnMatchOutcomeProtection, "turn_match_outcome_protection"),
+    (ResolvedChosenAttackTurn, "chosen_attack_turn"),
+    (ResolutionDeclarationRuleEffect, "resolution_declaration_rule"),
+)
+
+
+def _hand_size_rule_kind(spec: Any) -> str:
+    if isinstance(spec, NoMaximumHandSizeSpec):
+        return "hand_size_no_max"
+    if isinstance(spec, FixedHandSizeSettingSpec):
+        return "hand_size_setting"
+    if isinstance(spec, FixedHandSizeAdjustmentSpec):
+        return "hand_size_adjustment"
+    raise MaximumHandSizeError("Unsupported hand-size rule spec")
+
+
+@dataclass(frozen=True, slots=True)
+class GameRuleEffectEntry:
+    """One timestamped CR 613.11 game-rule-modifying continuous effect entry."""
+
+    kind: str
+    timestamp: int
+    spec: Any
+    order_key: int = 0
+    source_id: str | None = None
+
+    def __post_init__(self) -> None:
+        if self.kind == "cost_modification":
+            raise MaximumHandSizeError(
+                "CR 613.11 routes cost modifications through CR 601.2f, not timestamp order"
+            )
+        expected_type = _GAME_RULE_EFFECT_SPEC_TYPES.get(self.kind)
+        if expected_type is None:
+            raise MaximumHandSizeError(f"Unsupported CR 613.11 game-rule effect kind: {self.kind!r}")
+        if type(self.timestamp) is not int or self.timestamp < 0:
+            raise MaximumHandSizeError("CR 613.11 timestamps must be nonnegative integers")
+        if type(self.order_key) is not int or self.order_key < 0:
+            raise MaximumHandSizeError("CR 613.11 order keys must be nonnegative integers")
+        if not isinstance(self.spec, expected_type):
+            raise MaximumHandSizeError(
+                f"CR 613.11 entry kind {self.kind!r} requires {expected_type.__name__}"
+            )
+        if self.source_id is not None and (type(self.source_id) is not str or not self.source_id):
+            raise MaximumHandSizeError("CR 613.11 source_id must be a non-empty string when provided")
+        spec_timestamp = getattr(self.spec, "timestamp", None)
+        if spec_timestamp is not None and spec_timestamp != self.timestamp:
+            raise MaximumHandSizeError(
+                f"CR 613.11 entry timestamp {self.timestamp} must match {expected_type.__name__}.timestamp {spec_timestamp}"
+            )
+        spec_source_id = getattr(self.spec, "source_id", None)
+        if self.source_id is not None and spec_source_id is not None and spec_source_id != self.source_id:
+            raise MaximumHandSizeError(
+                f"CR 613.11 entry source_id {self.source_id!r} must match {expected_type.__name__}.source_id {spec_source_id!r}"
+            )
+
+
+def game_rule_entry_from_effect(effect: Any, *, order_key: int = 0) -> GameRuleEffectEntry | None:
+    """Adapt one typed journal game-rule continuous effect into a CR 613.11 entry.
+
+    Returns ``None`` for non-game-rule journal records. Cost modifications fail
+    closed because CR 613.11 routes them through CR 601.2f instead of timestamp order.
+    """
+    if type(order_key) is not int or order_key < 0:
+        raise MaximumHandSizeError("CR 613.11 order keys must be nonnegative integers")
+    if isinstance(effect, ResolvedNextSpellCostReduction):
+        raise MaximumHandSizeError(
+            "CR 613.11 routes cost modifications through CR 601.2f, not timestamp order"
+        )
+    if isinstance(effect, ResolvedNoMaximumHandSize):
+        return GameRuleEffectEntry(
+            kind="hand_size_no_max",
+            timestamp=effect.timestamp,
+            spec=NoMaximumHandSizeSpec(),
+            order_key=order_key,
+            source_id=effect.source_id,
+        )
+    for spec_type, kind in _JOURNAL_GAME_RULE_KINDS:
+        if isinstance(effect, spec_type):
+            return GameRuleEffectEntry(
+                kind=kind,
+                timestamp=effect.timestamp,
+                spec=effect,
+                order_key=order_key,
+                source_id=effect.source_id,
+            )
+    return None
+
+
+def collect_game_rule_effects(effects, *, static_entries=()) -> tuple[GameRuleEffectEntry, ...]:
+    """Collect journal and static CR 613.11 entries in deterministic timestamp order.
+
+    Cost-modification journal records are skipped because CR 613.11 routes them
+    through CR 601.2f rather than timestamp order.
+    """
+    entries: list[GameRuleEffectEntry] = []
+    for index, effect in enumerate(effects):
+        if isinstance(effect, ResolvedNextSpellCostReduction):
+            continue
+        entry = game_rule_entry_from_effect(effect, order_key=index)
+        if entry is not None:
+            entries.append(entry)
+    entries.extend(static_entries)
+    return order_game_rule_effects(entries)
+
+
+def order_game_rule_effects(entries) -> tuple[GameRuleEffectEntry, ...]:
+    """Order CR 613.11 game-rule effects in strict timestamp (then order_key) order."""
+    validated = []
+    for entry in entries:
+        if not isinstance(entry, GameRuleEffectEntry):
+            raise MaximumHandSizeError("CR 613.11 queue accepts only GameRuleEffectEntry values")
+        validated.append(entry)
+    return tuple(sorted(validated, key=lambda entry: (entry.timestamp, entry.order_key)))
+
+
+def apply_hand_size_queue(base: int, entries) -> int | None:
+    """Apply hand-size entries from a timestamped CR 613.11 queue to a base maximum."""
+    if type(base) is not int or base < 0:
+        raise MaximumHandSizeError("Maximum hand size must be a nonnegative integer")
+    value: int | None = base
+    for entry in order_game_rule_effects(entries):
+        spec = entry.spec
+        if entry.kind == "hand_size_no_max":
+            value = None
+        elif entry.kind == "hand_size_setting":
+            value = spec.amount
+        elif entry.kind == "hand_size_adjustment" and value is not None:
+            value += spec.amount
+    return None if value is None else max(0, value)
+
 
 def _hand_size_rule_applies(host, spec, source, seat: str) -> bool:
     source_controller = source.controller
@@ -167,10 +367,14 @@ def _hand_size_rule_applies(host, spec, source, seat: str) -> bool:
 
 @characteristic_read_method
 def _current_hand_size_rules(host: MaximumHandSizeHost, seat: str):
+    journal = tuple(host.state.continuous_effects or ())
     rows = [
-        (effect.timestamp, NoMaximumHandSizeSpec())
-        for effect in host.state.continuous_effects or ()
-        if isinstance(effect, ResolvedNoMaximumHandSize) and effect.controller == seat
+        (entry.timestamp, entry.spec)
+        for entry in collect_game_rule_effects(journal)
+        if entry.kind == "hand_size_no_max"
+        and entry.order_key < len(journal)
+        and isinstance((raw := journal[entry.order_key]), ResolvedNoMaximumHandSize)
+        and raw.controller == seat
     ]
     for source in host.state.cards.values():
         if source.zone != "battlefield" or source.phased_out:
@@ -228,14 +432,16 @@ def effective_maximum_hand_size(host: MaximumHandSizeHost, seat: str) -> int | N
     if adjustment is not None:
         value += adjustment(host, seat)
 
-    for _, spec in sorted(rules, key=lambda row: row[0]):
-        if isinstance(spec, NoMaximumHandSizeSpec):
-            value = None
-        elif isinstance(spec, FixedHandSizeSettingSpec):
-            value = spec.amount
-        elif value is not None:
-            value += spec.amount
-    return None if value is None else max(0, value)
+    queue = tuple(
+        GameRuleEffectEntry(
+            kind=_hand_size_rule_kind(spec),
+            timestamp=timestamp,
+            spec=spec,
+            order_key=index,
+        )
+        for index, (timestamp, spec) in enumerate(rules)
+    )
+    return apply_hand_size_queue(value, queue)
 
 
 def linked_maximum_runtime_dependencies(program) -> tuple[str, ...]:
@@ -269,10 +475,15 @@ __all__ = [
     "NO_MAXIMUM_HAND_SIZE_HANDLER_ID",
     "NO_MAXIMUM_HAND_SIZE_TEMPLATE_ID",
     "GLOBAL_NO_MAXIMUM_HAND_SIZE_TEMPLATE_ID",
+    "GameRuleEffectEntry",
     "MaximumHandSizeError",
     "MaximumHandSizeHost",
     "NoMaximumHandSizeSpec",
+    "apply_hand_size_queue",
+    "collect_game_rule_effects",
     "controller_has_no_maximum_hand_size",
     "effective_maximum_hand_size",
+    "game_rule_entry_from_effect",
     "no_maximum_hand_size_handler_descriptor",
+    "order_game_rule_effects",
 ]

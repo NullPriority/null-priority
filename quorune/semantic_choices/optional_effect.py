@@ -29,6 +29,9 @@ from ..replacement.immutable import FrozenMap, freeze_value
 from ..rules.discarded_card_exile import (
     discarded_card_play_available, discarded_card_play_choice, uses_discarded_card_play,
 )
+from ..rules.currency_converter_linked import (
+    linked_discard_exile_available, linked_discard_exile_choice, uses_linked_discard_exile,
+)
 from ..linked_exile_return_model import validate_linked_instruction
 from ..library_search_model import (
     FixedCountedLibrarySearchTemplate,
@@ -252,10 +255,38 @@ def _represented_effect(
 
 def _validate_search_or_replacement_option(effect, actor, operation, query):
     from ..rules.other_attacker_power import FIELD as BONUS_FIELD, validate_child
+    from ..rules.self_death_exile_reflexive import (
+        FIELD as SELF_DEATH_EXILE_FIELD, validate_child as validate_self_death_exile,
+    )
+    from ..rules.entry_pay_life_counters import (
+        FIELD as ENTRY_PAY_LIFE_FIELD, validate_child as validate_entry_pay_life_counters,
+    )
+
+    if ENTRY_PAY_LIFE_FIELD in effect:
+        try:
+            validate_entry_pay_life_counters(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
 
     if BONUS_FIELD in effect:
         try:
             validate_child(effect)
+        except ValueError as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+        return
+    from ..rules.airbend_target_announcement import (
+        target_announcement_airbend_effect,
+        uses_target_announcement_airbend,
+    )
+    if uses_target_announcement_airbend(effect):
+        from ..replacement.immutable import FrozenMap
+        if FrozenMap(effect) != FrozenMap(target_announcement_airbend_effect()):
+            raise SemanticChoiceError("Optional target-announcement Airbend is malformed")
+        return
+    if SELF_DEATH_EXILE_FIELD in effect:
+        try:
+            validate_self_death_exile(effect)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
         return
@@ -330,6 +361,29 @@ def _validated_effects(
 
     if not isinstance(effect, Mapping):
         raise SemanticChoiceError("Optional effect fields are malformed")
+    raw_children = effect.get("effects")
+    if (
+        set(effect) == {"op", "player", "effects"}
+        and effect.get("op") == OPTIONAL_EFFECT_OPERATION
+        and effect.get("player") == actor
+        and actor in query.active_seats
+        and isinstance(raw_children, (list, tuple))
+        and len(raw_children) == 2
+        and all(
+            isinstance(child, Mapping)
+            and set(child) == {"op", "player", "count", "private"}
+            and child.get("op") == "draw"
+            and child.get("count") == 3
+            and child.get("private") is True
+            and isinstance(child.get("player"), str)
+            and bool(child["player"])
+            for child in raw_children
+        )
+        and raw_children[0]["player"] != actor
+        and raw_children[0]["player"] in query.active_seats
+        and raw_children[1]["player"] == actor
+    ):
+        return actor, tuple(FrozenMap(child) for child in raw_children)
     if uses_result(effect):
         try:
             return actor, tuple(FrozenMap(child) for child in validate_bound_effect(effect, actor))
@@ -379,6 +433,11 @@ def _validated_effects(
     if uses_discarded_card_play(effect):
         try:
             return player, (FrozenMap(discarded_card_play_choice(effect, actor=player)),)
+        except (KeyError, TypeError, ValueError) as exc:
+            raise SemanticChoiceError(str(exc)) from exc
+    if uses_linked_discard_exile(effect):
+        try:
+            return player, (FrozenMap(linked_discard_exile_choice(effect, actor=player)),)
         except (KeyError, TypeError, ValueError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
     if uses_cast_reveal_counter(effect):
@@ -650,6 +709,14 @@ class OptionalEffectHandler:
                     request=None, continuation_effect=FrozenMap(effect),
                     auto_continue=AutoContinue("The original discarded card is unavailable in its graveyard"),
                 )
+        if uses_linked_discard_exile(effect):
+            if player != context.stack_controller:
+                raise SemanticChoiceError("The resolving controller owns the linked discard-exile choice")
+            if not linked_discard_exile_available(effects[0], actor=player, query=context.query):
+                return SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect),
+                    auto_continue=AutoContinue("The original discarded card is unavailable in its graveyard"),
+                )
         if (uses_optional_loss_source_counters(effect)
                 and not context.query.life_gain_permissions.allows_loss(effects[0]["player"])):
             return SemanticChoicePreparation(
@@ -758,6 +825,8 @@ class OptionalEffectHandler:
             raise SemanticChoiceError("The original resolving controller owns this optional choice")
         if uses_discarded_card_play(continuation.effect) and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the discard-exile choice")
+        if uses_linked_discard_exile(continuation.effect) and actor != continuation.semantic_frame.controller:
+            raise SemanticChoiceError("The original resolving controller owns the linked discard-exile choice")
         shared_entrant_mana = is_optional_entry_shared_type_mana(continuation.effect)
         if shared_entrant_mana and actor != continuation.semantic_frame.controller:
             raise SemanticChoiceError("The original resolving controller owns the optional mana choice")

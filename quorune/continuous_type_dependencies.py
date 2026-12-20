@@ -355,7 +355,17 @@ def effects_with_live_type_recipient_scopes(
 
             def current_edges(remaining):
                 if layer in (Layer.ABILITY, Layer.POWER_TOUGHNESS):
-                    return _current_type_dependencies(remaining, base, context, memberships=memberships)
+                    deps = _current_type_dependencies(remaining, base, context, memberships=memberships)
+                    if layer is Layer.ABILITY:
+                        # CR 613.8a: preserve board-wide negative-keyword dependencies
+                        # (e.g., Chaosphere + Humility on a creature without flying).
+                        from .continuous_effects import _ability_presence_dependency_ids
+
+                        group_values = tuple(remaining.values())
+                        for key, effect in remaining.items():
+                            if effect.applies.keywords_all or effect.applies.keywords_none:
+                                deps[key].update(_ability_presence_dependency_ids(effect, group_values))
+                    return deps
                 bound = bind_type_applicability_dependencies(remaining.values(), base, context, layer)
                 return {effect.effect_id: set(effect.depends_on) for effect in bound}
 

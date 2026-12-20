@@ -12,7 +12,10 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import LINKED_PLAYER_CAST_MILL_TEMPLATE, LINKED_PLAYER_RECEIVED_DAMAGE_TEMPLATE
-from ..rules.event_subscriptions import GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE, GRAVEYARD_CREATURE_TRANSITIONS_VARIANT
+from ..rules.event_subscriptions import (
+    CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE, GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
+    GRAVEYARD_CREATURE_TRANSITIONS_VARIANT,
+)
 from ..power_sacrifice_model import (
     ATTACK_SACRIFICE_STAT_TEMPLATE, CONTROLLER_SACRIFICE_LIFE_TEMPLATE, ENTRY_SACRIFICE_POWER_DRAW_TEMPLATE,
 )
@@ -132,6 +135,7 @@ FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS = frozenset(
         "fixed-counter-public-designation-trigger-v1",
         "fixed-counter-public-multi-event-trigger-v1",
         GRAVEYARD_CREATURE_TRANSITIONS_TEMPLATE,
+        CREATURE_DEATH_OR_LIBRARY_GRAVEYARD_TEMPLATE,
         "fixed-counter-public-room-door-trigger-v1",
         "fixed-counter-opponent-card-draw-trigger-v1",
         "fixed-counter-public-second-draw-trigger-v1",
@@ -255,7 +259,7 @@ _CONTROLLED_LAND_ENTRY_TRIGGER = re.compile(
     re.IGNORECASE,
 )
 _SOURCE_ATTACK_TRIGGER = re.compile(
-    r"^Whenever this creature attacks, (?P<body>.+)$",
+    r"^When(?:ever)? this creature attacks, (?P<body>.+)$",
     re.IGNORECASE,
 )
 _CONTROLLER_LIFE_GAIN_TRIGGER = re.compile(
@@ -620,7 +624,14 @@ class FixedCounterTriggerBinding:
         kicker = SOURCE_KICKED_CAST_CAPABILITIES if source_kicked_cast_condition_matches(cast_condition) else ()
         attacked_life = (ATTACKED_PLAYER_LIFE_CAPABILITY,) if self.attacked_player_life else ()
         attack_power = (DECLARED_ATTACK_POWER_CAPABILITY,) if self.minimum_declared_attack_power is not None else ()
-        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*kicker,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
+        from ..rules.x_cost_spell_history import FIRST_X_COST_TRIGGER_CAPABILITY
+
+        x_cost_ordinal = (
+            (FIRST_X_COST_TRIGGER_CAPABILITY,)
+            if self.spell_subject is not None and self.spell_subject.x_cost_spell_number is not None
+            else ()
+        )
+        return (*receiving,*self.public_capabilities,*condition_capabilities,*attacked_life,*attack_power,*cast_keywords,*other_spell,*kicker,*x_cost_ordinal,*(ordinal.capability_dependencies if ordinal else ()),*public_history_query_dependencies(
             self.public_state_condition.to_dict() if self.public_state_condition is not None else {}), *(("trigger.event.spell_cast_creature_target",)
             if self.spell_subject is not None and self.spell_subject.targets_creature else ()))
 
@@ -856,6 +867,17 @@ def _source_event_trigger_binding(
             event=FixedCounterTriggerEvent.SOURCE_DEALS_DAMAGE,
             variant="source_combat_damage_player", body=vehicle_body,
         )
+    source_damage = re.fullmatch(
+        r"Whenever a source deals damage to this creature, (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if source_damage is not None and re.search(r"\bthat source\b", source_damage.group("body"), re.IGNORECASE) is None:
+        return FixedCounterTriggerBinding(
+            event=FixedCounterTriggerEvent.SOURCE_DEALT_DAMAGE,
+            variant="source_dealt_damage",
+            body=source_damage.group("body"),
+        )
     damage = _SOURCE_DAMAGE_TRIGGER.fullmatch(material_line)
     if damage is not None:
         event = damage.group("event").casefold()
@@ -896,12 +918,16 @@ def _public_trigger_binding(
     card_name: str | None,
 ) -> FixedCounterTriggerBinding | None:
     from .committed_nonland_mill import committed_nonland_mill_binding_spec
-    from .counter_movement_templates import departure_counter_token_binding
+    from .counter_movement_templates import departure_counter_token_binding, source_departure_counter_transfer_binding
 
     if departure := departure_counter_token_binding(
         material_line, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
     ):
         return departure
+    if source_transfer := source_departure_counter_transfer_binding(material_line, card_name=card_name):
+        return public_binding_from_spec(
+            source_transfer, binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+        )
     spec = committed_nonland_mill_binding_spec(material_line) or public_trigger_binding_spec(material_line, card_name=card_name)
     if spec is None:
         return None
@@ -916,6 +942,7 @@ _OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT = "opponent_creature_nondeclaratio
 def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
     from .draw_templates import fixed_draw_effect_template
     from .optional_effect_templates import fixed_optional_effect_template
+    from ..rules.source_references import SourceReferenceSpec
 
     spec = tap_state_event_binding_spec(material_line, card_name=card_name)
     condition = {"all": [
@@ -928,6 +955,21 @@ def _opponent_creature_nondeclaration_tap_draw(material_line, *, card_name):
     if (spec is None or (spec.event, spec.variant) != ("permanent.tap", TAP_STATE_EVENT_VARIANT)
             or spec.condition != condition):
         return None
+    counter_match = re.fullmatch(
+        r"put a \+1/\+1 counter on (?P<target>this creature|.+?)\.",
+        " ".join(spec.body.split()),
+        re.IGNORECASE,
+    )
+    if counter_match is not None and (
+        counter_match["target"].casefold() == "this creature"
+        or (card_name and SourceReferenceSpec(card_name).matches(counter_match["target"]))
+    ):
+        return public_binding_from_spec(
+            replace(spec, variant=_OPPONENT_CREATURE_NONDECLARATION_TAP_VARIANT,
+                    body="put a +1/+1 counter on this creature.",
+                    template_id="fixed-opponent-creature-nondeclaration-tap-counter-v1"),
+            binding_type=FixedCounterTriggerBinding, event_type=FixedCounterTriggerEvent,
+        )
     draw = fixed_optional_effect_template(spec.body, compile_effect=fixed_draw_effect_template)
     if draw is None or draw.effects != ({
         "op": "offer_optional_effect", "player": "$controller",
@@ -966,6 +1008,18 @@ def fixed_counter_trigger_binding(
     if intervening is not None:
         if tap := _opponent_creature_nondeclaration_tap_draw(material_line, card_name=card_name):
             return tap
+        if (
+            intervening["prefix"].casefold() == "whenever another permanent you control is turned face up"
+            and intervening["condition"].replace("’", "'").casefold() == "it's a creature"
+        ):
+            if turned := _public_trigger_binding(material_line, card_name=card_name):
+                return turned
+        if (
+            intervening["prefix"].casefold() == "whenever a creature you control enters"
+            and intervening["condition"].casefold() == "that creature is 1/1"
+        ):
+            if entered := _public_trigger_binding(material_line, card_name=card_name):
+                return entered
         from .defended_attacker_payment import defended_attacker_binding
 
         if defended := defended_attacker_binding(intervening):
@@ -976,6 +1030,11 @@ def fixed_counter_trigger_binding(
                 event=FixedCounterTriggerEvent.SOURCE_ATTACKS,
                 variant='source_attacks', body=intervening['body'], attacked_player_life=True,
             )
+        if (intervening["prefix"].casefold() == "whenever a permanent you control is turned face up"
+                and intervening["condition"].replace("’", "'").casefold() == "it's a creature"):
+            turned = _public_trigger_binding(material_line, card_name=card_name)
+            if turned is not None:
+                return turned
         return bind_public_intervening_trigger(
             intervening, card_name=card_name, compile_binding=fixed_counter_trigger_binding,
             compile_source_binding=_public_state_source_self_trigger_binding,
@@ -1045,6 +1104,26 @@ def fixed_counter_trigger_binding(
             variant="controller_second_draw",
             body=second_draw.group("body"),
         )
+    ordinal_draw = re.fullmatch(
+        r"When(?:ever)? you draw your (?P<ordinal>third|fourth) card (?:each turn|in a turn), (?P<body>.+)",
+        material_line,
+        re.IGNORECASE,
+    )
+    if ordinal_draw is not None:
+        from .public_event_binding_spec import FixedPublicEventBindingSpec
+
+        ordinal = {"third": 3, "fourth": 4}[ordinal_draw["ordinal"].casefold()]
+        binding = FixedPublicEventBindingSpec(
+            event="card.drawn", variant="controller_card_draw", body=ordinal_draw["body"],
+            template_id="fixed-counter-controller-card-draw-trigger-v1",
+            mechanic="trigger-event-normalized-card-draw",
+            condition={"all": [
+                {"field": "player", "op": "eq", "value": "$source.controller"},
+                {"field": "draw_ordinal", "op": "eq", "value": ordinal},
+            ]},
+        )
+        return public_binding_from_spec(binding, binding_type=FixedCounterTriggerBinding,
+                                        event_type=FixedCounterTriggerEvent)
     if material_line.casefold().startswith("whenever you draw your fifth card "):
         from _quorune_rules_native import controller_fifth_draw_body
         from .public_event_binding_spec import FixedPublicEventBindingSpec
@@ -1269,6 +1348,10 @@ def fixed_counter_event_trigger_node(
         reward_capabilities = resolution_condition_node_capabilities(
             effects=effects, target_schema=target_schema, mechanic_ids=mechanics,
         )
+    from ..rules.rottenmouth_viper import BLIGHT_PUNISHER_DEPENDENCIES, uses_blight_punisher
+    blight_punisher_caps = (
+        BLIGHT_PUNISHER_DEPENDENCIES if any(uses_blight_punisher(e) for e in effects) else ()
+    )
     gate = dependency_gate(
         mechanics=mechanics,
         effects=effects,
@@ -1279,6 +1362,7 @@ def fixed_counter_event_trigger_node(
         explicit_capabilities=(
             *optional_public,
             *reward_capabilities,
+            *blight_punisher_caps,
             *(('counter.producer.fixed_public_source_event',)
               if 'fixed-public-event-source-counter' in body_mechanics else ()),
             *(('counter.producer.fixed_public_target_event',)

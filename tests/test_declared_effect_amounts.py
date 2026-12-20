@@ -307,9 +307,9 @@ class DeclaredEffectAmountValueTests(unittest.TestCase):
         import quorune.semantic_runtime.query_effect_amounts as owner
         original = inspect.getsource(owner.resolve_public_query_amount)
         guard = "if spec.binding_id is not None:"
-        self.assertEqual(1,original.count(guard))
+        self.assertEqual(2,original.count(guard))
         namespace = dict(vars(owner))
-        exec(compile(original.replace(guard,"if False:"),"<omitted-declaration-cache>","exec"),namespace)
+        exec(compile(original.replace(guard,"if False:",1),"<omitted-declaration-cache>","exec"),namespace)
         mutant = namespace["resolve_public_query_amount"]
         amount = PublicQueryAmountSpec(quantity=self.quantity(),schema_version=2,binding_id="instruction:x").to_dict()
         item = SimpleNamespace(ref="stack:test",controller="A",context={})

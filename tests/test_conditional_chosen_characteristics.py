@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 109.5/611.3/614.12a: retained choices and live conditions compose."""
 
@@ -73,7 +74,7 @@ class ConditionalChosenCharacteristicCompilerTests(unittest.TestCase):
                                                                capability_profile='commander_review').status)
 
     def test_conditional_designation_dependencies_and_descriptors_fail_closed(self):
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'continuous.characteristics.chosen_designation',
                            'continuous.characteristics.fixed_public_state', 'player.designation.citys_blessing'):
             changed = deepcopy(raw)

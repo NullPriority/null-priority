@@ -1,4 +1,5 @@
 """Actual-card linked imprint and resolving copy witnesses."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -140,7 +141,7 @@ class IsochronScepterTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.linked_hand_copy_cast import validate_linked_hand_copy_group
         with self.assertRaisesRegex(ValueError, "one printed face and ability pair"):
             validate_linked_hand_copy_group(program.abilities[:-1])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in (IMPRINT_CAPABILITY, COPY_CAPABILITY):
             row = next(row for row in raw["capabilities"] if row["id"] == capability)
             row.update(status="blocked", blockers=["withdrawn in the regression check"])

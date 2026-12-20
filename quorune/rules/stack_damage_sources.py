@@ -159,12 +159,18 @@ def pin_stack_damage_departures(host, cards, *, error_type=DamageError, phase_ou
             context = template.get("context", {})
             prior = context.get(SOURCE_DAMAGE_CONTEXT)
             source = departing.get((trigger.source_object_id, trigger.source_logical_object_id))
-            if trigger.active and prior is not None and source is not None:
+            if not trigger.active or source is None:
+                continue
+            if prior is None and not needs_stack_damage_source(_frame_effects(host, template)):
+                continue
+            if prior is not None:
+                if not isinstance(prior, Mapping):
+                    raise DamageError("Delayed damage source snapshot is malformed")
                 known = DamageSourceSnapshot.from_dict(dict(prior))
                 if (known.object_id, known.logical_object_id) != (source.object_id, source.logical_object_id):
                     raise DamageError("Delayed damage source refers to another incarnation")
-                next_context = {**context, SOURCE_DAMAGE_CONTEXT: _public_source_snapshot(host, source).to_dict()}
-                delayed_updates.append((index, replace(trigger, stack_template={**template, "context": next_context})))
+            next_context = {**context, SOURCE_DAMAGE_CONTEXT: _public_source_snapshot(host, source).to_dict()}
+            delayed_updates.append((index, replace(trigger, stack_template={**template, "context": next_context})))
         frames = [item.to_dict() for item in host.state.stack]
         for batch in host.state.pending_trigger_batches:
             frames.extend(item for group in batch.to_dict()['groups'] for item in group['items'])
@@ -264,7 +270,7 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
     """Refresh represented damage-source power before losing the original public view."""
     from ..creature_power_damage import capture_creature_power_damage_source_lki, occurrence_creature_power_snapshot
     from .effect_shape_walkers import nested_effects
-    from ..creature_power_damage_model import uses_source_power_opponent_damage
+    from ..creature_power_damage_model import is_occurrence_power_opponent_damage, uses_source_power_opponent_damage
 
     try:
         departing = {(card.object_id, card.logical_object_id):card for card in cards}
@@ -275,7 +281,8 @@ def pin_creature_power_damage_departures(host, cards, *, error_type=DamageError,
         snapshots = {}; updates = {}
         for item in frames:
             if phase_out and not any(
-                uses_source_power_opponent_damage(effect) for effect in nested_effects(_frame_effects(host, item))
+                uses_source_power_opponent_damage(effect) or is_occurrence_power_opponent_damage(effect)
+                for effect in nested_effects(_frame_effects(host, item))
             ):
                 continue
             context = item.get('context', {})

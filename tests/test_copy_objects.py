@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -158,7 +159,7 @@ class EntryCopyContractTests(unittest.TestCase):
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
         import json
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(r for r in raw['capabilities'] if r['id'] == 'zone.entry.fixed_copy')
         row.update(status='blocked', blockers=['Independent copy-entry dependency mutation'])
         registry = CapabilityRegistry(raw)
@@ -1209,7 +1210,7 @@ class EntryCopySelectorContractTests(unittest.TestCase):
         for name in ('Masterwork of Ingenuity', 'Clever Impersonator', 'Deceptive Frostkite', "Sakashima's Protege"):
             with self.subTest(name=name):
                 EntryCopySelectorRuntimeTests.assert_original_closed(self, name)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         card = self.db.lookup('Clever Impersonator')
         for missing in (None, 'zone.entry.fixed_copy', 'state_query.permanent.public_state_predicate'):
             changed = deepcopy(raw)

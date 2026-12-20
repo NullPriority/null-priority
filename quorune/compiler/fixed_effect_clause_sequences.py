@@ -18,6 +18,15 @@ _DAMAGE_ATTACK_REQUIREMENT = re.compile(
     r"(?P<damage>This artifact deals [1-9][0-9]* damage to target creature\.) "
     r"That creature attacks this turn if able\.?$", re.I,
 )
+_SEQUENTIAL_SACRIFICE = re.compile(
+    r"^(?P<subject>Each (?:player|opponent|other player)) (?P<first>sacrifices [^,]+), "
+    r"then (?P<second>sacrifices .+?)\.?$",
+    re.I,
+)
+_SHARED_UNTIL_END_OF_TURN = re.compile(
+    r"^Until end of turn, (?P<first>[^.,]+) and (?P<second>[^.,]+)\.$",
+    re.I,
+)
 
 ClauseCompiler = Callable[[str], CompiledEffectTemplate]
 
@@ -41,6 +50,51 @@ def _fixed_upkeep_payment_clauses(text, compile_clause):
     payment = fixed_next_upkeep_payment_effect({key: amount for key, amount in cost.items() if amount})
     return (compile_clause(match["body"]),
             ("fixed-own-upkeep-payment-v1", (payment,), None, ("cr-603-handling-triggered-abilities",)))
+
+
+def _source_counter_and_self_prevention_clauses(text, compile_clause, source_name):
+    match = re.fullmatch(
+        r"Put a (?P<counter>[+-]\d+/[+-]\d+) counter on (?P<source>.+?) "
+        r"and prevent all damage that would be dealt to (?:it|this creature) this turn\.?",
+        " ".join(text.strip().split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+
+    subject = match["source"].strip()
+    if subject.casefold() != "this creature" and not (
+        source_name and SourceReferenceSpec(source_name).matches(subject)
+    ):
+        return None
+    return (
+        compile_clause(f"Put a {match['counter']} counter on this creature."),
+        compile_clause("Prevent all damage that would be dealt to this creature this turn."),
+    )
+
+
+def _source_counter_and_source_action_clauses(text, compile_clause, source_name):
+    match = re.fullmatch(
+        r"Put (?P<count>a|one|two|three|four|[1-9][0-9]*) "
+        r"(?P<counter>[+-]\d+/[+-]\d+) (?P<noun>counters?) on (?P<source>.+?)\. "
+        r"(?:It|He|She|They) (?P<action>(?:deals|fights) [^.]+\.)",
+        " ".join(text.strip().split()),
+        re.IGNORECASE,
+    )
+    if match is None:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+
+    subject = match["source"].strip()
+    if subject.casefold() != "this creature" and not (
+        source_name and SourceReferenceSpec(source_name).matches(subject)
+    ):
+        return None
+    return (
+        compile_clause(f"Put {match['count']} {match['counter']} {match['noun']} on this creature."),
+        compile_clause(f"This creature {match['action']}"),
+    )
 
 
 def _source_and_subtype_hand_pump_clauses(text, compile_clause, source_name):
@@ -108,6 +162,16 @@ def _two_sentence_clauses(text: str, *, source_name: str | None = None) -> tuple
             "tap this creature.", "it gains indestructible until end of turn.",
         ):
             return existing[0], "This creature gains indestructible until end of turn."
+        if (re.fullmatch(r"creatures you control (?:get|gain) [^.]+ until end of turn\.", existing[0], re.I)
+                and existing[1].casefold() == "untap those creatures."):
+            return existing[0], "Untap all creatures you control."
+        team_followup = re.fullmatch(
+            r"(?:those creatures|they) (?P<verb>get|gain) (?P<rest>[^.]+)\.",
+            existing[1], re.I,
+        )
+        if (existing[0].casefold() == "untap all creatures you control."
+                and team_followup is not None):
+            return existing[0], f"Creatures you control {team_followup['verb'].lower()} {team_followup['rest']}."
         source = re.fullmatch(r'(?P<subject>.+?) (?:gets|gains) [^.]+\.', existing[0], re.I)
         action = re.fullmatch(r'(?P<action>Tap|Untap) it\.',existing[1],re.I)
         if source is not None and action is not None:
@@ -234,9 +298,25 @@ def _optional_controlled_token_copy_clauses(text, compile_clause):
                    None, ("cr-111-tokens",))
 
 
-def fixed_proliferate_sequence_template(text: str) -> CompiledEffectTemplate | None:
+def fixed_proliferate_sequence_template(
+    text: str,
+    *,
+    allow_repeated_clause: bool = False,
+) -> CompiledEffectTemplate | None:
     """Lower the complete fixed result to two ordinary Proliferate instructions."""
-    if not re.fullmatch(r"proliferate twice\.?", " ".join(text.split()), re.IGNORECASE):
+    from .oracle_source_text import without_parenthetical_reminder
+
+    normalized = " ".join(without_parenthetical_reminder(text).split())
+    pattern = (
+        r"proliferate(?: twice\.?|, then proliferate again\.?)"
+        if allow_repeated_clause
+        else r"proliferate twice\.?"
+    )
+    if not re.fullmatch(
+        pattern,
+        normalized,
+        re.IGNORECASE,
+    ):
         return None
     from .proliferate_templates import ProliferateEffectTemplate
 
@@ -270,21 +350,35 @@ def fixed_effect_clause_sequence_template(
     )
     compiled = (_fixed_upkeep_payment_clauses(text, compile_clause)
                 or _optional_controlled_token_copy_clauses(text, compile_clause)
+                or _source_counter_and_self_prevention_clauses(text, compile_clause, source_name)
+                or _source_counter_and_source_action_clauses(text, compile_clause, source_name)
                 or _source_and_subtype_hand_pump_clauses(text, compile_amount_clause or compile_clause, source_name))
     if paired_block:
         compiled = (compile_clause(paired_block[1] + "."), compile_clause("Target creature must be blocked this turn if able."))
     if damage_life is None:
         damage_life = fixed_damage_life_clauses(text)
     if compiled is None:
-        clauses = (shared["damage"], "Target creature attacks this turn if able.") if shared else (
-            damage_life or _two_sentence_clauses(text, source_name=source_name)
+        seq_sac = _SEQUENTIAL_SACRIFICE.fullmatch(normalized)
+        shared_eot = _SHARED_UNTIL_END_OF_TURN.fullmatch(normalized)
+        clauses = (
+            (shared["damage"], "Target creature attacks this turn if able.") if shared
+            else (f"{seq_sac['subject']} {seq_sac['first']}.", f"{seq_sac['subject']} {seq_sac['second']}.") if seq_sac
+            else (f"{shared_eot['first']} until end of turn.", f"{shared_eot['second']} until end of turn.") if shared_eot
+            else (damage_life or _two_sentence_clauses(text, source_name=source_name))
         )
         if clauses is None:
             return None
         compiled = tuple(compile_clause(clause) for clause in clauses)
+        if shared_eot is not None and any(
+            len(effects) != 1 or not str(effects[0].get("op") or "").endswith("_until_end_of_turn")
+            for _tid, effects, _ts, _mechs in compiled
+        ):
+            return None
+    from .attraction_templates import ATTRACTION_OPERATION
     if any(
         template_id is None
         or len(effects) != 1
+        or effects[0].get("op") == ATTRACTION_OPERATION
         or not mechanics
         or FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC in mechanics
         for template_id, effects, _target_schema, mechanics in compiled

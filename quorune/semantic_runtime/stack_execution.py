@@ -34,14 +34,28 @@ def execute_stack_counter(host, intent: CounterStackIntent) -> None:
             actor=intent.actor, reason=intent.reason,
         )
         return
+    if intent.ability_source_destroy is not None:
+        from ..stack_counter import counter_ability_with_source_destroy
+
+        counter_ability_with_source_destroy(
+            host, intent.stack_ref, source=intent.ability_source_destroy,
+            actor=intent.actor, reason=intent.reason,
+            replacement_selections=intent.replacement_selections,
+        )
+        return
     if intent.counter_destination is not None:
         from ..stack_counter import counter_stack_item
-        from ..zone_trigger_events import COUNTER_SUSPEND_DESTINATION
+        from ..zone_trigger_events import COUNTER_SPELLJACK_DESTINATION, COUNTER_SUSPEND_DESTINATION
 
         if intent.counter_destination == COUNTER_SUSPEND_DESTINATION:
             from ..effect_runtime.cast_spell_suspend import apply_counter_spell_suspend
 
             apply_counter_spell_suspend(host, intent)
+            return
+        if intent.counter_destination == COUNTER_SPELLJACK_DESTINATION:
+            from ..rules.counter_spelljack import apply_counter_spelljack
+
+            apply_counter_spelljack(host, intent)
             return
         counter_stack_item(
             host, intent.stack_ref, reason=intent.reason, countered_by=intent.countered_by,

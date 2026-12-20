@@ -75,7 +75,96 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     from ..rules.nonland_imprint_cost import PAIR as NONLAND_PAIR
 
     op = operation
+    if op == "exile":
+        from ..rules.self_death_exile_reflexive import (
+            FIELD as SELF_DEATH_EXILE_FIELD, apply_self_death_exile_reflexive,
+        )
+        from ..rules.hit_counter_combat_exile import (
+            FIELD as HIT_COUNTER_EXILE_FIELD, apply_hit_counter_combat_exile,
+        )
+
+        if SELF_DEATH_EXILE_FIELD in effect:
+            return apply_self_death_exile_reflexive(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        if HIT_COUNTER_EXILE_FIELD in effect:
+            return apply_hit_counter_combat_exile(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.cait_sith_fortune_teller import (
+            FIELD as CAIT_SITH_EXILE_FIELD, apply_lucky_slots as apply_cait_sith_lucky_slots,
+        )
+
+        if CAIT_SITH_EXILE_FIELD in effect:
+            return apply_cait_sith_lucky_slots(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+    if op == "sacrifice":
+        from ..rules.sacrifice_reveal_creature_demon import (
+            FIELD as SACRIFICE_REVEAL_DEMON_FIELD, apply_sacrifice_reveal_creature_demon,
+        )
+
+        if SACRIFICE_REVEAL_DEMON_FIELD in effect:
+            return apply_sacrifice_reveal_creature_demon(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.end_step_sacrifice_reveal_lesser import (
+            REVEAL_FIELD as KETHEK_REVEAL_FIELD, apply_sacrifice_reveal_lesser,
+        )
+
+        if KETHEK_REVEAL_FIELD in effect:
+            return apply_sacrifice_reveal_lesser(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.industrial_advancement import (
+            SACRIFICE_FIELD as IND_ADV_SACRIFICE_FIELD, apply_sacrifice as apply_industrial_advancement_sacrifice,
+        )
+
+        if IND_ADV_SACRIFICE_FIELD in effect:
+            return apply_industrial_advancement_sacrifice(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
     if op == "move":
+        from ..rules.industrial_advancement import (
+            APPLY_FIELD as IND_ADV_APPLY_FIELD, apply_select as apply_industrial_advancement_select,
+        )
+
+        if IND_ADV_APPLY_FIELD in effect:
+            return apply_industrial_advancement_select(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.boonweaver_giant import (
+            APPLY_FIELD as BOONWEAVER_APPLY_FIELD, apply_aura_attach as apply_boonweaver_aura_attach,
+        )
+
+        if BOONWEAVER_APPLY_FIELD in effect:
+            return apply_boonweaver_aura_attach(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.sycorax_commander import (
+            APPLY_FIELD as SYCORAX_APPLY_FIELD, apply_branch as apply_sycorax_branch,
+        )
+
+        if SYCORAX_APPLY_FIELD in effect:
+            return apply_sycorax_branch(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.cait_sith_fortune_teller import (
+            APPLY_FIELD as CAIT_SITH_APPLY_FIELD, apply_pump as apply_cait_sith_pump,
+        )
+
+        if CAIT_SITH_APPLY_FIELD in effect:
+            return apply_cait_sith_pump(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
+        from ..rules.mysterious_stranger import (
+            APPLY_FIELD as MYSTERIOUS_STRANGER_APPLY_FIELD, apply_action as apply_mysterious_stranger_action,
+        )
+
+        if MYSTERIOUS_STRANGER_APPLY_FIELD in effect:
+            return apply_mysterious_stranger_action(
+                host, effect, actor=actor, operation=op, reason=reason,
+            )
         from ..rules.selected_commander_entry import FIELD, apply_selected_commander_entry
         from ..rules.mixed_owner_library_choice import MOVE_FIELD
 
@@ -86,6 +175,9 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
 
             return apply_mixed_owner_library(host, effect, actor=actor, operation=op, reason=reason)
     from ..rules.imprint_tokens import FIELD as TOKEN_PAIR
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, apply_linked_exile_play_effect
+    if op == "exile" and LINKED_EXILE_PLAY_FIELD in effect:
+        return apply_linked_exile_play_effect(host, effect, actor=actor, reason=reason)
     if op == "exile" and {PAIR, PAIR_FIELD, NONLAND_PAIR, TOKEN_PAIR}.intersection(effect):
         from .linked_hand_mana import apply_linked_hand_imprint
 
@@ -149,6 +241,11 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
     else:
         card = host._resolve_object(actor,str(effect["card"]),zones=implicit_zones.get(op))
     if op == "destroy":
+        if "target_condition" in effect:
+            from .temporary_target_interactions import temporary_target_condition_matches
+
+            if not temporary_target_condition_matches(host, effect, card):
+                return None
         result = destroy_permanent_refs(
             host,
             (card.ref,),
@@ -892,7 +989,22 @@ def _apply_reanimate(
 ) -> Any:
     from ..event_card_return import current_death_source_return_effect
     from ..rules.reanimation_followup import reanimation_entry_handler
+    from ..rules.reanimation_subtype_counters import (
+        apply_reanimation_subtype_counters, uses_reanimation_subtype_counters,
+    )
 
+    from ..rules.ascent_of_the_worthy import (
+        apply_reanimate_flying_angel_warrior,
+        uses_flying_angel_warrior_reanimation,
+    )
+
+    if uses_flying_angel_warrior_reanimation(effect):
+        return apply_reanimate_flying_angel_warrior(host, effect, actor=actor, reason=reason)
+    from ..rules.linked_exile_counter_reanimate import COMMIT_FIELD, apply_linked_exile_reanimate
+    if COMMIT_FIELD in effect:
+        return apply_linked_exile_reanimate(host, effect, actor=actor, reason=reason)
+    if uses_reanimation_subtype_counters(effect):
+        return apply_reanimation_subtype_counters(host, effect, actor=actor, reason=reason)
     if (entry_handler := reanimation_entry_handler(effect)) is not None:
         return entry_handler(host, effect, actor=actor, reason=reason)
     if 'attachment_return' in effect or effect.get('schema_version') == 7:
@@ -917,22 +1029,37 @@ def _apply_reanimate(
     if effect.get("schema_version") in REANIMATION_FOLLOWUP_VERSIONS:
         from ..continuous_effect_state import ResolutionEffectSource
         from ..rules.reanimation_followup import (
-            ReanimationFinalityHaste, apply_saga_finality_haste, current_linked_subject, validate_reanimation_followup,
+            REANIMATION_FINALITY_SPIRIT_VERSION,
+            ReanimationFinalityHaste,
+            ReturnedFinalitySpirit,
+            apply_finality_spirit_reanimation,
+            apply_saga_finality_haste,
+            current_linked_subject,
+            validate_reanimation_followup,
         )
 
+        if effect.get("card") is None and effect.get("schema_version") == REANIMATION_FINALITY_SPIRIT_VERSION:
+            stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+            if stack_item is not None and not stack_item.targets:
+                from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+                if _empty_scalar_target_is_optional(host, stack_item, "target_0"):
+                    return None
         try:
             followup = validate_reanimation_followup(effect, materialized=True)
             source = ResolutionEffectSource.from_effect(effect)
         except (ValueError, TypeError) as exc:
             raise GameRuleError(str(exc)) from exc
         subject = effect["target_snapshot"]
-        from ..rules.reanimation_followup import ReturnedCreatureQuality
-        if isinstance(followup, ReturnedCreatureQuality) and effect["controller"] != actor:
+        from ..rules.reanimation_followup import ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens
+        if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)) and effect["controller"] != actor:
             raise GameRuleError("A returned creature must be controlled by the resolving player")
+        if isinstance(followup, ReturnedFinalitySpirit):
+            return apply_finality_spirit_reanimation(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if isinstance(followup, ReanimationFinalityHaste):
             return apply_saga_finality_haste(host, effect, actor=actor, source=source, followup=followup, reason=reason)
         if current_linked_subject(host, subject, zone="graveyard") is None:
-            if isinstance(followup, ReturnedCreatureQuality):
+            if isinstance(followup, (ReturnedCreatureQuality, ReturnedCreatureSubtypeTokens)):
                 from ..rules.committed_quantity_followups import CommittedQuantityFollowup
 
                 return CommittedQuantityFollowup(())
@@ -961,6 +1088,23 @@ def _apply_reanimate(
         raise GameRuleError("Reanimation controller is malformed")
     host._require_seat(controller, in_game=True)
     card_ref = effect.get("card")
+    if card_ref is None:
+        stack_item = host.state.stack[-1] if getattr(host.state, "stack", None) else None
+        original_groups = (
+            stack_item.context.get("target_groups")
+            if stack_item is not None and isinstance(stack_item.context, Mapping)
+            else None
+        )
+        if (
+            stack_item is not None
+            and isinstance(original_groups, Mapping)
+            and original_groups.get("clause_0") == []
+        ):
+            from ..semantic_runtime.values import _empty_scalar_target_is_optional
+
+            if _empty_scalar_target_is_optional(host, stack_item, "clause_0"):
+                return None
+        raise GameRuleError("Reanimation card reference is malformed")
     if type(card_ref) is not str or not card_ref:
         raise GameRuleError("Reanimation card reference is malformed")
     tapped = effect.get("tapped", False)
@@ -1035,6 +1179,18 @@ def _apply_exile_all(
         return apply_paid_exile(host, effect, actor, reason)
     if uses_airbend_creature_set(effect):
         return apply_airbend_creature_set(host, effect, actor=actor, reason=reason)
+    from ..rules.airbend_target_announcement import (
+        apply_target_announcement_airbend,
+        uses_target_announcement_airbend,
+    )
+    if uses_target_announcement_airbend(effect):
+        return apply_target_announcement_airbend(host, effect, actor=actor, reason=reason)
+    from ..rules.legend_of_yangchen import (
+        apply_airbend_other_nonland,
+        uses_airbend_other_nonland,
+    )
+    if uses_airbend_other_nonland(effect):
+        return apply_airbend_other_nonland(host, effect, actor=actor, reason=reason)
     specification = dict(effect.get("filter") or {})
     specification.setdefault("zones", ["battlefield"])
     specification.setdefault("categories", ["permanent"])
@@ -1156,6 +1312,7 @@ def _apply_destroy_selected(
         refs,
         actor=actor,
         reason=reason,
+        regeneration_prohibited=effect.get("regeneration_prohibited") is True,
     )
     return [
         host.state.cards[object_id].ref
@@ -1274,10 +1431,17 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
         raise GameRuleError("Next-turn expiry requires the resolution effect journal")
     expiry_player = actor if next_turn else None
     from ..rules.source_protection_choice_shapes import (
-        WHITE_CREATURE_PROTECTION_FIELD, validate_white_creature_protection_result,
+        CONTROLLED_CREATURE_PROTECTION_FIELD,
+        WHITE_CREATURE_PROTECTION_FIELD,
+        validate_white_creature_protection_result,
     )
 
-    keywords = () if WHITE_CREATURE_PROTECTION_FIELD in effect else _fixed_characteristic_keywords(effect)
+    chosen_protection_field = (
+        WHITE_CREATURE_PROTECTION_FIELD if WHITE_CREATURE_PROTECTION_FIELD in effect
+        else CONTROLLED_CREATURE_PROTECTION_FIELD if CONTROLLED_CREATURE_PROTECTION_FIELD in effect
+        else None
+    )
+    keywords = () if chosen_protection_field is not None else _fixed_characteristic_keywords(effect)
     from ..rules.fixed_resolution_characteristic_shapes import (
         EACH_COLOR_PROTECTION_FIELD, fixed_set_each_color_protection_is_closed,
     )
@@ -1317,13 +1481,15 @@ def _apply_modify_all_matching_permanents_until_end_of_turn(
             ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color))
             for color in "WUBRG"
         )
-    elif WHITE_CREATURE_PROTECTION_FIELD in effect:
+    elif chosen_protection_field is not None:
         if next_turn or host.state.continuous_effects is None:
             raise GameRuleError("Chosen color protection requires its ordinary until-end-of-turn grant")
         from ..ability_fragments import ProtectionQualityKind, ProtectionSpec, ability_fragment_to_dict
 
         try:
-            color = validate_white_creature_protection_result(effect, actor)
+            color = validate_white_creature_protection_result(
+                effect, actor, white_only=chosen_protection_field == WHITE_CREATURE_PROTECTION_FIELD,
+            )
         except ValueError as exc:
             raise GameRuleError(str(exc)) from exc
         fragments = (ability_fragment_to_dict(ProtectionSpec(ProtectionQualityKind.COLOR, color)),)

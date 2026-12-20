@@ -479,6 +479,7 @@ _AUXILIARY_MECHANICS = frozenset(
     {
         'fixed-kicked-entry-trigger',
         'declared-cast-cost-fact',
+        'fixed-exploit-result',
         SOURCE_ENTRY_CAST_MECHANIC,
         SOURCE_ENTRY_CAST_HAND_MECHANIC,
         "activated_ability",
@@ -488,6 +489,7 @@ _AUXILIARY_MECHANICS = frozenset(
         "cr-603-handling-triggered-abilities",
         "exhaust",
         "fixed-typed-event-effect-trigger",
+        "fixed-exploit-result",
         "fixed-delayed-token-creation",
         "fixed-token-copy",
         FIXED_TOKEN_PRODUCTION_MECHANIC_ID,
@@ -1355,6 +1357,12 @@ def fixed_token_creation_node_capabilities(
 
     if OWNER_DEPARTURE_TOKEN_FIELD in effect:
         return owner_departure_token_node_capabilities(effects, target_schema)
+    from .attacker_declared_defender_token import (
+        FIELD as ATTACKER_DECLARED_DEFENDER_FIELD,
+        node_capabilities as attacker_declared_defender_capabilities,
+    )
+    if ATTACKER_DECLARED_DEFENDER_FIELD in effect:
+        return attacker_declared_defender_capabilities(effects, target_schema, mechanics)
     if TOKEN_COPY_BATCH_FIELD in effect:
         return _copy_batch_capabilities(effect, target_schema, mechanics)
     if effect.get("op") == SEQUENTIAL_INVESTIGATE_OPERATION:

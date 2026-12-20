@@ -14,6 +14,7 @@ from ..impulse_access_model import (
     HIT_CAST_VERSION,
     IMPULSE_ACCESS_DECLARED_COUNT_VERSION, SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, ImpulseAccessDuration,
     TOP_FREE_INSTANT_SORCERY_VERSION, impulse_access_count_is_legal,
+    IMPULSE_EXILE_SOURCE_POWER_VERSION, validate_impulse_exile_source_power,
     SPAWN_SETTLEMENT_IMPULSE_VERSION, validate_spawn_settlement_impulse, POWER_COUNTED_IMPULSE_VERSION,
     validate_shuffled_top_free_play, validate_top_free_instant_sorcery,
     UPKEEP_EXILE_TYPE_TOKENS_VERSION, validate_upkeep_exile_type_tokens,
@@ -68,7 +69,8 @@ class FixedImpulseAccessHandler:
             )
         count = effect.get("count")
         if version in {SHUFFLED_TOP_FREE_PLAY_VERSION, SHUFFLED_TOP_FREE_SPELL_VERSION, TOP_FREE_INSTANT_SORCERY_VERSION,
-                       SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION}:
+                       SPAWN_SETTLEMENT_IMPULSE_VERSION, UPKEEP_EXILE_TYPE_TOKENS_VERSION, LOYALTY_REMOVAL_IMPULSE_VERSION,
+                       IMPULSE_EXILE_SOURCE_POWER_VERSION}:
             validate = {TOP_FREE_INSTANT_SORCERY_VERSION: validate_top_free_instant_sorcery,
                         SHUFFLED_TOP_FREE_PLAY_VERSION: validate_shuffled_top_free_play,
                         SHUFFLED_TOP_FREE_SPELL_VERSION: lambda effect, *, actor: validate_shuffled_top_free_play(
@@ -76,7 +78,8 @@ class FixedImpulseAccessHandler:
                         ),
                         SPAWN_SETTLEMENT_IMPULSE_VERSION: validate_spawn_settlement_impulse,
                         UPKEEP_EXILE_TYPE_TOKENS_VERSION: validate_upkeep_exile_type_tokens,
-                        LOYALTY_REMOVAL_IMPULSE_VERSION: validate_loyalty_removal_impulse}[version]
+                        LOYALTY_REMOVAL_IMPULSE_VERSION: validate_loyalty_removal_impulse,
+                        IMPULSE_EXILE_SOURCE_POWER_VERSION: validate_impulse_exile_source_power}[version]
             try:
                 validate(
                     {key: value for key, value in effect.items() if key not in {"reason", "_replacement_selections"}},

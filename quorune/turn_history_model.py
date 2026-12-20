@@ -172,6 +172,7 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
     rules_names: tuple[str, ...] | None = None
     spell_colors: tuple[str, ...] | None = None
     treasure_mana_spent: int | None = None
+    has_x_cost: bool | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "_snapshot_shareable", None)
@@ -209,12 +210,18 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
         ):
             raise ValueError("As-cast spell colors require their canonical cast identity")
         if self.treasure_mana_spent is not None and (
-            self.kind != "spell_cast" or type(self.treasure_mana_spent) is not int
+            self.kind not in ("spell_cast", "permanent_entered")
+            or (self.kind == "permanent_entered" and self.token is True)
+            or type(self.treasure_mana_spent) is not int
             or self.treasure_mana_spent < 1
             or type(self.actor) is not str or not self.actor
             or type(self.object_incarnation) is not str or not self.object_incarnation
         ):
-            raise ValueError("Treasure mana expenditure requires an exact completed cast")
+            raise ValueError("Treasure mana expenditure requires an exact completed cast or non-token permanent entry")
+        if self.has_x_cost is not None and (
+            self.kind != "spell_cast" or type(self.has_x_cost) is not bool
+        ):
+            raise ValueError("Spell X-cost history requires a boolean on a spell_cast event")
         if self.kind == "permanent_died":
             if (type(self.actor) is not str or not self.actor
                 or type(self.object_incarnation) is not str or not self.object_incarnation
@@ -375,6 +382,8 @@ class TurnHistoryEvent(_TurnHistoryCopyState):
             payload["spell_colors"] = list(self.spell_colors)
         if self.treasure_mana_spent is None:
             payload.pop("treasure_mana_spent")
+        if self.has_x_cost is None:
+            payload.pop("has_x_cost")
         return payload
 
     @classmethod

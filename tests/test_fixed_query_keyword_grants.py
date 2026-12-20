@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -429,7 +430,7 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
 
         record=query_record('Creatures you control get +1/+1 for each unity counter on this enchantment.')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='continuous.power_toughness.fixed_anthem').update(
             status='blocked',blockers=['source-counter anthem authority omitted'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(raw),
@@ -1174,10 +1175,7 @@ class FixedQueryKeywordGrantCompilerTests(unittest.TestCase):
 
     def test_shared_public_query_dependency_fails_closed_across_consumers(self):
         root = Path(__file__).resolve().parents[1]
-        value = json.loads(
-            (root / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(root / "quorune" / "rules" / "capability-registry.json")
         query = next(
             row
             for row in value["capabilities"]

@@ -1,0 +1,186 @@
+{
+  "wave": "P2-wire-sa-57",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-57",
+  "branch": "private/sa-57-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-57 full exact+trusted implementation for 6 newest Commander precon cards",
+  "cards": [
+    {"name": "Kianne, Corrupted Memory", "oracle_id": "7fc9e800-da66-4dda-a56d-79daec9e943e"},
+    {"name": "Polluted Cistern // Dim Oubliette", "oracle_id": "cfcf34ba-b412-447f-b200-d841371c0a1c"},
+    {"name": "Rendmaw, Creaking Nest", "oracle_id": "2207fb3f-45a1-401b-99e9-f75723495c3f"},
+    {"name": "Sadistic Shell Game", "oracle_id": "88c3fc46-f2f5-440c-80a6-fed5b42cd340"},
+    {"name": "Shriekwood Devourer", "oracle_id": "56314980-5f18-4b93-a9a0-6002ee8a880c"},
+    {"name": "Star Athlete", "oracle_id": "fb03befb-b4e4-4ae9-908d-a16d5b03b054"}
+  ],
+  "capabilities": [
+    {
+      "id": "continuous.permission.kianne_even_power_noncreature_flash",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["604.1", "604.2", "611.3a", "611.3b", "702.8a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.permission.classic_flash_cleanup"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_kianne_corrupted_memory_faces",
+        "quorune.rules.p2_sa_57.is_even_power",
+        "quorune.rules.p2_sa_57.can_cast_with_flash_from_kianne"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_kianne_even_odd_flash"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.permission.kianne_odd_power_creature_flash",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["604.1", "604.2", "611.3a", "611.3b", "702.8a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.permission.classic_flash_cleanup"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_kianne_corrupted_memory_faces",
+        "quorune.rules.p2_sa_57.is_even_power",
+        "quorune.rules.p2_sa_57.can_cast_with_flash_from_kianne"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_kianne_even_odd_flash"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.library_to_graveyard.opponents_lose_life_per_card_type",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.4", "119.3", "300.1", "603.2", "603.6c", "701.17a", "709.5", "709.5a", "709.5b", "709.5c", "709.5d", "709.5e", "709.5f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.event.room_unlock",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_polluted_cistern_faces",
+        "quorune.rules.p2_sa_57.extract_card_types",
+        "quorune.rules.p2_sa_57.resolve_polluted_cistern_trigger",
+        "quorune.rules.p2_sa_57.room_unlocked_characteristics"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_polluted_cistern_room_and_card_types"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb_or_play_multitype.each_player_tapped_goaded_bird",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "111.3", "111.4", "111.6", "300.1", "603.2", "603.6a", "701.7a", "701.7b", "701.15a", "701.15b", "701.15c", "701.18a", "702.9a", "702.17a", "702.111a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "combat.block.menace",
+        "combat.block.reach",
+        "combat.goad.fixed_instruction",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_rendmaw_creaking_nest_faces",
+        "quorune.rules.p2_sa_57.has_two_or_more_card_types",
+        "quorune.rules.p2_sa_57.should_rendmaw_trigger",
+        "quorune.rules.p2_sa_57.resolve_rendmaw_trigger",
+        "quorune.rules.p2_sa_57.goad_attack_targets"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_rendmaw_multitype_and_goad"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["101.4", "608.2c", "608.2d", "701.8a", "701.8b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "permanent.destroy.effect"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_sadistic_shell_game_faces",
+        "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
+        "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_sadistic_shell_game_turn_order"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack_one_or_more.untap_up_to_x_lands_greatest_power",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.3a", "508.3b", "508.4", "603.2", "608.2h", "701.26a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_shriekwood_devourer_faces",
+        "quorune.rules.p2_sa_57.resolve_shriekwood_devourer_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_shriekwood_devourer_resolution_x"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.target_nonland_sacrifice_or_5_damage",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.1", "115.1d", "120.1", "120.2a", "508.3a", "603.2", "608.2b", "701.21a", "702.111a", "702.152a", "702.152b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.menace",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_57.compile_star_athlete_faces",
+        "quorune.rules.p2_sa_57.resolve_star_athlete_trigger",
+        "quorune.rules.p2_sa_57.blitz_copy_inherits_blitz"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_57.P2WireSA57CompilerTests.test_p2_wire_sa_57_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_57.P2WireSA57RulingsTests.test_p2_wire_sa_57_ruling_star_athlete_and_blitz"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_sa_57.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune/compiler/p2_face_registry.py; no edits to quorune/oracle_ir.py required."
+      ]
+    }
+  ],
+  "note": "All 6 newest Commander precon cards wired via p2_face_registry; already-exact nodes/faces on Kianne (front:n3), Dim Oubliette, Rendmaw (front:n1), Shriekwood Devourer (front:n1), and Star Athlete (front:n1, front:n3) are left untouched."
+}

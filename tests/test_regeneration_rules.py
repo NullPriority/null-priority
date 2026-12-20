@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import FrozenInstanceError, replace
@@ -115,9 +116,7 @@ class RegenerationCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.record = cls.db.lookup("Drudge Skeletons")
@@ -539,9 +538,11 @@ class RegenerationRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
+        cls._prepared_rules_by_players = {}
 
     @classmethod
     def tearDownClass(cls):
+        cls._prepared_rules_by_players.clear()
         cls.db.close()
         cls.temporary.cleanup()
 
@@ -553,6 +554,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
             players=players,
             seed=seed,
             auto_pass_empty=False,
+            prepared_rules_by_players=self._prepared_rules_by_players,
         )
         keep_all(session)
         engine = session.engine
@@ -1947,7 +1949,7 @@ class QualifiedRegenerationCompilerTests(unittest.TestCase):
                 ir = self.compile("{1}: " + body)
                 self.assertNotEqual("exact", ir.status)
                 self.assertTrue(ir.material_residuals)
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         next(row for row in raw["capabilities"] if row["id"] == "permanent.regeneration.fixed_effect").update(
             status="blocked", blockers=["qualified shield owner unavailable"])
         blocked = compile_oracle_card(qualified_regeneration_record(text), capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2c/614.15: fixed self-replacements precede ordinary replacements."""
 
@@ -42,7 +43,7 @@ class PublicSelfReplacementCompilerTests(unittest.TestCase):
 
     def test_withdrawn_self_replacement_capability_prevents_admission(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='resolution.effect.fixed_public_self_replacement').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record("Draw two cards. If you have the city's blessing, draw three cards instead.",'Sorcery'),

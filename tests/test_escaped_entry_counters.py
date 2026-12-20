@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.138b-c: Escape payment, rather than graveyard origin, gates counters."""
 
@@ -34,7 +35,7 @@ from test_granted_skulk import record
 FIXTURE = ROOT/'tests/fixtures/escaped-entry-counter-cards.json'
 CLOSED = ('Phoenix of Ash','Ox of Agonas','Underworld Charger','Woe Strider',
     'Underworld Rage-Hound','Voracious Typhon','Loathsome Chimera','Chainweb Aracnir',
-    'Alex Wilder, Runaway')
+    'Alex Wilder, Runaway','Charred Graverobber')
 
 
 class EscapedEntryCounterCompilerTests(unittest.TestCase):
@@ -58,7 +59,7 @@ class EscapedEntryCounterCompilerTests(unittest.TestCase):
         ):
             with self.subTest(excluded=excluded):
                 self.assertIsNone(dynamic_self_entry_counter_handler(excluded,source_name=source.name))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('counter.producer.dynamic_self_entry','casting.lifecycle.fixed_zone_cast'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==dependency).update(status='blocked',blockers=['escape owner omitted'])
@@ -217,7 +218,7 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
         record = self.db.lookup("Alex Wilder, Runaway")
         good = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", good.status, good.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == "trigger.condition.cast_from_nonhand_entry")
         row.update(status="blocked", blockers=["Actual nonhand entry authority withheld"])
         registry = CapabilityRegistry(raw)

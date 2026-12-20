@@ -301,3 +301,95 @@ class FirstTreasureCascadeTests(InheritedNativeFixture, TestCase):
         with self.assertRaises(ValueError):
             TurnHistory(events=[TurnHistoryEvent("spell_cast", actor="A", object_incarnation="test",
                                                 treasure_mana_spent=1)])
+
+    def test_prw3_permanent_entered_treasure_mana_provenance(self):
+        from quorune.turn_history import (
+            permanent_entry_treasure_mana_spent,
+            stack_departure_treasure_mana_spent,
+        )
+
+        # Round-trip permanent_entered with treasure_mana_spent (CR 400.7d).
+        entry = TurnHistoryEvent(
+            "permanent_entered",
+            actor="A",
+            object_incarnation="perm@3",
+            types=("creature",),
+            token=False,
+            treasure_mana_spent=2,
+        )
+        raw = entry.to_dict()
+        self.assertEqual(2, raw["treasure_mana_spent"])
+        self.assertEqual(entry, TurnHistoryEvent.from_dict(raw))
+
+        # Fail-closed boundaries: token, bool/zero/negative, missing identity, wrong kind, legacy history.
+        for bad_kwargs in (
+            dict(kind="permanent_entered", actor="A", object_incarnation="tok@1", token=True, treasure_mana_spent=1),
+            dict(kind="permanent_entered", actor="A", object_incarnation="perm@3", treasure_mana_spent=True),
+            dict(kind="permanent_entered", actor="A", object_incarnation="perm@3", treasure_mana_spent=0),
+            dict(kind="permanent_entered", actor="A", object_incarnation="perm@3", treasure_mana_spent=-1),
+            dict(kind="permanent_entered", actor=None, object_incarnation="perm@3", treasure_mana_spent=1),
+            dict(kind="permanent_entered", actor="A", object_incarnation=None, treasure_mana_spent=1),
+            dict(kind="permanent_died", actor="A", object_incarnation="perm@3", types=("creature",),
+                 creature_subtypes=(), token=False, treasure_mana_spent=1),
+        ):
+            with self.subTest(bad_kwargs=bad_kwargs), self.assertRaises(ValueError):
+                TurnHistoryEvent(**bad_kwargs)
+
+        with self.assertRaises(ValueError):
+            TurnHistory(events=[entry])
+
+        # Propagation helper honors origin == "stack", not token, version == 1, and unique incarnation.
+        cast_event = TurnHistoryEvent(
+            "spell_cast", actor="A", object_incarnation="perm@2", types=("creature",), treasure_mana_spent=2,
+        )
+        history = TurnHistory(
+            turn_sequence=3,
+            treasure_cast_history_version=1,
+            permanent_entry_token_history_version=1,
+            events=[cast_event, entry],
+        )
+        self.assertEqual(2, stack_departure_treasure_mana_spent(history, "stack", "perm@2", token=False))
+        self.assertIsNone(stack_departure_treasure_mana_spent(history, "stack", "perm@2", token=True))
+        for other_origin in ("hand", "graveyard", "exile", "library", "command"):
+            self.assertIsNone(stack_departure_treasure_mana_spent(history, other_origin, "perm@2", token=False))
+        self.assertIsNone(stack_departure_treasure_mana_spent(history, "stack", "other@2", token=False))
+        self.assertIsNone(stack_departure_treasure_mana_spent(
+            TurnHistory(turn_sequence=3), "stack", "perm@2", token=False,
+        ))
+        # State query matches exact battlefield incarnation only (blinked perm@5 returns None).
+        from types import SimpleNamespace
+        fake_state = SimpleNamespace(turn_sequence=3, turn_history=history)
+        self.assertEqual(2, permanent_entry_treasure_mana_spent(fake_state, "perm@3"))
+        self.assertIsNone(permanent_entry_treasure_mana_spent(fake_state, "perm@5"))
+        # Ambiguous duplicate cast receipts fail closed to None.
+        dup_history = TurnHistory(turn_sequence=3, treasure_cast_history_version=1, events=[cast_event, cast_event])
+        self.assertIsNone(stack_departure_treasure_mana_spent(dup_history, "stack", "perm@2", token=False))
+
+    def test_prw3_real_treasure_cast_creature_records_permanent_entered_spent_mana(self):
+        from quorune.turn_history import permanent_entry_treasure_mana_spent
+
+        game = self.session(9004007)
+        treasure = self.token(game)
+        gold = self.token(game, gold=True)
+        paid_creature = self.add(game.engine, "Grizzly Bears", seat="A", zone="hand", ref="t-bear-paid")
+        plain_creature = self.add(game.engine, "Grizzly Bears", seat="A", zone="hand", ref="t-bear-plain")
+        self.prepare(game, actor="A", active="A", mana={"G": 2, "C": 1})
+        self.checkpoint(game)
+
+        # Positive: 1 Treasure mana + {G} -> permanent_entered carries treasure_mana_spent == 1 (CR 400.7d).
+        self.produce(game, treasure)
+        self.pay(game, paid_creature, {TREASURE: 1, "G": 1})
+        self.resolve(game)
+        entered_paid = game.state.cards[paid_creature.object_id]
+        self.assertEqual("battlefield", entered_paid.zone)
+        self.assertEqual(1, permanent_entry_treasure_mana_spent(game.state, entered_paid.logical_object_id))
+        self.assertIsNone(permanent_entry_treasure_mana_spent(game.state, f"{entered_paid.object_id}@999"))
+
+        # Negative: Gold mana + {G} -> NOT Treasure mana, permanent_entered has None.
+        self.produce(game, gold)
+        self.pay(game, plain_creature, {"R": 1, "G": 1})
+        self.resolve(game)
+        entered_plain = game.state.cards[plain_creature.object_id]
+        self.assertEqual("battlefield", entered_plain.zone)
+        self.assertIsNone(permanent_entry_treasure_mana_spent(game.state, entered_plain.logical_object_id))
+        self.replay(game, load=True)

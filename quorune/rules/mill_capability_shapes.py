@@ -8,7 +8,7 @@ from ..query_effect_amount_model import (
 )
 from ..compiler.mill_templates import (
     ATTACKER_CONTROLLER_MILL_MECHANIC, EVENT_MILL_RECIPIENT_CAPABILITY, EVENT_MILL_RECIPIENT_MECHANIC,
-    MILL_CAPABILITY_ID, MILL_MECHANIC_ID, EQUIPPED_WOLF_MILL_MECHANIC,
+    MILL_CAPABILITY_ID, MILL_MECHANIC_ID, EQUIPPED_WOLF_MILL_MECHANIC, SELECTED_GRAVEYARD_MILL_MECHANIC,
 )
 from ..target_controller_information import (
     TARGET_CONTROLLER_INFORMATION_CAPABILITY, is_occurrence_controller_reference,
@@ -135,6 +135,13 @@ def fixed_mill_node_capabilities(
         return milled_creature_token_node_capabilities(effects, target_schema)
     count = effect.get("count")
     caps = (MILL_CAPABILITY_ID,)
+    if SELECTED_GRAVEYARD_MILL_MECHANIC in mechanics:
+        try:
+            return selected_graveyard_mill_payload_dependencies(
+                effect, target_schema=target_schema, mechanic_ids=mechanics,
+            )
+        except (TypeError, ValueError):
+            return ()
     if isinstance(count, Mapping) and count.get("kind") == OPPONENT_HAND_MILL_KIND:
         if target_schema is not None or OPPONENT_HAND_MILL_MECHANIC not in mechanics:
             return ()
@@ -170,6 +177,30 @@ def fixed_mill_node_capabilities(
     if "cr-115-targets" in mechanics and player == "$target.0" and _player_target_schema_is_closed(target_schema):
         return (*caps, "target.revalidate_resolution")
     return ()
+
+
+def selected_graveyard_mill_payload_dependencies(
+    effect, *, target_schema=None, mechanic_ids=(MILL_MECHANIC_ID, SELECTED_GRAVEYARD_MILL_MECHANIC, "cr-115-targets"),
+):
+    from ..selected_graveyard_mill_count import (
+        SELECTED_GRAVEYARD_MILL_CAPABILITY, SELECTED_GRAVEYARD_MILL_KIND, SelectedGraveyardMillCount,
+    )
+
+    count = effect.get("count")
+    if (effect.get("op") != "mill" or not isinstance(count, Mapping)
+            or count.get("kind") != SELECTED_GRAVEYARD_MILL_KIND):
+        return ()
+    if (set(effect) != {"op", "player", "count"}
+            or effect.get("player") != "$target.0"
+            or "cr-115-targets" not in mechanic_ids):
+        raise ValueError("Selected graveyard-count Mill requires one target player")
+    if target_schema is not None and (
+        not _player_target_schema_is_closed(target_schema)
+        or target_schema.get("player_relation", "any") != "any"
+    ):
+        raise ValueError("Selected graveyard-count Mill requires an unrestricted single-player target")
+    SelectedGraveyardMillCount.from_dict(count)
+    return (MILL_CAPABILITY_ID, SELECTED_GRAVEYARD_MILL_CAPABILITY, "target.revalidate_resolution")
 
 
 def opponent_hand_mill_payload_dependencies(effect):
@@ -236,10 +267,13 @@ def attacker_controller_mill_program_dependencies(program):
 
 
 def mill_covered_mechanics(supplied):
+    from ..selected_graveyard_mill_count import SELECTED_GRAVEYARD_MILL_CAPABILITY
+
     covered = {mechanic for cap,mechanic in ((MILL_CAPABILITY_ID,MILL_MECHANIC_ID),
         (EVENT_MILL_RECIPIENT_CAPABILITY,EVENT_MILL_RECIPIENT_MECHANIC),
         (HALF_MILL_CAPABILITY,HALF_MILL_MECHANIC),
-        (OPPONENT_HAND_MILL_CAPABILITY,OPPONENT_HAND_MILL_MECHANIC)) if cap in supplied}
+        (OPPONENT_HAND_MILL_CAPABILITY,OPPONENT_HAND_MILL_MECHANIC),
+        (SELECTED_GRAVEYARD_MILL_CAPABILITY,SELECTED_GRAVEYARD_MILL_MECHANIC)) if cap in supplied}
     if EVENT_MILL_RECIPIENT_CAPABILITY in supplied and MILL_CAPABILITY_ID in supplied:
         covered.add(EQUIPPED_WOLF_MILL_MECHANIC)
     if EVENT_MILL_RECIPIENT_CAPABILITY in supplied and TARGET_CONTROLLER_INFORMATION_CAPABILITY in supplied:

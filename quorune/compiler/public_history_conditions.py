@@ -113,6 +113,8 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         return _condition('spell_cast', amount=0, at_most=True)
     if re.fullmatch(r"you (?:didn't|did not) attack(?: with a creature)? this turn", text):
         return _condition('creature_attacked', amount=0, at_most=True)
+    if text == "no creatures died this turn":
+        return _condition('creature_died', 'any_player', amount=0, at_most=True)
     descent = re.fullmatch(
         r'you descended(?: (two|three|four|five|six|seven|eight|nine|ten|[1-9][0-9]?) or more times)? this turn',
         text,
@@ -125,21 +127,23 @@ def fixed_public_history_condition(text, *, source_pattern=None):
         amount=fixed_number(death['n'])
         if amount>1 and not death['more']:return None
         return _condition('creature_died','controller' if death['actor']==' under your control' else 'opponents' if death['actor'] else 'any_player',amount)
-    entry=re.fullmatch(rf'(?P<n>{_N})(?P<more> or more)? (?P<types>artifacts?|battles?|creatures?|enchantments?|lands?|planeswalkers?|nonland permanents?|permanents?) entered(?: the battlefield)? under your control this turn',text)
+    entry=re.fullmatch(rf'(?P<n>{_N})(?P<more> or more)? (?P<types>artifacts?|battles?|creatures?|enchantments?|lands?|planeswalkers?|nonland permanents?|permanents?) entered(?: the battlefield)? under (?P<actor>your|an opponent\'s) control this turn',text)
     if entry:
         amount=fixed_number(entry['n'])
         if amount>1 and not entry['more']:return None
         kind=entry['types'].removesuffix('s')
-        return _condition('permanent_entered',amount=amount,types_all=() if 'permanent' in kind else (kind,),excluded_types=('land',) if kind=='nonland permanent' else ())
+        relation='opponents' if entry['actor']!="your" else 'controller'
+        return _condition('permanent_entered',relation=relation,amount=amount,types_all=() if 'permanent' in kind else (kind,),excluded_types=('land',) if kind=='nonland permanent' else ())
     sacrifice=re.fullmatch(rf'you sacrificed (?P<n>{_N})(?P<more> or more)? (?P<types>permanents?|creatures?|artifacts?|lands?) this turn',text)
     if sacrifice:
         amount=fixed_number(sacrifice['n'])
         if amount>1 and not sacrifice['more']:return None
         kind=sacrifice['types'].removesuffix('s')
         return _condition('permanent_sacrificed',amount=amount,types_all=() if kind=='permanent' else (kind,))
-    life=re.fullmatch(rf'(?P<actor>you|a player|an opponent) (?P<verb>gained|lost)(?: (?P<n>{_N}) or more)? life this turn',text)
+    life=re.fullmatch(rf"(?P<actor>you(?: have|'ve)?|a player|an opponent) (?P<verb>gained|lost)(?: (?P<n>{_N}) or more)? life this turn",text)
     if life:
-        relation={'you':'controller','a player':'any_player','an opponent':'opponents'}[life['actor']]
+        actor = 'you' if life['actor'].startswith('you') else life['actor']
+        relation={'you':'controller','a player':'any_player','an opponent':'opponents'}[actor]
         amount=fixed_number(life['n']) if life['n'] else 1
         return _condition('player_gained_life' if life['verb']=='gained' else 'player_lost_life',relation,amount,
             reduction='sum_amount' if relation=='controller' else 'max_player_amount')
@@ -167,6 +171,29 @@ def fixed_public_history_condition(text, *, source_pattern=None):
     if discard:
         return _condition('card_discarded', {'you': 'controller', 'a player': 'any_player', 'an opponent': 'opponents'}[discard[1]])
     if text=='a card was put into your graveyard from anywhere this turn':return _condition('card_arrived_graveyard')
+    non_bf = re.fullmatch(
+        rf"(?P<n>{_N})(?P<more> or more)? cards? (?:was|were) put into your graveyard "
+        r"from anywhere other than the battlefield this turn",
+        text,
+    )
+    if non_bf:
+        from ..public_history_query_model import NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION
+
+        amount = fixed_number(non_bf["n"])
+        if amount > 1 and not non_bf["more"]:
+            return None
+        query = PublicHistoryQuerySpec(
+            "card_arrived_graveyard",
+            "controller",
+            schema_version=NONBATTLEFIELD_GRAVEYARD_ARRIVAL_QUERY_VERSION,
+            excluded_origin="battlefield",
+        )
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.HISTORY_COUNT_AT_LEAST,
+            amount=amount,
+            schema_version=8,
+            history_query=query,
+        )
     arrival = re.fullmatch(
         r"(?:a|an) (artifact|battle|creature|enchantment|kindred|land|planeswalker|instant|sorcery|permanent) card "
         r"was put into your graveyard from anywhere this turn", text,

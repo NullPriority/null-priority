@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -207,7 +208,7 @@ class FixedCounterControllerEffectSequenceCompilerTests(unittest.TestCase):
                 )
                 self.assertNotIn(SEQUENCE_CAPABILITY, dependencies)
 
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         record = self.fixture(
             "{2}{U}: Draw a card, then put a +1/+1 counter on this creature.",
             type_line="Creature — Sphinx",
@@ -460,7 +461,7 @@ class EntrantCounterDrawRuntimeTests(InheritedNativeFixture, unittest.TestCase):
         text = ("Whenever another creature you control enters, put a +1/+1 counter on that creature "
                 "and a +1/+1 counter on this creature.")
         for owner in (ENTRY_COUNTER_CAPABILITY, "counter.producer.fixed_public_source_event"):
-            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(REGISTRY_PATH)
             next(c for c in raw["capabilities"] if c["id"] == owner).update(status="blocked", blockers=["withdrawn"])
             ir = compile_oracle_card(record(text, "Creature — Ranger"), capability_registry=CapabilityRegistry(raw),
                                      capability_profile="commander_review")
@@ -718,6 +719,8 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
             "graveyard",
             reason="source departure witness",
         )
+        session.engine.permissions.invalidate_current()
+        session.state.pending_decision = None
         session.engine._begin_resolve_item(
             item,
             [dict(effect) for effect in program.effects],

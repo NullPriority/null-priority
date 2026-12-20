@@ -1,4 +1,5 @@
 """Native and authoring evidence for exact third-resolution activated abilities."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -203,7 +204,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("semantic.choice", optional.kind)
                 self.assertEqual(["A"], list(optional.actors))
                 self.assertIsNone(game.packet("pilot:B", full=True).get("decision"))
-                self.assertEqual(3, len(self._events(game, source)))
+                self.assertEqual(2, len(self._events(game, source)))
                 self.assertEqual(0, game.state.players["A"].mana_pool["R"])
                 command = {"action_id": "choose", "choice": choice}
                 self._reject(game, "B", command)
@@ -211,6 +212,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
                 game = self.replay(game, load=True)
                 result = game.act("pilot:A", command)
                 self.assertTrue(result.ok, result.summary)
+                self.assertEqual(3, len(self._events(game, source)))
                 expected_red = 8 if choice == "apply" else 0
                 self.assertEqual(expected_red, game.state.players["A"].mana_pool["R"])
                 self.assertEqual(0, game.state.players["B"].mana_pool["R"])
@@ -336,7 +338,7 @@ class ThirdAbilityResolutionTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability, denied in ((HISTORY, set(ORIGINALS)), (MANA, {FLAMEKIN, SEEKER}), (OPTIONAL, {FLAMEKIN})):

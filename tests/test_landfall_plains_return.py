@@ -1,4 +1,5 @@
 """Native targets, destination choices, and live or last-known land type."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -252,7 +253,7 @@ class LandfallPlainsReturnTests(InheritedNativeFixture, unittest.TestCase):
                          (landfall.event, landfall.active_zone, landfall.event_condition))
         self.assertEqual(landfall_return_schema(), landfall.target_schema)
         self.assertIn(CAPABILITY, landfall.capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declaration = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         declaration.update(status="blocked", blockers=["withheld Plains return authority"])
         withheld = CapabilityRegistry(raw)
@@ -326,7 +327,7 @@ class LandEntryDamageManaNativeTests(InheritedNativeFixture, unittest.TestCase):
                 other = compile_oracle_card(replace(record,oracle_text=text),**options)
                 self.assertFalse(any(LANDFALL_DAMAGE_MANA_CAPABILITY in n.capability_dependencies
                                      for face in other.faces for n in face.nodes))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [row for row in raw['capabilities'] if row['id'] != LANDFALL_DAMAGE_MANA_CAPABILITY]
         withdrawn = CapabilityRegistry(raw)
         withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)

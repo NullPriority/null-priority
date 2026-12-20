@@ -60,6 +60,7 @@ jobs:
   plan:
     name: Generated / Resolve source
     runs-on: ubuntu-latest
+    timeout-minutes: 25
     outputs:
       source_sha: ${{ steps.source.outputs.source_sha }}
       native_artifact_id: ${{ steps.native_upload.outputs.artifact-id }}
@@ -126,6 +127,7 @@ jobs:
     name: Generated / Pinned card database
     needs: plan
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -218,6 +220,7 @@ jobs:
     name: Generated / Foundations and dungeon
     needs: plan
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -267,6 +270,7 @@ jobs:
       frontier_artifact: ${{ steps.share.outputs.artifact-id }}
     needs: [plan, database, foundations]
     runs-on: ubuntu-latest
+    timeout-minutes: 60
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -333,6 +337,9 @@ jobs:
           --db data/cloud-pinned.sqlite3
           --stage-dir local/cloud-stage/compiler-corpus-coverage
           --affected-owners-json '${{ needs.plan.outputs.affected_owners }}'
+      - name: Reject Commander CardProgram compilation failures
+        run: >-
+          python -c "import json, pathlib; from scripts.update_compiler_corpus_coverage import validate_commander_zero_failures; validate_commander_zero_failures(json.loads(pathlib.Path('local/cloud-stage/compiler-corpus-coverage/coverage/card-program-coverage-commander.json').read_text(encoding='utf-8')))"
       - id: frontier
         name: Seal the shared frontier when the compiler ran
         if: hashFiles('local/shared-frontier/*') != ''
@@ -364,6 +371,7 @@ jobs:
     name: Generated / Card unlock frontier
     needs: [plan, database, foundations, corpus]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -454,6 +462,7 @@ jobs:
     name: Generated / Platform status
     needs: [plan, foundations, corpus]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -498,6 +507,7 @@ jobs:
     name: Generated / Cohort measurements
     needs: [plan, database, foundations, corpus, frontier]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -579,6 +589,7 @@ jobs:
     name: Generated / Reusable pieces
     needs: [plan, database, foundations, corpus, frontier, platform_status]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -668,6 +679,7 @@ jobs:
     name: Generated / Architecture and compact closure
     needs: [plan, foundations, corpus, frontier, platform_status, reusable]
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -798,6 +810,7 @@ jobs:
       source_tree_fingerprint: ${{ steps.meta.outputs.source_tree_fingerprint }}
     needs: [plan, foundations, corpus, frontier, platform_status, reusable, measurements, architecture_and_compact]
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -932,5 +945,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
       - name: Require committed tracked runtime outputs to stay byte-identical
-        if: github.event_name == 'push'
-        run: git diff --exit-code --
+        run: |
+          mapfile -t tracked < <(python -c "from scripts.generated_artifacts import load_manifest, tracked_outputs; print('\n'.join(tracked_outputs(load_manifest())))")
+          test "${#tracked[@]}" -gt 0
+          git diff --exit-code -- "${tracked[@]}"

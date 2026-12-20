@@ -224,10 +224,29 @@ def optional_counter_then_stats():
 def permanent_resolution_choice_capabilities(*, effects, target_schema, mechanics, cost_schema=None):
     from ..counter_placement_targets import (
         CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD,
+        CONTROLLED_CREATURE_MENACE_COUNTER_CHOICE_VERSION,
         CONTROLLED_CREATURE_SHIELD_COUNTER_CHOICE_VERSION, controlled_creature_counter_choice_dependencies,
         CONTROLLED_CREATURE_VIGILANCE_COUNTER_CHOICE_VERSION,
         OPTIONAL_TWO_COUNTERS_VERSION,
     )
+    if any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == CONTROLLED_CREATURE_MENACE_COUNTER_CHOICE_VERSION
+           for effect in effects):
+        from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY
+        from .node_capability_shapes import targeted_destruction_node_capabilities
+
+        if (len(effects) != 2 or cost_schema is not None
+                or not {"destroy", "cr-122-counters", "menace", "fixed-effect-clause-sequence"} <= set(mechanics)):
+            return ()
+        destroy_caps = targeted_destruction_node_capabilities(
+            effects=effects[:1], target_schema=target_schema, mechanic_ids=mechanics,
+        )
+        if not destroy_caps:
+            return ()
+        try:
+            counter_caps = controlled_creature_counter_choice_dependencies(effects[1])
+        except (TypeError, ValueError):
+            return ()
+        return (FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY, *destroy_caps, *counter_caps)
     if any(effect.get(CONTROLLED_CREATURE_COUNTER_CHOICE_FIELD) == OPTIONAL_TWO_COUNTERS_VERSION for effect in effects):
         from _quorune_rules_native import native_turn_result_fields
         from .fixed_effect_clause_shapes import FIXED_EFFECT_CLAUSE_SEQUENCE_CAPABILITY

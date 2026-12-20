@@ -1,0 +1,145 @@
+{
+  "wave": "P2-wire-sa-72",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-72",
+  "branch": "private/sa-72-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-72) wired via quorune/compiler/p2_wire_sa_72.py auto-discovery, preserving all already-exact nodes untouched",
+  "cards": [
+    {"name": "Finale of Promise", "oracle_id": "d6fafb50-9531-4fbf-bb1e-ebb4dd39281c"},
+    {"name": "Forger's Foundry", "oracle_id": "118da256-d1ea-44e8-9026-317e49694d29"},
+    {"name": "Gonti, Canny Acquisitor", "oracle_id": "7923ef4a-b1be-4f6a-b17b-4eab101390de"},
+    {"name": "Graywater's Fixer", "oracle_id": "93438939-3909-4e59-bfe4-760ec73eb57d"},
+    {"name": "Hazezon, Shaper of Sand", "oracle_id": "66b16cb3-c2b1-447c-a4b0-a67326c99f20"},
+    {"name": "Heartless Conscription", "oracle_id": "cb9b317b-bb31-4c19-8b78-0fb9a61324b3"}
+  ],
+  "capabilities": [
+    {
+      "id": "spell.cast_graveyard_instant_sorcery_mv_x_exile_copy",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "107.3b", "115.1a", "118.9", "118.9c", "118.9d", "608.2g", "614.1a", "707.10", "707.10c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "copy.card.retained_snapshot",
+        "zone.return.own_graveyard_choice"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_72.resolve_finale_of_promise",
+        "quorune.compiler.p2_wire_sa_72.compile_finale_of_promise_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_finale_of_promise_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_finale_of_promise_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "artifact.mana_exile_low_mv_spell_and_linked_free_cast",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3b", "118.9", "118.9c", "118.9d", "602.2", "602.5d", "603.7", "603.7d", "605.1a", "605.3b", "607.2a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.mana_cost.fixed_complex",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_72.resolve_forgers_foundry_mana_spend",
+        "quorune.rules.p2_sa_72.resolve_forgers_foundry_free_cast",
+        "quorune.compiler.p2_wire_sa_72.compile_forgers_foundry_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_forgers_foundry_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_forgers_foundry_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "creature.foreign_spell_discount_and_combat_exile_play",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["406.3", "510.3a", "601.2f", "603.2", "604.1", "800.4a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_72.gonti_spell_cost_reduction",
+        "quorune.rules.p2_sa_72.resolve_gonti_combat_damage_exile",
+        "quorune.compiler.p2_wire_sa_72.compile_gonti_canny_acquisitor_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_gonti_canny_acquisitor_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_gonti_canny_acquisitor_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.graveyard_outlaw_creatures_gain_encore_mv",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["113.6", "602.2", "604.1", "700.12", "700.12a", "702.141", "702.141a", "800.4a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.graveyard_copy_keyword.fixed_mana",
+        "token.creation.fixed_definition"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_72.OUTLAW_CREATURE_TYPES",
+        "quorune.rules.p2_sa_72.is_outlaw_card",
+        "quorune.rules.p2_sa_72.graywaters_fixer_encore_cost",
+        "quorune.rules.p2_sa_72.resolve_graywaters_fixer_encore_activation",
+        "quorune.compiler.p2_wire_sa_72.compile_graywaters_fixer_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_graywaters_fixer_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_graywaters_fixer_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "creature.graveyard_desert_play_and_etb_tokens",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.10", "205.3i", "305.1", "305.2a", "603.2", "604.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "land.play.from_own_graveyard",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_72.hazezon_can_play_from_graveyard",
+        "quorune.rules.p2_sa_72.resolve_hazezon_desert_enters",
+        "quorune.compiler.p2_wire_sa_72.compile_hazezon_shaper_of_sand_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_hazezon_shaper_of_sand_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_hazezon_shaper_of_sand_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.exile_all_creatures_play_any_mana_exile_self",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["305.1", "406.5", "601.3", "608.2h", "608.3"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_72.resolve_heartless_conscription",
+        "quorune.compiler.p2_wire_sa_72.compile_heartless_conscription_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_heartless_conscription_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_72.P2WireSa72Tests.test_p2_wire_sa_72_heartless_conscription_rulings"
+      ],
+      "blockers": []
+    }
+  ]
+}

@@ -1,0 +1,989 @@
+{
+  "schema_version": 1,
+  "effective_date": "2026-11-06",
+  "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
+  "family": "Wave 6 final 41 unreviewed rules (CR 206-209, 213, 506, 508)",
+  "cases": [
+    {
+      "rule_id": "206",
+      "rule_text_sha256": "9115f227475e4e45b2c327dd9885649f7b6c125a82673f572f8f37114d56f059",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for Expansion Symbol."
+      ]
+    },
+    {
+      "rule_id": "206.1",
+      "rule_text_sha256": "243d50ef9bc762ea827334e4d185d15b4e082a02f5da6dec7fb30f187cff5922",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay rule: the expansion symbol has no effect on gameplay."
+      ]
+    },
+    {
+      "rule_id": "206.2",
+      "rule_text_sha256": "08e7f2f854939e4879a13f74cc459abf968324f718d49d5a5d6078632fcfdfeb",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of expansion symbol rarity colors."
+      ]
+    },
+    {
+      "rule_id": "206.3",
+      "rule_text_sha256": "65528b82fb083e2ed09d82df9d062c65fd846752cb67a28b88fed0998b4f76ee",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Historical Oracle errata note explaining expansion-symbol checks became 'name originally printed' checks."
+      ]
+    },
+    {
+      "rule_id": "206.3a",
+      "rule_text_sha256": "efb937509b694fd13f082c468d72cce9a6242962e0a3bc97168e65e875800ec3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb.OriginalExpansion",
+        "quorune.carddb._original_expansions"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_catalog.Catalog.test_current_names",
+        "tests.test_repair284_cards.Catalog.test_archive",
+        "tests.test_repair286_data.Data.test_repair286_data_Data_history"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: OriginalExpansion.ARABIAN_NIGHTS matches all 77 CR 206.3a names across printings, rejects non-matching/partial/face-down names, and interacts with additional_rules_names."
+      ]
+    },
+    {
+      "rule_id": "206.3b",
+      "rule_text_sha256": "f1afb6095056b9e0148abc729891265c51aed14615501c7fb8a1fd91deb906c2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb.OriginalExpansion",
+        "quorune.carddb._original_expansions"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_catalog.Catalog.test_current_names",
+        "tests.test_repair284_cards.Catalog.test_archive",
+        "tests.test_repair286_data.Data.test_repair286_data_Data_history"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: OriginalExpansion.ANTIQUITIES matches all 85 CR 206.3b names across printings, rejects non-matching/face-down names, and interacts with additional_rules_names."
+      ]
+    },
+    {
+      "rule_id": "206.3c",
+      "rule_text_sha256": "02b52f42fba59e5aa26f574b272bccd6b79556e59167f13cb3e637faccf5d57a",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.carddb.OriginalExpansion",
+        "quorune.carddb._original_expansions"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_catalog.Catalog.test_current_names",
+        "tests.test_repair284_cards.Catalog.test_archive",
+        "tests.test_repair286_data.Data.test_repair286_data_Data_history"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: OriginalExpansion.HOMELANDS matches all 115 CR 206.3c names across printings and rejects partial/non-matching names."
+      ]
+    },
+    {
+      "rule_id": "206.4",
+      "rule_text_sha256": "06a70a161d96b9975006934dc5e72a2969f9b0e2d6bf27bdd560e32ed4f5d482",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Reference rule pointing printing-inclusion legality to the Magic Tournament Rules."
+      ]
+    },
+    {
+      "rule_id": "206.5",
+      "rule_text_sha256": "e1cbd228f26fb92f480d70de5ae177d6854457a5c29c154f9089f757eb0e507e",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "External reference pointing to the Card Set Archive on Magic.Wizards.com."
+      ]
+    },
+    {
+      "rule_id": "207",
+      "rule_text_sha256": "dc7ec1ed1293da95dc997cb502bdb3023399a25dc1e658f3080038b916305970",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for Text Box."
+      ]
+    },
+    {
+      "rule_id": "207.1",
+      "rule_text_sha256": "fe995f5070add65a0de8cf8c6d9bc04263b9d1352e231115af639263c71849d1",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Layout description stating the text box usually contains rules text."
+      ]
+    },
+    {
+      "rule_id": "207.2",
+      "rule_text_sha256": "401ad9e090bd9f9f33b033e22e9bf3df2ef72d3e86d2bd46b7201975852a4363",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay framing stating italicized text has no game function."
+      ]
+    },
+    {
+      "rule_id": "207.2a",
+      "rule_text_sha256": "36dcf366ed99e194a2aeadf0ab6fbc8fe65fdab5a2e1bb4a3f52bfe5de2104e5",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of reminder text as italicized parenthetical summaries with no game function."
+      ]
+    },
+    {
+      "rule_id": "207.2b",
+      "rule_text_sha256": "f75f79c05f090b2521a799b9e8b02beb0bb661c855f3dc1fe348fcb29d045340",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of flavor text as italicized artistic text with no game function."
+      ]
+    },
+    {
+      "rule_id": "207.2c",
+      "rule_text_sha256": "f188e7b4a0648027b4085880df2f276e7d3ebfb73aa4b7c3e0aaf9d49b18dbf0",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition and enumeration of ability words, which have no special rules meaning."
+      ]
+    },
+    {
+      "rule_id": "207.2d",
+      "rule_text_sha256": "8bea6e936f2a119ae4e2bb7f0d667d674a515a80024180f6312b0512dc9576ee",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Definition of flavor words, which have no special rules meaning."
+      ]
+    },
+    {
+      "rule_id": "207.3",
+      "rule_text_sha256": "ce07d6efc0e2b91448f8e66f34a90e37436ba249b857b3a33e16acf98adce538",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay rule: decorative text-box icons have no effect on gameplay."
+      ]
+    },
+    {
+      "rule_id": "207.5",
+      "rule_text_sha256": "fd7162c74e277b5d1ee711e6b2c9e75a9fd41fb58f0950f3e9e93dfc8d416cb3",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.deck.DeckEntry.printed_record",
+        "quorune.deck._construction_issue"
+      ],
+      "executable_test_ids": [
+        "tests.test_repair275_catalog.Catalog.test_spires_per_entry",
+        "tests.test_repair288_oracle.ImportTests.test_circled",
+        "tests.test_repair288_oracle.ImportTests.test_commander_registration_preserves_circled_colors"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: Cryptic Spires circled color pairs append mana symbols to printed oracle_text, propagate to color identity (CR 903.4) and commander registration, and fail closed when uncircled, duplicated, or applied to other cards."
+      ]
+    },
+    {
+      "rule_id": "208",
+      "rule_text_sha256": "84ef3e3a37e9989983706f3057d80edc118f892fb466ede52493ac33312791a7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for Power/Toughness."
+      ]
+    },
+    {
+      "rule_id": "208.1",
+      "rule_text_sha256": "dc0aa6c02641e9c828ad2c317f7f36c6b3197b50cfb345013b5d629ba127429c",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Layout definition of printed power and toughness numbers."
+      ]
+    },
+    {
+      "rule_id": "208.2",
+      "rule_text_sha256": "775829a822e082b1e0cc8e6863adc0e4621af42427f7a85081c1a842380efdea",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory statement noting some creatures have star (*) in power and/or toughness."
+      ]
+    },
+    {
+      "rule_id": "208.2a",
+      "rule_text_sha256": "05d51013b5d8bf3e89718b16c44aed1ccc5d9f83512c84572f75fbedd35c0929",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr208_2a_star_cda_evaluates_everywhere_and_undetermined_defaults_zero"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave2: star characteristic-defining P/T evaluates across battlefield, graveyard, and outside zones; undetermined * falls back to 0 preserving offset; invalid resolver values fail closed."
+      ]
+    },
+    {
+      "rule_id": "208.2b",
+      "rule_text_sha256": "7c8e3415e6270da4e68b0fe1e6aaebfce7ddb24470e9a537c38fc5b016e163f6",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation._base_characteristic_state",
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_rc2_matrix4.RulesRc2Matrix4Tests.test_rc2_cr208_2b_entry_pt_copiable_values_and_off_battlefield_zero"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted by Rule-Close-2: verifies Layer 1 copy_overrides P/T (chosen on entry or turn-face-up) sets copiable values distinct from Layer 7c modifiers (maximum_layer=Layer.COPY returns 5/4 while full eval returns 7/6), ignores non-numeric P/T overrides cleanly, resolves undefined '*' stats to 0 across all off-battlefield zones (hand/graveyard/exile/library/stack) via _base_characteristic_state without mutating printed data, fills missing creature P/T with '0'/0 via project_live_stats, and preserves None for noncreatures."
+      ]
+    },
+    {
+      "rule_id": "208.3",
+      "rule_text_sha256": "ef7d77862610add2b2567c9e82bdaab1e42cea9cd087057edd1d7dd652b82a15",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_3_noncreature_permanent_suppresses_pt_while_off_board_keeps_printed"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave1: noncreature Vehicles have no power/toughness on the battlefield, retain printed P/T off the battlefield, and noncreatures without printed P/T have None in both zones."
+      ]
+    },
+    {
+      "rule_id": "208.3a",
+      "rule_text_sha256": "ea9d6f23b09d3fe2773382f034f1ed463ab61e3ea161c4c3cf39473720a873e2",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_3a_dormant_pt_effects_activate_when_noncreature_becomes_creature"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave1: Layer 7b/7c P/T effects on a noncreature remain dormant while noncreature and apply immediately once Layer 4 animates it into a Creature."
+      ]
+    },
+    {
+      "rule_id": "208.4",
+      "rule_text_sha256": "f2592bab2906c4acbd7a1ccb93373d889b3f87d32df0bd87f2944b059d15c6c4",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Introductory statement noting some effects refer to base power/toughness."
+      ]
+    },
+    {
+      "rule_id": "208.4a",
+      "rule_text_sha256": "db83e00cd8113ad7595a8833e0fe2b5d12bfbb4e7d1b64fedb5fc14f76093684",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_4a_4b_base_pt_setting_vs_modifiers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave1: Layer 7b sets base power/toughness and Layer 7c modifiers apply on top, including later 7b timestamps overwriting the base value."
+      ]
+    },
+    {
+      "rule_id": "208.4b",
+      "rule_text_sha256": "3ca62adf629784e644d38cec8dd0ab3347de703a2da2b7e44e1bab679216319d",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_4a_4b_base_pt_setting_vs_modifiers"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave1: include_base_power exposes base_power/base_toughness after Layer 7a/7b while ignoring Layer 7c modifiers."
+      ]
+    },
+    {
+      "rule_id": "208.5",
+      "rule_text_sha256": "b04ac87d8864c4e1fc044d7d25a7dfb562e42a0cccd979e51e09b78f47793ac7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.cross_zone_characteristics.project_live_stats"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr208_5_creature_with_missing_pt_evaluates_to_zero"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave1: creatures with missing power and/or toughness evaluate missing values as '0' (and base 0) on and off the battlefield."
+      ]
+    },
+    {
+      "rule_id": "209.1",
+      "rule_text_sha256": "d8d32c213ba1b5ad618fb7bd7eed145ed56ad0f407a009ce042455605e1f1a52",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.characteristic_evaluation.LiveCharacteristics",
+        "quorune.entry_counter_model.intrinsic_entry_counters"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave1.RulesCr208And209Tests.test_cr209_1_planeswalker_printed_loyalty_off_board_and_live_counters_on_board",
+        "tests.test_intrinsic_entry_counters.IntrinsicEntryCounterTests.test_ordinary_planeswalker_and_battle_entry_use_counter_owner"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave1: printed loyalty is retained off-battlefield for planeswalkers, cleared for non-planeswalkers, equals live loyalty counters on-battlefield, and drives entry loyalty counters."
+      ]
+    },
+    {
+      "rule_id": "213",
+      "rule_text_sha256": "00a5268f5b00ad0023ba45fb555f2bef710df91bd21acccf243c0f75255f7481",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Section heading for Information Below the Text Box."
+      ]
+    },
+    {
+      "rule_id": "213.1",
+      "rule_text_sha256": "3d6a012d7be443889e713555b5dd4b875c2b869c4936097d291d32a11d933bcc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Explicit non-gameplay rule: text below the text box has no effect on gameplay."
+      ]
+    },
+    {
+      "rule_id": "213.1a",
+      "rule_text_sha256": "8eba070b2c255ba01b0a1dc372b1c3fa1f5e7ab762c2be815a5699059cf58d9f",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of collector numbers (no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "213.1b",
+      "rule_text_sha256": "dbe164a9c2d1e1241d5783e2218f1c4f643b8110f29d566920a418840bcdb5dc",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of single-letter rarity indicator (no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "213.1c",
+      "rule_text_sha256": "870185dbafd906436928b24e62870348981cb999f18dfbb9d1576cd8e51d0876",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of promotional card text (no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "213.1d",
+      "rule_text_sha256": "13e3e9cec3520898fdfacac3c20e52588af3be286870181ced9abd46dc90f531",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of interchangeable-name version notes (CR 201.3, no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "213.1e",
+      "rule_text_sha256": "c826aa327a7903a7ac01340d70f61467bbf92da2c3615a3644ede444bc6bc5b7",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of set/language code separator (no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "213.1f",
+      "rule_text_sha256": "b0d7156dc36195f28b5dda54d3e8f221b0fff38b1a8869249ea622208de6ab21",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of illustration credit (no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "213.1g",
+      "rule_text_sha256": "e45824900ef357840d38ffe72b96f6f4a6e3910c78ece92d1f3ce45a24dd5363",
+      "classification": "definition_only",
+      "status": "definition_only",
+      "assertion_kind": "static_traceability",
+      "reviewed": true,
+      "implementation_components": [
+        "rules/rule-index.json",
+        "quorune.rules_corpus.parse_comprehensive_rules"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_compendium_wave6.RulesCompendiumWave6Tests.test_wave6_final_41_are_pinned_and_closed"
+      ],
+      "required_scenarios": [],
+      "covered_scenarios": [],
+      "blockers": [],
+      "notes": [
+        "Informational description of trademark and copyright legal text (no gameplay effect)."
+      ]
+    },
+    {
+      "rule_id": "506.6",
+      "rule_text_sha256": "9c06580c678ec67b29d4faa9cec4f4b2ac6ab1b99b3c9d78810755d671cd51a7",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.combat_relationship_state.CombatCounts.attacks_player_alone",
+        "quorune.engine.CommanderEngine"
+      ],
+      "executable_test_ids": [
+        "tests.test_ability_label_composition.NamedCreatureCompositionTests.test_attacking_alone_requires_only_the_defending_player_to_sacrifice",
+        "tests.test_rules_b14_wave1.Wave1B14Tests.test_b14_506_6_attacks_player_alone_multi_defender_and_planeswalker"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Verified live: CombatCounts.attacks_player_alone handles multi-defender and planeswalker combat for both CombatCounts.live and CombatCounts.from_assignments, and Nefarox triggers only for the solo-attacked defending player."
+      ]
+    },
+    {
+      "rule_id": "508.4e",
+      "rule_text_sha256": "1eab12cc2438a5efc1a908f2504090ce2c9e08cb2d0b3e1064662ff401d41756",
+      "classification": "behavioral",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
+      "reviewed": true,
+      "implementation_components": [
+        "quorune.rules.attacking_card_entry.merge_attacking_recipients"
+      ],
+      "executable_test_ids": [
+        "tests.test_rules_cr614_w46_wave2.RulesCr202And205And208And508Wave2Tests.test_cr508_4e_multiple_attacking_entry_recipient_specifications_merge"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction"
+      ],
+      "blockers": [],
+      "notes": [
+        "Promoted wave2: unrestricted None instructions preserve fixed attacking recipient specs regardless of order; matching fixed specs merge cleanly; incompatible or malformed specs fail closed."
+      ]
+    }
+  ]
+}

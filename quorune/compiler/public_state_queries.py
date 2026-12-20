@@ -225,7 +225,7 @@ def _public_query_qualifiers(
     if stripped is None:
         return None
     text, relation = stripped
-    total_counter = re.fullmatch(r'(?P<body>.+?) with (?:a|one or more) counters? on (?:it|them)', text, re.I)
+    total_counter = re.fullmatch(r'(?P<body>.+?) with (?:(?:a|one or more) )?counters? on (?:it|them)', text, re.I)
     if total_counter is not None:
         text = total_counter['body']
     from .keyword_templates import keyword_query_qualifier
@@ -847,7 +847,7 @@ def _condition_source_subject_pattern(source_name: str) -> str:
     return (
         rf"(?:it|This artifact|This battle|This creature|This enchantment|"
         rf"This Equipment|This land|This permanent|This planeswalker|"
-        rf"This token|{source})"
+        rf"This token|This Vehicle|{source})"
     )
 
 
@@ -995,25 +995,41 @@ def _opponent_query_existence_condition(
     )
 
 
+_SINGULAR_ABSENCE_SUBJECTS = frozenset({
+    "artifact", "blood", "clue", "creature", "enchantment", "food", "land", "planeswalker", "treasure",
+})
+
+
 def _absence_query_count_condition(
     normalized: str,
 ) -> FixedPublicStateConditionSpec | None:
     controlled = re.fullmatch(r"you control no (?P<subject>.+)", normalized)
+    negated = re.fullmatch(
+        r"you don['’]t control (?:a|an) (?P<subject>.+)",
+        normalized,
+        re.IGNORECASE,
+    )
     opponents = re.fullmatch(
         r"(?:your opponents control no|no opponent controls (?:a|an)?) "
         r"(?P<subject>.+)",
         normalized,
     )
-    match = controlled or opponents
+    match = controlled or negated or opponents
     if match is None:
         return None
     subject = match.group("subject")
-    parsed = fixed_characteristic_battlefield_query_subject(
-        f"{subject} you control"
-    )
-    if parsed is None or parsed[0] != "source_controller" or parsed[2]:
-        return None
-    query = parsed[1]
+    if negated is not None:
+        parsed_negated = _controller_condition_query(subject)
+        if parsed_negated is None or parsed_negated[1]:
+            return None
+        query = parsed_negated[0]
+    else:
+        parsed = fixed_characteristic_battlefield_query_subject(
+            f"{subject} you control"
+        )
+        if parsed is None or parsed[0] != "source_controller" or parsed[2]:
+            return None
+        query = parsed[1]
     if query.keywords_all or query.keywords_none:
         return None
     return _query_count_condition(
@@ -1021,7 +1037,7 @@ def _absence_query_count_condition(
         amount=0,
         scope=(
             CharacteristicQuantityScope.CONTROLLER_ZONE
-            if controlled is not None
+            if (controlled is not None or negated is not None)
             else CharacteristicQuantityScope.OPPONENT_ZONES
         ),
         query=query,
@@ -1309,6 +1325,10 @@ def _legacy_public_state_condition(
             ),
             amount=int(life.group("amount")),
         )
+    if lower == "you have more life than an opponent":
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.CONTROLLER_MORE_LIFE_THAN_OPPONENT,
+        )
     opponent_life = re.fullmatch(
         r"an opponent has (?P<amount>[0-9]+) or less life",
         lower,
@@ -1343,6 +1363,23 @@ def _source_history_public_state_condition(
         return FixedPublicStateConditionSpec(
             FixedPublicStateConditionKind.SOURCE_ENTERED_THIS_TURN
         )
+    no_counter = re.fullmatch(
+        rf"{subject} has no (?P<counter>[A-Za-z0-9+/-]+) counters? on it",
+        normalized,
+        re.IGNORECASE,
+    ) or re.fullmatch(
+        r"there (?:is|are) no (?P<counter>[A-Za-z0-9+/-]+) counters? on "
+        r"this (?:artifact|battle|creature|enchantment|equipment|land|"
+        r"permanent|planeswalker|token|vehicle)",
+        normalized,
+        re.IGNORECASE,
+    )
+    if no_counter is not None:
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_COUNTER_AT_MOST,
+            amount=0,
+            counter_name=no_counter.group("counter"),
+        )
     direct_counter = re.fullmatch(
         rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
         r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
@@ -1355,13 +1392,27 @@ def _source_history_public_state_condition(
         r"seven|eight|nine|ten|[0-9]+)(?: or more)? "
         r"(?P<counter>(?!more\b)[A-Za-z0-9+/-]+) counters? on "
         r"this (?:artifact|battle|creature|enchantment|equipment|land|"
-        r"permanent|planeswalker|token)",
+        r"permanent|planeswalker|token|vehicle)",
         normalized,
         re.IGNORECASE,
     )
     counter = direct_counter or inverse_counter
     if counter is None:
-        return None
+        total_counter = re.fullmatch(
+            rf"{subject} has (?P<count>a|an|one|two|three|four|five|six|"
+            r"seven|eight|nine|ten|[0-9]+)(?: or more)? counters? on it",
+            normalized,
+            re.IGNORECASE,
+        )
+        if total_counter is None:
+            return None
+        amount = _fixed_condition_amount(total_counter.group("count"))
+        if amount is None or amount <= 0:
+            return None
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.SOURCE_TOTAL_COUNTERS_AT_LEAST,
+            amount=amount,
+        )
     amount = _fixed_condition_amount(counter.group("count"))
     if amount is None or amount <= 0:
         return None
@@ -1389,6 +1440,15 @@ def _fixed_public_state_condition(
         return recipient_condition
     if normalized.casefold() in {"it's your turn","it’s your turn"}:
         normalized='your turn'
+    if normalized.casefold().replace("’", "'") == "you don't control a ring-bearer":
+        from ..continuous_conditions import FixedPublicStateFact
+
+        return FixedPublicStateConditionSpec(
+            FixedPublicStateConditionKind.PUBLIC_FACT_AT_LEAST,
+            amount=1,
+            schema_version=4,
+            fact=FixedPublicStateFact.CONTROLLER_LACKS_RING_BEARER,
+        )
     total = re.fullmatch(r'there are (?P<amount>one|two|three|four|five|six|seven|eight|nine|ten|[0-9]+) or more counters among creatures you control', normalized, re.I)
     if total is not None:
         from ..characteristic_fragments import CharacteristicQuantityReduction
@@ -1421,10 +1481,11 @@ def _fixed_public_state_condition(
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.SOURCE_MATCHES_QUERY,
             schema_version=2, predicate=ObjectQuerySpec(zones=('battlefield',),
                 state_predicate=PermanentStatePredicateSpec(minimum_total_counter_count=1)))
-    numeric = re.fullmatch(r'you control a creature with (?P<stat>power|toughness) (?P<amount>[0-9]+) or (?P<bound>greater|less)', normalized, re.I)
+    numeric = re.fullmatch(r'you control (?P<other>another|a) creature with (?P<stat>power|toughness) (?P<amount>[0-9]+) or (?P<bound>greater|less)', normalized, re.I)
     if numeric is not None:
         return FixedPublicStateConditionSpec(FixedPublicStateConditionKind.CONTROLLER_CREATURE_NUMERIC_EXISTS,
             predicate=ObjectQuerySpec(zones=('battlefield',), types_all=('creature',),
+                exclude_ref='$source.zone_object' if numeric['other'].casefold() == 'another' else None,
                 numeric_characteristic=TargetNumericCharacteristicSpec(TargetNumericCharacteristic(numeric['stat'].casefold()),
                     TargetNumericComparison.AT_LEAST if numeric['bound'].casefold() == 'greater' else TargetNumericComparison.AT_MOST,
                     int(numeric['amount']))), schema_version=5)
@@ -1466,6 +1527,12 @@ def fixed_public_state_condition(
         if maximum is not None:return maximum
         atomic=_fixed_public_state_condition(term,source_name=source_name)
         if atomic is not None:return atomic
+        if term.casefold().startswith('you control no other '):
+            other = _fixed_public_state_condition(
+                re.sub('no other ', 'no ', term, count=1, flags=re.I), source_name=source_name,
+            )
+            if other is not None and other.quantity is not None:
+                return replace(other, quantity=replace(other.quantity, exclude_source=True))
         from .public_characteristic_aggregates import public_creature_power_threshold
         from .public_history_conditions import fixed_public_history_condition
         return public_creature_power_threshold(term) or fixed_public_history_condition(

@@ -1,6 +1,7 @@
 """Apply player attack restrictions through the declaration and effect owners."""
 
 from ..continuous_effect_state import commit_continuous_effect
+from ..maximum_hand_size import collect_game_rule_effects
 from ..next_turn_attack_restriction_model import (
     ATTACK_RESTRICTION_CAPABILITY, ATTACK_RESTRICTION_OPERATION,
     DIRECTIONAL_ATTACK_CAPABILITY, DIRECTIONAL_ATTACK_VERSION,
@@ -146,16 +147,21 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
     from .influence_snapshot import influence_snapshot
     from ..team import TeamLedger
 
-    restrictions = tuple(effect for effect in host.state.continuous_effects or ()
-                         if isinstance(effect, ResolvedNextTurnAttackRestriction)
-                         and effect.applies(host.state, attacker))
+    queue = collect_game_rule_effects(host.state.continuous_effects or ())
+    restrictions = tuple(
+        entry.spec for entry in queue
+        if entry.kind == "next_turn_attack_restriction"
+        and entry.spec.applies(host.state, attacker)
+    )
     protected = {effect.protected_player for effect in restrictions}
     legacy_protected = {effect.protected_player for effect in restrictions if effect.own_turn is not None}
     # The same sealed rows establish identity and supply recipients.
     planeswalkers = tuple(planeswalkers)
     walker_ids = {walker["id"] for walker in planeswalkers}
-    directions = {effect.direction for effect in host.state.continuous_effects or ()
-                  if isinstance(effect, ResolvedDirectionalAttackRestriction)}
+    directions = {
+        entry.spec.direction for entry in queue
+        if entry.kind == "directional_attack_restriction"
+    }
     seats = tuple(host.active_seats)
     if attacker not in seats:
         return []
@@ -198,14 +204,14 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
             return []
         directed_opponent, = nearest
     recipients = [
-        *((seat, seat) for seat in defenders),
-        *((walker["id"], walker["controller"]) for walker in planeswalkers),
-        *((battle["id"], battle["protector"]) for battle in battles if battle["id"] not in walker_ids),
+        *((seat, seat, seat) for seat in defenders),
+        *((walker["id"], walker["controller"], walker["controller"]) for walker in planeswalkers),
+        *((battle["id"], battle["protector"], battle["controller"]) for battle in battles if battle["id"] not in walker_ids),
     ]
     return [
-        reference for reference, controller in recipients
-        if controller in defenders and (directed_opponent is None
-            or controller == directed_opponent and (reference in seats or reference in walker_ids))
-        and controller not in (protected if reference in seats or reference in walker_ids else legacy_protected)
+        reference for reference, defender, controller in recipients
+        if defender in defenders and (directed_opponent is None
+            or defender == directed_opponent and (reference in seats or reference in walker_ids))
+        and (defender not in protected if reference in seats or reference in walker_ids else controller not in legacy_protected)
         and (reference in seats or not equipped_planeswalker_cannot_be_attacked(host, reference))
     ]

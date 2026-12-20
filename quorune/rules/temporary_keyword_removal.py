@@ -38,6 +38,17 @@ def _is_opponent_permanent_keyword_removal(effect, query, *, actor="$controller"
     )
 
 
+def _is_creatures_and_vehicles_indestructible_removal(effect, query):
+    from ..compiler.qualified_destruction_queries import creatures_and_vehicles_query
+
+    return (
+        query == creatures_and_vehicles_query()
+        and tuple(effect["remove_keywords"]) == ("Indestructible",)
+        and not effect["keywords"] and effect["power"] == effect["toughness"] == 0
+        and NEXT_TURN_EFFECT_FIELD not in effect
+    )
+
+
 PAIR_MECHANIC = 'temporary-opponent-keyword-prohibition'
 PAIR_FIELD = 'prohibit_removed_keywords'
 
@@ -191,6 +202,9 @@ def temporary_keyword_removal_capabilities(*,effects,target_schema,mechanic_ids)
             if target_schema is not None or damage_dependencies:
                 return ()
             dependencies.add(OPPONENT_PERMANENT_KEYWORD_REMOVAL_CAPABILITY)
+        elif _is_creatures_and_vehicles_indestructible_removal(effects[0], selection):
+            if target_schema is not None or damage_dependencies:
+                return ()
         elif ('creature' not in selection.types_all
               or not fixed_resolution_characteristic_query_is_closed(selection, target_schema=target_schema)):
             return ()
@@ -311,6 +325,38 @@ def temporary_keyword_removal_runtime_dependencies(program):
     from ..compiler.program_composition import composed_spell_family_runtime_dependencies
     composed=composed_spell_family_runtime_dependencies(program,capability=CAPABILITY,mechanic=MECHANIC)
     if composed is not None:return composed
+    if len(program.effects) == 2 and program.target_schema is None:
+        try:
+            first_selection = temporary_keyword_removal_instruction(program.effects[0])
+        except (TypeError, ValueError, KeyError):
+            first_selection = None
+        if (
+            isinstance(first_selection, ObjectQuerySpec)
+            and _is_creatures_and_vehicles_indestructible_removal(program.effects[0], first_selection)
+        ):
+            from .destruction_regeneration_capability_shapes import mass_destruction_node_capabilities
+            from ..compiler.qualified_destruction_queries import creatures_and_vehicles_query
+
+            removal_deps = temporary_keyword_removal_capabilities(
+                effects=(program.effects[0],), target_schema=None, mechanic_ids=program.coverage,
+            )
+            destroy_deps = mass_destruction_node_capabilities(
+                effects=(program.effects[1],), target_schema=None, mechanic_ids=program.coverage,
+            )
+            from ..replacement.immutable import thaw_value
+            expected_query = creatures_and_vehicles_query().to_dict()
+            destroy_set = thaw_value(program.effects[1].get("set")) if isinstance(program.effects[1], Mapping) else None
+            if (
+                removal_deps
+                and destroy_deps
+                and program.effects[1].get("op") == "destroy_all"
+                and isinstance(destroy_set, Mapping)
+                and destroy_set.get("controller_relation") == "any"
+                and destroy_set.get("target_controller") is None
+                and destroy_set.get("exclude_source") is False
+                and destroy_set.get("query") == expected_query
+            ):
+                return tuple(sorted({*removal_deps, *destroy_deps, "resolution.effect_sequence.fixed_clauses"}))
     dependencies=temporary_keyword_removal_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage)
     if not dependencies:raise ValueError('Temporary keyword removal lacks complete selection/result closure')
     return dependencies
@@ -331,7 +377,8 @@ def apply_temporary_keyword_removal(host,effect,*,actor,reason):
         if isinstance(selection,ObjectQuerySpec):
             from .resolution_characteristic_shapes import fixed_resolution_characteristic_set_is_closed
             opponent_permanents = _is_opponent_permanent_keyword_removal(instruction, selection, actor=actor)
-            if not (defensive or opponent_permanents or fixed_resolution_characteristic_set_is_closed(selection)):
+            creatures_vehicles = _is_creatures_and_vehicles_indestructible_removal(instruction, selection)
+            if not (defensive or opponent_permanents or creatures_vehicles or fixed_resolution_characteristic_set_is_closed(selection)):
                 raise ValueError('Temporary removal query is unavailable')
             affected=matching_battlefield_objects(host,selection)
         else:

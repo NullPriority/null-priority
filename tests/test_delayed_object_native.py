@@ -1,4 +1,5 @@
 """CR603.7: real combat creates delayed actions without immediate movement."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from dataclasses import replace
 from pathlib import Path
@@ -190,7 +191,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(text=text):
                 self.assertIsNone(earthbend_effect_template(text, source_name=lesson.name))
         self.assertEqual("exact", compile_oracle_card(lesson, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == EARTHBEND_CAPABILITY)
         capability.update(status="blocked", blockers=["withdrawn for the dependency test"])
         self.assertNotEqual("exact", compile_oracle_card(lesson, capability_registry=CapabilityRegistry(raw)).status)

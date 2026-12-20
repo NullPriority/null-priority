@@ -1,5 +1,6 @@
 """CR609.4/702.3b/508.1c: numeric Defender exceptions read declaration state."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -50,7 +51,7 @@ class DefenderDeclarationNumericCompilerTests(unittest.TestCase):
             "As long as you control a creature with power 4 or greater, it can attack as though it didn't have defender.",source_name='Generic Source'))
 
     def test_withdrawn_declaration_capability_keeps_numeric_permission_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         cap='combat.attack.defender_permission.declaration_numeric'
         next(row for row in raw['capabilities'] if row['id']==cap).update(
             status='blocked',blockers=['withdrawn declaration authority'])

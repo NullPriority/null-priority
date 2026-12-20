@@ -1,4 +1,5 @@
 """CR 601.2h/602.2b: automatic mana never omits its source-counter cost."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import tempfile
@@ -178,7 +179,7 @@ class ManaSourceCounterPaymentTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.storage_mana import CAPABILITY
 
-        data = json.loads((ROOT/"quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        data = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(row for row in data["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["withdraw storage split"])
         registry = CapabilityRegistry(data)

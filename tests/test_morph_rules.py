@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -306,9 +307,7 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
     @classmethod
     def tearDownClass(cls):
@@ -380,11 +379,45 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         )
 
     def test_nonordinary_morph_costs_remain_residual(self):
-        variable_ir, variable = self.morph_node("Warbreak Trumpeter")
+        from quorune.morph import (
+            VARIABLE_X_MORPH_CAPABILITY_ID,
+            VARIABLE_X_MORPH_HANDLER_ID,
+        )
+
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw["capabilities"]:
+            if row["id"] == VARIABLE_X_MORPH_CAPABILITY_ID:
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for residual morph cost check"]
+        blocked = CapabilityRegistry(raw)
+        blocked.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+        variable_ir = compile_oracle_card(
+            self.db.lookup("Warbreak Trumpeter", fuzzy=False),
+            capability_registry=blocked,
+            capability_profile="commander_review",
+        )
+        variable, = (
+            node
+            for face in variable_ir.faces
+            for node in face.nodes
+            if "morph" in node.mechanics
+        )
+        self.assertTrue(variable.lowerable)
         self.assertFalse(variable.exact)
         self.assertTrue(variable.residual_ids)
         self.assertTrue(variable_ir.material_residuals)
-        self.assertIsNone(variable.template_id)
+        self.assertEqual(
+            "morph-variable-x-face-down-special-action-v1",
+            variable.template_id,
+        )
+        self.assertEqual(
+            (VARIABLE_X_MORPH_CAPABILITY_ID,),
+            variable.capability_dependencies,
+        )
+        self.assertEqual(
+            VARIABLE_X_MORPH_HANDLER_ID,
+            variable.handlers[0]["handler_id"],
+        )
 
         nonmana = self.compile("Gift of Doom")
         self.assertTrue(nonmana.material_residuals)
@@ -1487,12 +1520,12 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
             order.append("lookup")
             return result
 
-        def observe_dispatch(host, source, actor):
+        def observe_dispatch(host, source, actor, *, announced_x=None):
             self.assertIs(card, source)
             self.assertFalse(source.face_down)
             self.assertEqual("Lumithread Field", host._effective_card_data(source)["name"])
             order.append("dispatch")
-            return dispatch(host, source, actor)
+            return dispatch(host, source, actor, announced_x=announced_x)
 
         with patch.object(entry_copy, "resolve_face_up_copy", observe_lookup), patch.object(
             morph_actions, "dispatch_permanent_turn_face_up", observe_dispatch

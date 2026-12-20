@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -78,7 +79,7 @@ class KickedSpellConditionTests(unittest.TestCase):
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
         record = payment_record('Kicker {1}{U}\nDraw two cards. If this spell was kicked, you gain 3 life.', type_line='Sorcery')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for id in ('resolution.effect.fixed_cast_fact', 'resolution.effect.public_condition', 'casting.kicker.fixed_mana'):
             value = deepcopy(raw); cap = next(r for r in value['capabilities'] if r['id'] == id)
             cap.update(status='blocked', blockers=['Independent cast-fact mutation'])

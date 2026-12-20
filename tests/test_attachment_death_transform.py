@@ -1,4 +1,5 @@
 """A native attached death returns the creature and the same Aura transformed."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -44,7 +45,7 @@ class AttachmentDeathTransformTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(ATTACHMENT_DEATH_TRANSFORM_CAPABILITY, node.capability_dependencies)
         self.assertEqual([2, 7], [effect["schema_version"] for effect in node.effects])
         self.assertEqual(["$controller", True], [node.effects[0]["controller"], node.effects[1]["attachment_return"]["transformed"]])
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == ATTACHMENT_DEATH_TRANSFORM_CAPABILITY)
         row.update(status="blocked", blockers=["Test-only ordered attachment return withdrawal"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

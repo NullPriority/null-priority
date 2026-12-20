@@ -187,6 +187,12 @@ def _special_chapter_body(
     prepared = _same_turn_noncreature_keyword(parsed.body) if printed_saga and parsed.chapters == (3,) else None
     children = ()
     grant_dependencies = ()
+    if prepared is None and printed_saga and chapter_set_closed:
+        from ..rules.ascent_of_the_worthy import ascent_chapter_template
+
+        ascent = ascent_chapter_template(parsed.chapters, parsed.body)
+        if ascent is not None:
+            prepared, grant_dependencies = ascent
     if prepared is None and printed_saga and chapter_set_closed and grant is None:
         settlement = _opponent_land_tap_and_front_return_chapter(
             line, card_name=card_name, declared_chapters=declared,
@@ -279,14 +285,24 @@ def ordinary_saga_chapter_nodes(
         chapter_set_closed=chapter_set_closed,
         grant=grant,
     )
+    chapter_body = without_ability_word_label(parsed.body) or parsed.body
+    if printed_saga and chapter_body.casefold().startswith("this saga "):
+        chapter_body = f"{card_name} {chapter_body[len('this saga '):]}"
     template, effects, target_schema, mechanics = prepared or effect_template(
-        without_ability_word_label(parsed.body) or parsed.body,
+        chapter_body,
         card_name=card_name,
     )
     if prepared is None and printed_saga and chapter_set_closed:
         bounded = _goad_and_hand_count_chapter(parsed)
         if bounded is not None:
             template, effects, target_schema, mechanics = bounded
+        else:
+            from ..rules.legend_of_yangchen import yangchen_chapter_template
+            from ..rules.summon_brynhildr import brynhildr_chapter_template
+            if yangchen := yangchen_chapter_template(chapter_body):
+                template, effects, target_schema, mechanics = yangchen
+            elif brynhildr := brynhildr_chapter_template(chapter_body):
+                template, effects, target_schema, mechanics = brynhildr
     recognized = printed_saga and chapter_set_closed and template is not None
     dependencies = (
         "cr-603-handling-triggered-abilities",

@@ -3,7 +3,7 @@ import { asList, asRecord, cardName, CardTile } from "./CardSurface";
 import { CardPages } from "./CardPages";
 import { BattlefieldCardPages, sharedBattlefieldPacking } from "./BattlefieldCardPages";
 import { type TableZone, ZonePiles } from "./TableZones";
-import { CommanderDamage, PlayerCounters } from "./TableStatus";
+import { CommanderDamage, PlayerCounters, SeatManaPool } from "./TableStatus";
 import type { JsonValue, LegalAction } from "./generated/protocol";
 import type { ProjectedView } from "./protocol";
 import type { TableObjectSelection } from "./PublicActionDraft";
@@ -478,7 +478,14 @@ export function PlayerBoard({
         {!mine && onOpenZone && <ZonePiles seat={seat} player={player} view={view} hidden={hidden} selection={selection}
           highlightedTargets={highlightedTargets} onOpen={onOpenZone} />}
         {(mine || (active && landPlays > 0)) && <span>Land plays left <strong>{landPlays}</strong></span>}
-        {!mine && Object.keys(mana).length > 0 && <span>Mana <strong>{Object.entries(mana).map(([color, amount]) => `${color}${amount}`).join(" ")}</strong></span>}
+        {!mine && Object.keys(mana).length > 0 && (
+          <SeatManaPool
+            seat={seat}
+            pool={player.mana}
+            detail={Array.isArray(player.mana_detail) ? (player.mana_detail as unknown as import("./generated/protocol").PublicManaLot[]) : undefined}
+            compact
+          />
+        )}
         {mine && <button type="button" className="link-button" aria-pressed={arranging} disabled={Boolean(selection)}
           onClick={() => setArranging((active) => !active)}>{arranging ? "Done arranging" : "Arrange"}</button>}
         {mine && (arranging || arrangement.length > 0 || Object.keys(laneOverrides).length > 0) && <button type="button" className="link-button"

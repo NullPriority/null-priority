@@ -27,8 +27,10 @@ from .combat_relationship_state import (
     CombatRelationshipStateError,
     commit_block_declaration,
     commit_blocked_status,
+    commit_unblocked_status,
     current_attacker,
     eligible_combat_role,
+    is_blocked_attacker_after_declaration,
     is_unblocked_attacker_after_declaration,
 )
 from .trigger_processing import enqueue_trigger_batch
@@ -549,6 +551,46 @@ def commit_engine_blocked_status(engine: Any, attacker: Any) -> bool:
     return True
 
 
+def commit_engine_unblocked_status(engine: Any, attacker: Any) -> bool:
+    """Transition a blocked attacker to unblocked without removing its blockers from combat (CR 509.1h)."""
+    from .unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION
+
+    state = engine.state
+    combat = state.combat
+    if state.unblocked_attacker_event_version != CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION:
+        raise StateInvariantError("Unblocked-status effects require their represented combat-state version")
+    if not is_blocked_attacker_after_declaration(combat, attacker, step=state.step):
+        return False
+    target = state.cards.get(attacker.object_id)
+    if target is None or target.logical_object_id != attacker.logical_object_id:
+        return False
+    try:
+        with engine.transaction():
+            newly_detached = commit_unblocked_status(
+                combat,
+                target,
+                logical_object_id=attacker.logical_object_id,
+                step=state.step,
+            )
+            if newly_detached is None:
+                return False
+            engine._log(
+                None,
+                "combat.unblocked_status",
+                f"{target.ref} became unblocked.",
+                {
+                    "attacker_object_id": target.object_id,
+                    "attacker_ref": target.ref,
+                    "detached_blocker_ids": list(newly_detached),
+                },
+                importance=2,
+                changed_objects=[target.object_id, *newly_detached],
+            )
+    except CombatRelationshipStateError as exc:
+        raise StateInvariantError(str(exc)) from exc
+    return True
+
+
 def prepare_block_keyword_trigger_resolution(
     engine: Any,
     item: Any,
@@ -594,6 +636,7 @@ __all__ = [
     "commit_engine_block_declaration",
     "commit_engine_put_blocking",
     "commit_engine_blocked_status",
+    "commit_engine_unblocked_status",
     "enqueue_block_transition_triggers",
     "prepare_block_keyword_trigger_resolution",
 ]

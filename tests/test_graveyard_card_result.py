@@ -1,4 +1,5 @@
 """Pinned targeted-card conditional result: both material consequences remain."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import json
 import unittest
@@ -512,7 +513,7 @@ class GraveyardCardCounterLifeNativeTests(InheritedNativeFixture, unittest.TestC
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
         from quorune.graveyard_card_result_model import GRAVEYARD_CARD_COUNTER_LIFE_CAPABILITY as cap
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'); known = set(discover_tests(ROOT).values())
         def ready(name, registry):
             card = self.db.lookup(name); sem = SemanticRegistry()
@@ -737,7 +738,7 @@ class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         original = self.db.lookup('Lion Sash', fuzzy=False)

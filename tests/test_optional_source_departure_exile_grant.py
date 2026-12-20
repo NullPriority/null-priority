@@ -58,6 +58,19 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         self.assertFalse(_optional_source_departure_pair_is_closed(
             (exile, returning), {**trigger.target_schema, "count": 2}, trigger.coverage,
         ))
+        nonland_target = {
+            "zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+            "types_none": ["land"], "controller_relation": "opponent",
+        }
+        self.assertTrue(_optional_source_departure_pair_is_closed(
+            wrapper["effects"], nonland_target, trigger.coverage,
+        ))
+        self.assertFalse(_optional_source_departure_pair_is_closed(
+            wrapper["effects"], {**nonland_target, "controller_relation": "any"}, trigger.coverage,
+        ))
+        self.assertFalse(_optional_source_departure_pair_is_closed(
+            wrapper["effects"], {**nonland_target, "types_none": ["artifact"]}, trigger.coverage,
+        ))
 
     def choose_target(self, game, target, *, forbidden=None):
         self.until(game, lambda current: getattr(current.state.pending_decision, "kind", None) == "semantic.target")

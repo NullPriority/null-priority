@@ -74,17 +74,18 @@ class DungeonProgressTests(unittest.TestCase):
         card = SimpleNamespace(zone="outside", object_kind="card", is_card_object=True, is_token=False,
                                oracle_id="D", owner="A", controller="A", object_id="test", ref="C1",
                                logical_object_id="test:1")
-        # Paid companion entry follows zone_object_state.outside_entry_allowed
-        # (allow_dungeon=True), matching test_repair279_objects / test_repair284_cards.
+        # CR 309.2d: paid companion entry cannot bring a dungeon card into the
+        # game from outside, even while outside_entry_allowed keeps allow_dungeon=True.
         role = {"schema_version": 1, "used": True, "object_id": card.object_id, "ref": card.ref,
                 "outside_identity": card.logical_object_id, "program_key": "example"}
         player = SimpleNamespace(stats={ROLE_FIELD: role})
         state = SimpleNamespace(cards={"test": card}, players={"A": player})
         host = SimpleNamespace(state=state, card_db=SimpleNamespace(by_oracle_id=records.__getitem__))
-        self.assertTrue(paid_companion_entry(host, card, "hand"))
-        self.assertIsNone(_validate_outside_entry(host, card, "hand"))
-        allowed_changes, _ = filter_prohibited_zone_transitions(host, [("test", "hand")], {}, None)
-        self.assertEqual([("test", "hand")], list(allowed_changes))
+        self.assertFalse(paid_companion_entry(host, card, "hand"))
+        with self.assertRaisesRegex(GameRuleError, "authorized action"):
+            _validate_outside_entry(host, card, "hand")
+        with self.assertRaisesRegex(GameRuleError, "authorized action"):
+            filter_prohibited_zone_transitions(host, [("test", "hand")], {}, None)
         self.assertEqual("outside", card.zone)
         card.oracle_id = "C"
         self.assertIsNone(_validate_outside_entry(host, card, "hand"))

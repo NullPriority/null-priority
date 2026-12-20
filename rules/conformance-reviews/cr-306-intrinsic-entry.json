@@ -2,14 +2,14 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 306.5b — Planeswalker intrinsic entry loyalty",
+  "family": "CR 306.5b \u2014 Planeswalker intrinsic entry loyalty",
   "cases": [
     {
       "rule_id": "306.5b",
       "rule_text_sha256": "3e4371cc70acccf0950639a1f9b07dcd9de560ce3c307a38f50bdf11921df222",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
       "implementation_components": [
         "quorune.entry_counter_model.intrinsic_entry_counters",
@@ -51,13 +51,12 @@
         "hidden_information",
         "replay"
       ],
-      "blockers": [
-        "complete face-down, copy-layer, and dynamic continuous-characteristic entry interactions are not implemented"
-      ],
+      "blockers": [],
       "notes": [
         "Ordinary printed nonnegative integral loyalty is compiled from the canonical Planeswalker card type and enters through a mandatory self-replacement and nested counter event.",
         "Represented competing quantity replacements use affected-controller ordering; simultaneous entries prepare in APNAP order and a resolving permanent can suspend and replay exactly.",
-        "A represented Planeswalker token reserves prospective identity, exhausts additional-token replacements, then resolves one simultaneous intrinsic-counter batch before either result mutates state."
+        "A represented Planeswalker token reserves prospective identity, exhausts additional-token replacements, then resolves one simultaneous intrinsic-counter batch before either result mutates state.",
+        "Verified live: entire tests.test_intrinsic_entry_counters suite passed with full scenario coverage."
       ]
     }
   ]

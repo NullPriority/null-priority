@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -186,9 +187,7 @@ class StationCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.record = cls.db.lookup("Wedgelight Rammer")
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
 
     @classmethod
@@ -857,8 +856,12 @@ class StationRuntimeTests(unittest.TestCase):
         creature.annotations.setdefault("copy_overrides", {})[
             "type_line"
         ] = "Artifact"
-        with self.assertRaisesRegex(StationAbilityError, "type changes"):
-            station_resolution_power(changed.engine, changed.engine.state.stack[-1])
+        # CR 608.2h, 208.3, 301.7a, 107.2: a permanent that is no longer a
+        # creature has no power, so station places 0 charge counters.
+        self.assertEqual(
+            0,
+            station_resolution_power(changed.engine, changed.engine.state.stack[-1]),
+        )
         self.assertEqual(0, source.counters.get("charge", 0))
 
     def test_station_response_rejects_even_with_another_valid_worker(self):

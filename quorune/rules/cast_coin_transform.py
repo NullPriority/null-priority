@@ -155,4 +155,7 @@ def bind_owner_transform_resolution(host, item, effect, *, coin=None):
         return _bind_flip(host, item, effect, coin)
     if effect.get("binding_id") == BINDING:
         return _bind_return_phase(host, item, effect, coin)
+    from .liliana_heretical_healer import LILIANA_FRONT_BINDING, bind_liliana_front
+    if effect.get("binding_id") == LILIANA_FRONT_BINDING:
+        return bind_liliana_front(host, item, effect)
     return bind_loot_transform(host, item, effect)

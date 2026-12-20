@@ -103,12 +103,14 @@ def fixed_effect_payment_spec(text: str, *, allow_source_sacrifice: bool = False
             article = 'an' if subject[0].casefold() in 'aeiou' else 'a'
             clause = f'As an additional cost to cast this spell, sacrifice {article} {subject}.'
         parsed=fixed_sacrifice_additional_cost_template(clause)
+        count=1
         if parsed is not None:predicate=ObjectQuerySpec.from_dict(parsed.descriptor['predicate'])
         else:
-            zone_cost=fixed_zone_change_additional_cost_template(clause)
+            zone_cost=fixed_zone_change_additional_cost_template(clause,allow_counted=not another)
             if zone_cost is None or zone_cost.operation!='sacrifice_one':return None
             predicate=zone_cost.predicate
-        return FixedEffectPaymentSpec('sacrifice',schema_version=6 if another else 2,
+            count=zone_cost.count
+        return FixedEffectPaymentSpec('sacrifice',amount=count,schema_version=6 if another else 2,
             predicate=replace(predicate,controller='$controller',exclude_ref='$source.zone_object' if another else None))
     return None
 
@@ -195,6 +197,19 @@ def fixed_effect_payment_template(
                 return None
             declined = True
         cost = fixed_effect_payment_spec(match["cost"], allow_source_sacrifice=True, allow_hybrid_mana=not declined)
+        if (cost is None and not declined and source_is_permanent is True
+                and re.fullmatch(r"remove (?:a|an) .+? counter from it", match["cost"], re.I)):
+            from .source_self_effect_templates import normalized_source_result_body
+            normalized_body = normalized_source_result_body(match["body"].strip())
+            if normalized_body is not None:
+                cost = fixed_effect_payment_spec(
+                    re.sub(r" from it$", " from this creature", match["cost"], flags=re.I),
+                    allow_source_sacrifice=True,
+                )
+                if cost is not None:
+                    match = re.fullmatch(
+                        _PAYMENT, f"You may {match['cost']}. If you do, {normalized_body}",
+                    ) or match
         if cost is None and not declined:
             from _quorune_rules_native import FixedEffectPaymentModel
 

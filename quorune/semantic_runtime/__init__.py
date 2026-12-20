@@ -411,6 +411,17 @@ from .zone_replacements import (
 @lru_cache(maxsize=1)
 def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .graveyard_recycling import GraveyardRecyclingHandler
+    from .random_hand_look import LookRandomHandCardHandler
+    from .announced_unblockable_power import AnnouncedUnblockablePower2Handler
+    from .damage_and_controller_draw_x import DamageTargetAndControllerDrawXHandler
+    from .turn_graveyard_loss import ScheduleTurnGraveyardLossHandler
+    from .goad_draw_mana import GoadDrawAddRedHandler
+    from .roll_d4_treasure_pass_right import RollD4TreasuresPassRightHandler
+    from .target_become_prepared import TargetBecomePreparedHandler
+    from .multi_zone_artifact_copy import MultiZoneArtifactCopyHandler
+    from .ghost_vacuum import ExileGraveyardCardForGhostVacuumHandler, ReturnGhostVacuumCreaturesHandler
+    from .mass_sacrifice_reanimate_prior import MassSacrificeReanimatePriorHandler
+    from .graveyard_adventure import GrantGraveyardAdventureHandler
     from .private_hand_collections import SelectedHandEntryHandler
     from .distributed_token_creation import DistributedTokenCreationHandler
     from .exile_distributed_copy import DistributedExileCopiesHandler
@@ -429,6 +440,18 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     registry = SemanticHandlerRegistry(
         (
             GraveyardRecyclingHandler(),
+            LookRandomHandCardHandler(),
+            AnnouncedUnblockablePower2Handler(),
+            DamageTargetAndControllerDrawXHandler(),
+            ScheduleTurnGraveyardLossHandler(),
+            GoadDrawAddRedHandler(),
+            RollD4TreasuresPassRightHandler(),
+            TargetBecomePreparedHandler(),
+            MultiZoneArtifactCopyHandler(),
+            ExileGraveyardCardForGhostVacuumHandler(),
+            ReturnGhostVacuumCreaturesHandler(),
+            MassSacrificeReanimatePriorHandler(),
+            GrantGraveyardAdventureHandler(),
             SelectedHandEntryHandler(),
             CreateCompiledEmblemHandler(),
             DistributedTokenCreationHandler(),

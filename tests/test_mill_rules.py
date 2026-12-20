@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -48,7 +49,7 @@ class FixedMillCompilerTests(unittest.TestCase):
         card=replace(base,oracle_text=text,type_line='Creature — Human')
         self.assertEqual('exact',compile_oracle_card(card,capability_registry=self.capabilities).status)
         for cap in ('zone.mill.event_recipient','zone.mill.fixed'):
-            value=json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+            value=read_capability_registry_document(REGISTRY_PATH)
             next(row for row in value['capabilities'] if row['id']==cap).update(status='blocked',blockers=['event mill recipient withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(value)).status)
         for altered in (
@@ -89,7 +90,7 @@ class FixedMillCompilerTests(unittest.TestCase):
         program=compile_best_available_card_program(self.db,card,semantic_registry=SemanticRegistry(),
             capability_registry=self.capabilities,capability_profile='commander_review')
         self.assertTrue(bind_card_program_runtime(program,capability_registry=self.capabilities,profile='commander_review')['strict_capability_ready'])
-        value=json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        value=read_capability_registry_document(REGISTRY_PATH)
         next(row for row in value['capabilities'] if row['id']=='zone.mill.fixed').update(status='blocked',blockers=['opponent mill authority withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(value)).status)
         with patch('quorune.oracle_ir.fixed_mill_effect_template',return_value=None):
@@ -251,7 +252,7 @@ class FixedMillCompilerTests(unittest.TestCase):
         record = replace(self.db.lookup("Fixed Target Mill"),
                          oracle_text="Each player mills three cards.")
         for capability in ("zone.change.destination_replacement", "trigger.placement.apnap"):
-            raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(REGISTRY_PATH)
             next(row for row in raw["capabilities"] if row["id"] == capability).update(
                 status="blocked", blockers=["all-player Mill authority omission"])
             with self.subTest(capability=capability):
@@ -271,7 +272,7 @@ class FixedMillCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 dependency = next(
                     row
                     for row in value["capabilities"]
@@ -1240,7 +1241,7 @@ class HalfLibraryMillCompilerTests(unittest.TestCase):
             validate_half_mill_program_scope(forged)
         registry = load_default_capability_registry()
         self.assertTrue(registry.closure((HALF_MILL_CAPABILITY,), profile="commander_review").trusted)
-        raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(REGISTRY_PATH)
         capability = next(row for row in raw["capabilities"] if row["id"] == "zone.mill.fixed")
         capability["status"] = "blocked"
         capability["blockers"] = ["Mill owner withdrawal"]

@@ -1,4 +1,5 @@
 """CR118.12/608.2h: resolution-selected creature facts, distinct from cast prices."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import json, unittest
 from quorune.optional_sacrifice_stat_model import ResolutionPaidCreatureStatSpec as Spec
@@ -431,7 +432,7 @@ class OptionalSacrificeStatNativeTests(InheritedNativeFixture, unittest.TestCase
         from quorune.oracle_ir import register_generated_programs
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         known = set(discover_tests(ROOT).values())
         for missing in ('quantity_expression.resolution_paid_creature_stat', 'effect.choice.optional_fixed_mana_payment',

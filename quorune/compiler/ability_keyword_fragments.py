@@ -43,6 +43,8 @@ def attacking_creature_count_bushido_handler(text, *, source_name):
 def _lower_fixed_public_ward(
     material_line: str,
     mechanics: tuple[str, ...],
+    *,
+    source_name: str | None = None,
 ) -> AbilityKeywordFragmentLowering | None:
     if "ward" not in mechanics:
         return None
@@ -51,7 +53,7 @@ def _lower_fixed_public_ward(
         for part in _keyword_parts(material_line)
         if part.casefold().startswith("ward")
     )
-    specs = tuple(fixed_ward_spec(part) for part in ward_parts)
+    specs = tuple(fixed_ward_spec(part, source_name=source_name) for part in ward_parts)
     if (
         len(ward_parts) != mechanics.count("ward")
         or not ward_parts
@@ -218,6 +220,8 @@ def _lower_enchant_fragment(
 def lower_ability_keyword_fragments(
     material_line: str,
     mechanics: tuple[str, ...],
+    *,
+    source_name: str | None = None,
 ) -> AbilityKeywordFragmentLowering:
     """Lower closed keyword grammar to typed executable fragments."""
 
@@ -271,7 +275,7 @@ def lower_ability_keyword_fragments(
                 },
             )
         )
-    ward = _lower_fixed_public_ward(material_line, mechanics)
+    ward = _lower_fixed_public_ward(material_line, mechanics, source_name=source_name)
     if ward is not None and ward.residual_kind is not None:
         return ward
     if mechanics == (RENOWN_MECHANIC_ID,):

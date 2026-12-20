@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json,tempfile,unittest
@@ -198,7 +199,9 @@ class TargetedSpellCostRuntimeTests(unittest.TestCase):
                 for seat in 'AB':
                     oid=session.state.players[seat].zones['command'][0]
                     if seat=='B':
+                        from quorune.model import IdentitySnapshot
                         record=self.db.lookup('Isamaru, Hound of Konda');card=session.state.cards[oid];card.oracle_id=record.oracle_id;card.printed_name=record.name
+                        if card.initial_identity is not None:card.initial_identity=IdentitySnapshot.capture(record)
                     session.engine.move_card(oid,'battlefield',controller='A',log=False)
                     commanders.append(session.state.cards[oid])
                 # The foreign-owned commander is taxed by its current controller's Esior.
@@ -350,7 +353,7 @@ class TargetedSpellCostRuntimeTests(unittest.TestCase):
         text='Spells your opponents cast that target this creature cost {2} more to cast.'
         with patch('quorune.compiler.targeted_spell_costs.targeted_spell_cost_template',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Creature'),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('casting.cost.targeted_fixed_generic','casting.cost.modifier.fixed_query','target.revalidate_resolution'):
             changed=json.loads(json.dumps(raw));next(c for c in changed['capabilities'] if c['id']==dependency).update(status='blocked',blockers=['Targetedspellcostdependencyomitted'])
             self.assertNotEqual('exact',compile_oracle_card(record(text,'Creature'),capability_registry=CapabilityRegistry(changed)).status)

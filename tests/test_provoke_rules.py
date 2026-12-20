@@ -329,7 +329,8 @@ class ProvokeTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        path=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(path.read_text(encoding='utf-8'))
+        from quorune.rules.capabilities import read_capability_registry_document
+        path=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
@@ -337,7 +338,7 @@ class ProvokeTests(unittest.TestCase):
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Goblin Grappler'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         caps=('trigger.keyword.provoke.fixed','combat.block.requirement_this_combat','effect.choice.optional_fixed','permanent.untap.effect','target.revalidate_resolution')
         for cap in caps:
-            raw=json.loads(path.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn Provoke authority'])
+            raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn Provoke authority'])
             ir=compile_oracle_card(self.db.lookup('Goblin Grappler'),capability_registry=verified(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))

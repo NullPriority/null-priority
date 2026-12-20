@@ -99,6 +99,19 @@ def controlled_nonflying_counter_subjects() -> AffectedPermanentSetSpec:
     )
 
 
+def controlled_creature_or_vehicle_subjects() -> AffectedPermanentSetSpec:
+    return AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(
+            zones=("battlefield",),
+            any_of=(
+                ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+                ObjectQuerySpec(zones=("battlefield",), subtypes_all=("vehicle",)),
+            ),
+        ),
+        controller_relation=PermanentControllerRelation.ACTOR,
+    )
+
+
 def controlled_nonflying_counter_payload_dependencies(effect) -> tuple[str, ...]:
     """Validate the represented characteristic exclusion before binding the batch."""
     from .replacement.immutable import FrozenMap
@@ -206,12 +219,22 @@ def is_source_power_combat_counter_amount(amount):
 
 
 def uses_source_power_combat_counter_set(effect):
-    from .scalar_effect_amount_model import SCALAR_AMOUNT_KIND
+    from .scalar_effect_amount_model import SCALAR_AMOUNT_KIND, ScalarAmountOrigin, ScalarEffectAmountSpec
 
     amount = effect.get("amount") if isinstance(effect, Mapping) else None
-    return (isinstance(amount, Mapping)
-            and (_matches_source_power_combat_binding(amount.get("binding_id"))
-                 or effect.get("op") == "place_counters_on_set" and amount.get("kind") == SCALAR_AMOUNT_KIND))
+    if not isinstance(amount, Mapping):
+        return False
+    if _matches_source_power_combat_binding(amount.get("binding_id")):
+        return True
+    if effect.get("op") != "place_counters_on_set" or amount.get("kind") != SCALAR_AMOUNT_KIND:
+        return False
+    if amount.get("origin") == ScalarAmountOrigin.HISTORY_COUNT.value:
+        try:
+            ScalarEffectAmountSpec.from_dict(amount)
+        except (TypeError, ValueError):
+            return True
+        return False
+    return True
 
 
 def source_power_combat_counter_projection(effect):
@@ -514,7 +537,7 @@ def source_and_controlled_subtype_counter_requests(snapshot, current_source, *, 
     ) for object_id, permanent in selected.items())
 
 
-def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes_source):
+def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes_source, amount=1):
     object_id, original_incarnation = identity
     source = host.state.cards.get(object_id)
     exclude_source = native.counter_pair_source_exclusion(
@@ -525,7 +548,7 @@ def _paired_planeswalker_requests(host, actor, source_ref, identity, *, includes
         host, actor=actor, source_ref=source_ref,
         spec=controlled_counter_subjects("planeswalker", exclude_source=exclude_source),
     )
-    return _set_counter_requests(walkers, actor=actor, counter_name="loyalty", amount=1, source_ref=source_ref)
+    return _set_counter_requests(walkers, actor=actor, counter_name="loyalty", amount=amount, source_ref=source_ref)
 
 
 def resolve_counter_placement_set(
@@ -599,7 +622,8 @@ def resolve_counter_placement_set(
         )
     if paired_loyalty_source is not None:
         requests += _paired_planeswalker_requests(
-            host, actor, source_ref, paired_loyalty_source, includes_source=paired_loyalty_includes_source,
+            host, actor, source_ref, paired_loyalty_source,
+            includes_source=paired_loyalty_includes_source, amount=amount,
         )
     try:
         return place_counters(host, requests, selections=replacement_selections, reason=reason)

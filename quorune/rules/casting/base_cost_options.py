@@ -58,8 +58,19 @@ def _ordinary_zone_price_allowed(host, seat, card):
         return False
     from ...preparation import preparation_cast_permission
     from ...adventure import adventure_cast_permission
+    from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+    from ..invasion_of_gobakhan import gobakhan_exile_play_permission
+    from ..owner_cast_exile import soul_partition_play_permission
+    from ..summon_brynhildr import brynhildr_lore_play_permission
 
-    return preparation_cast_permission(host, seat, card) or adventure_cast_permission(host, seat, card)
+    return (
+        preparation_cast_permission(host, seat, card)
+        or adventure_cast_permission(host, seat, card)
+        or bool(controller_linked_exile_play_permissions(host, seat, card))
+        or soul_partition_play_permission(card, seat) is not None
+        or brynhildr_lore_play_permission(host, seat, card) is not None
+        or gobakhan_exile_play_permission(card, seat) is not None
+    )
 
 
 def _flashback_base_options(
@@ -96,6 +107,20 @@ def _flashback_base_options(
     return result
 
 
+def _has_before_attackers_cast_restriction(host: Any, card: Any) -> bool:
+    """Return True iff the card carries Master Warcraft's before-attackers cast restriction."""
+    card_record = getattr(host, "card_record", None)
+    if not callable(card_record):
+        return False
+    record = card_record(card)
+    oracle_text = getattr(record, "oracle_text", None) if record is not None else None
+    if not oracle_text:
+        return False
+    from ..master_warcraft import cast_restriction_template
+
+    return any(cast_restriction_template(line) is not None for line in str(oracle_text).splitlines())
+
+
 def _zone_cast_base_options(
     host: CastCostHost,
     seat: str,
@@ -108,6 +133,11 @@ def _zone_cast_base_options(
     suppress_source_costs: bool,
     resolving_paid_zone: str | None = None,
 ) -> list[dict[str, Any]]:
+    if _has_before_attackers_cast_restriction(host, card):
+        from ..master_warcraft import can_cast_before_attackers_declared
+
+        if not can_cast_before_attackers_declared(host.state):
+            return []
     base = _flashback_base_options(
         host,
         seat,
@@ -126,6 +156,29 @@ def _zone_cast_base_options(
         and resolving_paid_zone != "exile"
     ):
         base.clear()
+    elif (
+        card.zone == "exile"
+        and not force_without_mana_cost
+        and alternative_base is None
+        and resolving_paid_zone != "exile"
+        and not compiled_ordinary_zone_cast_permission(host, seat, card)
+    ):
+        from ...preparation import preparation_cast_permission
+        from ...adventure import adventure_cast_permission
+        from ...semantic_runtime.linked_exile_play import controller_linked_exile_play_permissions
+        from ..invasion_of_gobakhan import gobakhan_exile_cast_tax
+        from ..owner_cast_exile import soul_partition_opponent_tax
+
+        tax = soul_partition_opponent_tax(card, seat) + gobakhan_exile_cast_tax(card, seat)
+        if tax and not (
+            preparation_cast_permission(host, seat, card)
+            or adventure_cast_permission(host, seat, card)
+            or controller_linked_exile_play_permissions(host, seat, card)
+        ):
+            for option in base:
+                requirements = host._mana_vector(option.get("requirements"))
+                requirements["GENERIC"] += tax
+                option["requirements"] = requirements
     common = {
         "cast_without_mana": cast_without_mana,
         "force_without_mana_cost": force_without_mana_cost,
@@ -137,6 +190,9 @@ def _zone_cast_base_options(
     base.extend(
         zone_lifecycle_base_options(host, seat, card, printed, **common)
     )
+    from .beam_me_up import beam_me_up_base_options
+
+    base.extend(beam_me_up_base_options(host, seat, card, **common))
     return base
 
 

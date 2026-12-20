@@ -11,12 +11,18 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.capabilities.CapabilityRegistry"],
-      "executable_test_ids": ["tests.test_proliferate_compiler.ProliferateCompilerTests.test_generic_proliferate_program_is_source_spanned_and_capability_closed"],
+      "implementation_components": [
+        "quorune.rules.capabilities.CapabilityRegistry"
+      ],
+      "executable_test_ids": [
+        "tests.test_proliferate_compiler.ProliferateCompilerTests.test_generic_proliferate_program_is_source_spanned_and_capability_closed"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword-action heading; counter.producer.proliferate owns the bounded ordinary single-instruction process."]
+      "notes": [
+        "Keyword-action heading; counter.producer.proliferate owns the bounded ordinary single-instruction process."
+      ]
     },
     {
       "rule_id": "701.34a",
@@ -25,26 +31,81 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.semantic_choices.public_selection.ProliferateChoiceHandler", "quorune.semantic_runtime.intents.ProliferateSubject", "quorune.semantic_runtime.intents.ProliferateIntent", "quorune.counter_placement.prepare_counter_placements", "quorune.counter_state.player_counter_snapshot"],
-      "executable_test_ids": ["tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_choice_increases_each_existing_counter_kind_once", "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_counter_replacements_suspend_whole_batch_before_mutation", "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_rejects_stale_subject_snapshot_without_mutation", "tests.test_proliferate_rules.ProliferateEngineTests.test_four_player_proliferate_choice_is_public_and_actor_scoped", "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_replacement_resume_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
+      "implementation_components": [
+        "quorune.semantic_choices.public_selection.ProliferateChoiceHandler",
+        "quorune.semantic_runtime.intents.ProliferateSubject",
+        "quorune.semantic_runtime.intents.ProliferateIntent",
+        "quorune.counter_placement.prepare_counter_placements",
+        "quorune.counter_state.player_counter_snapshot"
+      ],
+      "executable_test_ids": [
+        "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_choice_increases_each_existing_counter_kind_once",
+        "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_counter_replacements_suspend_whole_batch_before_mutation",
+        "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_rejects_stale_subject_snapshot_without_mutation",
+        "tests.test_proliferate_rules.ProliferateEngineTests.test_four_player_proliferate_choice_is_public_and_actor_scoped",
+        "tests.test_proliferate_rules.ProliferateEngineTests.test_proliferate_replacement_resume_replays_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay",
+        "hidden_information"
+      ],
       "blockers": [],
-      "notes": ["The resolving controller chooses a canonical public set, every positive counter kind is snapshotted, and all resulting player and permanent placements enter one replacement-aware atomic batch before mutation."]
+      "notes": [
+        "The resolving controller chooses a canonical public set, every positive counter kind is snapshotted, and all resulting player and permanent placements enter one replacement-aware atomic batch before mutation."
+      ]
     },
     {
       "rule_id": "701.34b",
       "rule_text_sha256": "be4be3af3fdfc93ff6ab52e8a79cbb8a91d72aad7848a2701ca4acfdac2006ed",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.proliferate_templates.single_proliferate_effect_template"],
-      "executable_test_ids": ["tests.test_proliferate_compiler.ProliferateCompilerTests.test_unsupported_proliferate_variants_remain_material_residuals"],
-      "required_scenarios": ["negative", "multiplayer"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Two-Headed Giant shared-team poison counters are outside every currently supported Quorune game profile"],
-      "notes": ["Traditional, Commander duel, and Commander review profiles do not use shared-team poison totals; aggregate Proliferate remains incomplete until a team profile owns this rule."]
+      "implementation_components": [
+        "quorune.rules.proliferate_team_poison",
+        "quorune.semantic_choices.public_selection.ProliferateChoiceHandler",
+        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.proliferate_intent",
+        "quorune.semantic_choices.context.SnapshotSemanticChoiceQuery",
+        "quorune.team.TeamLedger",
+        "quorune.counter_state.CounterStateAdapter"
+      ],
+      "executable_test_ids": [
+        "tests.test_proliferate_compiler.ProliferateCompilerTests.test_unsupported_proliferate_variants_remain_material_residuals",
+        "tests.test_rules_b4w12_701_sweep.RulesB4w12Cr701SweepTests.test_b4w12_701_34b_thg_proliferate_shared_poison_recipient_choice_live"
+      ],
+      "required_scenarios": [
+        "negative",
+        "multiplayer",
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "negative",
+        "multiplayer",
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Replaces stale blocker claiming Two-Headed Giant shared-team poison counters were unsupported.",
+        "B4w12 verification: 8/8 new tests + 64/64 proliferate/adapt/monstrosity + 163/163 scry/surveil/attach/explore/goad regression suites (235/235 OK).",
+        "Evidence: Added dedicated quorune.rules.proliferate_team_poison module and wired it into ProliferateChoiceHandler, SnapshotSemanticChoiceQuery, engine_coordination, and proliferate_intent. Live 4-player Two-Headed Giant CommanderEngine test verifies that choosing both poisoned teammates (C, D) prompts the proliferating player for one poison recipient (rejecting invalid seats), strips poison from the unchosen teammate while preserving non-poison counters (energy), increments shared team poison by exactly +1 (2->3, then 3->4, never +2), rejects direct duplicate-team poison ProliferateIntent bypasses, and replays identically across checkpoint JSON round-trip and transaction rollback.",
+        "Provenance source_file: cr-701-34-proliferate.json"
+      ]
     }
   ]
 }

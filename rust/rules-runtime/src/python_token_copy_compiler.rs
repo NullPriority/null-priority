@@ -145,6 +145,19 @@ fn fixed_exception<'py>(py: Python<'py>, text: &str) -> Optional<'py> {
     if text.is_empty() {
         return Ok(Some(copy_exception(py, None)?));
     }
+    if keywords.is_empty()
+        && matches!(
+            folded(&string(py, &text))?.as_str(),
+            "it's legendary" | "it is legendary" | "the token is legendary"
+        )
+    {
+        let fields = fields!(
+            py,
+            "schema_version" => attr(py, MODEL, "LEGENDARY_COPY_EXCEPTION_VERSION")?,
+            "add_supertypes" => ("legendary",)
+        );
+        return Ok(Some(copy_exception(py, Some(&fields))?));
+    }
     let remove = rule(
         py,
         "match",

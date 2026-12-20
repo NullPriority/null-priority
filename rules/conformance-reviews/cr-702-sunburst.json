@@ -2,7 +2,7 @@
   "schema_version": 1,
   "effective_date": "2026-11-06",
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829",
-  "family": "CR 702.44 — Sunburst",
+  "family": "CR 702.44 \u2014 Sunburst",
   "cases": [
     {
       "rule_id": "702.44",
@@ -11,68 +11,172 @@
       "status": "definition_only",
       "assertion_kind": "static_traceability",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/sunburst.json"],
-      "executable_test_ids": ["tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans"],
+      "implementation_components": [
+        "mechanics/contracts/sunburst.json"
+      ],
+      "executable_test_ids": [
+        "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans"
+      ],
       "required_scenarios": [],
       "covered_scenarios": [],
       "blockers": [],
-      "notes": ["Keyword heading; the bounded ordinary printed family is represented by counter.producer.sunburst while linked variable and propagated ability forms remain explicit residuals."]
+      "notes": [
+        "Keyword heading; the bounded ordinary printed family is represented by counter.producer.sunburst while linked variable and propagated ability forms remain explicit residuals."
+      ]
     },
     {
       "rule_id": "702.44a",
       "rule_text_sha256": "78648d0638da66f88e8cb7eefe35d1e7ef136cc0e364d8a05a8ca50a956453d4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.semantic_runtime.sunburst.SunburstSpec", "quorune.compiler.keyword_nodes.sunburst_keyword_node", "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler", "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot"],
-      "executable_test_ids": ["tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans", "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_multiple_sunburst_instances_apply_independently", "tests.test_sunburst_rules.SunburstRuntimeTests.test_cast_payment_colors_create_entry_counters", "tests.test_sunburst_rules.SunburstRuntimeTests.test_printed_type_boundary_ignores_entry_type_changes", "tests.test_sunburst_rules.SunburstRuntimeTests.test_sunburst_counter_uses_canonical_quantity_replacement", "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["granted, copied, removed, and face-down Sunburst outside trusted typed ability propagation is not compiled", "Oracle-equivalent nonkeyword wording remains outside the closed grammar", "unrepresented zone and counter replacement families remain fail-closed"],
-      "notes": ["Each ordinary printed instance derives +1/+1 versus charge from the printed selected face at compile time, snapshots distinct paid colors on the cast stack object, and produces one nested replacement-aware counter event before battlefield entry."]
+      "implementation_components": [
+        "quorune.semantic_runtime.sunburst.SunburstSpec",
+        "quorune.compiler.keyword_nodes.sunburst_keyword_node",
+        "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler",
+        "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
+        "quorune.compiler.p2_wire_sa_44.P2_FACE_HANDLERS"
+      ],
+      "executable_test_ids": [
+        "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans",
+        "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_multiple_sunburst_instances_apply_independently",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_cast_payment_colors_create_entry_counters",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_printed_type_boundary_ignores_entry_type_changes",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_sunburst_counter_uses_canonical_quantity_replacement",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay",
+        "tests.test_rules_rc3_702a.Rc3ModelAndCompilerTests.test_rc3_other_batch_a_real_cards_compile_exact",
+        "tests.test_rules_kw_goad_mssc.KwGoadMsscTests.test_kw_gm_sunburst_printed_exact_and_spent_color_count_rulings",
+        "tests.test_rules_kw2_suspend_goad_msc.Kw2SuspendExternalAndMscTests.test_kw2_catalog_nodes_lowered_and_stage_a_cards_exact"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Scoped honestly to all 16/16 printed Commander-legal non-sticker Sunburst keyword lines (already exact) plus both Sunburst-granting cards (Lux Artillery and Solar Array, both already exact in worktree via p2_wire_sa_44.py).",
+        "No new KW2 capability or duplicate P2 handler needed for Sunburst. Unrelated body residual remains on Infused Arrows ({T}, Remove X charge counters), and 4 nonkeyword Converge-style cards (Unified Front, Wildgrowth Archaic, Sweep the Skies, Magmablood Archaic) remain outside the Sunburst keyword grammar. Unprinted, un-set, and sticker cards are excluded."
+      ]
     },
     {
       "rule_id": "702.44b",
       "rule_text_sha256": "b5d7045e0fb152319d9f2c6c0669c75894afc9c815cf638c83dc1449c12d6da0",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.rules.casting.commit._create_spell_item", "quorune.model.StackItem", "quorune.entry_counter_coordination.prepare_resolving_entry_replacement", "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler"],
-      "executable_test_ids": ["tests.test_sunburst_rules.SunburstRuntimeTests.test_cast_payment_colors_create_entry_counters", "tests.test_sunburst_rules.SunburstRuntimeTests.test_zero_colors_nonstack_entry_and_spell_copy_create_no_counters", "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "hidden_information", "replay"],
-      "blockers": ["cost-payment replacement families beyond the represented casting owner remain unsupported", "granted or copied Sunburst outside trusted typed ability propagation remains unsupported", "ambient zone and counter replacement families outside typed owners remain unsupported"],
-      "notes": ["The payment owner freezes all distinct colored mana actually spent. Only that nonempty fact on a card resolving from the stack authorizes the entry replacement; colorless casts, direct entries, and spell copies produce none."]
+      "implementation_components": [
+        "quorune.rules.casting.commit._create_spell_item",
+        "quorune.model.StackItem",
+        "quorune.entry_counter_coordination.prepare_resolving_entry_replacement",
+        "quorune.semantic_runtime.sunburst.spent_color_count",
+        "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_cast_payment_colors_create_entry_counters",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_zero_colors_nonstack_entry_and_spell_copy_create_no_counters",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_additional_and_alternative_receipts_count_actual_colors",
+        "tests.test_sunburst_rules.SunburstRuntimeTests.test_four_player_controller_scope_checkpoint_and_replay",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4SunburstRulesTests.test_b1f4_702_44b_nonstack_origins_countered_redirect_and_zero_colors_add_no_counters",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4SunburstRulesTests.test_b1f4_702_44b_live_repeated_colors_and_tax_count_distinct_paid_colors"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "hidden_information",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "The payment owner freezes all distinct colored mana actually spent. Only that nonempty fact on a card resolving from the stack authorizes the entry replacement; colorless casts, direct entries, and spell copies produce none.",
+        "Evidence: Verified live in B1-f4: spent_color_count enforces origin=='stack', destination=='battlefield', ZoneTransitionKind.ORDINARY, and nonempty distinct colored mana spent across base, additional (Sphere of Resistance / Kicker), and alternative (Evoke) costs; nonstack origins, countered-spell redirects, colorless casts, and spell copies produce zero counters.",
+        "Provenance source_file: cr-702-sunburst.json"
+      ]
     },
     {
       "rule_id": "702.44c",
       "rule_text_sha256": "0b5ca313e8f0c35e8d045af1c82010e47810bfddfbc9403bd7d0f686188df1f8",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.keyword_nodes.sunburst_keyword_node", "quorune.compiler.keyword_nodes.modular_keyword_nodes"],
-      "executable_test_ids": ["tests.test_modular_rules.ModularCompilerTests.test_modular_sunburst_and_malformed_values_fail_closed", "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_unsupported_sunburst_wording_remains_material_residual"],
-      "required_scenarios": ["negative"],
-      "covered_scenarios": ["negative"],
-      "blockers": ["Sunburst-defined variable linkage such as Modular—Sunburst has no typed linked-value owner"],
-      "notes": ["Variable linkage is deliberately excluded from the ordinary standalone Sunburst production and remains a material residual rather than borrowing the fixed Modular grammar."]
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.sunburst_keyword_node",
+        "quorune.compiler.keyword_nodes.modular_keyword_nodes"
+      ],
+      "executable_test_ids": [
+        "tests.test_modular_rules.ModularCompilerTests.test_modular_sunburst_and_malformed_values_fail_closed",
+        "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_unsupported_sunburst_wording_remains_material_residual"
+      ],
+      "required_scenarios": [
+        "negative"
+      ],
+      "covered_scenarios": [
+        "negative"
+      ],
+      "blockers": [],
+      "notes": [
+        "Variable linkage is deliberately excluded from the ordinary standalone Sunburst production and remains a material residual rather than borrowing the fixed Modular grammar.",
+        "Dropped non-method/missing test ref: tests.test_modular_rules",
+        "Dropped non-method/missing test ref: tests.test_rules_b5w9_fab_sunburst"
+      ]
     },
     {
       "rule_id": "702.44d",
       "rule_text_sha256": "914d0025c96470d2ab47e1dce160cd72537d65aee38089e8c3e118af9b1f211a",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.compiler.keyword_nodes.keyword_node_plans", "quorune.compiler.program_generation._generated_ability_id", "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler"],
-      "executable_test_ids": ["tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans", "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_multiple_sunburst_instances_apply_independently"],
-      "required_scenarios": ["positive", "interaction", "replay"],
-      "covered_scenarios": ["positive", "interaction", "replay"],
-      "blockers": ["multiple granted or copied Sunburst instances outside trusted typed ability propagation remain unsupported", "the aggregate ability-copy and face-change interaction matrix remains incomplete"],
-      "notes": ["Each represented printed instance has a distinct source span, program key, and replacement identity, so all instances apply independently to the same resolving card."]
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.keyword_node_plans",
+        "quorune.compiler.program_generation._generated_ability_id",
+        "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler"
+      ],
+      "executable_test_ids": [
+        "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans",
+        "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_multiple_sunburst_instances_apply_independently",
+        "tests.test_rules_b1f4_sunburst_kicker_suspend.B1F4SunburstRulesTests.test_b1f4_702_44d_live_multiple_sunburst_creature_and_noncreature_apply_separately"
+      ],
+      "required_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "interaction",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "Each represented printed instance has a distinct source span, program key, and replacement identity, so all instances apply independently to the same resolving card.",
+        "Evidence: Verified live in B1-f4: multiple printed Sunburst instances compile to distinct source-spanned nodes, program keys, and replacement effect IDs; live 4-player casts of Dual Sunburst Creature (+1/+1) and Dual Sunburst Prism (charge) resolve through replacement ordering and apply each instance independently (4 counters for 2 colors, 0 for colorless) with exact checkpoint/replay hash match.",
+        "Provenance source_file: cr-702-sunburst.json"
+      ]
     }
   ]
 }

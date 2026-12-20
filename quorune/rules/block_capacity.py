@@ -5,16 +5,20 @@ from __future__ import annotations
 from ..block_capacity_model import BlockCapacitySpec
 from ..ability_fragments import canonical_ability_fragments
 from ..attachments import attached_object_identity
-from ..block_capacity_rule_model import ResolvedBlockCapacityRule
 from ..continuous_effect_model import ContinuousObjectIdentity
 
 
 def active_resolved_block_capacity_rules(host, card):
     if card.zone != "battlefield" or card.phased_out:
         return ()
+    from ..maximum_hand_size import collect_game_rule_effects
+
     identity = ContinuousObjectIdentity(card.object_id, card.logical_object_id)
-    return tuple(effect for effect in host.state.continuous_effects or ()
-                 if isinstance(effect, ResolvedBlockCapacityRule) and effect.subject == identity)
+    return tuple(
+        entry.spec
+        for entry in collect_game_rule_effects(host.state.continuous_effects or ())
+        if entry.kind == "block_capacity_rule" and entry.spec.subject == identity
+    )
 
 
 def current_block_capacity(host, card, *, eligible_attackers: int) -> int:

@@ -82,6 +82,10 @@ def _compiled_loyalty_quotes(target, modifier, children):
 
 
 def composite_granted_ability_nodes(**values):
+    from .artifact_equipment_grants import artifact_equipment_conversion_nodes
+    equipment = artifact_equipment_conversion_nodes(**values)
+    if equipment is not None:
+        return equipment
     shell=_type_replacement_shell(values['material_line']);replacement=shell is not None
     if shell is None:shell=_composite_shell(values['material_line'])
     subtype=False

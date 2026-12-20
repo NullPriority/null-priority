@@ -107,9 +107,10 @@ class CreatureSubtypeSetResult:
                 raise ValueError("Creature subtype set characteristics require an integer pair")
             object.__setattr__(self, name, tuple(value))
         if self.scope != "one_creature" and (
-            self.subtype_set != "all" or self.modifier is None or self.base is not None or self.flying
+            (self.subtype_set != "all" and not (self.scope == "target_players_creatures" and self.subtype_set == "none"))
+            or self.modifier is None or self.base is not None or self.flying
         ):
-            raise ValueError("A set result requires its fixed positive subtype and modifier composition")
+            raise ValueError("A set result requires its fixed subtype and modifier composition")
         if (self.base is not None) != self.flying or self.base is not None and (
             self.subtype_set != "all" or self.modifier is not None
         ):

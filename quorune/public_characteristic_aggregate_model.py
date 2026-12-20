@@ -13,6 +13,7 @@ DISTINCT_PUBLIC_CHARACTERISTIC_COUNT_CAPABILITY = 'quantity_expression.distinct_
 OTHER_PERMANENT_MANA_VALUE_SUM_CAPABILITY = "quantity_expression.other_controlled_permanent_mana_value_sum"
 PUBLIC_POWER_THRESHOLD_CAPABILITY = "condition.characteristics.public_power_aggregate"
 CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY = "quantity_expression.controlled_creature_power_count"
+CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY = "quantity_expression.controlled_subtype_maximum_mana_value"
 CONTROLLED_CREATURES_POWER_QUERY = ObjectQuerySpec(zones=("battlefield",), types_all=("creature",))
 
 
@@ -47,6 +48,19 @@ class PublicCharacteristicAggregateSpec:
             return
         if self.minimum_value is not None:
             raise ValueError("This public stat aggregate does not support a minimum value")
+        if type(self.schema_version) is int and self.schema_version == 6:
+            from .creature_subtypes import canonical_creature_subtype
+
+            subtypes = self.query.subtypes_all if isinstance(self.query, ObjectQuerySpec) else ()
+            if (
+                (self.characteristic, self.reduction, self.controller_relation)
+                != ("mana_value", "maximum", "source_controller")
+                or len(subtypes) != 1
+                or canonical_creature_subtype(subtypes[0]) != subtypes[0]
+                or self.query != ObjectQuerySpec(zones=("battlefield",), subtypes_all=(subtypes[0],))
+            ):
+                raise ValueError("Subtype maximum mana value requires one controlled battlefield subtype query")
+            return
         if type(self.schema_version) is int and self.schema_version == 5:
             if (self.characteristic, self.reduction, self.controller_relation, self.query) != (
                 "toughness", "maximum", "source_controller", CONTROLLED_CREATURES_POWER_QUERY,
@@ -84,6 +98,8 @@ class PublicCharacteristicAggregateSpec:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == 6:
+            return (PUBLIC_STAT_AGGREGATE_CAPABILITY, CONTROLLED_SUBTYPE_MAXIMUM_MANA_VALUE_CAPABILITY)
         if self.schema_version == 4:
             return (PUBLIC_STAT_AGGREGATE_CAPABILITY, CONTROLLED_CREATURE_POWER_COUNT_CAPABILITY)
         if self.schema_version == 3:

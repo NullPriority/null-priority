@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -157,7 +158,7 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
                                          capability_profile="commander_review")
             self.assertTrue(result.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_ENTRY_COUNTER_MANA_CAPABILITY).update(
             status="blocked", blockers=["Commander entry mana withdrawal witness"],
         )
@@ -208,9 +209,21 @@ class CommanderEntryManaTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_actual_palace_empty_color_identity_pays_without_producing_mana(self):
+        from quorune.commander import IdentitySnapshot
+
         game = self.session(801706)
         land = self.add(game.engine, "Opal Palace")
-        game.state.commander_oracle_ids["A"] = [self.db.lookup("Ulamog, the Ceaseless Hunger").oracle_id]
+        ulamog = self.db.lookup("Ulamog, the Ceaseless Hunger")
+        for existing in list(game.state.cards.values()):
+            if existing.owner == "A" and existing.is_commander:
+                existing.is_commander = False
+                existing.commander_designation_id = None
+                existing.commander_zone_choice_logical_id = None
+                existing.initial_identity = None
+        commander = self.add(game.engine, "Ulamog, the Ceaseless Hunger", zone="command")
+        commander.is_commander = True
+        commander.initial_identity = IdentitySnapshot.capture(ulamog)
+        game.state.commander_oracle_ids["A"] = [ulamog.oracle_id]
         self.prepare(game, mana={"C": 1})
         self.checkpoint(game)
         self.activate_paid(game, land, None, payment={"C": 1})

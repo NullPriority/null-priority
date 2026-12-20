@@ -28,7 +28,8 @@ class StickerTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_unsupported_slot_drift(self):
         original = self.db.by_oracle_id(SHEET)
-        self.assertNotIn(SHEET + ":ability:0", {marker.key for marker in sheet_slots(SHEET)})
+        self.assertIn(SHEET + ":ability:0", {marker.key for marker in sheet_slots(SHEET)})
+        self.assertNotIn(SHEET + ":ability:99", {marker.key for marker in sheet_slots(SHEET)})
         registration(self.db, self.deck, seed=32, seat="A")
         for first in ("{TK} — Afflict 2", original.oracle_text.splitlines()[0].replace("Afflict 2", "Afflict 3")):
             changed = replace(original, oracle_text=first + "\n" + original.oracle_text.split("\n", 1)[1])

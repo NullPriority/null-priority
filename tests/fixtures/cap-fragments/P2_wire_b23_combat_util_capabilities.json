@@ -1,0 +1,112 @@
+{
+  "wave": "P2-wire-b23-combat-util",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-b23_combat_util",
+  "branch": "private/wire-b23_combat_util-20261219",
+  "status": "ready-to-wire",
+  "scope": "Four p2-b23-combat-util cards wired via quorune/compiler/p2_wire_b23_combat_util.py auto-discovery (Barret Wallace and Battle Screech already compile exact)",
+  "cards": [
+    {"name": "Stalking Leonin", "oracle_id": "6ec98a34-5c04-423c-98e5-8cf3047135c1"},
+    {"name": "Shadrix Silverquill", "oracle_id": "2143f413-7baa-4fd6-a7ca-32f52bfa553f"},
+    {"name": "TARDIS", "oracle_id": "9167a585-b742-427d-b840-e024f6878a5c"},
+    {"name": "Wrexial, the Risen Deep", "oracle_id": "fd36cc16-d3d9-4c9d-9d28-bbe7e5459d75"},
+    {"name": "Barret Wallace", "oracle_id": "913672bc-cc88-4964-a331-7dbce40f2bda"},
+    {"name": "Battle Screech", "oracle_id": "e73131cd-b454-405b-9539-9d777e232b9e"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.etb.secret_opponent_reveal_exile_attacker",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["602.2", "603.2", "603.6a", "701.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.usage.once_per_object",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b23_combat_util.StalkingLeoninState",
+        "quorune.rules.p2_b23_combat_util.record_stalking_leonin_entry_choice",
+        "quorune.rules.p2_b23_combat_util.stalking_leonin_public_view",
+        "quorune.rules.p2_b23_combat_util.can_activate_stalking_leonin",
+        "quorune.rules.p2_b23_combat_util.activate_and_resolve_stalking_leonin",
+        "quorune.compiler.p2_wire_b23_combat_util.compile_stalking_leonin_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_stalking_leonin_exact_and_fail_closed",
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_stalking_leonin_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.begin_combat.modal_two_distinct_players",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "603.2", "700.2a", "700.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b23_combat_util.validate_shadrix_modes",
+        "quorune.rules.p2_b23_combat_util.resolve_shadrix_trigger",
+        "quorune.compiler.p2_wire_b23_combat_util.compile_shadrix_silverquill_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed",
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_shadrix_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.time_lord_cascade_grant_planeswalk",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.4", "702.85a", "702.122a", "901.14"],
+      "supported_profiles": ["commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.ability.temporary_cascade_grant",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b23_combat_util.can_crew_tardis",
+        "quorune.rules.p2_b23_combat_util.resolve_tardis_attack_trigger",
+        "quorune.rules.p2_b23_combat_util.consume_tardis_cascade_grant",
+        "quorune.rules.p2_b23_combat_util.resolve_cascade_exile",
+        "quorune.compiler.p2_wire_b23_combat_util.compile_tardis_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_tardis_exact_and_fail_closed",
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_tardis_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.player_free_graveyard_cast_exile",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.3a", "603.2", "614.1a", "702.14"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_b23_combat_util.wrexial_can_be_blocked",
+        "quorune.rules.p2_b23_combat_util.validate_wrexial_target",
+        "quorune.rules.p2_b23_combat_util.resolve_wrexial_cast",
+        "quorune.compiler.p2_wire_b23_combat_util.compile_wrexial_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_wrexial_exact_and_fail_closed",
+        "tests.test_p2_wire_b23_combat_util.P2WireB23CombatUtilTests.test_p2_wire_b23_combat_util_wrexial_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Four p2-b23-combat-util cards auto-discover via quorune/compiler/p2_wire_b23_combat_util.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files. Barret Wallace and Battle Screech already compile exact under the default trusted registry."
+}

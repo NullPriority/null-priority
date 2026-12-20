@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -162,7 +163,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability, name in ((CAPABILITY, 'Guardian Seraph'),
                 ('damage.replacement.static_quantity', 'Torbran, Thane of Red Fell'),
                 ('damage.redirection.static_to_source', 'Palisade Giant')):
@@ -314,7 +315,7 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
         from quorune.semantic_runtime.damage_replacements import ATTACHED_CREATURE_REDIRECTION_CAPABILITY
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == ATTACHED_CREATURE_REDIRECTION_CAPABILITY)
         for capability in (owner["id"], *owner["dependencies"]):
             with self.subTest(capability=capability):

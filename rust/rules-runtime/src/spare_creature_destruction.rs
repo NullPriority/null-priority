@@ -95,6 +95,7 @@ fn native_controlled_creature_fixed_counter(version: i64) -> Option<(&'static st
         4 => Some(("vigilance", 1)),
         5 | 7 => Some(("+1/+1", 2)),
         6 => Some(("shield", 1)),
+        8 => Some(("menace", 1)),
         _ => None,
     }
 }

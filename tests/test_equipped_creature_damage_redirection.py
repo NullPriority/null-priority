@@ -1,4 +1,5 @@
 """A live Equipment redirects damage to the original current recipient."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -116,7 +117,7 @@ class EquippedCreatureDamageRedirectionTests(InheritedNativeFixture, unittest.Te
                 self.replay(game, load=True)
 
     def test_shield_dependency_withdrawal_fails_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == EQUIPPED_CREATURE_REDIRECTION_CAPABILITY)
         for capability in (owner["id"], *owner["dependencies"]):
             with self.subTest(capability=capability):

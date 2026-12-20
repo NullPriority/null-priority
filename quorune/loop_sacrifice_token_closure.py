@@ -60,7 +60,13 @@ def certify_sacrifice_token_projection(host, witness: SacrificeTokenReceipt) -> 
             if not mana_token and (set(traits) - {"type_line", "colors", "keywords", "power", "toughness"}
                                    or traits.get("keywords") or host._type_parts(str(traits.get("type_line", "")))[0] != {"creature"}):
                 return False
-        elif card.annotations or card.object_kind != "card":
+        elif (
+            card.object_kind != "card"
+            or any(
+                key != "last_permanent_activation" or value != [card.logical_object_id, state.turn_sequence]
+                for key, value in card.annotations.items()
+            )
+        ):
             return False
         for program in host.semantics.programs_for_oracle(copiable_oracle_id(card)):
             if program.active_zone not in {card.zone, "all"} or program.event == "resolve":

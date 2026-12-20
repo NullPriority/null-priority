@@ -47,6 +47,11 @@ class AsUnblockedAssignmentRule:
 
 def active_as_unblocked_rule(state,card):
     if card.zone!='battlefield' or card.phased_out:return False
+    from .maximum_hand_size import collect_game_rule_effects
+
     identity=ContinuousObjectIdentity(card.object_id,card.logical_object_id)
-    return any(isinstance(effect,AsUnblockedAssignmentRule) and (effect.controller==card.controller if effect.controller is not None else identity in effect.locked_objects)
-        for effect in state.continuous_effects or ())
+    return any(
+        entry.kind=='as_unblocked_rule'
+        and (entry.spec.controller==card.controller if entry.spec.controller is not None else identity in entry.spec.locked_objects)
+        for entry in collect_game_rule_effects(state.continuous_effects or ())
+    )

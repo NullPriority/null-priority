@@ -202,7 +202,7 @@ class PublicResolutionConditionHandler:
             from .declared_cost_conditions import prepare_declared_cost_condition
             return prepare_declared_cost_condition(effect, context)
         try:
-            condition, effects = validate_resolution_condition_instruction(effect)
+            condition, effects = validate_resolution_condition_instruction(effect, resolved=True)
         except (ValueError, TypeError, KeyError) as exc:
             raise SemanticChoiceError(str(exc)) from exc
         if effect["player"] != context.actor or context.actor != context.stack_controller:
@@ -223,7 +223,7 @@ class PublicResolutionConditionHandler:
             version = effect.get("schema_version")
             if version in {6, 7}:
                 matched = effect["cast_fact"] >= condition.minimum
-            elif version in {2, 4, 5, PAID_SACRIFICE_CONDITION_VERSION, *CAST_REPLACEMENT_VERSIONS}:
+            elif version in {2, 4, 5, 73, PAID_SACRIFICE_CONDITION_VERSION, *CAST_REPLACEMENT_VERSIONS}:
                 matched = effect["cast_fact"]
             else:
                 matched = context.query.resolution_condition_matches(condition.to_dict())

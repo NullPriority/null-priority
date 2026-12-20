@@ -247,7 +247,9 @@ class ActualCardPlayAndFixedCleanupLimitTests(InheritedNativeFixture, unittest.T
         original = maximum_hand_size._current_hand_size_rules
 
         def reverse_timestamps(host, seat):
-            return tuple((-timestamp, spec) for timestamp, spec in original(host, seat))
+            rules = original(host, seat)
+            ordered = tuple(timestamp for timestamp, _ in rules)
+            return tuple((timestamp, spec) for timestamp, (_, spec) in zip(reversed(ordered), rules))
 
         with patch.object(maximum_hand_size, "_current_hand_size_rules", reverse_timestamps):
             with self.assertRaisesRegex(AssertionError, "later maximum must take effect"):

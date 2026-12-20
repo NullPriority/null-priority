@@ -43,6 +43,7 @@ class DynamicEntryCounterValueSource(str, Enum):
     CAST_BY_ENTRY_CONTROLLER = "cast_by_entry_controller"
     ESCAPED = "escaped"
     MANA_WAS_SPENT = "mana_was_spent"
+    MANA_SPENT_TOTAL = "mana_spent_total"
     CONTROLLER_PERMANENTS_LEFT = "controller_permanents_left"
     CONTROLLER_LIFE_GAINED = "controller_life_gained"
     CONTROLLER_LIFE_TOTAL = "controller_life_total"
@@ -171,6 +172,11 @@ class DynamicEntryCounterAmountSpec:
             raise EntryCounterError(
                 "Only public-query entry counter amounts accept a quantity"
             )
+        if self.value_source is DynamicEntryCounterValueSource.MANA_SPENT_TOTAL and (
+            self.calculation is not DynamicEntryCounterCalculation.MULTIPLY
+            or self.coefficient != 1 or self.offset != 0
+        ):
+            raise EntryCounterError("Mana-spent entry counters require the unmodified total mana spent")
         if self.value_source is DynamicEntryCounterValueSource.ESCAPED and (
             self.calculation is not DynamicEntryCounterCalculation.FIXED_IF_AT_LEAST
             or self.minimum != 1
@@ -533,6 +539,34 @@ def intrinsic_entry_counters(
     return tuple(counters)
 
 
+def resolve_entry_counter_placing_player(
+    specified_player: str | None,
+    *,
+    destination_controller: str,
+) -> str:
+    """CR 122.6a: use the specified player or default to the entering object's controller."""
+
+    if (
+        type(destination_controller) is not str
+        or not destination_controller
+        or destination_controller != destination_controller.strip()
+    ):
+        raise EntryCounterError(
+            "Entry counter destination controller must be a canonical nonempty string"
+        )
+    if specified_player is None:
+        return destination_controller
+    if (
+        type(specified_player) is not str
+        or not specified_player
+        or specified_player != specified_player.strip()
+    ):
+        raise EntryCounterError(
+            "Entry counter specified placing player must be a canonical nonempty string"
+        )
+    return specified_player
+
+
 __all__ = [
     "DYNAMIC_SELF_ENTRY_AMOUNTS_CONTEXT",
     "DYNAMIC_SELF_ENTRY_COUNTER_HANDLER_ID",
@@ -543,4 +577,5 @@ __all__ = [
     "EffectEntryCounter",
     "IntrinsicEntryCounter",
     "intrinsic_entry_counters",
+    "resolve_entry_counter_placing_player",
 ]

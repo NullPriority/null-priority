@@ -1,4 +1,5 @@
 """Native source redirection, original target slots, and paid activation evidence."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -233,7 +234,7 @@ class SourceDirectedRedirectTests(InheritedNativeFixture, unittest.TestCase):
             spec = SourceDirectedRedirectSpec(optional)
             self.assertEqual(spec.effects, node.effects)
             self.assertEqual(spec.target_schema, node.target_schema)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == SOURCE_DIRECTED_REDIRECT_CAPABILITY)
         row.update(status="blocked", blockers=["Source-directed redirect authority withdrawn."])
         registry = CapabilityRegistry(raw)

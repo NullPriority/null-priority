@@ -1,4 +1,5 @@
 """Fixed independent creature and land predicates over the same graveyard target."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -368,7 +369,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        root = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        root = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         titles = set(discover_tests(ROOT).values())
         profile = 'commander_review'
@@ -395,7 +396,7 @@ class GraveyardExileTypeOutcomeNativeTests(InheritedNativeFixture, unittest.Test
         baseline = verified(deepcopy(root))
         for name in (donor, control, simple, 'Tomebound Lich'):
             self.assertTrue(admitted(name, baseline), name)
-        self.assertFalse(admitted('Ghost Vacuum', baseline))
+        self.assertTrue(admitted('Ghost Vacuum', baseline))
 
         owners = (GRAVEYARD_EXILE_TYPE_OUTCOME_CAPABILITY, 'card.exile.public_graveyard', 'target.revalidate_resolution',
             'life.change.effect', 'token.creation.fixed_definition', 'mana.activated.fixed_output', 'trigger.event.normalized_damage')

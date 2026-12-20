@@ -132,7 +132,11 @@ from ..rules.fixed_effect_clause_shapes import is_closed_fixed_effect_clause_seq
 from ..rules.closed_effect_program_shapes import (
     closed_effect_program_node_capabilities,
 )
-from ..rules.echo_capability_shapes import discard_echo_node_capabilities, fixed_mana_echo_node_capabilities
+from ..rules.echo_capability_shapes import (
+    discard_echo_node_capabilities,
+    fixed_mana_echo_node_capabilities,
+    variable_echo_node_capabilities,
+)
 from ..rules.public_quantity_mana_shapes import is_closed_public_quantity_mana_program
 from ..rules.upkeep_game_win import is_closed_upkeep_game_win_program
 from ..rules.whole_hand_discard_shapes import is_closed_whole_hand_discard_program
@@ -777,7 +781,11 @@ def _is_closed_fixed_echo_program(
 ) -> bool:
     """Recognize one closed Echo payment and its shared upkeep condition."""
 
-    for shape in (fixed_mana_echo_node_capabilities, discard_echo_node_capabilities):
+    for shape in (
+        fixed_mana_echo_node_capabilities,
+        discard_echo_node_capabilities,
+        variable_echo_node_capabilities,
+    ):
         required = shape(
             effects=program.effects,
             event_condition=program.event_condition,
@@ -1013,6 +1021,7 @@ def _closed_effect_recognizers():
     from ..rules.fuse_shapes import closed_fused_program
     from ..rules.library_search_rule_shapes import is_closed_library_search_prohibition_program
     from ..rules.next_cast_counter_protection import is_closed_next_cast_protection_program
+    from ..rules.target_spell_counter_protection import is_closed_target_spell_counter_protection_program
     from ..rules.land_play_permissions import is_closed_turn_land_plays_program
     from ..rules.chosen_attack_turn import is_closed_chosen_attack_turn_program
     from ..rules.selected_untap_price import is_closed_selected_untap_win_program
@@ -1043,6 +1052,7 @@ def _closed_effect_recognizers():
         closed_fused_program,
         is_closed_library_search_prohibition_program,
         is_closed_next_cast_protection_program,
+        is_closed_target_spell_counter_protection_program,
         is_closed_next_cast_copy_program,
         is_closed_turn_creature_cast_draw_program,
         is_closed_temporary_cast_timing_program,
@@ -1160,10 +1170,24 @@ def _is_closed_effect_program(program: SemanticProgram) -> bool:
 
     from ..rules.paired_token_creators import is_closed_paired_token_program
 
+    from ..rules.turn_controlled_graveyard_exile_return import is_closed_cosmic_intervention_program
     from ..rules.unpaid_creature_entry import is_closed_graveyard_copy_program
 
-    if is_closed_paired_token_program(program) or is_closed_graveyard_copy_program(program):
+    if (
+        is_closed_paired_token_program(program)
+        or is_closed_graveyard_copy_program(program)
+        or is_closed_cosmic_intervention_program(program)
+    ):
         return True
+    from ..rules.linked_exile_play import LINKED_EXILE_PLAY_FIELD, linked_exile_play_dependencies
+
+    if len(program.effects) == 1 and LINKED_EXILE_PLAY_FIELD in program.effects[0]:
+        try:
+            linked_deps = linked_exile_play_dependencies(program)
+        except ValueError:
+            return False
+        if linked_deps and set(linked_deps).issubset(program.capability_dependencies):
+            return True
     try:
         exchange_dependencies = artifact_search_exchange_program_dependencies(program)
     except ValueError:
@@ -1500,7 +1524,8 @@ def register_generated_programs(
             for provisional in provisional_programs
         )
         retire_reviewed_programs(record,runtime_programs,registry,
-            capability_registry=capability_registry,capability_profile=capability_profile)
+            capability_registry=capability_registry,capability_profile=capability_profile,
+            oracle_ir=ir)
         for provisional, program in zip(
             provisional_programs,
             runtime_programs,

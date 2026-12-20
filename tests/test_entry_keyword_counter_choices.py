@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -77,7 +78,7 @@ class EntryKeywordCounterChoiceCompilerTests(unittest.TestCase):
                     self.assertEqual(('flying', 'first-strike'), node.mechanics)
                     self.assertIn('combat.block.flying', node.capability_dependencies)
                     self.assertIn('combat.damage.participation.strike_steps', node.capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (FIXED_KEYWORD_COUNTER_CHOICE_CAPABILITY, 'counter.characteristic.keyword',
                            'counter.placement.quantity_replacement'):
             changed = deepcopy(raw)
@@ -341,7 +342,8 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
         identity = current.logical_object_id
         result = session.act('pilot:A', {'action_id': 'choose',
             'choices': {'replacement': decision['ctx']['options'][0]['id']}})
-        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(result.ok, result.summary)
+        self.assertIn('Entry replacement no longer matches its original object', result.summary)
         current = session.state.cards[source.object_id]
         self.assertEqual('hand', current.zone)
         self.assertEqual(identity, current.logical_object_id)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -32,7 +33,7 @@ class PlayerProtectionCompilerTests(unittest.TestCase):
         self.assertEqual('hexproof',handler.validate(value))
         for changes in ({'schema_version':True},{'keyword':'protection'},{'keyword':[]},{'event':'spell.cast'},{'player':'B'}):
             with self.assertRaises(SemanticNodeError):handler.validate({**value,**changes})
-        registry_data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry_data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in registry_data['capabilities'] if r['id']=='target.revalidate_resolution');row['status']='blocked';row['blockers']=['omitted-target-owner']
         registry=CapabilityRegistry(registry_data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(query_record('You have hexproof.'),capability_registry=registry).status)

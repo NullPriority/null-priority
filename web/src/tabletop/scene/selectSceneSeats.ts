@@ -153,6 +153,13 @@ function selectSceneSeats(
       // Deliberately separate the visible subset from the anonymous count.
       knownHandCount: list(row.known_hand).length || undefined,
       playerCounters,
+      mana: Object.fromEntries(
+        Object.entries(record(row.mana)).flatMap(([color, amt]) =>
+          typeof amt === "number" && Number.isSafeInteger(amt) && amt > 0 ? [[color, amt]] : []),
+      ),
+      manaDetail: Array.isArray(row.mana_detail)
+        ? (row.mana_detail as unknown as import("../../generated/protocol").PublicManaLot[])
+        : undefined,
       counterSummary: playerCounters.map(({kind, amount}) =>
         `${amount} ${kind} ${amount === 1 ? "counter" : "counters"}`).join(", "),
       active: turn.active === id, priority: turn.priority === id, lanes, zones,

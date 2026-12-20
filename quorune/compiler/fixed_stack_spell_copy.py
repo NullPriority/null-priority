@@ -28,11 +28,24 @@ def fixed_stack_spell_copy_template(text):
         copy = FixedStackSpellCopySpec()
         return ("fixed-instant-sorcery-copy-and-owner-hand-return-v1", copy_and_return_spell_effects(),
                 copy.target_schema, copy.mechanics)
-    match = re.fullmatch(r'Copy target instant or sorcery spell(?P<controlled> you control)?\. '
-        r'You may choose new targets for the copy\.', text.strip(), re.I)
+    match = re.fullmatch(
+        r'Copy target instant or sorcery spell(?P<controlled> you control)?(?P<twice> twice)?\. '
+        r'You may choose new targets for the (?P<suffix>copy|copies)\.',
+        text.strip(), re.I,
+    )
     if match is None:
         return None
+    twice = bool(match['twice'])
+    if match['suffix'].casefold() != ('copies' if twice else 'copy'):
+        return None
     spec = FixedStackSpellCopySpec(bool(match['controlled']))
+    if twice:
+        return (
+            'fixed-instant-sorcery-copy-controlled-twice-v1' if spec.controlled_only else 'fixed-instant-sorcery-copy-twice-v1',
+            (*spec.effects, *spec.effects),
+            spec.target_schema,
+            spec.mechanics,
+        )
     return ('fixed-instant-sorcery-copy-controlled-v1' if spec.controlled_only else 'fixed-instant-sorcery-copy-v1',
         spec.effects, spec.target_schema, spec.mechanics)
 

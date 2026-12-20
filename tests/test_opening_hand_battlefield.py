@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -58,7 +59,7 @@ class OpeningHandBattlefieldCompilerTests(unittest.TestCase):
         with patch('quorune.compiler.runtime_templates.opening_hand_battlefield_permission_handler',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Enchantment'),
                 capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Opening permission omitted'])
         self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Enchantment'),capability_registry=CapabilityRegistry(raw)).status)
 
@@ -188,7 +189,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
                 self.assertNotEqual("exact", variant.status)
         for capability in (OPENING_HAND_LUCK_CAPABILITY, LUCK_COUNTER_MANA_CAPABILITY):
             with self.subTest(capability=capability):
-                raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
                 next(row for row in raw["capabilities"] if row["id"] == capability).update(
                     status="blocked", blockers=["Gemstone dependency withdrawal"])
                 withdrawn = CapabilityRegistry(raw)

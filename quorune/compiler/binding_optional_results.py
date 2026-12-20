@@ -4,11 +4,13 @@ from . import regex_working_set as re
 from .optional_effect_templates import fixed_optional_effect_template
 
 
-def binding_aware_optional_result(body: str, *, compile_child):
+def binding_aware_optional_result(body: str, *, compile_child, allow_source_it_deal: bool = False):
     from .fixed_effect_payment_templates import is_optional_resolution_payment
     linked_payment = is_optional_resolution_payment(body)
     if not re.match(r'you may\b', body, re.I) or re.match(r'you may pay\b', body, re.I):
         return None
+    if allow_source_it_deal:
+        body = re.sub(r'^you may have it deal\b', 'you may have this creature deal', body, count=1, flags=re.I)
     current = False
 
     def compile_result(text):

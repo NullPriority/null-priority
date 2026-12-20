@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -49,7 +50,7 @@ class BackupCompilerTests(unittest.TestCase):
         self.assertTrue(backup_node_capabilities(effects=(counter,value),target_schema=schema,mechanic_ids=('backup',)))
         for bad in (None,'counter',[],{**counter,'amount':True},{**counter,'source':'B'}):
             self.assertFalse(backup_node_capabilities(effects=(bad,value),target_schema=schema,mechanic_ids=('backup',)))
-        registry_data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));row=next(r for r in registry_data['capabilities'] if r['id']=='counter.producer.fixed_effect');row['status']='blocked';row['blockers']=['omitted-counter-owner']
+        registry_data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');row=next(r for r in registry_data['capabilities'] if r['id']=='counter.producer.fixed_effect');row['status']='blocked';row['blockers']=['omitted-counter-owner']
         registry=CapabilityRegistry(registry_data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Backup 1\nFlying'),keywords=('Backup','Flying')),capability_registry=registry).status)
 

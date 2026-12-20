@@ -44,6 +44,7 @@ def library_deck_summary(row: sqlite3.Row, *, owner_list: bool = False) -> dict[
     changes = saved_game_changers(definition.get("entries", [])) if owner_list else []
     draft = preflight.get("library_draft")
     publication = library_publication(preflight) if draft is not None else None
+    precon_source = (definition.get("metadata") or {}).get("precon_source")
     return {
         "id": row["deck_id"], "name": row["name"],
         "commanders": definition.get("commanders", []),
@@ -53,6 +54,7 @@ def library_deck_summary(row: sqlite3.Row, *, owner_list: bool = False) -> dict[
         **({"bracket": preflight["library_bracket"]} if "library_bracket" in preflight else {}),
         **({"draft": draft} if draft is not None else {}),
         **({"publication": publication} if publication is not None else {}),
+        **({"precon_source": precon_source} if isinstance(precon_source, dict) else {}),
     }
 
 

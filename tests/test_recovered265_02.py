@@ -2,6 +2,7 @@
 
 Residual tests document admission holds. They do not certify gameplay support.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 from contextlib import contextmanager
 from dataclasses import replace
 from itertools import combinations
@@ -65,7 +66,7 @@ class KeywordBoundaries(unittest.TestCase):
         exact_ir = compile_oracle_card(crew_card, capability_registry=registry,
                                        capability_profile="commander_review")
         self.assertEqual("exact", exact_ir.status, exact_ir.material_residuals)
-        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for row in raw_registry["capabilities"]:
             if row["id"] == "activation.crew.prohibition":
                 row["status"] = "blocked"

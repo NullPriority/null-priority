@@ -279,6 +279,9 @@ def _with_evoke_cost(
     *,
     suppress_source_costs: bool,
     normalize_reviewed: bool = False,
+    seat: str | None = None,
+    card: Any = None,
+    cast_type_line: str | None = None,
 ) -> dict[str, Any] | None:
     """Add one trusted typed Evoke branch or reviewed override."""
 
@@ -323,6 +326,31 @@ def _with_evoke_cost(
         and len(reviewed) != 1
     ):
         return None
+    if not suppress_source_costs and seat is not None and card is not None:
+        from ..ashling_the_limitless import ashling_evoke_offer_options
+
+        origin = str(getattr(card, "zone", "") or "")
+        effective = (
+            host._effective_card_data(card)
+            if hasattr(host, "_effective_card_data")
+            else {}
+        )
+        type_line = str(
+            cast_type_line
+            or (effective.get("type_line") if isinstance(effective, Mapping) else "")
+            or getattr(card, "type_line", "")
+            or ""
+        )
+        existing_ids = {str(value.get("id") or "") for value in alternate_costs}
+        for granted in ashling_evoke_offer_options(
+            host,
+            seat,
+            origin=origin,
+            type_line=type_line,
+        ):
+            if str(granted.get("id") or "") not in existing_ids:
+                alternate_costs.append(granted)
+                existing_ids.add(str(granted.get("id") or ""))
     result["alternate_costs"] = alternate_costs
     return result
 
@@ -349,6 +377,7 @@ def _cast_schema_and_mechanics(
     program: Any,
     *,
     suppress_source_costs: bool,
+    cast_type_line: str | None = None,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
     """Resolve the trusted cost schema and typed payment-mechanic set."""
 
@@ -393,6 +422,9 @@ def _cast_schema_and_mechanics(
         schema,
         normalize_reviewed=True,
         suppress_source_costs=suppress_source_costs,
+        seat=seat,
+        card=card,
+        cast_type_line=cast_type_line,
     )
     if schema is None:
         return None
@@ -441,8 +473,9 @@ def _additional_x_with_free_mana(host, seat, card, program, *, suppress_source_c
 def _printed_or_fixed_cast_base(host, seat, card, program, *, x_value, hint, cast_without_mana,
                                 alternative_base, suppress_source_costs, resolving_paid_zone):
     from ..casting_additional_costs import valid_announced_x
+    from .proposal import _strict_cast_declaration
 
-    if x_value is not None and not valid_announced_x(x_value):
+    if x_value is not None and _strict_cast_declaration(host.state) and not valid_announced_x(x_value):
         return None
     if alternative_base is None and not cast_without_mana:
         if resolving_paid_zone is not None:
@@ -518,6 +551,7 @@ def _initial_options(
         card,
         program,
         suppress_source_costs=suppress_source_costs,
+        cast_type_line=cast_type_line,
     )
     if resolved is None:
         return None
@@ -1153,6 +1187,63 @@ def _validate_random_leaf(option):
         raise CastProposalError("Random payment selection changed", reason="additional_cost_malformed")
 
 
+def _select_counter_additional_cost(
+    host: CastCostHost,
+    seat: str,
+    option: dict[str, Any],
+    mandatory_costs: Sequence[Mapping[str, Any]],
+    additional: Mapping[str, Any],
+    response: Mapping[str, Any],
+    *,
+    index: int,
+    hint: bool,
+    choice_schema: dict[str, Any],
+    spend_context: Any,
+    exclude_sources: set[str],
+) -> tuple[bool, dict[str, Any] | None] | None:
+    try:
+        counter_cost = fixed_counter_additional_cost(additional)
+    except AdditionalCostError:
+        return False, None
+    if counter_cost is None:
+        return None
+    from ..graveyard_three_cast import is_kotis_use
+    if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs) == 2):
+        return False, None
+    if counter_cost.schema_version == 2:
+        from .blight_costs import payable_blight_cast_candidates
+
+        if option.get("kind") != "additional_alternative":
+            return False, None
+        candidates = list(payable_blight_cast_candidates(
+            host, seat, counter_cost, option["requirements"],
+            spend_context=spend_context, exclude_sources=exclude_sources,
+            **cast_snow_payment_kwargs(option),
+        ))
+    else:
+        candidates = list(fixed_counter_cost_candidates(host, actor=seat, cost=counter_cost))
+    if not candidates:
+        return False, None
+    choice_schema[counter_cost.choice_field] = {
+        "type": "object_ref",
+        "legal_refs": candidates,
+        "zone": "battlefield",
+        "payment": "counter_placement",
+        "counter": counter_cost.counter_name,
+        "amount": counter_cost.amount,
+    }
+    if hint:
+        return True, None
+    selected = response.get(counter_cost.choice_field)
+    if type(selected) is not str or selected not in candidates:
+        return False, None
+    return True, {
+        "kind": counter_cost.kind,
+        "card": selected,
+        "cost_position": index,
+    }
+
+
 def _apply_additional_costs(
     host: CastCostHost,
     seat: str,
@@ -1177,48 +1268,16 @@ def _apply_additional_costs(
             if not nonmoving[0]:return False
             if nonmoving[1] is not None:selected_nonmana.append(nonmoving[1])
             continue
-        try:
-            counter_cost = fixed_counter_additional_cost(additional)
-        except AdditionalCostError:
-            return False
-        if counter_cost is not None:
-            from ..graveyard_three_cast import is_kotis_use
-            if len(mandatory_costs) != 1 and not (is_kotis_use(option) and len(mandatory_costs)==2):
+        counter_selection = _select_counter_additional_cost(
+            host, seat, option, mandatory_costs, additional, response,
+            index=index, hint=hint, choice_schema=choice_schema,
+            spend_context=spend_context, exclude_sources=exclude_sources,
+        )
+        if counter_selection is not None:
+            if not counter_selection[0]:
                 return False
-            if counter_cost.schema_version == 2:
-                from .blight_costs import payable_blight_cast_candidates
-
-                if option.get("kind") != "additional_alternative":
-                    return False
-                candidates = list(payable_blight_cast_candidates(
-                    host, seat, counter_cost, option["requirements"],
-                    spend_context=spend_context, exclude_sources=exclude_sources,
-                    **cast_snow_payment_kwargs(option),
-                ))
-            else:
-                candidates = list(fixed_counter_cost_candidates(host, actor=seat, cost=counter_cost))
-            if not candidates:
-                return False
-            choice_schema[counter_cost.choice_field] = {
-                "type": "object_ref",
-                "legal_refs": candidates,
-                "zone": "battlefield",
-                "payment": "counter_placement",
-                "counter": counter_cost.counter_name,
-                "amount": counter_cost.amount,
-            }
-            if hint:
-                continue
-            selected = response.get(counter_cost.choice_field)
-            if type(selected) is not str or selected not in candidates:
-                return False
-            selected_nonmana.append(
-                {
-                    "kind": counter_cost.kind,
-                    "card": selected,
-                    "cost_position": index,
-                }
-            )
+            if counter_selection[1] is not None:
+                selected_nonmana.append(counter_selection[1])
             continue
         zone_selection=select_zone_change_additional_cost(host,seat,card,option,mandatory_costs,response,
             position=index,hint=hint,choice_schema=choice_schema)
@@ -1245,6 +1304,10 @@ def _apply_additional_costs(
             ):
                 return False
             from ...life_state import available_life_for_payment
+            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+            if cast_activate_life_payment_prohibited(host, seat):
+                return False
 
             if available_life_for_payment(host, seat) < life_cost.amount:
                 return False
@@ -1254,6 +1317,10 @@ def _apply_additional_costs(
             selected_x = announced_cost_x(response.get("x"))
             minimum = int(additional.get("minimum", 0))
             from ...life_state import available_life_for_payment
+            from ..cast_activation_life_prohibition import cast_activate_life_payment_prohibited
+
+            if selected_x and cast_activate_life_payment_prohibited(host, seat):
+                return False
 
             maximum = available_life_for_payment(host, seat)
             if maximum < minimum or not minimum <= selected_x <= maximum:
@@ -1356,6 +1423,14 @@ def _finalize_option(
         mandatory_costs = [*mandatory_costs, *option_additional_costs]
     from .waterbend_costs import add_waterbend_requirements
     add_waterbend_requirements(option,mandatory_costs)
+    if option.get("id") == "bestow" and option.get("x_symbols"):
+        if not hint:
+            x_val = response.get("x")
+            if type(x_val) is not int or x_val < 0:
+                return None
+            reqs = host._mana_vector(option["requirements"])
+            reqs["GENERIC"] += int(option["x_symbols"]) * x_val
+            option["requirements"] = reqs
     option["base_requirements"] = host._mana_vector(option["requirements"])
     from .targeted_costs import apply_target_cost_increase
     apply_target_cost_increase(option)
@@ -1466,6 +1541,7 @@ def _finalize_option_payment(host,seat,card,option,program,mandatory_costs,mecha
         from .affordable_x import quoted_printed_x_price
         quoted_price = (quoted_printed_x_price(host, card, option, response)
                         if hint or option.get("id") == "miracle" or kicker_x is not None
+                        or (option.get("id") == "bestow" and option.get("x_symbols"))
                         or HARMONIZE_FINGERPRINT in option or granted_blitz is not None else None)
         maximum = _maximum_affordable_x_with_mechanics(
             host,
@@ -1537,9 +1613,11 @@ def _announcement_for_payment(
     """Bind each target and mode search to its own server-derived payment X."""
     from .additional_zone_costs import ANNOUNCED_PITCH_X
     from ..casting_additional_costs import CostXBinding, valid_announced_x
+    from .proposal import _strict_cast_declaration
 
     declared = submission.get("x")
-    if declared is not None and not valid_announced_x(declared):
+    strict_x = host is None or _strict_cast_declaration(host.state)
+    if declared is not None and strict_x and not valid_announced_x(declared):
         return None
     policy = option.get("x_value_policy")
     if policy == "zero":

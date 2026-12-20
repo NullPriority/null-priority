@@ -30,7 +30,9 @@ from .affected_player_discard_templates import (
 )
 
 SCHEDULED_PLAYER_VARIANTS = frozenset({'each_player_upkeep','each_opponent_upkeep','enchanted_object_controller_upkeep',
-                                     'each_player_draw','each_opponent_draw','each_other_player_draw'})
+                                     'enchanted_player_upkeep',
+                                     'each_player_draw','each_opponent_draw','each_other_player_draw',
+                                     'each_player_end_step', 'each_player_first_main'})
 
 
 _UPKEEP_SACRIFICE_LIFE_VARIANT = "controller_upkeep_selected_sacrifice_life"
@@ -183,10 +185,31 @@ def scheduled_player_binding_spec(text, *, card_name=None):
             mechanic="cr-603-handling-triggered-abilities", condition=linked_opponent_upkeep_condition(),
             capabilities=(SCHEDULED_PLAYER_CAPABILITY, ENTRY_DESIGNATION_CAPABILITY),
         )
-    match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step), (?P<body>.+)",text,re.I)
+    enchanted_player = re.fullmatch(r"At the beginning of enchanted player['’]s upkeep, (?P<body>.+)", text, re.I)
+    if enchanted_player is not None:
+        return FixedPublicEventBindingSpec(
+            event='step.begin', variant='enchanted_player_upkeep', body=enchanted_player['body'],
+            template_id='fixed-counter-step-trigger-v1', mechanic='cr-603-handling-triggered-abilities',
+            condition={'all': [
+                {'field': 'step', 'op': 'eq', 'value': 'upkeep'},
+                {'field': 'source_attached_player', 'op': 'eq', 'value': '$context.player'},
+            ]},
+            capabilities=(SCHEDULED_PLAYER_CAPABILITY, 'attachment.reference.current_or_lki'),
+        )
+    match=re.fullmatch(r"At the beginning of each (?P<who>player|opponent|other player)['’]s (?P<step>upkeep|draw step|end step|first main phase|precombat main phase), (?P<body>.+)",text,re.I)
     attached=re.fullmatch(r"At the beginning of the upkeep of enchanted (?P<type>creature|permanent|artifact|enchantment|land)['’]s controller, (?P<body>.+)",text,re.I)
     if match is None and attached is None:return None
-    step='draw' if match is not None and match['step'].casefold()=='draw step' else 'upkeep'
+    raw_step = match['step'].casefold() if match is not None else 'upkeep'
+    if raw_step in {'first main phase', 'precombat main phase'}:
+        if match['who'].casefold() != 'player':
+            return None
+        conditions = [{'field': 'step', 'op': 'eq', 'value': 'main'},
+                      {'field': 'phase', 'op': 'eq', 'value': 'precombat_main'}]
+        return FixedPublicEventBindingSpec(event='step.begin',variant='each_player_first_main',body=match['body'],
+            template_id='fixed-counter-step-trigger-v1',mechanic='cr-603-handling-triggered-abilities',
+            condition={'all':conditions},capabilities=(SCHEDULED_PLAYER_CAPABILITY,))
+    step={'draw step':'draw','end step':'end_step'}.get(raw_step,'upkeep')
+    if step=='end_step' and match is not None and match['who'].casefold()!='player':return None
     conditions=[{'field':'step','op':'eq','value':step}]
     if attached is not None:
         conditions.append({'field':'source_attachment_controller','op':'eq','value':'$context.player','required_type':attached['type'].casefold()})
@@ -227,6 +250,19 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
             from ..rules.first_main_charge_removal_mana import MECHANICS, TEMPLATE, first_main_charge_mana_effect
 
             return (TEMPLATE, (first_main_charge_mana_effect(),), None, MECHANICS), True
+        if re.fullmatch(r"sacrifice this enchantment unless you pay \{E\}\.?", body.strip(), re.I):
+            from ..semantic_choices.energy_source_maintenance import (
+                ENERGY_SOURCE_MAINTENANCE_MECHANIC,
+                ENERGY_SOURCE_MAINTENANCE_TEMPLATE,
+                instruction as energy_maintenance_instruction,
+            )
+
+            return (
+                ENERGY_SOURCE_MAINTENANCE_TEMPLATE,
+                (energy_maintenance_instruction(1),),
+                None,
+                (ENERGY_SOURCE_MAINTENANCE_MECHANIC,),
+            ), True
     if binding.variant in {"each end step", "the end step"} and body == binding.body:
         from _quorune_rules_native import EventPlayerTargets
 
@@ -234,6 +270,22 @@ def scheduled_player_result(binding, body, *, effect_template, card_name):
             from ..rules.enchanted_player_graveyard_mill import TEMPLATE, enchantment_end_step_mill_effect
 
             return (TEMPLATE, (enchantment_end_step_mill_effect(),), None, ("mill",)), True
+    if binding.variant == "each_player_first_main" and body == binding.body:
+        mana_match = re.fullmatch(r"That player adds (?P<symbols>(?:\{[WUBRGC]\})+)\.?", body.strip(), re.I)
+        if mana_match is not None:
+            from collections import Counter
+            from ..resolution_conditions import FIXED_RESOLUTION_MANA_MECHANIC
+
+            symbols = re.findall(r"\{([WUBRGC])\}", mana_match["symbols"].upper())
+            if 1 <= len(symbols) <= 10:
+                counts = Counter(symbols)
+                effects = tuple(
+                    {"op": "mana", "player": "$context.player", "color": color,
+                     "amount": counts[color], "source": "$source"}
+                    for color in "WUBRGC" if counts[color]
+                )
+                return ("scheduled-player-fixed-mana-v1", effects, None,
+                        (SCHEDULED_PLAYER_MECHANIC, FIXED_RESOLUTION_MANA_MECHANIC)), False
     if binding.variant == "each_opponent_upkeep" and body == binding.body:
         from _quorune_rules_native import EventPlayerTargets
 
@@ -308,6 +360,19 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
         return (TEMPLATE, (end_step_nonattacker_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC, "cr-120-damage")), True
     if binding.variant not in SCHEDULED_PLAYER_VARIANTS:return None
+    if binding.variant == "enchanted_object_controller_upkeep" and body == binding.body:
+        counter_match = re.fullmatch(
+            r"Put a (?P<counter>[+-]\d+/[+-]\d+) counter on that creature\.", body, re.I,
+        )
+        if counter_match is not None:
+            from ..attachment_references import AttachmentReferenceKind
+            compiled = effect_template(
+                f"Put a {counter_match['counter']} counter on enchanted creature.",
+                card_name=card_name,
+                source_attachment_relation=AttachmentReferenceKind.ENCHANTED,
+            )
+            if compiled[0] is not None:
+                return compiled, False
     if binding.variant == "each_player_upkeep" and body == binding.body:
         if " ".join(body.casefold().split()) == (
             "that player may choose any number of tapped creatures without flying they control and pay {2} "
@@ -333,12 +398,34 @@ def _scheduled_upkeep_and_clause_result(binding, body, result, *, effect_templat
             r"That player draws a card for each \+1/\+1 counter on this creature\.", body, re.I)):
         return ("scheduled-upkeep-source-counter-draw-v1", (upkeep_source_counter_draw_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC,)), True
+    if (binding.variant == "each_player_upkeep" and body == binding.body and re.fullmatch(
+            r"That player mills X cards, where X is the number of cards in their hand\.", body, re.I)):
+        from ..rules.scheduled_player_shapes import upkeep_hand_count_mill_effect
+
+        return ("scheduled-upkeep-hand-count-mill-v1", (upkeep_hand_count_mill_effect(),), None,
+                (SCHEDULED_PLAYER_MECHANIC,)), True
     if (binding.variant == "each_player_upkeep" and body == binding.body
             and re.fullmatch(r"That player sacrifices a permanent of their choice for each soot counter on this artifact\.", body, re.I)):
         from ..rules.upkeep_source_counter_sacrifice import upkeep_source_counter_sacrifice_effect
 
         return ("upkeep-source-counter-sacrifice-v1", (upkeep_source_counter_sacrifice_effect(),), None,
                 (SCHEDULED_PLAYER_MECHANIC, FIXED_AFFECTED_PLAYER_SACRIFICE_MECHANIC, "sacrifice")), True
+    if (binding.variant == "each_player_upkeep" and body == binding.body
+            and re.fullmatch(
+                r"That player taps an untapped artifact, creature, or land they control for each fade counter on this artifact\.",
+                body, re.I,
+            )):
+        from ..rules.upkeep_fade_counter_tap import (
+            UPKEEP_FADE_TAP_TEMPLATE,
+            upkeep_fade_tap_effect,
+        )
+
+        return (
+            UPKEEP_FADE_TAP_TEMPLATE,
+            (upkeep_fade_tap_effect(),),
+            None,
+            (SCHEDULED_PLAYER_MECHANIC, "tap-and-untap"),
+        ), True
     if (binding.variant == "each_player_upkeep" and body == binding.body
             and body.casefold() == "that player untaps a land they control."):
         from ..untargeted_untap_model import UNTARGETED_UNTAP_MECHANIC, scheduled_land_untap_effect

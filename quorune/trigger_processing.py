@@ -507,6 +507,9 @@ class TriggerProcessingOwner:
                 return turn_creature_cast_draw_matches(trigger, context)
             if NEXT_CREATURE_CAST_ENTRY in trigger.condition:
                 return next_creature_cast_entry_matches(trigger, context)
+            from .rules.summon_brynhildr import BRYNHILDR_HASTE_FIELD, next_creature_cast_haste_matches
+            if BRYNHILDR_HASTE_FIELD in trigger.condition:
+                return next_creature_cast_haste_matches(trigger, context)
             return NEXT_CAST_COPY_FIELD in trigger.condition and next_cast_copy_matches(trigger, context)
         for key, original_expected in trigger.condition.items():
             expected = original_expected
@@ -675,6 +678,8 @@ class TriggerProcessingOwner:
                 binder = bind_next_cast_library_occurrence
             elif NEXT_CREATURE_CAST_ENTRY in trigger.condition:
                 binder = bind_next_creature_cast_entry_occurrence
+            elif __import__("quorune.rules.summon_brynhildr", fromlist=("BRYNHILDR_HASTE_FIELD")).BRYNHILDR_HASTE_FIELD in trigger.condition:
+                binder = __import__("quorune.rules.summon_brynhildr", fromlist=("bind_next_creature_cast_haste_occurrence")).bind_next_creature_cast_haste_occurrence
             else:
                 binder = bind_next_cast_copy_occurrence
             binder(self.host, trigger, item, event_context)
@@ -697,6 +702,13 @@ class TriggerProcessingOwner:
             from .rules.received_damage_watch import bind_watched_damage_occurrence
 
             bind_watched_damage_occurrence(self.host, trigger, item, event_context)
+        from .rules.combat_damage_controller_reflection import (
+            FIELD as REFLECTION_FIELD,
+            bind_reflection_occurrence,
+        )
+
+        if REFLECTION_FIELD in trigger.condition:
+            bind_reflection_occurrence(self.host, trigger, item, event_context)
         return item
 
     def issue_trigger_order(
@@ -759,15 +771,43 @@ class TriggerProcessingOwner:
                 continue
             if permanent.controller == targeted_item.controller:
                 continue
+            from .rules.kw2_ward_grants import ward_abilities_suppressed
+
+            if ward_abilities_suppressed(self.host, permanent):
+                continue
+            effective_data = self.host._effective_card_data(permanent)
             fragments = canonical_ability_fragments(
-                self.host._effective_card_data(permanent).get(
-                    "ability_fragments", ()
-                )
+                effective_data.get("ability_fragments", ())
             )
+            raw_power = effective_data.get("power")
+            source_power: int | None = None
+            if type(raw_power) is int:
+                source_power = raw_power
+            elif isinstance(raw_power, str) and raw_power.lstrip("-").isdigit():
+                source_power = int(raw_power)
             for ward_spec in fragments:
                 if not isinstance(ward_spec, WardSpec):
                     continue
                 ref = self.host._next_ref("S")
+                context: dict[str, Any] = {
+                    "event": "object.became_target",
+                    "source_logical_object_id": (
+                        permanent.logical_object_id
+                    ),
+                    "source_zone": "battlefield",
+                    "target_stack": targeted_item.ref,
+                    "payer": targeted_item.controller,
+                    "cost": (
+                        {"GENERIC": ward_spec.generic_cost}
+                        if ward_spec.generic_cost is not None
+                        and not ward_spec.discard_cards
+                        else {}
+                    ),
+                    "targeted_permanent": permanent.ref,
+                    "ward_spec": ward_spec.to_dict(),
+                }
+                if ward_spec.source_power_life and source_power is not None:
+                    context["source_power"] = source_power
                 occurrences.append(
                     StackItem(
                         stack_id=self.host._stable_runtime_id("stack", ref),
@@ -780,22 +820,7 @@ class TriggerProcessingOwner:
                         source_object_id=permanent.object_id,
                         semantic_key="builtin:ward",
                         visibility=list(self.host.seats),
-                        context={
-                            "event": "object.became_target",
-                            "source_logical_object_id": (
-                                permanent.logical_object_id
-                            ),
-                            "source_zone": "battlefield",
-                            "target_stack": targeted_item.ref,
-                            "payer": targeted_item.controller,
-                            "cost": (
-                                {"GENERIC": ward_spec.generic_cost}
-                                if ward_spec.generic_cost is not None
-                                else {}
-                            ),
-                            "targeted_permanent": permanent.ref,
-                            "ward_spec": ward_spec.to_dict(),
-                        },
+                        context=context,
                     )
                 )
         enqueue_trigger_batch(self.host, occurrences)
@@ -1106,6 +1131,26 @@ def pin_same_turn_cast_keyword_source_departures(host, departures):
         trigger.stack_template = template
 
 
+def _cast_spell_x_trigger_context(host, program, event, context):
+    if event != "spell.cast":
+        return {}
+    from .scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
+
+    if not any(
+        spec.origin is ScalarAmountOrigin.CAST_SPELL_X_VALUE
+        for spec in scalar_amount_specs(program.effects)
+    ):
+        return {}
+    if context.get("has_x_cost") is not True:
+        raise ValueError("Cast-X scalar requires a spell with {X} in its mana cost")
+    spell = next((item for item in host.state.stack if item.ref == context.get("stack")), None)
+    if spell is None or spell.kind != "spell":
+        raise ValueError("Cast-X scalar lost its committed triggering spell")
+    from .rules.casting_additional_costs import announced_cost_x
+
+    return {"committed_cast_spell_x_value": announced_cost_x(spell.x_value)}
+
+
 def trigger_occurrence_observations(host, program, event, context):
     from .token_copy_references import triggered_copy_reference_context
     from .target_controller_information import occurrence_controller_context
@@ -1117,6 +1162,7 @@ def trigger_occurrence_observations(host, program, event, context):
     from .rules.entry_control_exchange import entry_exchange_trigger_context
     from .rules.discarded_card_exile import discarded_card_exile_trigger_context
     from .saga_lifecycle import final_saga_life_drain_context
+    from .rules.optional_counter_capability_shapes import death_object_power_counter_trigger_context
     from .rules.combat_receiving_life import combat_receiving_life_trigger_context
     from .rules.event_player_result_shapes import damaged_player_artifact_treasure_context
     from .rules.combat_damaged_player_metrics import trigger_context as combat_damage_metric_context
@@ -1134,9 +1180,11 @@ def trigger_occurrence_observations(host, program, event, context):
             **entry_exchange_trigger_context(program, event, context),
             **discarded_card_exile_trigger_context(program, event),
             **final_saga_life_drain_context(program, event, context, host.state.cards.values()),
+            **death_object_power_counter_trigger_context(program, event, context, host.state.cards.values()),
             **combat_receiving_life_trigger_context(host, program, event, context),
             **damaged_player_artifact_treasure_context(program, event, context),
             **combat_damage_metric_context(program, event, context),
+            **_cast_spell_x_trigger_context(host, program, event, context),
         }
     except (TypeError, ValueError, KeyError) as exc:
         raise GameRuleError(str(exc)) from exc
@@ -1389,11 +1437,26 @@ def validate_delayed_receipt(state: Any, item: StackItem) -> None:
     copied = "copied_from_stack" in item.context
     if copied:
         _require_copy_parent(item)
+    expected_key = row.stack_template.get("semantic_key")
+    if expected_key is None and row.event_kind == "spell.cast":
+        from .event_spell_copy_model import (
+            NEXT_CAST_COMMANDER_COPY_CONTEXT, NEXT_CAST_COPY_FIELD, next_cast_copy_trigger_spec,
+        )
+        from .semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_KEY
+
+        if set(row.condition) == {NEXT_CAST_COPY_FIELD}:
+            try:
+                spec = next_cast_copy_trigger_spec(row)
+            except (TypeError, ValueError):
+                spec = None
+            if (spec is not None and spec.uses_commander_count
+                    and item.context.get(NEXT_CAST_COMMANDER_COPY_CONTEXT) == 1):
+                expected_key = COMMANDER_CAST_COPY_KEY
     if (item.kind not in {"triggered_ability", "triggered_ability_copy"}
             or item.kind == "triggered_ability_copy" and not copied
             or type(item.controller) is not str or not item.controller.strip()
             or not copied and item.controller != row.controller
-            or item.semantic_key != row.stack_template.get("semantic_key")
+            or item.semantic_key != expected_key
             or item.source_object_id != row.source_object_id
             or item.context.get("source_logical_object_id") != delayed_stack_source(
                 row.stack_template, row.source_logical_object_id)
@@ -1815,13 +1878,38 @@ def collect_watched_combat_draw_triggers(host, context, trigger_batch):
     )
 
 
-def expire_watched_combat_draw_triggers(host: TriggerProcessingHost) -> None:
+def _delay_expired(expires_turn_sequence: int | None, turn_sequence: int, *, include_current_turn: bool) -> bool:
+    if expires_turn_sequence is None:
+        return False
+    return expires_turn_sequence <= turn_sequence if include_current_turn else expires_turn_sequence < turn_sequence
+
+
+def expire_watched_combat_draw_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
+    from .rules.combat_damage_controller_reflection import FIELD as REFLECTION_FIELD
     from .rules.watched_combat_draw import WATCHED_COMBAT_DRAW_FIELD
 
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and WATCHED_COMBAT_DRAW_FIELD in trigger.condition
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+        if (trigger.active
+                and (WATCHED_COMBAT_DRAW_FIELD in trigger.condition or REFLECTION_FIELD in trigger.condition)
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
+
+
+def collect_combat_damage_controller_reflection_triggers(host, context, trigger_batch):
+    from .rules.combat_damage_controller_reflection import (
+        FIELD as REFLECTION_FIELD,
+        reflection_occurrence,
+    )
+
+    owner = TriggerProcessingOwner(host)
+    for trigger in owner._active_delays():
+        if REFLECTION_FIELD not in trigger.condition:
+            continue
+        if trigger.expires_turn_sequence is not None and trigger.expires_turn_sequence < host.state.turn_sequence:
+            continue
+        if reflection_occurrence(host, context, trigger.controller) is not None:
+            trigger_batch.append(owner.materialize_delayed_trigger(trigger, event_context=context))
 
 
 def collect_controlled_combat_token_triggers(host, events, trigger_batch):
@@ -1847,17 +1935,18 @@ def collect_controlled_combat_token_triggers(host, events, trigger_batch):
         )
 
 
-def expire_controlled_combat_token_triggers(host: TriggerProcessingHost) -> None:
+def expire_controlled_combat_token_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .rules.controlled_combat_monarch import CONTROLLED_COMBAT_MONARCH_FIELD
     from .rules.controlled_combat_tokens import COMBAT_TOKEN_FIELD
 
     for trigger in host.state.delayed_triggers:
         if (trigger.active and {COMBAT_TOKEN_FIELD, CONTROLLED_COMBAT_MONARCH_FIELD}.intersection(trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
-def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
+def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .event_spell_copy_model import NEXT_CAST_COPY_FIELD
     from .rules.next_cast_library_access import NEXT_CAST_LIBRARY_ACCESS
     from .rules.same_turn_life_gain_loss import FIELD as LIFE_GAIN_LOSS_FIELD
@@ -1866,20 +1955,24 @@ def expire_same_turn_spell_cast_triggers(host: TriggerProcessingHost) -> None:
               NEXT_CREATURE_CAST_ENTRY, LIFE_GAIN_LOSS_FIELD}
     for trigger in host.state.delayed_triggers:
         if (trigger.active and fields.intersection(trigger.condition)
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 
 expire_next_cast_copy_triggers = expire_same_turn_spell_cast_triggers
 
 
-def expire_target_death_return_triggers(host: TriggerProcessingHost) -> None:
+def expire_target_death_return_triggers(host: TriggerProcessingHost, *, include_current_turn: bool = False) -> None:
     from .delayed_object_model import TARGET_DEATH_RETURN_EVENT
     from .rules.experience_target_death import EVENT as TARGET_DEATH_EXPERIENCE_EVENT
+    from .rules.watched_death_counter_draw import EVENT as WATCHED_DEATH_COUNTER_DRAW_EVENT
 
+    events = {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT, WATCHED_DEATH_COUNTER_DRAW_EVENT}
     for trigger in host.state.delayed_triggers:
-        if (trigger.active and trigger.event_kind in {TARGET_DEATH_RETURN_EVENT, TARGET_DEATH_EXPERIENCE_EVENT}
-                and trigger.expires_turn_sequence < host.state.turn_sequence):
+        if (trigger.active and trigger.event_kind in events
+                and _delay_expired(trigger.expires_turn_sequence, host.state.turn_sequence,
+                                   include_current_turn=include_current_turn)):
             trigger.active = False
 
 

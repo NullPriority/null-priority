@@ -155,11 +155,22 @@ runpy.run_path(path, run_name='__main__')
         self.assertIn('test_corpus_assurance_validates_both_source_bound_paid_spell_variants', paired.command)
         combined = next(row for row in plan['steps'] if row.name=='combined-discard-public-action-contract')
         self.assertIn('test_public_action_event_suffixes_remain_fail_closed', combined.command)
+        self.assertNotIn('hybrid-face-down-probe-contract', {row.name for row in plan['steps']})
         for step_name, method in (
-                ('hybrid-face-down-probe-contract','test_fixed_face_down_lifecycle_probe_is_closed'),
                 ('reviewed-legacy-text-alternative-contract','test_current_reviewed_legacy_alternative_keeps_its_declared_cost_owner'),
                 ('casting-dispatch-omission-contract','test_fixed_public_alternative_cost_dependency_and_compiler_mutations_fail_closed')):
             self.assertIn(method, next(row.command for row in plan['steps'] if row.name==step_name))
+        from scripts import quick_gate
+        with TemporaryDirectory() as directory:
+            temporary = Path(directory)
+            (temporary / 'coverage').mkdir(parents=True)
+            (temporary / 'coverage' / 'rules-dependency-queue.json').write_text('{}', encoding='utf-8')
+            with mock.patch.object(quick_gate, 'ROOT', temporary):
+                normal_plan = build_plan(('quorune/morph.py',), phase='normal')
+        self.assertIn(
+            'test_fixed_face_down_lifecycle_probe_is_closed',
+            next(row.command for row in normal_plan['steps'] if row.name == 'hybrid-face-down-probe-contract'),
+        )
         self.assertEqual((1,), implicit_text_encoding_lines("Path('data.json').read_text()"))
         self.assertEqual((), implicit_text_encoding_lines("Path('data.json').read_text(encoding='utf-8')"))
         self.assertEqual((), implicit_text_encoding_lines("Path('data.json').read_text('utf-8')"))
@@ -300,8 +311,8 @@ runpy.run_path(path, run_name='__main__')
 
     def test_pr_matrix_preserves_public_recovery_headroom(self):
         expected = {
-            False: (12, 1, 1, 18, 2),
-            True: (11, 1, 3, 19, 1),
+            False: (12, 1, 1, 15, 5),
+            True: (12, 1, 3, 17, 3),
         }
         for browser_full, values in expected.items():
             budget = ci_concurrency_budget(browser_full=browser_full)
@@ -318,9 +329,9 @@ runpy.run_path(path, run_name='__main__')
         no_windows_package = ci_concurrency_budget(
             browser_full=True, python_job_count=13, windows_package_required=False,
         )
-        self.assertEqual(12, no_windows_package["python_max_parallel"])
+        self.assertEqual(13, no_windows_package["python_max_parallel"])
         self.assertEqual(3, no_windows_package["fixed_parallel_jobs"])
-        self.assertEqual(19, no_windows_package["peak_jobs"])
+        self.assertEqual(18, no_windows_package["peak_jobs"])
         self.assertEqual(
             [
                 shard
@@ -1543,6 +1554,32 @@ runpy.run_path(path, run_name='__main__')
             bundle.index("python scripts/finalize_generated.py --assemble"),
             bundle.index("Run generated-validation shard with assembled artifacts"),
         )
+        tracked_check = bundle.split(
+            "- name: Require committed tracked runtime outputs to stay byte-identical",
+            1,
+        )[1]
+        self.assertNotIn("if: github.event_name == 'push'", tracked_check)
+        self.assertIn("tracked_outputs(load_manifest())", tracked_check)
+        self.assertIn('git diff --exit-code -- "${tracked[@]}"', tracked_check)
+        for workflow_name in ("main-broad.yml", "nightly.yml"):
+            text = (ROOT / ".github/workflows" / workflow_name).read_text(encoding="utf-8")
+            self.assertIn("actions: read", text.split("\nconcurrency:\n", 1)[0])
+            self.assertIn(
+                "python scripts/cloud_generated_artifacts.py download-bundle",
+                text,
+            )
+            self.assertIn('--expected-commit "${{ github.sha }}"', text)
+            marker = (
+                "Run complete generated and governance shard"
+                if workflow_name == "main-broad.yml"
+                else "Run sequential generated and governance shard"
+            )
+            self.assertLess(
+                text.index("cloud_generated_artifacts.py download-bundle"),
+                text.index(marker),
+            )
+        corpus = cloud.split("\n  corpus:\n", 1)[1].split("\n  frontier:\n", 1)[0]
+        self.assertIn("validate_commander_zero_failures", corpus)
         self.assertLess(
             bundle.index("Run generated-validation shard with assembled artifacts"),
             bundle.index("Stage immutable generated-reports bundle"),

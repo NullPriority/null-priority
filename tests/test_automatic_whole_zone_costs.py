@@ -1,4 +1,5 @@
 """Native witnesses for whole-zone additional costs through the cast owner."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -199,7 +200,7 @@ class WholeZoneCastingTests(unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         nodes = [node for face in exact.faces for node in face.nodes if node.event == "resolve"]
         self.assertTrue(any(WHOLE_DISCARD_SACRIFICE_CAPABILITY in node.capability_dependencies for node in nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == WHOLE_DISCARD_SACRIFICE_CAPABILITY)
         row.update(status="blocked", blockers=["Automatic zone payment owner withdrawn."])
         withdrawn = CapabilityRegistry(raw)

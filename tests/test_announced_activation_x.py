@@ -1,5 +1,6 @@
 """Independent CR 107.3a/k and 602.2b: each activation chooses and pays its own X."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -81,7 +82,7 @@ class AnnouncedActivationXCompilerTests(unittest.TestCase):
                 self.assertTrue(ir.material_residuals)
 
     def test_withdrawn_activation_x_authority_keeps_complete_body_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==ANNOUNCED_ACTIVATION_X_CAPABILITY).update(status='blocked',blockers=['withdrawn ordinary activation X'])
         ir=compile_oracle_card(record('{X}, {T}: You gain X life.','Artifact'),
             capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')

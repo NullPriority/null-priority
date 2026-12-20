@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -334,7 +335,7 @@ class TargetAnnouncementCounterPaymentTests(InheritedNativeFixture, unittest.Tes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for cap in (TARGET_ANNOUNCEMENT_CAPABILITY, STACK_CONTROLLER_PAYMENT_CAPABILITY):
@@ -686,7 +687,7 @@ class ProtectedControllerTargetPaymentTests(InheritedNativeFixture, unittest.Tes
                 candidate = compile_oracle_card(replace(card,oracle_text=text),**options)
                 self.assertFalse(any(PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY in n.capability_dependencies
                                      for face in candidate.faces for n in face.nodes))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != PROTECTED_TARGET_ANNOUNCEMENT_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

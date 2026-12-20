@@ -70,6 +70,23 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         self.assert_closed(session, source)
         self.prepare(session)
         self.checkpoint(session)
+        legacy = self.replay(session, load=True)
+        legacy.state.mana_undo_version = 1
+        self.checkpoint(legacy)
+        rows = legacy.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        legacy_seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + plains.ref + ":")]
+        self.assertTrue(legacy.act("pilot:A", {"action_id": legacy_seed}).ok)
+        legacy_rows = legacy.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertTrue(any(row.get("action") == "undo_mana" for row in legacy_rows))
+        cost = self.hybrid_input(legacy, source, "W")
+        action = "activate:" + source.ref + ":" + cost["ability_id"]
+        command = {"action_id": action, "cost_option": cost["cost_option"], "mana_output": {"B": 2}, "pay": "auto"}
+        self.assertTrue(legacy.act("pilot:A", command).ok)
+        legacy_rows = legacy.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        self.assertFalse(any(row.get("action") == "undo_mana" for row in legacy_rows))
+        self.private_replay(legacy, private)
+
+        # CR 734.1 mana_undo_version = 2 preserves LIFO chain undo across filter activations.
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         seed, = [row["id"] for row in rows if row["id"].startswith("activate:" + plains.ref + ":")]
         result = session.act("pilot:A", {"action_id": seed})
@@ -90,7 +107,19 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
         self.assertFalse(session.state.stack)
         self.assertEqual({"B": 2}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
-        self.assertFalse(any(row.get("action") == "undo_mana" for row in rows))
+        undo_filter, = [row["id"] for row in rows if row.get("action") == "undo_mana"]
+        self.assertTrue(undo_filter.endswith(":" + source.ref))
+        result = session.act("pilot:A", {"action_id": undo_filter})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.cards[source.object_id].tapped)
+        self.assertEqual({"W": 1}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
+        rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        undo_seed, = [row["id"] for row in rows if row.get("action") == "undo_mana"]
+        self.assertTrue(undo_seed.endswith(":" + plains.ref))
+        result = session.act("pilot:A", {"action_id": undo_seed})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.cards[plains.object_id].tapped)
+        self.assertEqual({}, {key: value for key, value in session.state.players["A"].mana_pool.items() if value})
         self.private_replay(session, private)
 
     def test_auto_and_explicit_plans_chain_filters_and_reject_a_bad_later_input_atomically(self):
@@ -456,7 +485,8 @@ class PricedManaSourceRuntimeTests(unittest.TestCase):
 
     def test_omitting_the_price_guard_is_killed_by_a_fresh_native_cast_witness(self):
         method='test_original_prism_cannot_filter_green_from_zero_mana_for_an_automatic_cast'
-        with patch('quorune.mana_source_discovery._mana_plan_cost_is_supported',return_value=True):
+        with (patch('quorune.mana_source_discovery._mana_plan_cost_is_supported',return_value=True),
+              patch('quorune.mana_ability_runtime.has_ordinary_mana_mode_price',return_value=False)):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
 
 

@@ -70,11 +70,17 @@ def fixed_battlefield_entry_followup(text, *, receiver_types):
 @dataclass(frozen=True, slots=True)
 class FixedReanimationEntrySubtypeTemplate:
     subtype: str
+    own_graveyard: bool = False
 
     def compiled(self):
-        from ..rules.reanimation_entry_subtype import TARGET, entry_subtype_reanimation_effect
+        from ..rules.reanimation_entry_subtype import (
+            OWN_CREATURE_TARGET,
+            TARGET,
+            entry_subtype_reanimation_effect,
+        )
 
-        return ("fixed-reanimation-entry-subtype-v1", (entry_subtype_reanimation_effect(self.subtype),), dict(TARGET),
+        schema = dict(OWN_CREATURE_TARGET if self.own_graveyard else TARGET)
+        return ("fixed-reanimation-entry-subtype-v1", (entry_subtype_reanimation_effect(self.subtype),), schema,
                 ("fixed-target-reanimation", "cr-115-targets"))
 
 
@@ -83,9 +89,13 @@ def fixed_reanimation_entry_subtype_template(text):
 
     base, _, tail = text.strip().partition(". ")
     subtype = re.fullmatch(r"It(?:'|\u2019)s an? (.+) in addition to its other types\.", tail, re.IGNORECASE)
-    if (base.casefold() == "put target creature card from a graveyard onto the battlefield under your control"
-            and subtype is not None and (name := canonical_creature_subtype(subtype[1])) is not None):
+    if subtype is None or (name := canonical_creature_subtype(subtype[1])) is None:
+        return None
+    normalized_base = base.casefold()
+    if normalized_base == "put target creature card from a graveyard onto the battlefield under your control":
         return FixedReanimationEntrySubtypeTemplate(name)
+    if normalized_base == "return target creature card from your graveyard to the battlefield":
+        return FixedReanimationEntrySubtypeTemplate(name, own_graveyard=True)
     return None
 
 
@@ -106,9 +116,97 @@ class ReturnedCreatureTemplate:
         return f"{template}-{self.quality}-v1", (effect,), schema, mechanics
 
 
+@dataclass(frozen=True, slots=True)
+class ReturnedCreatureSubtypeTokensTemplate:
+    base: FixedTargetReanimationTemplate
+    subtype: str = "elf"
+
+    def compiled(self):
+        from ..rules.reanimation_followup import (
+            CONDITIONAL_ELF_WARRIORS_VERSION,
+            ReturnedCreatureSubtypeTokens,
+        )
+
+        template, effects, schema, mechanics = self.base.compiled()
+        spec = ReturnedCreatureSubtypeTokens(self.subtype)
+        effect = {**effects[0], "schema_version": CONDITIONAL_ELF_WARRIORS_VERSION, "followup": spec.to_dict()}
+        return f"{template}-{self.subtype}-tokens-v1", (effect,), schema, mechanics
+
+
+class ReturnedFinalitySpiritTemplate:
+    def compiled(self):
+        from ..replacement.immutable import thaw_value
+        from ..rules.reanimation_followup import (
+            FINALITY_SPIRIT_TARGET_SCHEMA,
+            REANIMATION_FINALITY_SPIRIT_VERSION,
+            ReturnedFinalitySpirit,
+        )
+
+        effect = {
+            "op": "reanimate",
+            "card": "$target.0",
+            "controller": "$controller",
+            "tapped": False,
+            "schema_version": REANIMATION_FINALITY_SPIRIT_VERSION,
+            "followup": ReturnedFinalitySpirit().to_dict(),
+        }
+        return (
+            "reanimate-finality-1-1-spirit-flying-v1",
+            (effect,),
+            thaw_value(FINALITY_SPIRIT_TARGET_SCHEMA),
+            ("fixed-target-reanimation", "cr-115-targets"),
+        )
+
+
 def fixed_reanimation_followup_template(text):
     base_text, separator, tail = text.strip().partition(". ")
-    if base_text.casefold() == "put target creature card from a graveyard onto the battlefield under your control":
+    normalized_base = base_text.casefold()
+    normalized_tail = tail.casefold().replace("’", "'")
+    if (
+        normalized_base == (
+            "return up to one target artifact, creature, or non-aura enchantment card with mana value 3 or less "
+            "from your graveyard to the battlefield with a finality counter on it"
+        )
+        and normalized_tail == "it's a 1/1 spirit creature with flying in addition to its other types."
+    ):
+        return ReturnedFinalitySpiritTemplate()
+    if normalized_base == "return target creature card from your graveyard to the battlefield":
+        if normalized_tail == "if it's an elf, create two 1/1 green elf warrior creature tokens.":
+            base = fixed_target_reanimation_effect_template(base_text)
+            return ReturnedCreatureSubtypeTokensTemplate(base, "elf") if base is not None else None
+        subtype_counter = re.fullmatch(
+            r"if it's an? (?P<subtype>[A-Za-z][A-Za-z'-]*), put "
+            r"(?P<count>a|an|one|two|three|four|five|\d+) (?P<counter>\+1/\+1|-1/-1) counters? on it\.?",
+            tail.replace("’", "'"),
+            re.IGNORECASE,
+        )
+        if subtype_counter is not None:
+            from ..creature_subtypes import canonical_creature_subtype
+            from ..rules.reanimation_subtype_counters import (
+                MECHANIC, OWN_CREATURE_TARGET, TEMPLATE, reanimation_subtype_counters_effect,
+            )
+
+            words = {"a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5}
+            raw_count = subtype_counter["count"].casefold()
+            amount = words[raw_count] if raw_count in words else int(raw_count)
+            subtype = canonical_creature_subtype(subtype_counter["subtype"])
+            if subtype is not None and amount > 0:
+                @dataclass(frozen=True, slots=True)
+                class _SubtypeCounterTemplate:
+                    _subtype: str
+                    _amount: int
+                    _counter: str
+
+                    def compiled(self):
+                        return (
+                            TEMPLATE,
+                            (reanimation_subtype_counters_effect(self._subtype, self._amount, counter=self._counter),),
+                            dict(OWN_CREATURE_TARGET),
+                            (MECHANIC, "cr-115-targets", "cr-122-counters"),
+                        )
+
+                return _SubtypeCounterTemplate(subtype, amount, subtype_counter["counter"])
+    if normalized_base == "put target creature card from a graveyard onto the battlefield under your control":
         quality = {
             "it gains haste.": "haste",
             "it gains indestructible. if it's your turn, scry 2.": "indestructible_own_turn_scry",

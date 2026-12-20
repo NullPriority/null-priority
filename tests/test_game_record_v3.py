@@ -259,8 +259,8 @@ class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
         state.cards = {"first": first, "middle": middle, "last": last}
         batch_results = []
 
-        def observe_batch(*args):
-            result = original(*args)
+        def observe_batch(*args, **kwargs):
+            result = original(*args, **kwargs)
             rows, pending, _ = result
             batch_results.append((tuple(rows), pending[0]))
             return result

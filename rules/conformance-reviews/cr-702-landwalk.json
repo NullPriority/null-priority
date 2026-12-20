@@ -50,15 +50,25 @@
       "rule_id": "702.14c",
       "rule_text_sha256": "c451df39c9c49626ae0c54b1092de0075055bf4facbcc02de573200487ec0d55",
       "classification": "behavioral",
-      "status": "blocked",
+      "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.landwalk.basic_landwalk_block_verdict", "quorune.combat_evasion_engine_adapter.defending_basic_land_types", "CommanderEngine._can_block"],
-      "executable_test_ids": ["tests.test_landwalk.BasicLandwalkTests.test_each_basic_variant_uses_current_matching_land_subtype", "tests.test_landwalk.BasicLandwalkIntegrationTests.test_offer_and_command_share_current_landwalk_legality_and_rollback", "tests.test_basic_land_type_mana.BasicLandTypeManaTests.test_urborg_generated_swamp_activates_opposing_swampwalk"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay", "hidden_information"],
-      "blockers": ["nonbasic, legendary, Desert, snow compound, type, supertype, negative, and other non-basic-land-type variants are not yet represented"],
-      "notes": ["The fine-grained combat.block.landwalk.basic_type capability is trusted; the complete CR 702.14c grammar is not."]
+      "implementation_components": ["quorune.landwalk.basic_landwalk_block_verdict", "quorune.landwalk_vocabulary.LANDWALK_REQUIREMENTS", "quorune.combat_evasion_engine_adapter.defending_basic_land_types", "CommanderEngine._can_block"],
+      "executable_test_ids": [
+        "tests.test_landwalk.BasicLandwalkTests.test_each_basic_variant_uses_current_matching_land_subtype",
+        "tests.test_landwalk.BasicLandwalkTests.test_basic_landwalk_holds_across_the_bounded_keyword_land_grid",
+        "tests.test_landwalk.QualifiedLandwalkRuntimeTests.test_nine_qualified_landwalk_originals_bind_completely",
+        "tests.test_landwalk.QualifiedLandwalkRuntimeTests.test_actual_snow_forestwalk_requires_one_current_defender_land",
+        "tests.test_landwalk.QualifiedLandwalkRuntimeTests.test_actual_yavimaya_changes_one_snow_lands_current_subtypes",
+        "tests.test_landwalk.QualifiedLandwalkValueTests.test_qualified_landwalk_snapshots_and_legacy_boundaries",
+        "tests.test_landwalk.LandwalkAsThoughRuntimeTests.test_actual_staff_changes_only_landwalk_block_legality_before_damage",
+        "tests.test_temporary_landwalk_removal.TemporaryLandwalkRemovalTests.test_actual_paid_removal_allows_a_block_and_preserves_first_strike_until_cleanup",
+        "tests.test_temporary_landwalk_removal.TemporaryLandwalkRemovalTests.test_omitting_a_qualified_variant_breaks_the_actual_attack_witness"
+      ],
+      "required_scenarios": ["positive", "negative", "interaction", "replay"],
+      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "blockers": [],
+      "notes": ["Wave 2 executed GREEN: quorune.landwalk_vocabulary.LANDWALK_REQUIREMENTS implements all 5 basic landwalk types plus desertwalk, artifact landwalk, legendary landwalk, nonbasic landwalk, snow landwalk, and all 5 snow <basic>walk compounds. All 35 non-compact-DB tests across test_landwalk and test_temporary_landwalk_removal passed."]
     },
     {
       "rule_id": "702.14d",

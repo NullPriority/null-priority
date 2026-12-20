@@ -917,7 +917,7 @@ _SET_COLOR_WORDS = {
     "green": "G",
 }
 FIXED_COUNTER_SET_KEYWORDS = frozenset(
-    {"flying", "lifelink", "menace", "trample", "vigilance"}
+    {"flying", "level up", "lifelink", "menace", "trample", "vigilance"}
 )
 _FIXED_COUNTER_SET_TYPE_SHAPES = frozenset(
     {
@@ -1039,8 +1039,10 @@ def fixed_counter_set_spec_is_closed(
         combat_state=state.attacking is True or state.blocking is True
         if combat_state:
             if (type_shape!=('creature',) or sum((state.attacking is True,state.blocking is True))!=1
-                    or any((state.entered_this_turn,state.counter_name is not None,state.tapped is not None,
+                    or any((state.entered_this_turn,state.tapped is not None,
                         state.enchanted is not None,state.equipped is not None,state.modified is not None,state.monstrous is not None))):return False
+            if state.counter_name is not None and (state.attacking is not True or state.minimum_counter_count != 1):
+                return False
             return not any((query.supertypes_all,query.colors_any,query.keywords_all,query.token is not None,query.tapped is not None))
         if state.attacking is not None or state.blocking is not None:return False
         if state.tapped is not None or sum(
@@ -1109,7 +1111,7 @@ def _fixed_counter_set_subtype_predicates(
 
     raw_subtypes = tuple(
         value.strip()
-        for value in re.split(r",\s*(?:or\s+)?|\s+or\s+", phrase)
+        for value in re.split(r",\s*(?:(?:and/)?or\s+)?|\s+(?:and/)?or\s+", phrase)
         if value.strip()
     )
     if len(raw_subtypes) > 1:
@@ -1195,8 +1197,17 @@ def _fixed_counter_set_query(
         return None
     phrase, state_predicate = state_clause
     if combat_state is not None:
-        if state_predicate is not None:return None
-        state_predicate=combat_state
+        if state_predicate is not None:
+            if (combat_state.attacking is not True or state_predicate.counter_name is None
+                    or state_predicate.minimum_counter_count != 1):
+                return None
+            state_predicate = PermanentStatePredicateSpec(
+                attacking=True,
+                counter_name=state_predicate.counter_name,
+                minimum_counter_count=state_predicate.minimum_counter_count,
+            )
+        else:
+            state_predicate=combat_state
 
     relation = PermanentControllerRelation.ANY
     target_controller: str | None = None
@@ -1345,6 +1356,10 @@ def fixed_counter_placement_set_effect_template(
         from ..counter_placement_sets import controlled_nonflying_counter_subjects
 
         parsed = (controlled_nonflying_counter_subjects(), None)
+    elif " ".join(subject.casefold().replace("’", "'").split()) == "each permanent you control that's a creature or vehicle":
+        from ..counter_placement_sets import controlled_creature_or_vehicle_subjects
+
+        parsed = (controlled_creature_or_vehicle_subjects(), None)
     else:
         parsed = _fixed_counter_set_query(subject)
     if parsed is None:

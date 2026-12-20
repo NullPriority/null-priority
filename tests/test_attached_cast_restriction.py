@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -79,7 +80,7 @@ class AttachedCastRestrictionTests(unittest.TestCase):
 
     def test_current_attachment_query_rejects_one_sided_departed_and_noncreature(self):
         from quorune.semantic_runtime.static_cast_rules import source_is_attached_to_creature
-        source=SimpleNamespace(object_id='equipment',zone='battlefield',phased_out=False,attached_to='body')
+        source=SimpleNamespace(object_id='equipment',zone='battlefield',phased_out=False,attached_to='body',attachments=[])
         target=SimpleNamespace(object_id='body',logical_object_id='body-lid',zone='battlefield',phased_out=False,attachments=[])
         from quorune.continuous_effect_model import Layer
         types={'body':'Creature — Human'};layers=[]
@@ -153,7 +154,7 @@ class AttachedCastRestrictionTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for cap in (CAP,BASE):
             changed=deepcopy(raw);next(c for c in changed['capabilities'] if c['id']==cap).update(status='blocked',blockers=['withdrawn attached casting authority'],dependency_fail_closed_status='not_run')
             registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()));registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))

@@ -13,11 +13,11 @@ from ..rules.capabilities import load_default_capability_registry
 from ..rules.damage_capability_shapes import (
     CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER, controller_damage_result_life_floor_descriptor,
 )
-from ..turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from .component_registry import RuntimeComponentRegistry, exact_fields, validate_handler_envelope
 from .context import SemanticNodeError
 from .current_ability_components import program_has_current_ability_fragments
 from .life_replacements import collect_life_change_replacement_effects
+from .player_target_protection import PlayerContinuousEffectKind, evaluate_player_continuous_effects
 
 
 _LIFE_FLOOR_HANDLER_ID = "replacement.damage.result.life_floor.v1"
@@ -244,12 +244,21 @@ def collect_damage_result_replacement_effects(
             source_zones=source_zones,
         )
     )
-    journal = getattr(getattr(host, "state", None), "continuous_effects", None)
-    for rule in journal or ():
-        if isinstance(rule, ResolvedTurnMatchOutcomeProtection) and rule.controller in host.active_seats:
+    state = getattr(host, "state", None)
+    if state is not None and getattr(state, "players", None) is not None:
+        outcome_entries = [
+            entry
+            for seat in dict.fromkeys(host.active_seats)
+            for entry in evaluate_player_continuous_effects(
+                host, seat, include_keywords=False, include_protection=False,
+            ).entries
+            if entry.kind is PlayerContinuousEffectKind.MATCH_OUTCOME_PROTECTION
+        ]
+        outcome_entries.sort(key=lambda entry: entry.sort_key)
+        for entry in outcome_entries:
             effects.append(registry.replacement_effect(
                 controller_damage_result_life_floor_descriptor(),
-                DamageResultReplacementSourceContext(rule.source_id, rule.controller, rule.effect_id),
+                DamageResultReplacementSourceContext(entry.source_id, entry.player, entry.effect_id),
             ))
     for source in candidates:
         active_zone = (

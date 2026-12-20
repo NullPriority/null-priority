@@ -220,6 +220,7 @@ class ActionPermissionKind(StrEnum):
     LIBRARY_TOP_VISIBILITY = "library_top_visibility"
     LIBRARY_TOP_ACTION = "library_top_action"
     LINKED_GRAVEYARD_EXILE_PLAY = "linked_graveyard_exile_play"
+    LINKED_EXILE_PLAY = "linked_exile_play"
     ADDITIONAL_LAND_PLAY = "additional_land_play"
     LIBRARY_SEARCH_RULE = 'library_search_rule'
 
@@ -329,6 +330,9 @@ class StaticActionPermission:
     minimum_spell_mana_value: int | None = None
     top_spell_price: LibraryTopSpellPrice | None = None
     linked_exile_ability_pair: str | None = None
+    linked_exile_own_turn_only: bool = False
+    linked_exile_require_opponent_lost_life: bool = False
+    linked_exile_per_player_same_turn: bool = False
 
     def __post_init__(self):
         if self.kind is ActionPermissionKind.LIBRARY_SEARCH_RULE and not isinstance(self.library_search_rule,LibrarySearchRuleSpec):
@@ -762,6 +766,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
     from .library_search_rules import LibrarySearchRuleHandler, SEARCH_CONTROL_CAPABILITY, SEARCH_CONTROL_HANDLER
     from .hand_visibility import StaticHandVisibilityHandler
     from .linked_graveyard_exile_play import LinkedGraveyardPlayPermissionHandler
+    from .linked_exile_play import LinkedExilePlayPermissionHandler
     from .mana_spending import (
         SHARED_ANY_COLOR_SPENDING_CAPABILITY, TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY,
         mana_spending_handlers, shared_mana_spending_handler, tap_mana_multiplier_handlers,
@@ -806,6 +811,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
                 capability_dependencies=(SEARCH_CONTROL_CAPABILITY,)),
             StaticHandVisibilityHandler(),
             LinkedGraveyardPlayPermissionHandler(),
+            LinkedExilePlayPermissionHandler(),
             *mana_spending_handlers(),
             *((shared_mana_spending_handler(),)
               if capabilities.capability(SHARED_ANY_COLOR_SPENDING_CAPABILITY) is not None else ()),
@@ -919,6 +925,8 @@ def controller_action_permissions(
                         for permission in registry.lower(descriptor, context)
                         if permission.player == player
                     )
+    from ..rules.library_top_turn_life_play import current_turn_library_top_life_permissions
+    permissions.extend(current_turn_library_top_life_permissions(host, player))
     return tuple(
         sorted(
             permissions,
@@ -1315,6 +1323,11 @@ def library_top_visibility(
         for permission in permissions
     ):
         return LibraryTopVisibility.CONTROLLER
+    if viewer == library_owner:
+        from ..rules.fblthp_lost_on_the_range import can_look_at_top_of_library
+
+        if can_look_at_top_of_library(host, library_owner):
+            return LibraryTopVisibility.CONTROLLER
     return None
 
 

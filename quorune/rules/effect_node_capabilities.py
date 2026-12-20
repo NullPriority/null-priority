@@ -116,6 +116,8 @@ from .pirate_damage_control import node_capabilities as pirate_damage_control_ca
 from .player_turn_life_repeat import node_capabilities as player_turn_life_capabilities
 from .saga_treasure_sacrifice import node_capabilities as saga_treasure_sacrifice_capabilities
 from .shrine_reveal_entry import node_capabilities as shrine_reveal_entry_capabilities
+from .dack_fayden_helping_hand import node_capabilities as dack_fayden_helping_hand_capabilities
+from .aurora_awakener_vivid import node_capabilities as aurora_awakener_vivid_capabilities
 
 from .recipient_counter_damage import recipient_counter_damage_node_capabilities
 
@@ -137,6 +139,8 @@ _TURN_SCHEDULE_NODE_RESOLVERS = (
     optional_saga_return_capabilities,
     saga_treasure_sacrifice_capabilities,
     shrine_reveal_entry_capabilities,
+    dack_fayden_helping_hand_capabilities,
+    aurora_awakener_vivid_capabilities,
     player_turn_life_capabilities,
     pirate_damage_control_capabilities,
     source_counter_mill_node_capabilities,
@@ -198,12 +202,16 @@ def _effect_node_resolvers():
     from .attack_event_results import attack_event_characteristic_capabilities
     from .crew_capability_shapes import vehicle_animation_node_capabilities
     from .controller_end_step_hand_refill import node_capabilities as end_step_refill_capabilities
+    from .controller_step_hand_refill import UPKEEP_HAND_REFILL
+    from .target_spell_counter_protection import target_spell_counter_protection_node_capabilities
     from .optional_entry_tap_proliferate import entry_tap_proliferate_capabilities
     from .resolved_land_name import node_capabilities as resolving_land_name_capabilities
 
     return (
         devour_entry_result_node_capabilities,
         end_step_refill_capabilities,
+        UPKEEP_HAND_REFILL.node_capabilities,
+        target_spell_counter_protection_node_capabilities,
         entry_tap_proliferate_capabilities,
         resolving_land_name_capabilities,
         colored_hand_reveal_node_capabilities,
@@ -384,10 +392,42 @@ def effect_node_capabilities(
         dependencies.update(REFILL_DEPENDENCIES)
     from .departing_x_reflexive import node_capabilities as departure_x_node_capabilities
     dependencies.update(departure_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .turned_face_up_pump import turned_face_up_pump_node_capabilities
+    dependencies.update(turned_face_up_pump_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .paired_kicker_entry_life import paired_kicker_entry_life_node_capabilities
+    dependencies.update(paired_kicker_entry_life_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .query_temporary_keywords import query_temporary_keyword_node_capabilities
+    dependencies.update(query_temporary_keyword_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .query_counter_placement import query_counter_placement_node_capabilities
+    dependencies.update(query_counter_placement_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from .conditional_destroy import conditional_destroy_node_capabilities
+    dependencies.update(conditional_destroy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from .name_stickers import node_capabilities as name_sticker_node_capabilities
     dependencies.update(name_sticker_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     from ..resolving_cast_budget_model import node_capabilities as budgeted_cast_node_capabilities
     dependencies.update(budgeted_cast_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    from ..semantic_runtime.random_hand_look import random_hand_look_node_capabilities
+    from ..semantic_runtime.announced_unblockable_power import announced_unblockable_power2_node_capabilities
+    from ..semantic_runtime.damage_and_controller_draw_x import damage_and_draw_x_node_capabilities
+    from ..semantic_runtime.turn_graveyard_loss import turn_graveyard_loss_node_capabilities
+    from ..semantic_runtime.goad_draw_mana import goad_draw_add_red_node_capabilities
+    from ..semantic_runtime.roll_d4_treasure_pass_right import roll_d4_treasures_pass_right_node_capabilities
+    from ..semantic_runtime.target_become_prepared import target_become_prepared_node_capabilities
+    from ..semantic_runtime.multi_zone_artifact_copy import multi_zone_artifact_copy_node_capabilities
+    from ..semantic_runtime.ghost_vacuum import ghost_vacuum_node_capabilities
+    from ..semantic_runtime.mass_sacrifice_reanimate_prior import mass_sac_reanimate_prior_node_capabilities
+    from ..semantic_runtime.graveyard_adventure import graveyard_adventure_node_capabilities
+    dependencies.update(random_hand_look_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(announced_unblockable_power2_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(damage_and_draw_x_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(turn_graveyard_loss_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(goad_draw_add_red_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(roll_d4_treasures_pass_right_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(target_become_prepared_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(multi_zone_artifact_copy_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(ghost_vacuum_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(mass_sac_reanimate_prior_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
+    dependencies.update(graveyard_adventure_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics))
     if dependencies:
         from .finality_counters import finality_counter_dependencies
         dependencies.update(finality_counter_dependencies(effects))

@@ -107,7 +107,7 @@ def commit_melded_components(owner, root, entry):
     return storage
 
 
-def commit_meld_entry(owner, entry, *, reason, replacement_selections=()):
+def commit_meld_entry(owner, entry, *, reason, replacement_selections=(), tapped=None, attacking_recipient=None):
     root = _physical_exile_member(owner.host, entry.anchor, entry.owner)
     partner = _physical_exile_member(owner.host, entry.companion, entry.owner)
     result = owner.host.card_db.lookup(entry.pair.result_name, fuzzy=False)
@@ -115,7 +115,7 @@ def commit_meld_entry(owner, entry, *, reason, replacement_selections=()):
         raise GameRuleError("Prepared meld no longer matches its printed pair and combined face")
     with owner.host.transaction():
         plan = owner._prepare_move(
-            root, "battlefield", controller=entry.owner, tapped=None, entry_pay_life=False,
+            root, "battlefield", controller=entry.owner, tapped=tapped, entry_pay_life=False,
             enter_face=None, battle_protector=None, aura_target_ref=None, resolving_as_aura_spell=False,
             aura_enchant_spec=None, position="top", reason=reason, log=True,
             replacement_selections=replacement_selections, prepared_replacement=None,
@@ -126,13 +126,17 @@ def commit_meld_entry(owner, entry, *, reason, replacement_selections=()):
         if plan.destination != "battlefield":
             raise GameRuleError("This replacement of a melded entry requires a supported joint arrival")
         prepared = plan.prepared_replacement
-        if prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard:
+        if prepared.devour_sacrifices or prepared.graveyard_copy_exiles or prepared.entry_land_discard or prepared.entry_basic_land_sacrifice:
             raise GameRuleError("This melded entry requires a supported additional replacement continuation")
         reveals = prepare_zone_side_effects(owner.host, (prepared,))
         entering_player = entry_putting_player(owner.host, root, "battlefield", entry.owner)
         departure = owner._capture_departure(root, semantic_events=True, putting_player=entering_player)
-        owner._commit_move(plan, departure, controller=entry.owner, tapped=None, enter_face=None, aura_target_ref=None,
+        owner._commit_move(plan, departure, controller=entry.owner, tapped=tapped, enter_face=None, aura_target_ref=None,
                            zone_timestamp=None, reveal_to=())
+        if attacking_recipient is not None:
+            from .rules.attacking_card_entry import commit_attacking_entry
+
+            commit_attacking_entry(owner.host, root, attacking_recipient)
         finish_self_graveyard_shuffles(owner, reveals)
         owner._journal_move(plan, departure, reveal_to=(), reason=reason, log=True, unviewed_library_exile=False)
         owner._complete_move(plan, departure, reason=reason, log=True, semantic_events=True,

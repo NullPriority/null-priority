@@ -1,4 +1,5 @@
 """CR 714/712.14: source-pinned terminal chapters return the physical back face."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -125,7 +126,7 @@ class TransformingSagaCompilerTests(TransformingSagaFixture, unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked', blockers=['return-face owner withdrawn'])
         registry = CapabilityRegistry(raw)
         index = build_index(registry_value=raw, declaration_source=read_evidence_document(

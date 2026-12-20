@@ -16,7 +16,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from quorune.rule_conformance import static_test_identities
-from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.capabilities import (
+    CapabilityRegistry,
+    read_capability_registry_document,
+)
 from quorune.rules.evidence import (
     CAPABILITY_EVIDENCE_SCHEMA_VERSION,
     EVIDENCE_CLASSES,
@@ -25,7 +28,10 @@ from quorune.rules.evidence import (
 )
 from quorune.util import stable_json
 from quorune.rules.evidence_storage import (
-    evidence_document_text, read_evidence_document, unpack_evidence_document,
+    read_evidence_document,
+    render_evidence_shards,
+    unpack_evidence_document,
+    write_evidence_document,
 )
 
 
@@ -405,7 +411,7 @@ def _hash(value: Any) -> str:
     return hashlib.sha256(stable_json(value).encode("utf-8")).hexdigest()
 
 
-_TEST_ID_CACHE_LIMIT = 2048
+_TEST_ID_CACHE_LIMIT = 16384
 _TEST_ID_CACHE: OrderedDict[tuple[str, bytes], tuple[tuple[str, str], ...]] = OrderedDict()
 _TEST_ID_CACHE_LOCK = Lock()
 
@@ -562,12 +568,39 @@ def build_index(
         "declarations": declarations,
     }
     payload["fingerprint"] = capability_evidence_fingerprint(payload)
-    validate_capability_evidence_index(payload, registry=registry)
+    validate_capability_evidence_index(
+        payload, registry=registry, _owns_document=True
+    )
     return payload
 
 
-def _json_text(value: Mapping[str, Any]) -> str:
-    return evidence_document_text(value)
+def _check_sharded_output(path: Path, value: Mapping[str, Any]) -> bool:
+    shard_dir_name = f"{path.stem}-shards"
+    shard_dir = path.parent / shard_dir_name
+    expected_manifest, expected_shards = render_evidence_shards(
+        value, shard_dir_name=shard_dir_name
+    )
+    if not path.is_file():
+        return False
+    if path.read_text(encoding="utf-8") != expected_manifest:
+        return False
+    expected_names = set()
+    for rel_path, expected_text in expected_shards:
+        shard_path = path.parent / rel_path
+        expected_names.add(shard_path.name)
+        if not shard_path.is_file():
+            return False
+        if shard_path.read_text(encoding="utf-8") != expected_text:
+            return False
+    if expected_names:
+        if not shard_dir.is_dir():
+            return False
+        actual_names = {entry.name for entry in shard_dir.iterdir()}
+        if actual_names != expected_names:
+            return False
+    elif shard_dir.exists():
+        return False
+    return True
 
 
 def main() -> int:
@@ -586,11 +619,11 @@ def main() -> int:
         help="One-time migration from legacy registry test citations.",
     )
     args = parser.parse_args()
-    registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    registry_value = read_capability_registry_document(REGISTRY_PATH)
     discovered = discover_tests(ROOT)
     if args.bootstrap_declarations:
         source = bootstrap_declarations(registry_value, discovered)
-        DECLARATIONS_PATH.write_text(_json_text(source), encoding="utf-8", newline="\n")
+        write_evidence_document(DECLARATIONS_PATH, source)
         return 0
     source = read_evidence_document(DECLARATIONS_PATH)
     index = build_index(
@@ -600,12 +633,10 @@ def main() -> int:
     )
     if args.validate_declarations:
         return 0
-    expected = _json_text(index)
     if args.write:
-        OUTPUT_PATH.write_text(expected, encoding="utf-8", newline="\n")
+        write_evidence_document(OUTPUT_PATH, index)
         return 0
-    actual = OUTPUT_PATH.read_text(encoding="utf-8") if OUTPUT_PATH.exists() else ""
-    if actual != expected:
+    if not _check_sharded_output(OUTPUT_PATH, index):
         print(
             "quorune/rules/capability-evidence.json is stale; run "
             "python scripts/update_capability_evidence.py --write",

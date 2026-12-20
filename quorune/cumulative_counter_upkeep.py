@@ -19,7 +19,9 @@ class CounterPlacementCostSpec:
     def __post_init__(self):
         if type(self.schema_version)is not int or self.schema_version!=1:
             raise ValueError('Counter placement price requires descriptor one')
-        if type(self.counter_name)is not str or type(self.recipient_scope)is not str or self.counter_name not in {'+1/+1','-1/-1'} or self.recipient_scope not in {'source','opponent_creature'}:
+        if (type(self.counter_name)is not str or type(self.recipient_scope)is not str
+                or self.recipient_scope not in {'source','opponent_creature'}
+                or self.counter_name not in ({'+1/+1','-1/-1','-0/-1'} if self.recipient_scope=='source' else {'+1/+1','-1/-1'})):
             raise ValueError('Counter price has an unrepresented counter or recipient scope')
 
     def to_dict(self):

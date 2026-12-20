@@ -105,9 +105,13 @@ def capture_paid_sacrifice_facts(host, paid, logical_id, data, costs, required):
 
 
 def require_paid_sacrifice_facts(costs, required):
+    from ..paid_exile_creature_power import PAID_EXILE_POWER_FIELD
+
     for capability, (field, message) in PAID_SACRIFICE_FACT_FIELDS.items():
         if capability in required and getattr(costs, field) is None:
             raise CastProposalError(message, reason="paid_sacrifice_missing")
+    if PAID_EXILE_POWER_FIELD in required and costs.paid_exile_creature_stats is None:
+        raise CastProposalError("The exiled creature stats are missing", reason="paid_exile_missing")
 
 
 def declared_spell_context(proposal,details,selected_option,costs,*,provenance,lifecycle_context,
@@ -156,6 +160,8 @@ def declared_spell_context(proposal,details,selected_option,costs,*,provenance,l
         **lifecycle_context,
         **_fixed_cast_lifecycle_cost_context(costs),
         **({PAID_SACRIFICE_STAT_CONTEXT: costs.paid_creature_stats.to_dict()} if costs.paid_creature_stats is not None else {}),
+        **({"paid_exile_creature_stats": costs.paid_exile_creature_stats.to_dict()}
+           if costs.paid_exile_creature_stats is not None else {}),
         **({PAID_SACRIFICE_MANA_VALUE_CONTEXT: costs.paid_sacrifice_mana_value.to_dict()}
            if costs.paid_sacrifice_mana_value is not None else {}),
         **({PAID_SACRIFICE_CHARACTERISTICS_CONTEXT: costs.paid_sacrifice_characteristics.to_dict()}
@@ -243,3 +249,33 @@ def bind_cast_locked_result(host, item, effect):
                    and cast_locked_program_dependencies(program))
     check_resolving_cast_locked_amount_native(item, program, effect, trusted)
     return bind_cast_locked_amount_native(item, host.state.cards.get(item.card_object_id), host.state.stack, effect)
+
+
+class PendingNextSpellReservation:
+    """Keep matched CR 611.2f pending effects attached at CR 601.2a until payment finishes."""
+
+    __slots__ = ("effects",)
+
+    def __init__(self, effects: tuple[Any, ...] = ()) -> None:
+        self.effects = effects
+
+    @classmethod
+    def reserve(cls, host, proposal, card, *, type_line: str | None = None) -> "PendingNextSpellReservation":
+        from ...continuous_effect_state import reserve_pending_next_spell_effects
+
+        return cls(reserve_pending_next_spell_effects(host, proposal.seat, card, type_line=type_line))
+
+    def attach(self, host, proposal, card, *, consume: bool) -> tuple[Any, ...]:
+        from ...continuous_effect_state import attach_pending_next_spell_effects
+
+        if not self.effects:
+            return ()
+        return attach_pending_next_spell_effects(host, proposal.seat, card, self.effects, consume=consume)
+
+    def consume(self, host, proposal) -> int:
+        from ...continuous_effect_state import consume_pending_next_spell_effects
+
+        ids = tuple(effect.effect_id for effect in self.effects if effect.consume_on_match)
+        if not ids:
+            return 0
+        return consume_pending_next_spell_effects(host.state, proposal.seat, ids)

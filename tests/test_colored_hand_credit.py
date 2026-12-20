@@ -1,4 +1,5 @@
 """Native price, privacy, rollback, and replay for colored hand-exile credit."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -126,7 +127,7 @@ class ColoredHandCreditTests(unittest.TestCase):
             self.assertIsNone(colored_hand_credit_template(invalid))
         binding, _ = register_card(self.db,self.registry,source.name)
         self.assertTrue(binding["strict_capability_ready"],binding["blockers"])
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT/"platform/capability-evidence-declarations.json")
         ids = set(discover_tests(ROOT).values())
         for required in COLORED_HAND_CREDIT_DEPENDENCIES:

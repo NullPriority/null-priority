@@ -17,6 +17,7 @@ jobs:
   plan:
     name: PR / Plan
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     outputs:
       browser_full: ${{ steps.impact.outputs.browser_full }}
       browser_required: ${{ steps.impact.outputs.browser_required }}
@@ -25,6 +26,8 @@ jobs:
       windows_required: ${{ steps.impact.outputs.windows_required }}
       python_matrix: ${{ steps.impact.outputs.python_matrix }}
       python_max_parallel: ${{ steps.impact.outputs.python_max_parallel }}
+      python_shard_count: ${{ steps.impact.outputs.python_shard_count }}
+      python_sharding_mode: ${{ steps.impact.outputs.python_sharding_mode }}
       python_required: ${{ steps.impact.outputs.python_required }}
       generated_test_modules: ${{ steps.impact.outputs.generated_test_modules }}
       package_full: ${{ steps.impact.outputs.package_full }}
@@ -89,6 +92,19 @@ jobs:
             python scripts/.ci-risk-sentinel-base.py --base "${MTG_BASE_SHA}" --github-output "${GITHUB_OUTPUT}"
             echo 'additive_selection_paths_json=[]' >> "${GITHUB_OUTPUT}"
           fi
+      - name: Fetch latest observed Python shard timings for dynamic balancing
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p local/ci-timings
+          RUN_ID="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs?branch=main&status=completed&conclusion=success&per_page=10" --jq '.workflow_runs[] | select(.path == ".github/workflows/main-broad.yml" or .path == ".github/workflows/ci.yml") | .id' | head -n 1 || true)"
+          if [ -n "${RUN_ID}" ]; then
+            echo "Downloading python-results-functional-* timings from run ${RUN_ID}"
+            gh run download "${RUN_ID}" --pattern "python-results-functional-*" --dir local/ci-timings || true
+          else
+            echo "No completed successful timing run found; using deterministic manifest sharding"
+          fi
       - id: impact
         name: Classify exact changed-file impact
         run: >-
@@ -96,6 +112,8 @@ jobs:
           --force-high-risk "${{ steps.risk_sentinel.outputs.force_high_risk == 'true' || steps.main_state.outputs.force_high_risk == 'true' }}"
           --additive-selection-paths-json '${{ steps.risk_sentinel.outputs.additive_selection_paths_json }}'
           --recovery-plan-json '${{ steps.recovery.outputs.recovery_plan_json || 'null' }}'
+          --timings-dir local/ci-timings
+          --python-shards auto
       - id: native_publish
         name: Verify Plan editable extension and bind build inputs
         if: steps.impact.outputs.risk_class == 'high_risk_source'
@@ -141,12 +159,15 @@ jobs:
     needs: plan
     if: needs.plan.outputs.python_required == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       max-parallel: ${{ fromJSON(needs.plan.outputs.python_max_parallel) }}
       matrix: ${{ fromJSON(needs.plan.outputs.python_matrix) }}
     env:
       MTG_CARD_DB: data/test-ci.sqlite3
+      PYTHONUNBUFFERED: "1"
+      PYTHONFAULTHANDLER: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -177,14 +198,173 @@ jobs:
         if: contains(matrix.modules, 'test_public_quantity_mana')
         with:
           node-version: "24"
+      - name: Install optional py-spy profiler
+        continue-on-error: true
+        run: python -m pip install --quiet py-spy
       - name: Run functional shard
-        run: >-
-          python scripts/test_shards.py run-modules ${{ matrix.modules }}
-          --suite-name "${{ matrix.suite }}"
-          --backend pytest-xdist
-          --workers 4
-          --platform ubuntu
-          --result-json "local/python-results/${{ matrix.shard }}.json"
+        env:
+          SHARD_NAME: ${{ matrix.shard }}
+          SHARD_HEARTBEAT_SECONDS: "60"
+          SHARD_STALL_WARN_SECONDS: "300"
+          SHARD_STALL_TIMEOUT_SECONDS: "1200"
+          SHARD_TIMEOUT_SECONDS: "9900"
+          QUORUNE_CI_FLAMEGRAPH: "1"
+          QUORUNE_CI_FLAMEGRAPH_RATE: "20"
+        run: |
+          cat > "$RUNNER_TEMP/ci_shard_watchdog.py" <<'EOF'
+          import os
+          import signal
+          import subprocess
+          import sys
+          import threading
+          import time
+          from pathlib import Path
+
+          shard = os.environ.get("SHARD_NAME", "unknown")
+          heartbeat_s = float(os.environ.get("SHARD_HEARTBEAT_SECONDS", "60"))
+          stall_warn_s = float(os.environ.get("SHARD_STALL_WARN_SECONDS", "300"))
+          stall_s = float(os.environ.get("SHARD_STALL_TIMEOUT_SECONDS", "1200"))
+          hard_s = float(os.environ.get("SHARD_TIMEOUT_SECONDS", "9900"))
+          cmd = sys.argv[1:]
+
+          def _proc_tree(root_pid: int) -> list[dict]:
+              proc = Path("/proc")
+              if not proc.is_dir():
+                  return []
+              children: dict[int, list[int]] = {}
+              info: dict[int, dict] = {}
+              for entry in proc.iterdir():
+                  if not entry.name.isdigit():
+                      continue
+                  pid = int(entry.name)
+                  try:
+                      stat = (entry / "stat").read_text(encoding="utf-8", errors="replace")
+                      after = stat.rsplit(")", 1)[1].split()
+                      ppid = int(after[1])
+                      utime = int(after[11])
+                      stime = int(after[12])
+                      rss_pages = int(after[21])
+                      cmdline = (entry / "cmdline").read_bytes().replace(b"\0", b" ").decode("utf-8", errors="replace").strip()
+                      wchan = (entry / "wchan").read_text(encoding="utf-8", errors="replace").strip() if (entry / "wchan").is_file() else ""
+                  except (OSError, IndexError, ValueError):
+                      continue
+                  children.setdefault(ppid, []).append(pid)
+                  info[pid] = {
+                      "pid": pid,
+                      "cpu_ticks": utime + stime,
+                      "rss_mb": (rss_pages * os.sysconf("SC_PAGE_SIZE")) / (1024 * 1024),
+                      "cmd": cmdline[:140],
+                      "wchan": wchan,
+                  }
+              seen, stack, out = set(), [root_pid], []
+              while stack:
+                  cur = stack.pop()
+                  if cur in seen:
+                      continue
+                  seen.add(cur)
+                  if cur in info:
+                      out.append(info[cur])
+                  stack.extend(children.get(cur, ()))
+              return out
+
+          def _kill_group(proc: subprocess.Popen, reason: str) -> None:
+              print(f"::error::[watchdog] shard={shard} {reason}; terminating process group", flush=True)
+              for row in sorted(_proc_tree(proc.pid), key=lambda r: -r["cpu_ticks"])[:8]:
+                  print(f"[watchdog] pid={row['pid']} cpu={row['cpu_ticks']} rss={row['rss_mb']:.1f}MB wchan={row['wchan']} cmd={row['cmd']}", flush=True)
+              if hasattr(os, "killpg"):
+                  try:
+                      os.killpg(proc.pid, signal.SIGTERM)
+                  except ProcessLookupError:
+                      return
+              else:
+                  proc.terminate()
+              deadline = time.monotonic() + 10.0
+              while time.monotonic() < deadline and proc.poll() is None:
+                  time.sleep(0.25)
+              if proc.poll() is None:
+                  if hasattr(os, "killpg"):
+                      try:
+                          os.killpg(proc.pid, signal.SIGKILL)
+                      except ProcessLookupError:
+                          pass
+                  else:
+                      proc.kill()
+
+          started = time.monotonic()
+          last_output = [started]
+          warned = [False]
+          done = threading.Event()
+          timed_out = [None]
+          popen_kwargs = {"start_new_session": True} if hasattr(os, "killpg") else {}
+          proc = subprocess.Popen(
+              cmd,
+              stdout=subprocess.PIPE,
+              stderr=subprocess.STDOUT,
+              bufsize=1,
+              text=True,
+              errors="replace",
+              **popen_kwargs,
+          )
+
+          def _pump() -> None:
+              assert proc.stdout is not None
+              for line in proc.stdout:
+                  last_output[0] = time.monotonic()
+                  warned[0] = False
+                  sys.stdout.write(line)
+                  sys.stdout.flush()
+
+          def _monitor() -> None:
+              next_hb = started + heartbeat_s
+              poll_s = min(5.0, max(0.05, min(heartbeat_s, stall_s) / 4.0))
+              while not done.wait(poll_s):
+                  now = time.monotonic()
+                  elapsed = now - started
+                  silence = now - last_output[0]
+                  if elapsed >= hard_s:
+                      timed_out[0] = f"exceeded hard shard timeout ({hard_s:.0f}s)"
+                      _kill_group(proc, timed_out[0])
+                      return
+                  if silence >= stall_s:
+                      timed_out[0] = f"no output progress for {silence:.0f}s (stall limit {stall_s:.0f}s)"
+                      _kill_group(proc, timed_out[0])
+                      return
+                  if silence >= stall_warn_s and not warned[0]:
+                      warned[0] = True
+                      print(f"::warning::[watchdog] shard={shard} silent for {silence:.0f}s (stall kill at {stall_s:.0f}s)", flush=True)
+                  if now >= next_hb:
+                      tree = _proc_tree(proc.pid)
+                      rss = sum(r["rss_mb"] for r in tree)
+                      print(
+                          f"[heartbeat] shard={shard} elapsed={elapsed:.0f}s silence={silence:.0f}s procs={len(tree)} rss={rss:.0f}MB",
+                          flush=True,
+                      )
+                      next_hb = now + heartbeat_s
+
+          pump = threading.Thread(target=_pump, daemon=True)
+          mon = threading.Thread(target=_monitor, daemon=True)
+          pump.start()
+          mon.start()
+          rc = proc.wait()
+          done.set()
+          pump.join(timeout=5.0)
+          mon.join(timeout=5.0)
+          if timed_out[0] is not None:
+              sys.exit(124)
+          sys.exit(rc)
+          EOF
+          python "$RUNNER_TEMP/ci_shard_watchdog.py" \
+            python scripts/ci_flamegraph.py run \
+              --shard "${{ matrix.shard }}" \
+              --output-dir "local/flamegraphs/${{ matrix.shard }}" \
+              --result-json "local/python-results/${{ matrix.shard }}.json" \
+              -- \
+            python scripts/test_shards.py run-modules ${{ matrix.modules }} \
+            --suite-name "${{ matrix.suite }}" \
+            --backend pytest-xdist \
+            --workers 4 \
+            --platform ubuntu \
+            --result-json "local/python-results/${{ matrix.shard }}.json"
       - name: Upload Linux shard result
         if: always()
         continue-on-error: true
@@ -194,12 +374,32 @@ jobs:
           path: local/python-results/${{ matrix.shard }}.json
           if-no-files-found: warn
           retention-days: 14
+      - name: Finalize shard flamegraph summary
+        if: always()
+        continue-on-error: true
+        run: |
+          if [ ! -f "local/flamegraphs/${{ matrix.shard }}/top-frames.json" ]; then
+            python scripts/ci_flamegraph.py finalize \
+              --shard "${{ matrix.shard }}" \
+              --output-dir "local/flamegraphs/${{ matrix.shard }}" \
+              --result-json "local/python-results/${{ matrix.shard }}.json"
+          fi
+      - name: Upload shard flamegraph
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: flamegraph-${{ matrix.shard }}-${{ github.run_id }}
+          path: local/flamegraphs/${{ matrix.shard }}
+          if-no-files-found: ignore
+          retention-days: 7
 
   package:
     name: PR / Package
     needs: plan
     if: needs.plan.outputs.package_required == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -223,6 +423,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.windows_required == 'true'
     runs-on: windows-latest
+    timeout-minutes: 120
     env:
       MTG_CARD_DB: data/test-ci-windows-compat.sqlite3
       MTG_SERVER_DATA: local/windows-runtime-compatibility
@@ -267,6 +468,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.package_full == 'true'
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -289,6 +491,7 @@ jobs:
       needs.plan.outputs.windows_required == 'true'
     needs: [plan, windows_compatibility, windows_package]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -318,6 +521,7 @@ jobs:
     needs: plan
     if: needs.plan.outputs.browser_required == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.browser_matrix) }}
@@ -413,6 +617,7 @@ jobs:
     if: always()
     needs: [plan, python, package, windows_certification, browser, artifact_verification]
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: Stop certification on an invalid plan
         if: needs.plan.result != 'success'

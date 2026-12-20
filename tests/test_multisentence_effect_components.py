@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -15,7 +16,7 @@ class MultisentenceEffectCompilerTests(unittest.TestCase):
         text = ('Look at the top three cards of your library. You may reveal a permanent card from among them '
             'and put it into your hand. Put the rest on the bottom of your library in any order. You gain 3 life.')
         record = query_amount_record(text, suffix=365205004)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in ('library.select.fixed_controller', 'resolution.effect_program.closed_components'):
             from copy import deepcopy
             changed = deepcopy(raw)

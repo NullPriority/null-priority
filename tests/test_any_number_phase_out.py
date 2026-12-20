@@ -1,4 +1,5 @@
 """Native controller, target-selection and replay proof for any-number phase out."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -123,7 +124,7 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
         self.replay(session, load=True)
 
     def test_any_number_phasing_authority_is_scope_bound_and_withdraws_both(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == PHASE_OUT_ANY_NUMBER_SET_CAPABILITY)
         row.update(status="blocked", blockers=["Any-number phasing authority withdrawn."])
         withdrawn = CapabilityRegistry(raw)

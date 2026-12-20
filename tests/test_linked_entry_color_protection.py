@@ -1,4 +1,5 @@
 """Native evidence that an entry color belongs to its current linked ability."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -140,7 +141,7 @@ class LinkedEntryColorProtectionTests(InheritedNativeFixture, unittest.TestCase)
         self.replay(game, load=True)
 
     def test_color_protection_needs_a_unique_same_face_entry_and_exact_runtime_binding(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Withhold linked color protection"],
         )

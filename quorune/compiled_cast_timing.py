@@ -66,7 +66,7 @@ def compiled_cast_timing_permissions(
                         from .semantic_runtime.context import SemanticNodeError
                         raise SemanticNodeError('Conditional timing requires the authenticated caster')
                     from .continuous_conditions import FixedPublicStateConditionSpec
-                    source = replace(card,controller=actor)
+                    source = _prospective_flash_spell(card, actor, None)
                     condition = FixedPublicStateConditionSpec.from_dict(descriptor['source_condition'])
                     context = ConditionalFlashPermissionContext(host._fixed_public_state_condition_holds(
                         source,condition,require_available=True))
@@ -131,7 +131,7 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
                     return "self_cast_condition"
                 continue
             if not host._fixed_public_state_condition_holds(
-                    replace(card, controller=actor), condition, require_available=True):
+                    _prospective_flash_spell(card, actor, None), condition, require_available=True):
                 return 'self_cast_condition'
     return None
 

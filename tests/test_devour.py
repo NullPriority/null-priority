@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,unittest
@@ -540,7 +541,7 @@ class DevourRuntimeTests(unittest.TestCase):
                 self.add(session.engine,'Gorger Wurm',seat='B',ref='equal-power-hobbit-blocker')
                 self.cast_to_devour(session,source);self.choose_devour(session,[food.ref]);self.assertIsNone(self.resolve(session))
                 current=session.state.cards[source.object_id];self.assertEqual(5,session.engine._numeric_stat(current.object_id,'power'))
-                if not with_counters:current.counters.clear()
+                if not with_counters:current.counters.clear();current.keyword_counter_timestamps.clear()
                 current.acquired_control_turn_count=-1
                 engine=session.engine;engine.permissions.invalidate_current();engine.state.pending_decision=None
                 engine.state.started=True;engine.state.active_player='A';engine.state.phase='combat';engine.state.step='declare_attackers'
@@ -579,7 +580,7 @@ class DevourRuntimeTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from quorune.rules.capabilities import CapabilityRegistry
         from test_granted_skulk import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('zone.entry.devour','counter.placement.quantity_replacement','zone.change.destination_replacement','trigger.event.normalized_zone_change','trigger.placement.apnap'):
             changed=json.loads(json.dumps(raw));next(r for r in changed['capabilities'] if r['id']==dependency).update(status='blocked',blockers=['Devour dependency omitted'])
             self.assertNotEqual('exact',compile_oracle_card(record('Devour 2','Creature'),capability_registry=CapabilityRegistry(changed)).status)

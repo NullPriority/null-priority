@@ -33,10 +33,13 @@ TURN_CAST_RETRACE_DEPENDENCIES = (TURN_CAST_RETRACE_CAPABILITY,
     "casting.additional_cost.zone_change.fixed_discard", FIXED_DISCARD_SACRIFICE_CAPABILITY)
 TURN_CAST_THREE_EXILE_HANDLER = 'permission.cast.own-turn-creature-three-other-exile.v1'
 TURN_CAST_THREE_EXILE_CAPABILITY = 'casting.permission.own_turn_creature_graveyard_three_other_exile'
+TURN_CAST_SERRA_HANDLER = 'permission.cast.source-once-graveyard-mv3-death-exile-life.v1'
+TURN_CAST_SERRA_CAPABILITY = 'casting.permission.source_once_graveyard_mv3_death_exile_life'
 GRAVEYARD_SPELL_PERMANENT_TYPES = ('artifact', 'battle', 'creature', 'enchantment', 'planeswalker')
 TURN_CAST_GRANT_HANDLERS = frozenset({TURN_CAST_GRANT_HANDLER, TURN_CAST_EXILE_HANDLER, TURN_CAST_TAPPED_HANDLER,
     TURN_CAST_MILL_HANDLER, TURN_CAST_LIBRARY_SHARED_HANDLER, TURN_CAST_NONBATTLEFIELD_HANDLER,
-    COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_PERMANENT_TYPE_HANDLER, TURN_CAST_RETRACE_HANDLER, TURN_CAST_THREE_EXILE_HANDLER})
+    COMMAND_GRAVEYARD_CAST_HANDLER, TURN_CAST_PERMANENT_TYPE_HANDLER, TURN_CAST_RETRACE_HANDLER,
+    TURN_CAST_THREE_EXILE_HANDLER, TURN_CAST_SERRA_HANDLER})
 TURN_CAST_RIDER_HANDLERS = {'none': TURN_CAST_GRANT_HANDLER,
     'graveyard_exile': TURN_CAST_EXILE_HANDLER, 'tapped_entry': TURN_CAST_TAPPED_HANDLER}
 TURN_CAST_RIDER_CAPABILITIES = {'graveyard_exile': TURN_CAST_EXILE_CAPABILITY, 'tapped_entry': TURN_CAST_TAPPED_CAPABILITY}
@@ -50,6 +53,7 @@ class TurnCastGrantScope(StrEnum):
     PER_PERMANENT_TYPE_ON_OWN_TURN = "per_permanent_type_on_own_turn"
     RETRACE_ON_OWN_TURN = "retrace_on_own_turn"
     THREE_OTHER_EXILE_ON_OWN_TURN = "three_other_exile_on_own_turn"
+    ONCE_GRAVEYARD_MV3_DEATH_EXILE_LIFE = "once_graveyard_mv3_death_exile_life"
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,9 +77,17 @@ class TurnCastGrantSpec:
         if not self.predicates_any or len(self.predicates_any) > 2:
             raise ValueError('Turn casting grants require one or two public spell predicates')
         for predicate in self.predicates_any:
-            if not isinstance(predicate, ObjectQuerySpec) or predicate != ObjectQuerySpec(
-                    types_all=predicate.types_all, types_any=predicate.types_any,
-                    subtypes_all=predicate.subtypes_all, excluded_types=predicate.excluded_types):
+            allowed_fields = dict(
+                types_all=predicate.types_all, types_any=predicate.types_any,
+                subtypes_all=predicate.subtypes_all, excluded_types=predicate.excluded_types,
+            )
+            if self.grants_death_exile_life:
+                allowed_fields.update(
+                    zones=predicate.zones,
+                    token=predicate.token,
+                    mana_value_max=predicate.mana_value_max,
+                )
+            if not isinstance(predicate, ObjectQuerySpec) or predicate != ObjectQuerySpec(**allowed_fields):
                 raise ValueError('Turn casting grant selector is outside the closed spell grammar')
         if self.cast_rider not in TURN_CAST_RIDER_HANDLERS:
             raise ValueError('Turn casting grant result is unsupported')
@@ -87,7 +99,11 @@ class TurnCastGrantSpec:
             raise ValueError('Turn casting grant qualification is unsupported')
         if self.qualification != 'none' and (self.origins != ('graveyard',) or self.without_mana_cost or self.cast_rider != 'none'):
             raise ValueError('Current-arrival grants require one ordinary graveyard route')
-        if self.allow_land_play != (self.qualification == 'library_arrival_this_turn' or self.per_permanent_type):
+        if self.allow_land_play != (
+            self.qualification == 'library_arrival_this_turn'
+            or self.per_permanent_type
+            or self.grants_death_exile_life
+        ):
             raise ValueError('Land permission requires its complete qualified or per-type scope')
         if self.per_permanent_type and (
             self.origins != ("graveyard",)
@@ -99,6 +115,13 @@ class TurnCastGrantSpec:
             raise ValueError("Casting grants require a typed source scope")
         if self.grants_three_other_exile and (self.origins != ("graveyard",) or self.predicates_any != (ObjectQuerySpec(types_all=("creature",)),) or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none" or self.allow_land_play):
             raise ValueError("Three-other cast grant requires the exact creature and own-turn scope")
+        if self.grants_death_exile_life and (
+            self.origins != ("graveyard",)
+            or self.predicates_any != (_graveyard_mv3_permanent_query(),)
+            or self.without_mana_cost or self.cast_rider != "none"
+            or self.qualification != "none" or not self.allow_land_play
+        ):
+            raise ValueError("Graveyard MV<=3 death-exile-life grants require the exact own-turn permanent scope")
         if self.grants_retrace and (
             self.origins != ("graveyard",) or self.predicates_any != (_retrace_card_query(),)
             or self.without_mana_cost or self.cast_rider != "none" or self.qualification != "none"
@@ -141,7 +164,13 @@ class TurnCastGrantSpec:
         return self.source_scope is TurnCastGrantScope.RETRACE_ON_OWN_TURN
 
     @property
+    def grants_death_exile_life(self):
+        return self.source_scope is TurnCastGrantScope.ONCE_GRAVEYARD_MV3_DEATH_EXILE_LIFE
+
+    @property
     def handler_id(self):
+        if self.grants_death_exile_life:
+            return TURN_CAST_SERRA_HANDLER
         if self.grants_three_other_exile:return TURN_CAST_THREE_EXILE_HANDLER
         if self.grants_retrace:
             return TURN_CAST_RETRACE_HANDLER
@@ -156,6 +185,8 @@ class TurnCastGrantSpec:
 
     @property
     def capability_dependencies(self):
+        if self.grants_death_exile_life:
+            return (TURN_CAST_GRANT_CAPABILITY, TURN_CAST_SERRA_CAPABILITY)
         if self.grants_three_other_exile:return (TURN_CAST_GRANT_CAPABILITY, TURN_CAST_THREE_EXILE_CAPABILITY, "casting.additional_cost.zone_change.fixed_exile")
         if self.grants_retrace:
             return TURN_CAST_RETRACE_DEPENDENCIES
@@ -170,7 +201,9 @@ class TurnCastGrantSpec:
             TURN_CAST_GRANT_CAPABILITY, TURN_CAST_RIDER_CAPABILITIES[self.cast_rider])
 
     def to_dict(self):
-        if self.grants_three_other_exile:
+        if self.grants_death_exile_life:
+            version = 10
+        elif self.grants_three_other_exile:
             version = 8
         elif self.grants_retrace:
             version = 6
@@ -193,8 +226,8 @@ class TurnCastGrantSpec:
             'without_mana_cost': self.without_mana_cost,
             **({'cast_rider': self.cast_rider} if self.cast_rider != 'none' else {}),
             **({'qualification': self.qualification, 'allow_land_play': self.allow_land_play} if version == 3 else {}),
-            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8, 9) else {}),
-            **({'allow_land_play': self.allow_land_play} if version == 5 else {}),
+            **({'source_scope': self.source_scope.value} if version in (4, 5, 6, 7, 8, 9, 10) else {}),
+            **({'allow_land_play': self.allow_land_play} if version in (5, 10) else {}),
         }
 
     @classmethod
@@ -213,6 +246,7 @@ class TurnCastGrantSpec:
             7: {'source_scope'},
             8: {'source_scope'},
             9: {'source_scope'},
+            10: {'source_scope', 'allow_land_play'},
         }
         if (
             type(version) is not int or version not in extended_fields
@@ -233,6 +267,23 @@ class TurnCastGrantSpec:
         if spec.to_dict()['schema_version'] != version:
             raise ValueError('Turn casting grant version does not match its result')
         return spec
+
+
+def _graveyard_mv3_permanent_query():
+    return ObjectQuerySpec(
+        zones=("graveyard",),
+        types_any=GRAVEYARD_SPELL_PERMANENT_TYPES,
+        token=False,
+        mana_value_max=3,
+    )
+
+
+def once_graveyard_mv3_death_exile_life_grant():
+    return TurnCastGrantSpec(
+        ("graveyard",), (_graveyard_mv3_permanent_query(),),
+        allow_land_play=True,
+        source_scope=TurnCastGrantScope.ONCE_GRAVEYARD_MV3_DEATH_EXILE_LIFE,
+    )
 
 
 def permanent_type_graveyard_grant():

@@ -23,6 +23,18 @@ from .mutate import MutateMergeChoiceHandler
 from .created_token_counters import CREATED_TOKEN_ATTACHMENT_HANDLERS, CREATED_TOKEN_COUNTER_HANDLERS
 from .created_entry_aura_attachment import CREATED_ENTRY_AURA_ATTACHMENT_HANDLERS
 from .equipment_unattach_protection import EquipmentUnattachProtectionHandler
+from .end_step_sacrifice_reveal_lesser import EndStepSacrificeRevealLesserHandler
+from .industrial_advancement import (
+    IndustrialAdvancementSacrificeHandler,
+    IndustrialAdvancementSelectHandler,
+)
+from .boonweaver_giant import BoonweaverGiantSearchHandler
+from .sycorax_commander import SycoraxVillainousChoiceHandler
+from .cait_sith_fortune_teller import CaitSithLuckySlotsPumpHandler
+from .mysterious_stranger import (
+    MysteriousStrangerCopyOfferHandler,
+    MysteriousStrangerExileHandler,
+)
 from .incubate import INCUBATE_HANDLERS
 from .investigate import SequentialInvestigateHandler
 from .endure import SourceEndureChoiceHandler
@@ -47,11 +59,30 @@ from .extort import ExtortChoiceHandler
 from .cast_x_nonland import CastXNonlandHandler
 from .cast_x_reveal_creatures import CastXCreatureRevealHandler
 from .damage_discard_sacrifice import DamageDiscardSacrificeHandler
+from .spreading_plague import SpreadingPlagueChoiceHandler
+from .great_unclean_one import GreatUncleanOneChoiceHandler
+from .indulgent_tormentor import IndulgentTormentorChoiceHandler
+from .slaughter_the_strong import SlaughterTheStrongChoiceHandler
+from .hostile_negotiations import HostileNegotiationsChoiceHandler
+from .murmurs_from_beyond import MurmursFromBeyondChoiceHandler
+from .plunge_into_darkness import PlungePayLifeChoiceHandler, PlungeSacrificeChoiceHandler
+from .balor import BalorArtifactSacrificeChoiceHandler
+from .descendants_fury import DescendantsFurySacrificeChoiceHandler
+from .lazav_dimir_mastermind import LazavCopyChoiceHandler
+from .thousand_moons_smithy import ThousandMoonsSmithyTransformChoiceHandler
+from .ashling_the_limitless import AshlingEndStepPaymentChoiceHandler
+from .unbound_flourishing import UnboundFlourishingRetargetChoiceHandler
+from .player_draw_mana_tax import PlayerDrawManaTaxChoiceHandler
+from .etb_mana_spent_return import EtbManaSpentReturnChoiceHandler
+from .mishra_claimed_by_gix import MishraMeldChoiceHandler
+from .redoubled_stormsinger import RedoubledStormsingerChoiceHandler
 from .loot_spell_discard_life import LootSpellDiscardLifeChoice
 from .optional_hand_plot import OptionalHandPlotChoice
 from .saga_treasure_sacrifice import SagaTreasureSacrificeChoice
 from .sacrificed_source_inheritance import HANDLERS as SACRIFICED_SOURCE_INHERITANCE_HANDLERS
 from .shrine_reveal_entry import ShrineRevealEntryChoice
+from .dack_fayden_helping_hand import DackFaydenHelpingHandChoice
+from .aurora_awakener_vivid import AuroraAwakenerVividChoice
 from .mixed_target_ordered_results import MixedTargetOrderedResultsChoice
 from .player_graveyard_selected_shuffle import PlayerGraveyardSelectedShuffleChoice
 from .mana_contribution_draw import ManaContributionDrawHandler
@@ -69,6 +100,10 @@ from .mixed_owner_library import MixedOwnerLibraryChoiceHandler
 from .public_zone_move_intent import OwnerBottomChoiceHandler
 from .karazikar_attacks import AttackerControllerDrawLoseHandler
 from .borg_assimilation import BorgAssimilationChoiceHandler
+from .linked_discard_exile_token import LinkedDiscardExileTokenChoiceHandler
+from .creature_damage_redirection_next_turn import CreatureDamageRedirectionNextTurnChoiceHandler
+from .eye_for_an_eye import EyeForAnEyeSourceChoiceHandler
+from .blight_punisher import BlightPunisherDispatchHandler, BlightPunisherOpponentChoiceHandler
 from .monarch_combat_creatures import MonarchDamageTapStunHandler
 from .tyvar_elf_loyalty import OptionalElfCounterUntapHandler
 from .temporary_copy_subject import TemporaryCopySubjectChoiceHandler
@@ -97,6 +132,7 @@ from .florian_top_selection import FlorianTopSelectionHandler
 from .graveyard_copy_cast import GRAVEYARD_COPY_HANDLERS
 from .paid_upkeep_untap import PaidUntapHandler
 from .untargeted_untap import FixedLandUntapChoiceHandler, MandatoryControlledCreatureUntapHandler
+from .upkeep_fade_counter_tap import UpkeepFadeCounterTapChoiceHandler
 from .tap_attack_result import TapAttackResultChoiceHandler
 from .scry import SCRY_CHOICE_HANDLERS
 from .surveil import SURVEIL_CHOICE_HANDLERS
@@ -170,6 +206,7 @@ from .targeted_graveyard_exile import TargetedGraveyardExileChoiceHandler
 from .qualified_library_cast import QualifiedLibraryCastChoice
 from .optional_entry_tap_proliferate import OptionalEntryTapProliferateChoice
 from .keep_permanents_by_type import KeepPermanentsByTypeHandler
+from .yangchen_chapter_one import YangchenChapterOneHandler
 
 
 def round_source(query, stack, controller, program):
@@ -239,6 +276,8 @@ _SOURCE_RESULT_HANDLERS = (
     OptionalHandPlotChoice,
     SagaTreasureSacrificeChoice,
     ShrineRevealEntryChoice,
+    DackFaydenHelpingHandChoice,
+    AuroraAwakenerVividChoice,
     MixedTargetOrderedResultsChoice,
     PlayerGraveyardSelectedShuffleChoice,
 )
@@ -342,6 +381,7 @@ def default_semantic_choice_registry() -> SemanticChoiceRegistry:
             *GRAVEYARD_COPY_HANDLERS,
             *LINKED_COPY_HANDLERS,
             FixedLandUntapChoiceHandler(),
+            UpkeepFadeCounterTapChoiceHandler(),
             PaidUntapHandler(),
             MandatoryControlledCreatureUntapHandler(),
             TapAttackResultChoiceHandler(),
@@ -404,6 +444,7 @@ def _selection_and_replacement_handlers():
         VoyageExileChoiceHandler(),
         *AMASS_CHOICE_HANDLERS,
         KeepPermanentsByTypeHandler(),
+        YangchenChapterOneHandler(),
         *APNAP_COMMIT_CHOICE_HANDLERS,
         ChosenAttackTurnHandler(),
         *MADNESS_CHOICE_HANDLERS,
@@ -415,6 +456,37 @@ def _selection_and_replacement_handlers():
         SoulbondPairChoiceHandler(),
         RingTemptationChoiceHandler(),
         ChampionExileChoiceHandler(),
+        LinkedDiscardExileTokenChoiceHandler(),
+        CreatureDamageRedirectionNextTurnChoiceHandler(),
+        EyeForAnEyeSourceChoiceHandler(),
+        BlightPunisherDispatchHandler(),
+        BlightPunisherOpponentChoiceHandler(),
         CipherEncodingChoiceHandler(),
         ChampionReturnChoiceHandler(),
+        SpreadingPlagueChoiceHandler(),
+        GreatUncleanOneChoiceHandler(),
+        IndulgentTormentorChoiceHandler(),
+        SlaughterTheStrongChoiceHandler(),
+        HostileNegotiationsChoiceHandler(),
+        MurmursFromBeyondChoiceHandler(),
+        PlungeSacrificeChoiceHandler(),
+        PlungePayLifeChoiceHandler(),
+        BalorArtifactSacrificeChoiceHandler(),
+        DescendantsFurySacrificeChoiceHandler(),
+        LazavCopyChoiceHandler(),
+        ThousandMoonsSmithyTransformChoiceHandler(),
+        AshlingEndStepPaymentChoiceHandler(),
+        UnboundFlourishingRetargetChoiceHandler(),
+        PlayerDrawManaTaxChoiceHandler(),
+        EtbManaSpentReturnChoiceHandler(),
+        MishraMeldChoiceHandler(),
+        RedoubledStormsingerChoiceHandler(),
+        EndStepSacrificeRevealLesserHandler(),
+        IndustrialAdvancementSacrificeHandler(),
+        IndustrialAdvancementSelectHandler(),
+        BoonweaverGiantSearchHandler(),
+        SycoraxVillainousChoiceHandler(),
+        CaitSithLuckySlotsPumpHandler(),
+        MysteriousStrangerExileHandler(),
+        MysteriousStrangerCopyOfferHandler(),
     )

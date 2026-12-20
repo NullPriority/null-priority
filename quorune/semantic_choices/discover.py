@@ -133,13 +133,20 @@ class DiscoverScanHandler:
                 progress = ExileCastProgress(effect['amount'], (), None, recorded_card=recorded)
             elif self.operation == NONLAND_SCAN_OPERATION:
                 validate_nonland_scan_effect(effect, resolved=True)
-                from ..discover_model import SHUFFLED_NONLAND_REVEAL_VERSION
+                from ..discover_model import SHUFFLED_NONLAND_REVEAL_VERSION, SOURCE_POWER_NONLAND_SCAN_VERSION
 
                 if effect["schema_version"] == SHUFFLED_NONLAND_REVEAL_VERSION:
                     from .shuffled_nonland_reveal import prepare_shuffle
 
                     return prepare_shuffle(effect, context)
-                progress = ExileCastProgress(None, (), None, nonland_cast_limit=effect.get("nonland_cast_limit"))
+                if effect["schema_version"] == SOURCE_POWER_NONLAND_SCAN_VERSION:
+                    stack = context.query.stack_object(context.stack_ref)
+                    source_ref = getattr(stack, "source_ref", None) if stack is not None else None
+                    source_row = context.query.object(source_ref, zones=("battlefield",)) if source_ref else None
+                    power = source_row.effective_power if (source_row is not None and type(source_row.effective_power) is int) else 0
+                    progress = ExileCastProgress(None, (), None, nonland_cast_limit=power, bottom_random=True)
+                else:
+                    progress = ExileCastProgress(None, (), None, nonland_cast_limit=effect.get("nonland_cast_limit"))
             elif self.operation == QUALIFIED_SCAN_OPERATION:
                 validate_qualified_scan_effect(effect, resolved=True)
                 if effect['supplier'] not in context.query.active_seats:

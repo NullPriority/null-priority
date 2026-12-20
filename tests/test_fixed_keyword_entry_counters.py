@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -219,7 +220,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
         for name in (
             "Graft Entry Fixture",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             for capability in value["capabilities"]:
                 if capability["id"] == "counter.lifecycle.graft":
                     capability.update(status="blocked", blockers=["counter movement owner unavailable"])
@@ -239,7 +240,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
 
     def test_fixed_keyword_entry_dependency_and_compiler_mutations_fail_closed(self):
         record = self.db.lookup("Graft Entry Fixture")
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -358,7 +359,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
                 )
                 self.assertTrue(ir.material_residuals)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -612,7 +613,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
                 )
                 self.assertTrue(ir.material_residuals)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -979,7 +980,8 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
             if not result.ok:
                 break
         self.assertIsNotNone(result)
-        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(result.ok)
+        self.assertIn("Entry replacement no longer matches its original object", result.summary)
         self.assertEqual(
             before_cards,
             {
@@ -1171,7 +1173,8 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
             if not result.ok:
                 break
         self.assertIsNotNone(result)
-        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(result.ok)
+        self.assertIn("Entry replacement no longer matches its original object", result.summary)
         self.assertEqual(
             before_cards,
             {
@@ -1814,7 +1817,13 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
             mana_spent_total=4,
         )
         stale_session.engine.move_card(stale.object_id, "graveyard", log=False)
-        self.finish_replacements(stale_session, "A")
+        _projected, stale_options = self.replacement_options(stale_session, "A")
+        stale_result = stale_session.act(
+            "pilot:A",
+            {"action_id": "choose", "choices": {"replacement": stale_options[0]}},
+        )
+        self.assertFalse(stale_result.ok)
+        self.assertIn("Entry replacement no longer matches its original object", stale_result.summary)
         self.assertEqual("graveyard", stale.zone)
         self.assertFalse(stale.counters)
 

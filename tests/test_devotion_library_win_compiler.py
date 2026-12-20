@@ -1,6 +1,7 @@
 """Closed source, descriptor, and scope checks for a devotion library result."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -86,7 +87,7 @@ class DevotionLibraryWinCompilerTests(unittest.TestCase):
                 validate_variable_library_selection(other, resolved=type(other["look_count"]) is int)
 
     def test_capability_withdrawal_and_compiler_binding_omission_fail_closed(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != DEVOTION_LIBRARY_WIN_CAPABILITY]
         denied = self.compile(TEXT, CapabilityRegistry(raw))
         self.assertTrue(denied.material_residuals)

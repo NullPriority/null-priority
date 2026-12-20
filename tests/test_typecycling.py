@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -122,9 +123,7 @@ class TypecyclingCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
 
     def compile(
         self,
@@ -572,10 +571,13 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             for card in engine.state.cards.values()
             if card.owner == "A" and card.is_commander
         )
+        from quorune.designated_construction import IdentitySnapshot
+
         wizard = self.db.lookup("Azami, Lady of Scrolls")
         engine._remove_from_zone(commander)
         commander.oracle_id = wizard.oracle_id
         commander.printed_name = wizard.name
+        commander.initial_identity = IdentitySnapshot.capture(wizard)
         commander.controller = "A"
         commander.zone = "library"
         commander.zone_change_counter += 1

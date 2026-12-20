@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 604.3/613.3: source definitions and live all-color settings are distinct."""
 
@@ -177,13 +178,13 @@ class AllColorsTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
         from quorune.all_colors import ALL_COLORS_CAPABILITY
-        p=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(p.read_text(encoding='utf-8'))
+        p=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(p)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Transguild Courier'),capability_registry=verified(baseline),capability_profile='commander_review').status)
-        raw=json.loads(p.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==ALL_COLORS_CAPABILITY).update(status='blocked',blockers=['withdrawn all-colors definition authority'])
+        raw=read_capability_registry_document(p);next(r for r in raw['capabilities'] if r['id']==ALL_COLORS_CAPABILITY).update(status='blocked',blockers=['withdrawn all-colors definition authority'])
         ir=compile_oracle_card(self.db.lookup('Transguild Courier'),capability_registry=verified(raw),capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status);blockers=[b for r in ir.material_residuals for b in r.blockers]
         self.assertTrue(any('status:'+ALL_COLORS_CAPABILITY+':blocked' in b for b in blockers));self.assertFalse(any('evidence_index:unverified' in b for b in blockers))

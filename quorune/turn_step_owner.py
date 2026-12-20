@@ -26,7 +26,7 @@ from .continuous_effect_state import (
     next_turn_expiry_players,
 )
 from .control_effects import synchronize_control_effects
-from .damage_prevention import expire_end_of_turn_damage_modifiers
+from .damage_prevention import expire_end_of_turn_damage_modifiers, expire_next_turn_damage_modifiers
 from .impulse_access import expire_next_end_step_play_permissions, expire_temporary_play_permissions
 from .opponent_library_exile import expire_opponent_library_exile_play_permissions
 from .turn_skip_model import ScheduledTurnSkip, TurnBoundary, TurnSkipScope, TurnSkipSpec
@@ -679,6 +679,7 @@ class TurnStepOwner:
             self.consume_skip(skip)
         else:
             expire_next_turn_continuous_effects(self.state, seat, departed_turn=True)
+            expire_next_turn_damage_modifiers(self.state, seat)
             if self.state.departed_turn_boundary_version == 1:
                 from .turn_history import expire_last_turn
                 self._host._expire_goad_designations(seat, departed_turn=True)
@@ -819,9 +820,18 @@ class TurnStepOwner:
                 previous_active_player=previous_active_player,
             )
 
+        from .semantic_runtime.player_target_protection import (
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP,
+        )
+
         player = self.state.players[entry.player]
         player.stats.pop(
-            "protection_from_everything_until_next_turn",
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
+            None,
+        )
+        player.stats.pop(
+            PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_TIMESTAMP,
             None,
         )
         lifetime = read_turn_control_lifetime_version(player.stats, NEXT_TURN_CONTROL_LIFETIME_VERSION_FIELD)
@@ -851,6 +861,7 @@ class TurnStepOwner:
         for member in TeamCombat.turn_members(self.state, entry.player):
             player = self.state.players[member]
             player.turns_begun += 1
+            expire_next_turn_damage_modifiers(self.state, member)
             self._host._expire_goad_designations(member)
             player.land_plays_remaining = 1
             reset_additional_land_play_permissions(self._host, player.seat)
@@ -1005,6 +1016,14 @@ class TurnStepOwner:
         )
 
     def complete_team_draw_order(self, decision) -> None:
+        if (
+            type(decision.continuation) is dict
+            and decision.continuation.get("kind") == "draw_batch_team_order"
+        ):
+            from .drawing.coordinator import complete_team_draw_batch_order
+
+            complete_team_draw_batch_order(self._host, decision)
+            return
         state = self.state
         if (state.game_over or state.step != "draw" or decision.role != "pilot"
                 or not state.config.auto_draw or decision.kind != "draw.team_order"):
@@ -1250,17 +1269,27 @@ class TurnStepOwner:
             active_player=active,
         )
         from .delayed_triggers import expire_same_turn_entry_draws
+        from .semantic_runtime.turn_graveyard_loss import expire_turn_opponent_graveyard_losses
+        from .semantic_runtime.graveyard_adventure import expire_graveyard_adventure_permissions
 
         expire_same_turn_entry_draws(self.state)
+        expire_turn_opponent_graveyard_losses(self.state)
+        expire_graveyard_adventure_permissions(self.state, active_player=active)
+        expire_controlled_combat_token_triggers(self._host, include_current_turn=True)
+        expire_same_turn_spell_cast_triggers(self._host, include_current_turn=True)
+        expire_target_death_return_triggers(self._host, include_current_turn=True)
+        expire_watched_combat_draw_triggers(self._host, include_current_turn=True)
         expire_turn_attacker_untap_triggers(self._host)
         expire_opponent_library_exile_play_permissions(self.state, active_player=active)
         self._expire_card_cleanup_state()
         from .qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF
         from .mana_provenance import RETAIN_RED_MANA_UNTIL_CLEANUP
+        from .semantic_runtime.player_target_protection import TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS
 
         for player in self.state.players.values():
             expire_temporary_cast_ability_grants(player.stats)
             player.stats.pop(TURN_PLAYER_COLOR_HEXPROOF, None)
+            player.stats.pop(TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS, None)
             player.stats.pop(RETAIN_RED_MANA_UNTIL_CLEANUP, None)
             player.stats.pop("next_spell_uncounterable", None)
             player.stats.pop(

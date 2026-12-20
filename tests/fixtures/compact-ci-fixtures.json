@@ -7680,111 +7680,111 @@
       "symbol": "ZeroManaDamageAndLifeGainPermissionTests.test_verified_withdrawals_require_cast_receipt_and_life_permission_authority"
     },
     {
-      "source": "tests/test_amass_rules.py",
-      "symbol": "AmassRuntimeTests.test_selected_army_survives_interactive_counter_replacement",
       "card_names": [
         "Doc Samson, Super Psychiatrist",
         "Vorinclex, Monstrous Raider"
       ],
-      "oracle_ids": [],
       "deck_files": [],
       "fixture_files": [],
-      "rationale": "The test registers counter-replacement provider cards from a local tuple of names."
+      "oracle_ids": [],
+      "rationale": "The test registers counter-replacement provider cards from a local tuple of names.",
+      "source": "tests/test_amass_rules.py",
+      "symbol": "AmassRuntimeTests.test_selected_army_survives_interactive_counter_replacement"
     },
     {
-      "source": "tests/test_assurance260_05.py",
-      "symbol": "EntryOccurrenceTests.test_stolen_spell_uses_entry_controller_and_original_payment",
       "card_names": [
         "Walker of the Grove"
       ],
-      "oracle_ids": [],
       "deck_files": [],
       "fixture_files": [],
-      "rationale": "The test delegates to CastingPaymentKeywordRuntimeTests.add_real_card with Walker of the Grove."
+      "oracle_ids": [],
+      "rationale": "The test delegates to CastingPaymentKeywordRuntimeTests.add_real_card with Walker of the Grove.",
+      "source": "tests/test_assurance260_05.py",
+      "symbol": "EntryOccurrenceTests.test_stolen_spell_uses_entry_controller_and_original_payment"
     },
     {
-      "source": "tests/test_attack_counter_triggers.py",
-      "symbol": "AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure",
       "card_names": [
         "Doubling Season",
         "Solemnity"
       ],
-      "oracle_ids": [],
       "deck_files": [],
       "fixture_files": [],
-      "rationale": "The test adds Solemnity and Doubling Season from a parametrized loop variable."
+      "oracle_ids": [],
+      "rationale": "The test adds Solemnity and Doubling Season from a parametrized loop variable.",
+      "source": "tests/test_attack_counter_triggers.py",
+      "symbol": "AttackCounterTriggerRuntimeTests.test_training_committed_results_distinguish_prevention_and_departure"
     },
     {
-      "source": "tests/test_closure273_join_zones.py",
-      "symbol": "Custody.test_acquisitions",
       "card_names": [
         "Walker of the Grove"
       ],
-      "oracle_ids": [],
       "deck_files": [],
       "fixture_files": [],
-      "rationale": "The test delegates to CastingPaymentKeywordRuntimeTests.add_real_card with Walker of the Grove."
+      "oracle_ids": [],
+      "rationale": "The test delegates to CastingPaymentKeywordRuntimeTests.add_real_card with Walker of the Grove.",
+      "source": "tests/test_closure273_join_zones.py",
+      "symbol": "Custody.test_acquisitions"
     },
     {
-      "source": "tests/test_collect_evidence.py",
-      "symbol": "CollectEvidenceTests.test_changed_value_rechecked_even_if_still_sufficient.changed",
       "card_names": [
         "Control Magic",
         "Grizzly Bears",
         "Murder"
       ],
-      "oracle_ids": [],
       "deck_files": [],
       "fixture_files": [],
-      "rationale": "Nested mock wraps self.engine.card_record captured as lookup in the enclosing test method."
+      "oracle_ids": [],
+      "rationale": "Nested mock wraps self.engine.card_record captured as lookup in the enclosing test method.",
+      "source": "tests/test_collect_evidence.py",
+      "symbol": "CollectEvidenceTests.test_changed_value_rechecked_even_if_still_sufficient.changed"
     },
     {
-      "source": "tests/test_planechase_import.py",
-      "symbol": "PlanarAdmissionTests.test_upload_validation_and_session_share_the_imported_format",
       "card_names": [
         "Azami, Lady of Scrolls",
         "Island"
       ],
-      "oracle_ids": [],
       "deck_files": [],
       "fixture_files": [],
-      "rationale": "The test loads generated temporary JSON deck files containing Azami, Lady of Scrolls and 99 Islands."
+      "oracle_ids": [],
+      "rationale": "The test loads generated temporary JSON deck files containing Azami, Lady of Scrolls and 99 Islands.",
+      "source": "tests/test_planechase_import.py",
+      "symbol": "PlanarAdmissionTests.test_upload_validation_and_session_share_the_imported_format"
     },
     {
-      "source": "tests/test_recovered265_09.py",
-      "symbol": "ZoneBoundaryTests.stage",
       "card_names": [],
-      "oracle_ids": [],
       "deck_files": [
         "examples/mishra-eminent-one.txt",
         "examples/zimone-and-dina.txt"
       ],
       "fixture_files": [],
-      "rationale": "Helper delegates to StackRuleTests.put_spell_on_stack using cards from the loaded example decks."
+      "oracle_ids": [],
+      "rationale": "Helper delegates to StackRuleTests.put_spell_on_stack using cards from the loaded example decks.",
+      "source": "tests/test_recovered265_09.py",
+      "symbol": "ZoneBoundaryTests.stage"
     },
     {
-      "source": "tests/test_recovered265_09.py",
-      "symbol": "ZoneBoundaryTests.test_initial_deck_partition_precedes_every_opening_draw.inspect",
       "card_names": [],
-      "oracle_ids": [],
       "deck_files": [
         "examples/mishra-eminent-one.txt",
         "examples/zimone-and-dina.txt"
       ],
       "fixture_files": [],
-      "rationale": "Nested draw assertion verifies every mainboard entry in the loaded example decks."
+      "oracle_ids": [],
+      "rationale": "Nested draw assertion verifies every mainboard entry in the loaded example decks.",
+      "source": "tests/test_recovered265_09.py",
+      "symbol": "ZoneBoundaryTests.test_initial_deck_partition_precedes_every_opening_draw.inspect"
     },
     {
+      "card_names": [],
+      "deck_files": [
+        "examples/mishra-eminent-one.txt",
+        "examples/zimone-and-dina.txt"
+      ],
+      "fixture_files": [],
+      "oracle_ids": [],
+      "rationale": "The test selects an instant card from the loaded StackRuleTests fixture decks.",
       "source": "tests/test_repair288_resolve.py",
-      "symbol": "Resolution.test_repair288_resolve_Resolution_instant",
-      "card_names": [],
-      "oracle_ids": [],
-      "deck_files": [
-        "examples/mishra-eminent-one.txt",
-        "examples/zimone-and-dina.txt"
-      ],
-      "fixture_files": [],
-      "rationale": "The test selects an instant card from the loaded StackRuleTests fixture decks."
+      "symbol": "Resolution.test_repair288_resolve_Resolution_instant"
     }
   ],
   "fixture_kind": "compact_ci_card_database_inputs",
@@ -9020,6 +9020,8 @@
     "tests/fixtures/phasing-cards.json",
     "tests/fixtures/phyrexian-obliterator-cards.json",
     "tests/fixtures/phyrexian-selected-zone-change-cost-cards.json",
+    "tests/fixtures/pinned-ci-backfill-part-01-cards.json",
+    "tests/fixtures/pinned-ci-backfill-part-02-cards.json",
     "tests/fixtures/player-life-exchange-cards.json",
     "tests/fixtures/player-speed-cards.json",
     "tests/fixtures/player-target-protection-cards.json",

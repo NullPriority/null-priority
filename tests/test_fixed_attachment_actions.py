@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -772,7 +773,7 @@ class FixedAttachmentActionCompilerTests(unittest.TestCase):
         self.assertTrue(all(sum(o['requirements'].values()) == 1
             and o['life_payment'] == o['snow_payment'] == 0 for o in options))
         self.assertIn('activation.mana_cost.fixed_complex', node.capability_dependencies)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in ('activation.mana_cost.fixed_complex', 'attachment.equip.fixed_restricted'):
             changed = deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id'] == cap).update(

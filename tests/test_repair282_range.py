@@ -18,8 +18,11 @@ class RangeTests(unittest.TestCase):
 
     def test_repair282_range_RangeTests_groups(self):
         move = N(transition_kind=zone.ZoneTransitionKind.DISCARD, owner="A",
-                 origin="hand", destination="graveyard")
-        with patch.object(zone, "event_has_capability_subscriber", return_value=True):
+                 origin="hand", destination="graveyard", previous_characteristics={})
+        with patch.object(
+            zone, "event_has_capability_subscriber",
+            side_effect=lambda host, event, capability: capability == zone.DISCARD_BATCH_CAPABILITY,
+        ):
             zone.dispatch_committed_discard_groups(self.host, [move, move], trigger_batch=[])
         call = self.host._dispatch_semantic_event.call_args
         self.assertEqual(call.args[1], {"previous_controller": "A", "discard_count": 2})

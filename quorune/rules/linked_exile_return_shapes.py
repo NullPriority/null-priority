@@ -875,7 +875,21 @@ def linked_exile_return_node_capabilities(*, effects: Sequence[Mapping[str, Any]
         if is_selected_conditional_exile(effects[0]):
             return _selected_conditional_exile_capabilities(effects, target_schema, mechanic_ids)
         return linked_ability_exile_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanic_ids)
-    return _linked_exile_pair_capabilities(effects, target_schema, set(mechanic_ids))
+    mechanics = set(mechanic_ids)
+    if len(effects) == 3:
+        from ..ring_model import RING_MECHANIC, RING_TEMPTATION_CAPABILITY, RING_TEMPTATION_OPERATION
+
+        expected_owned_creature = {
+            "zones": ["battlefield"], "categories": ["permanent"],
+            "types_any": ["creature"], "count": 1, "owner_relation": "you",
+        }
+        if (RING_MECHANIC in mechanics
+                and thaw_value(target_schema) == expected_owned_creature
+                and thaw_value(effects[0].get("spec")) == LinkedExileReturnSpec(timing="immediate", controller="actor").to_dict()
+                and effects[2] == {"op": RING_TEMPTATION_OPERATION, "player": "$controller"}):
+            pair = _linked_exile_pair_capabilities(effects[:2], target_schema, mechanics - {RING_MECHANIC})
+            return (*pair, RING_TEMPTATION_CAPABILITY) if pair else ()
+    return _linked_exile_pair_capabilities(effects, target_schema, mechanics)
 
 
 def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
@@ -977,7 +991,10 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                     SAME_NAME_CONDITIONAL_EXILE_CAPABILITY, "target.revalidate_resolution")
         if target_schema is None:
             if first["cards"] == "$event.permanent_object":
-                if spec != LinkedExileReturnSpec(timing="immediate", schema_version=1):
+                if spec not in (
+                    LinkedExileReturnSpec(timing="immediate", schema_version=1),
+                    LinkedExileReturnSpec(timing="source_departure", schema_version=2),
+                ):
                     return ()
             elif first["cards"] != "$source.zone_object":
                 return ()
@@ -1002,7 +1019,11 @@ def _linked_exile_pair_capabilities(effects, target_schema, mechanics):
                             "target.revalidate_resolution")
                 expected = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
                             "source_exclusion": True, "owner_relation": "you"}
-                if (thaw_value(target_schema) != expected
+                expected_owned_creature = {
+                    "zones": ["battlefield"], "categories": ["permanent"],
+                    "types_any": ["creature"], "count": 1, "owner_relation": "you",
+                }
+                if (thaw_value(target_schema) not in (expected, expected_owned_creature)
                         or spec != LinkedExileReturnSpec(timing="immediate", controller="actor")):
                     return ()
                 return (LINKED_EXILE_RETURN_CAPABILITY, "target.revalidate_resolution")

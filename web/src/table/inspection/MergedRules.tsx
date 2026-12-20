@@ -4,7 +4,7 @@ import { CardArtworkThumbnail } from "../../CardSurface";
 import { LoyaltyIcon, loyaltyRule, ManaText } from "../../ManaText";
 import type { JsonValue } from "../../generated/protocol";
 import { placeInspectionPreview } from "./previewPlacement";
-import { paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight, type InspectionView, type Row } from "./ruleChanges";
+import { durationLabel, externalRuleChanges, paragraphs, publicSource, ruleGroups, ruleLines, sourceHighlight, type InspectionView, type Row } from "./ruleChanges";
 import { followSlab, slabOutline } from "../../tabletop/scene/slabProjection";
 import "./rule-changes.css";
 import { InlineActivation, placeActivations, type ActivationControls } from "./InlineActivation";
@@ -116,8 +116,7 @@ function SourcePreview({ id, target, source, view, reason }: {
         {source.m && <ManaText text={String(source.m)} />}
         {source.t && <small>{String(source.t)}</small>}</div>
     </div>
-    {reason.duration === "until_end_of_turn" && <small>Until end of turn</small>}
-    {reason.duration === "until_unattached" && <small>While attached</small>}
+    {durationLabel(reason.duration) && <small>{durationLabel(reason.duration)[0].toUpperCase() + durationLabel(reason.duration).slice(1)}</small>}
     {lines.map((text, i) => <p key={i} data-source-highlight={text === highlight || undefined}
       data-source-muted={Boolean(highlight && text !== highlight) || undefined}><ManaText text={text} /></p>)}
   </aside>, target.node.closest("dialog[open]") ?? doc.body);
@@ -157,8 +156,7 @@ export function ChangeText({ view, reason, children, change, label, stat }: {
 
 function caption(reason: Row) {
   return [reason.origin === "counter" ? "Keyword counter" : reason.operation === "mutate" ? "Mutate" : reason.origin === "replacement" ? (reason.mechanic === "Riot" ? "Riot replacement" : "Replacement") : "",
-    reason.source, reason.duration === "until_end_of_turn" ? "until end of turn"
-      : reason.duration === "until_unattached" ? "while attached" : ""].filter(Boolean).join(" · ");
+    reason.source, durationLabel(reason.duration)].filter(Boolean).join(" · ");
 }
 
 export function RuleChanges({ view, display, oracle, printed, loyalty, keywords, baseline, activations }: {
@@ -168,6 +166,7 @@ export function RuleChanges({ view, display, oracle, printed, loyalty, keywords,
 }) {
   const lines = ruleLines(display, oracle, printed, keywords, baseline);
   const groups = ruleGroups(lines);
+  const modifiers = externalRuleChanges(display);
   const { inline, extra } = placeActivations(activations?.rows ?? [], display.text_mode === "unavailable" ? [] : groups);
   const active = lines.some(line => line.keyword && line.change !== "removed");
   return <section className="oracle-rules merged-rules" aria-label={display.text_mode ? "Current rules text" : "Oracle text"}>
@@ -198,6 +197,26 @@ export function RuleChanges({ view, display, oracle, printed, loyalty, keywords,
         </p>;
       })}
     </div>
+    {modifiers.length > 0 && <div className="rule-modifiers" aria-label="Active restrictions and requirements">
+      {modifiers.map((reason, index) => {
+        const op = String(reason.operation ?? "");
+        const category = typeof reason.category === "string" ? reason.category : undefined;
+        const resolved = publicSource(reason, view);
+        const duration = durationLabel(reason.duration);
+        const fallbackCause = !resolved ? [reason.source, duration].filter(Boolean).join(" · ") : "";
+        const label = [String(reason.value), resolved ? undefined : reason.source, duration].filter(Boolean).join(" · ");
+        return <p key={JSON.stringify([index, op, reason.value, reason.source_ref, reason.duration])}
+          className="rule-modifier" data-rule-modifier={op} data-rule-category={category}>
+          <ChangeText view={view} change="added" reason={reason} label={label}>
+            <ManaText text={String(reason.value)} />
+          </ChangeText>
+          {resolved && duration && <span className="rule-modifier-duration"> · {duration}</span>}
+          {!resolved && fallbackCause && <span className="rule-cause">
+            <ChangeText view={view} reason={reason}>{fallbackCause}</ChangeText>
+          </span>}
+        </p>;
+      })}
+    </div>}
     {activations && extra.length > 0 && <div aria-label="Additional abilities">
       {extra.map((row, i) => <InlineActivation key={row.ref || i} row={row} controls={activations} />)}
     </div>}

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR122.2/603.6/603.10/700.4 named-counter occurrence contract.
 
@@ -56,7 +57,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
         self.assertTrue(_matches_probe(probe, text, card_record=records[0]))
         self.assertFalse(_matches_probe('qualified-zone-event-query-existing-owner-v1', text, card_record=records[0]))
         self.assertFalse(_matches_probe(probe, 'Whenever a creature you control dies, draw a card.', card_record=records[0]))
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row = next(r for r in raw['capabilities'] if r['id'] == COUNTER_CAPABILITY)
         row.update(status='blocked', blockers=['Constructed pre-expansion counter-fact boundary'])
         before_registry = CapabilityRegistry(raw)
@@ -143,7 +144,7 @@ class CounterQualifiedZoneCompilerTests(unittest.TestCase):
                 self.assertNotEqual('exact', compile_oracle_card(record,
                     capability_registry=registry, capability_profile='commander_review').status)
         text = 'Whenever a creature you control with a +1/+1 counter on it dies, draw a card.'
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (COUNTER_CAPABILITY, 'trigger.event.qualified_zone_change', 'trigger.event.normalized_zone_change'):
             mutated = deepcopy(raw)
             row = next(r for r in mutated['capabilities'] if r['id'] == dependency)

@@ -1,4 +1,5 @@
 """Subtype-qualified graveyard selection after the original Balemurk trigger."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -152,7 +153,7 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
 
         unrelated = self.db.lookup("Grapple with the Past")
         original = self.db.lookup("Overlord of the Balemurk")
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in raw["capabilities"] if row["id"] == QUALIFIED_CHOICE_CAPABILITY)
         entry.update(status="blocked", blockers=["withheld subtype qualification"])
         registry = CapabilityRegistry(raw)

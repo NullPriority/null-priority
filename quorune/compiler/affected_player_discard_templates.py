@@ -305,6 +305,25 @@ def damage_player_discard_result(binding, body: str):
             ({**effect, EQUIPPED_DAMAGE_DISCARD_PLAYER_FIELD: 1}, *untap.effects), None,
             (*mechanics, *untap.mechanics, EQUIPPED_DAMAGE_DISCARD_UNTAP_MECHANIC),
         ), False
+    if (
+        (binding.event.value, binding.variant, binding.active_zone)
+        == ("damage.dealt.self", "source_combat_damage_player", "battlefield")
+        and body == binding.body
+        and body.casefold()
+        == "that player discards a card and you create a tapped 2/2 black zombie creature token."
+    ):
+        from .token_templates import fixed_token_creation_effect_template
+
+        discard = damage_player_discard_result(binding, "That player discards a card.")
+        token = fixed_token_creation_effect_template("Create a tapped 2/2 black Zombie creature token.")
+        if discard is None or token is None:
+            return None
+        _, (discard_effect,), _, mechanics = discard[0]
+        return (
+            "combat-player-discard-and-token-v1",
+            (discard_effect, token.effect), None,
+            (*mechanics, *token.mechanics),
+        ), False
     if (binding.event.value == "damage.dealt.self" and binding.active_zone == "battlefield"
             and body == binding.body
             and (discard_first := native.DamageEventBindings.discard_draw_order(binding.variant, body)) is not None):
@@ -338,6 +357,20 @@ def damage_player_discard_result(binding, body: str):
         discard = {"op": WHOLE_HAND_DISCARD_OPERATION, "actor": "$controller", "players": [player]}
         return ("damaged-opponent-whole-hand-discard-v1", (discard,), None,
                 (WHOLE_HAND_DISCARD_MECHANIC, "cr-402-hand")), False
+    if (binding.event.value == "damage.dealt.self" and binding.variant == "source_combat_damage_player"
+            and binding.active_zone == "battlefield" and body == binding.body
+            and match["body"].casefold() == "that many cards."):
+        base = fixed_controller_discard_effect_template("Discard a card.")
+        if base is None:
+            return None
+        effect = deepcopy(dict(base.effects[0]))
+        effect["players"] = [player]
+        effect["count"] = "$context.amount"
+        effect["prompt"] = "Choose cards to discard."
+        return (
+            "combat-damage-player-discard-amount-v1", (effect,), None,
+            (*base.mechanics, FIXED_CONTEXT_PLAYER_DISCARD_MECHANIC),
+        ), False
     instruction = "Discard " + match["body"]
     template = fixed_controller_discard_effect_template(instruction)
     if template is not None and template.count <= 3:
@@ -356,10 +389,11 @@ def damage_player_discard_result(binding, body: str):
 
 def defending_player_discard_result(binding,body):
     from .event_player_results import _event_player
-    match=re.fullmatch(r'defending player discards? (?P<body>.+)',body,re.I)
+    match=re.fullmatch(r'(?P<subject>defending player|its controller) discards? (?P<body>.+)',body,re.I)
     if match is None:return None
-    player=_event_player(binding,'defending player')
-    if player is None:return None
+    subject=match['subject'].casefold()
+    player=_event_player(binding,subject)
+    if player is None or (subject=='its controller' and player!='$context.previous_controller'):return None
     template=fixed_controller_discard_effect_template('Discard '+match['body'])
     if template is None or template.count>3:return None
     effect=deepcopy(dict(template.effects[0]));effect['players']=[player]

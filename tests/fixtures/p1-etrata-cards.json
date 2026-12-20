@@ -1,0 +1,48 @@
+{
+  "cards": [
+    {"fixture_card": "Isamaru, Hound of Konda"},
+    {"fixture_card": "Plains"},
+    {
+      "cmc": 4.0,
+      "color_identity": ["U", "B"],
+      "colors": ["U", "B"],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {"commander": "legal", "duel": "legal", "legacy": "legal", "vintage": "legal"},
+      "loyalty": null,
+      "mana_cost": "{2}{U}{B}",
+      "name": "Etrata, the Silencer",
+      "oracle_id": "00000000-0000-4000-8000-00000000c001",
+      "oracle_text": "Etrata can't be blocked.\nWhenever Etrata deals combat damage to a player, exile target creature that player controls and put a hit counter on that card. That player loses the game if they own three or more exiled cards with hit counters on them. Etrata's owner shuffles Etrata into their library.",
+      "power": "3",
+      "produced_mana": [],
+      "released_at": "2018-10-05",
+      "toughness": "5",
+      "type_line": "Legendary Creature — Vampire Assassin"
+    },
+    {
+      "cmc": 2.0,
+      "color_identity": ["W"],
+      "colors": ["W"],
+      "defense": null,
+      "keywords": [],
+      "layout": "normal",
+      "legalities": {"commander": "legal", "duel": "legal", "legacy": "legal", "vintage": "legal"},
+      "loyalty": null,
+      "mana_cost": "{1}{W}",
+      "name": "Fixture Target Bear",
+      "oracle_id": "00000000-0000-4000-8000-00000000c002",
+      "oracle_text": "",
+      "power": "2",
+      "produced_mana": [],
+      "released_at": "2018-10-05",
+      "toughness": "2",
+      "type_line": "Creature — Bear"
+    }
+  ],
+  "fixture_kind": "p1-etrata-cards",
+  "rulings": [],
+  "schema_version": 1,
+  "source": "Hermetic fixture for Etrata, the Silencer P1 unlock"
+}

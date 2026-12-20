@@ -70,6 +70,7 @@ from .codex_lobby import CodexLobby, CodexLobbySettings, register_codex_lobby_ro
 from .community_games import describe_game_open_status, warm_game_list_availability
 from .community_routes import register_community_routes
 from .decision_bookmark_routes import register_decision_bookmark_routes
+from .mana_preview_routes import register_mana_preview_routes
 from .priority_hold_routes import register_priority_hold_routes
 from .table_settings import MatchPrioritySettings
 from .deck_library_routes import editor_card_summary, register_deck_library_routes
@@ -86,6 +87,7 @@ from .game_response_times import GameResponseTimes, initialize_game_response_tim
 from .game_stream_routes import GameRulesBuildRequired, register_game_stream_routes, scoped_game_packet
 from .match_profile_metrics import PROFILE_METRIC_KEYS
 from .profile_metrics import ProfileMetrics
+from .precon_catalog import PreconCatalog
 from .profile_social import initialize_profile_social, register_profile_social_routes
 from .lobby_lifecycle import APPROVAL_REQUIRED
 from .room_deck_routes import occupied_lobby_request, register_room_deck_routes
@@ -189,6 +191,7 @@ class ServerSettings:
     admin_guest_id: str | None = field(default=None, repr=False)
     resident_command_games: tuple[str, ...] = ()
     resident_priority_preparations: Mapping[str, bytes] = field(default_factory=dict, repr=False)
+    precon_cache: Path | None = None
 
     def __post_init__(self) -> None:
         token = self.system_refresh_token
@@ -255,6 +258,8 @@ class ServerSettings:
             artwork_batch_request_limit=int(os.environ.get("QUORUNE_ARTWORK_BATCH_REQUEST_LIMIT", str(DEFAULT_BATCH_REQUEST_LIMIT))),
             artwork_reviewed_portraits=_local_file_setting(os.environ, "QUORUNE_REVIEWED_PORTRAIT_PROOFS")
             if os.environ.get("QUORUNE_REVIEWED_PORTRAIT_PROOFS") else None,
+            precon_cache=Path(os.environ["MTGJSON_PRECON_CACHE_DIR"])
+            if os.environ.get("MTGJSON_PRECON_CACHE_DIR") else (managed_data_root / "precons"),
         )
 
 
@@ -496,6 +501,10 @@ class ServerRuntime:
         self.game_response_times = GameResponseTimes(self.store)
         self.game_performance = GamePerformance(self.store)
         self.card_db = CardDatabase(settings.card_db)
+        self.precons = PreconCatalog(
+            settings.precon_cache if settings.precon_cache is not None else (settings.game_root.parent / "precons"),
+            self.card_db,
+        )
         self.room_rules = RoomRulesWarmup(self.store, self.card_db)
         self._card_database_lock = Lock()
         self._card_databases: dict[str, CardDatabase] = {
@@ -1746,6 +1755,7 @@ def create_app(settings: ServerSettings | None = None, *, restart_control: Resta
             raise HTTPException(status_code=409, detail=str(exc)) from exc
 
     register_priority_hold_routes(app)
+    register_mana_preview_routes(app)
 
     @app.post(
         "/api/v1/games/{game_id}/commands",

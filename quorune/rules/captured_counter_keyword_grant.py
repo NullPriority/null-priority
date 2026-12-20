@@ -25,6 +25,14 @@ CAPTURED_COUNTER_FLYING_DEPENDENCIES = (
     "counter.producer.fixed_permanent_set_effect", "continuous.resolution.until_controller_next_turn",
     "combat.block.flying",
 )
+CAPTURED_COUNTER_TRAMPLE_VERSION = 5
+CAPTURED_COUNTER_TRAMPLE_MECHANICS = ("cr-122-counters", "cr-611-continuous-effects", "trample")
+CAPTURED_COUNTER_TRAMPLE_DEPENDENCIES = (
+    CAPTURED_COUNTER_KEYWORD_CAPABILITY,
+    "counter.producer.fixed_permanent_set_effect",
+    "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    "combat.damage.assignment.trample",
+)
 CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION = 3
 CAPTURED_COUNTER_UNTAP_VERSION = 4
 CAPTURED_COUNTER_UNTAP_CAPABILITY = "resolution.effect_program.captured_counter_untap"
@@ -86,7 +94,9 @@ def decode_captured_counter_keyword_instruction(effect, *, player="$controller")
     version = effect["schema_version"]
     if version == CAPTURED_LEGENDARY_COUNTER_KEYWORD_VERSION:
         expected = captured_legendary_counter_keyword_instruction(effect.get("cast_color"), player=player)
-    elif version in (1, CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_UNTAP_VERSION):
+    elif version in (
+        1, CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_UNTAP_VERSION, CAPTURED_COUNTER_TRAMPLE_VERSION,
+    ):
         expected = captured_counter_keyword_instruction(player, version=version)
     else:
         raise ValueError("Captured counter placement requires its exact controlled creature set")
@@ -170,7 +180,8 @@ def captured_counter_keyword_modal_dependencies(program):
                 or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
             raise ValueError("Captured counter and untap require one current controller-end-step trigger")
         return required
-    if any(node.get("schema_version") == CAPTURED_COUNTER_FLYING_VERSION for node in marked):
+    if any(node.get("schema_version") in (CAPTURED_COUNTER_FLYING_VERSION, CAPTURED_COUNTER_TRAMPLE_VERSION)
+           for node in marked):
         from .loyalty_spell_results import loyalty_spell_result_runtime_dependencies
 
         return loyalty_spell_result_runtime_dependencies(program)

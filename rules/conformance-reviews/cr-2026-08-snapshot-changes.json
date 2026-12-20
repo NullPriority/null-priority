@@ -11,12 +11,40 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["evaluate_permanent_state_based_actions", "CommanderEngine._battle_trigger_pending", "CommanderEngine._stabilize", "quorune.state_based_actions._pending_siege_trigger", "quorune.state_based_actions.evaluate_permanent_state_based_actions", "quorune.state_based_execution.permanent_sba_snapshots", "quorune.state_based_actions._native_state_based_batch", "rust/rules-runtime/src/state_based.rs"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action", "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly", "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_transformed_cast_choice_replays_exactly", "tests.test_state_based_actions.StateBasedActionEngineTests.test_last_siege_defense_counter_queues_intrinsic_trigger"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "evaluate_permanent_state_based_actions",
+        "CommanderEngine._battle_trigger_pending",
+        "CommanderEngine._stabilize",
+        "quorune.state_based_actions._pending_siege_trigger",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.permanent_sba_snapshots",
+        "quorune.state_based_actions._native_state_based_batch",
+        "rust/rules-runtime/src/state_based.rs"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_siege_transformed_cast_choice_replays_exactly",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_last_siege_defense_counter_queues_intrinsic_trigger"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["The existing identity-pinned pending-trigger exception is now explicitly scoped to Siege battles and remains fully represented."]
+      "notes": [
+        "The existing identity-pinned pending-trigger exception is now explicitly scoped to Siege battles and remains fully represented."
+      ]
     },
     {
       "rule_id": "704.5w",
@@ -25,40 +53,116 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["mechanics/contracts/battles.json", "quorune.state_based_actions._pending_siege_trigger", "quorune.state_based_actions.evaluate_permanent_state_based_actions", "quorune.state_based_execution.permanent_sba_snapshots", "quorune.state_based_actions._native_state_based_batch", "rust/rules-runtime/src/state_based.rs"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger", "tests.test_state_based_actions.StateBasedActionEngineTests.test_subtype_free_battle_enters_owner_graveyard_even_with_pending_trigger", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action", "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "mechanics/contracts/battles.json",
+        "quorune.state_based_actions._pending_siege_trigger",
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_execution.permanent_sba_snapshots",
+        "quorune.state_based_actions._native_state_based_batch",
+        "rust/rules-runtime/src/state_based.rs"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_zero_defense_battle_waits_for_its_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_subtype_free_battle_enters_owner_graveyard_even_with_pending_trigger",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_trigger_from_same_incarnation_defers_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_old_incarnation_trigger_does_not_defer_battle_state_action",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_damage_and_state_action_replay_exactly"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["A subtype-free Battle at zero defense moves even with a current queued trigger. The intermediate owner graveyard is checked before token cleanup. Siege controls test the opposite result. No new printed subtype is admitted by this state check."]
+      "notes": [
+        "A subtype-free Battle at zero defense moves even with a current queued trigger. The intermediate owner graveyard is checked before token cleanup. Siege controls test the opposite result. No new printed subtype is admitted by this state check."
+      ]
     },
     {
       "rule_id": "704.5x",
       "rule_text_sha256": "100d4adfee32aa47eccaad088ec10ef552b302b5d2e8b43869b1459ec2bb00e4",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._repair_battle_protectors", "CommanderEngine._complete_battle_protector_choice"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_battle_protector_waits_while_it_is_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_protector_choice_replays_exactly"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "blockers": ["Protector predicates for non-Siege Battle subtypes and simultaneous APNAP repair choices remain unsupported"],
-      "notes": ["Represented absent-protector repair waits while a Battle is attacked, but the new subtype-open rule remains blocked."]
+      "implementation_components": [
+        "CommanderEngine._repair_battle_protectors",
+        "CommanderEngine._complete_battle_protector_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_battle_protector_waits_while_it_is_attacked",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_battle_protector_choice_replays_exactly",
+        "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_missing_typeless_waits_until_last_attacker_leaves",
+        "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_no_candidate_fallback_distinguishes_missing_and_ineligible",
+        "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_repair_choice_rejects_stale_candidates_even_if_selection_still_legal",
+        "tests.test_rules_core_engine_fixes.CoreEngineBattleProtectorApnapTests.test_core_704_5x_multiple_missing_automatic_battles_repaired_in_apnap_order",
+        "tests.test_rules_core_engine_fixes.CoreEngineBattleProtectorApnapTests.test_core_704_5x_multiple_no_candidate_sieges_move_simultaneously_to_graveyard",
+        "tests.test_rules_core_engine_fixes.CoreEngineBattleProtectorApnapTests.test_core_704_5x_mixed_auto_and_multiple_missing_sieges_prompt_in_apnap_order"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "CommanderEngine._repair_battle_protectors now scans all battles in a single characteristic_read_frame snapshot using apnap_order(), applies all automatic assignments together, moves all no-candidate battles in one _move_cards_simultaneously call, and prompts Siege choices in apnap_order()."
+      ]
     },
     {
       "rule_id": "704.5y",
       "rule_text_sha256": "907a042585a60f70115db0afebfd62ff90ad01d8d17b301519665e22cbc6ca48",
       "classification": "behavioral",
-      "status": "blocked",
-      "assertion_kind": "unsupported_fail_closed",
+      "status": "passing",
+      "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["CommanderEngine._repair_battle_protectors", "CommanderEngine._complete_battle_protector_choice"],
-      "executable_test_ids": ["tests.test_state_based_actions.StateBasedActionEngineTests.test_controller_protector_is_repaired_even_while_attacked", "tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_siege_protector_is_repaired_by_its_controller"],
-      "required_scenarios": ["positive", "negative", "interaction", "multiplayer", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "multiplayer"],
-      "blockers": ["Protector validity for non-Siege Battle subtypes and complete replayable simultaneous repair ordering remain unsupported"],
-      "notes": ["The represented Siege repair does not wait for attackers, matching the narrowed current rule within its blocked broader family."]
+      "implementation_components": [
+        "CommanderEngine._repair_battle_protectors",
+        "CommanderEngine._complete_battle_protector_choice"
+      ],
+      "executable_test_ids": [
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_controller_protector_is_repaired_even_while_attacked",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_invalid_siege_protector_is_repaired_by_its_controller",
+        "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_ineligible_active_protector_is_repaired_during_attack",
+        "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_controller_only_siege_choice_is_atomic",
+        "tests.test_battle_protector_boundaries.BattleProtectorBoundaries.test_no_candidate_fallback_distinguishes_missing_and_ineligible",
+        "tests.test_rules_core_engine_fixes.CoreEngineBattleProtectorApnapTests.test_core_704_5y_multiple_ineligible_battles_repair_in_apnap_order_and_replay",
+        "tests.test_rules_core_engine_fixes.CoreEngineBattleProtectorApnapTests.test_core_704_5y_multiple_no_candidate_ineligible_sieges_move_simultaneously"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "blockers": [],
+      "notes": [
+        "CommanderEngine._repair_battle_protectors now scans all battles in a single characteristic_read_frame snapshot using apnap_order(), applies all automatic assignments together, moves all no-candidate ineligible battles in one _move_cards_simultaneously call, and issues Siege repair prompts in apnap_order() with verified replay."
+      ]
     },
     {
       "rule_id": "704.5z",
@@ -67,12 +171,38 @@
       "status": "passing",
       "assertion_kind": "executable_engine",
       "reviewed": true,
-      "implementation_components": ["quorune.state_based_actions.evaluate_permanent_state_based_actions", "quorune.state_based_actions._native_state_based_batch", "rust/rules-runtime/src/state_based.rs", "quorune.state_based_execution.prepare_state_based_pass", "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes"],
-      "executable_test_ids": ["tests.test_predefined_roles.PredefinedRoleNativeTests.test_original_royal_creation_orders_doubled_roles_before_state_based_uniqueness", "tests.test_predefined_roles.PredefinedRoleNativeTests.test_wicked_replaced_role_loses_each_opponents_life_with_lki_and_replay", "tests.test_state_based_actions.StateBasedActionEngineTests.test_superseded_role_uses_owner_graveyard_and_groups_by_controller", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_native_role_selection_without_fallback", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_python_role_selection", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_keeps_latest_per_controller_and_attachment", "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_requires_complete_controller_and_ordered_timestamp_facts"],
-      "required_scenarios": ["positive", "negative", "interaction", "replay"],
-      "covered_scenarios": ["positive", "negative", "interaction", "replay"],
+      "implementation_components": [
+        "quorune.state_based_actions.evaluate_permanent_state_based_actions",
+        "quorune.state_based_actions._native_state_based_batch",
+        "rust/rules-runtime/src/state_based.rs",
+        "quorune.state_based_execution.prepare_state_based_pass",
+        "quorune.state_based_execution.commit_state_based_zone_and_attachment_changes"
+      ],
+      "executable_test_ids": [
+        "tests.test_predefined_roles.PredefinedRoleNativeTests.test_original_royal_creation_orders_doubled_roles_before_state_based_uniqueness",
+        "tests.test_predefined_roles.PredefinedRoleNativeTests.test_wicked_replaced_role_loses_each_opponents_life_with_lki_and_replay",
+        "tests.test_state_based_actions.StateBasedActionEngineTests.test_superseded_role_uses_owner_graveyard_and_groups_by_controller",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_native_role_selection_without_fallback",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_python_role_selection",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_keeps_latest_per_controller_and_attachment",
+        "tests.test_state_based_actions.StateBasedActionPrimitiveTests.test_role_rule_requires_complete_controller_and_ordered_timestamp_facts"
+      ],
+      "required_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
+      "covered_scenarios": [
+        "positive",
+        "negative",
+        "interaction",
+        "replay"
+      ],
       "blockers": [],
-      "notes": ["Native and Python selection compare out-of-order timestamps, attachment and controller. Execution routes the superseded Role to its owner. Replacement triggers use last known information in replay."]
+      "notes": [
+        "Native and Python selection compare out-of-order timestamps, attachment and controller. Execution routes the superseded Role to its owner. Replacement triggers use last known information in replay."
+      ]
     },
     {
       "rule_id": "723.3a",

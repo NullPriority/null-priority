@@ -137,11 +137,59 @@ def current_land_play_options(host: Any, actor: str) -> tuple[str, ...]:
     return land_play_permission_options(host, actor)
 
 
-def resolving_exile_land_play_options(host, actor, card, *, hideaway=False, supplier=None):
-    return resolving_land_play_options(host, actor, card, origin="exile", hideaway=hideaway, supplier=supplier)
+def _authorized_face_down_exile_land_play(
+    host,
+    actor,
+    card,
+    *,
+    origin: str,
+    hideaway: bool,
+    authorized_face_down: bool,
+) -> bool:
+    """Allow face-down exile land plays only under explicit CR 406.3a authority."""
+    if not card.face_down:
+        return True
+    if origin != "exile" or not card.is_card_object:
+        return False
+    if hideaway:
+        return True
+    if not authorized_face_down:
+        return False
+    from ..zone_object_state import face_down_exile_viewers
+
+    return actor in face_down_exile_viewers(host.state, card)
 
 
-def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, supplier=None):
+def resolving_exile_land_play_options(
+    host,
+    actor,
+    card,
+    *,
+    hideaway=False,
+    supplier=None,
+    authorized_face_down=False,
+):
+    return resolving_land_play_options(
+        host,
+        actor,
+        card,
+        origin="exile",
+        hideaway=hideaway,
+        supplier=supplier,
+        authorized_face_down=authorized_face_down,
+    )
+
+
+def resolving_land_play_options(
+    host,
+    actor,
+    card,
+    *,
+    origin,
+    hideaway=False,
+    supplier=None,
+    authorized_face_down=False,
+):
     """Offer land faces within the controller's existing play quota."""
     from ..discover_model import discover_options_fingerprint
     from ..semantic_runtime.entry_admission import creature_card_entry_is_prohibited
@@ -149,7 +197,16 @@ def resolving_land_play_options(host, actor, card, *, origin, hideaway=False, su
     owner = actor if supplier is None else supplier
     if (origin not in {"library", "exile", "graveyard"} or supplier is not None and origin != "exile"
             or not current_land_play_options(host, actor) or card.zone != origin
-            or not card.is_card_object or not hideaway and (card.owner != owner or card.face_down)):
+            or not card.is_card_object
+            or (not hideaway and card.owner != owner)
+            or not _authorized_face_down_exile_land_play(
+                host,
+                actor,
+                card,
+                origin=origin,
+                hideaway=hideaway,
+                authorized_face_down=authorized_face_down,
+            )):
         return ()
     record = host.card_record(card)
     if record is None or creature_card_entry_is_prohibited(host, card):
@@ -195,11 +252,29 @@ def resolving_exile_land_play_response(host, actor, intent):
     if card is None or card.ref != identity.ref or card.logical_object_id != identity.logical_object_id:
         raise GameRuleError("The resolving land play lost its captured exile incarnation")
     hideaway = authorized_hideaway_exile(host, item=item, actor=actor, card=card)
-    option = next((row for row in resolving_exile_land_play_options(host, actor, card, hideaway=hideaway, supplier=intent.supplier)
-                   if row["id"] == intent.option_id), None)
+    authorized_face_down = False
+    if card.face_down and not hideaway and card.zone == "exile":
+        from ..zone_object_state import face_down_exile_viewers
+
+        authorized_face_down = actor in face_down_exile_viewers(host.state, card)
+    option = next(
+        (
+            row
+            for row in resolving_exile_land_play_options(
+                host,
+                actor,
+                card,
+                hideaway=hideaway,
+                supplier=intent.supplier,
+                authorized_face_down=authorized_face_down,
+            )
+            if row["id"] == intent.option_id
+        ),
+        None,
+    )
     if option is None:
         raise GameRuleError("The resolving land play is unavailable")
-    if hideaway and card.face_down:
+    if (hideaway or authorized_face_down) and card.face_down:
         from ..zone_object_state import reveal_exiled_card
 
         reveal_exiled_card(card, viewers=host.seats)
@@ -265,7 +340,7 @@ def consume_land_play_permission(
     }
     state.stats.pop(USED_ADDITIONAL_LAND_PLAY_SLOTS_STAT, None)
     state.land_plays_remaining = max(0, base_allowance - completed)
-    if source_choice is not None:commit_source_land_choice(host,player,source_choice)
+    if source_choice is not None:commit_source_land_choice(host,player,source_choice,played_card=played_card)
     if played_card is not None and type_line is not None:
         consume_temporary_play_timing(state.stats, host.state.turn_sequence, type_line=type_line,
                                       object_kind=played_card.object_kind)

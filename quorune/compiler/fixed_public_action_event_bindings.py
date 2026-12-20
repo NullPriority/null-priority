@@ -439,9 +439,28 @@ def _public_discard_batch_spec(material_line):
     from ..impulse_access_model import ImpulseAccessDuration
     from ..native_rules import native
     from ..rules.discarded_card_exile import DISCARD_BATCH_DAMAGE_DEPENDENCIES, DISCARD_BATCH_TOKEN_CAPABILITY
+    from ..rules.nonland_discard_cast import (
+        NONLAND_DISCARD_BODY,
+        NONLAND_DISCARD_DEPENDENCIES,
+        nonland_discard_condition,
+    )
     from .event_counter_results import is_discard_batch_source_counter_body, is_discard_batch_source_damage_body
     from .impulse_access_templates import fixed_impulse_access_effect_template
 
+    nonland = re.fullmatch(r'Whenever you discard one or more nonland cards, (?P<body>.+)', material_line, re.I)
+    if nonland is not None:
+        body = nonland["body"]
+        if " ".join(body.casefold().split()) != NONLAND_DISCARD_BODY:
+            return None
+        return _spec(
+            DISCARD_BATCH_EVENT,
+            "controller_discards_one_or_more_nonland_cards",
+            body,
+            "nonland-discard-batch-exile-cast-v1",
+            "trigger-event-normalized-zone-change",
+            condition=nonland_discard_condition(),
+            capabilities=NONLAND_DISCARD_DEPENDENCIES,
+        )
     match = re.fullmatch(r'Whenever you discard one or more cards, (?P<body>.+)', material_line, re.I)
     if match is None:
         return None
@@ -932,7 +951,7 @@ def _public_damage_spec(
         return points
     countered = re.fullmatch(
         r"Whenever a creature you control with a \+1/\+1 counter on it deals combat damage to a player, "
-        r"(?P<body>you may draw a card[.]?)", material_line, re.IGNORECASE,
+        r"(?P<body>you may draw a card[.]?|that player discards a card[.]?)", material_line, re.IGNORECASE,
     )
     if countered is not None:
         from ..permanent_event_state_model import (
@@ -940,10 +959,14 @@ def _public_damage_spec(
             countered_creature_combat_damage_condition,
         )
 
-        return _spec("damage.dealt", COUNTERED_DAMAGE_SOURCE_VARIANT, countered["body"],
-                     "countered-creature-combat-damage-draw-v1", "trigger-event-normalized-damage",
-                     condition=countered_creature_combat_damage_condition(),
-                     capabilities=(COUNTERED_DAMAGE_SOURCE_CAPABILITY,))
+        is_discard = countered["body"].casefold().rstrip(".") == "that player discards a card"
+        return _spec(
+            "damage.dealt", COUNTERED_DAMAGE_SOURCE_VARIANT, countered["body"],
+            "countered-creature-combat-damage-discard-v1" if is_discard else "countered-creature-combat-damage-draw-v1",
+            "trigger-event-normalized-damage",
+            condition=countered_creature_combat_damage_condition(),
+            capabilities=(COUNTERED_DAMAGE_SOURCE_CAPABILITY,),
+        )
     batch = _PUBLIC_DAMAGE_BATCH_TRIGGER.fullmatch(material_line)
     if batch is not None:
         kind = batch.group("kind").casefold()
@@ -1120,6 +1143,24 @@ def direct_player_attack_binding_spec(text: str) -> FixedPublicEventBindingSpec 
             condition=direct_player_attack_condition(ATTACHED_PLAYER_ATTACK_VARIANT), capabilities=DEPS,
         )
 
+
+    opponent_attack_match = re.fullmatch(
+        r"Whenever a player attacks one of your opponents, (?P<body>.+)",
+        text, re.IGNORECASE,
+    )
+    if opponent_attack_match is not None:
+        from ..rules.attacker_declared_defender_token import VARIANT as ATTACKER_OPPONENT_VARIANT
+        body = opponent_attack_match["body"]
+        if (re.fullmatch(
+            r"that attacking player creates a tapped .+ creature token(?: .+?)? that['’]s attacking that opponent\.",
+            body, re.IGNORECASE,
+        ) is not None):
+            return _spec(
+                DIRECT_PLAYER_ATTACK_EVENT, ATTACKER_OPPONENT_VARIANT, body,
+                "fixed-counter-direct-player-attack-v1", "trigger-event-normalized-public-action",
+                condition=direct_player_attack_condition(ATTACKER_OPPONENT_VARIANT),
+                capabilities=(DIRECT_PLAYER_ATTACK_CAPABILITY,),
+            )
 
     match = re.fullmatch(
         r"Whenever (?P<head>you attack a player|you attack the player who has the initiative|"
@@ -1348,7 +1389,9 @@ def fixed_public_action_event_binding_spec(
         or _source_mana_tap_damage_spec(material_line)
         or artifact_mana_tap_control_binding(material_line, _spec)
         or _land_mana_tap_damage_spec(material_line)
+        or _land_mana_tap_return_spec(material_line)
         or _mana_tapped_land_untap_spec(material_line)
+        or _mana_tapped_land_player_lands_spec(material_line)
         or _public_expend_spec(material_line)
         or _public_ring_spec(material_line)
         or _public_waterbend_spec(material_line)
@@ -1454,6 +1497,22 @@ def _land_mana_tap_damage_spec(material_line):
     )
 
 
+def _land_mana_tap_return_spec(material_line):
+    from ..triggered_mana_model import LAND_MANA_TAP_EVENT, LAND_MANA_TAP_RETURN_VARIANT
+
+    match = re.fullmatch(
+        r"Whenever a land is tapped for mana, (?P<body>return it to its owner['’]s hand\.)",
+        material_line, re.I,
+    )
+    if match is None:
+        return None
+    return _spec(
+        LAND_MANA_TAP_EVENT, LAND_MANA_TAP_RETURN_VARIANT, match["body"],
+        "fixed-land-mana-tap-return-v1", "trigger-event-normalized-public-action",
+        condition=None,
+    )
+
+
 def _mana_tapped_land_untap_spec(material_line):
     from ..rules.tap_state_capability_shapes import MANA_TAPPED_LAND_UNTAP_VARIANT, mana_tapped_land_untap_condition
     from ..triggered_mana_model import LAND_MANA_TAP_EVENT
@@ -1468,6 +1527,27 @@ def _mana_tapped_land_untap_spec(material_line):
         LAND_MANA_TAP_EVENT, MANA_TAPPED_LAND_UNTAP_VARIANT, match["body"],
         "fixed-counter-mana-tapped-land-untap-v1", "trigger-event-normalized-public-action",
         condition=mana_tapped_land_untap_condition(),
+    )
+
+
+def _mana_tapped_land_player_lands_spec(material_line):
+    from ..rules.opponent_mana_tap_lands import (
+        OPPONENT_MANA_TAP_LANDS_TEMPLATE,
+        OPPONENT_MANA_TAP_LANDS_VARIANT,
+        opponent_mana_tap_lands_condition,
+    )
+    from ..triggered_mana_model import LAND_MANA_TAP_EVENT
+
+    match = re.fullmatch(
+        r"Whenever an opponent taps a land for mana, "
+        r"(?P<body>tap all lands that player controls\.)", material_line, re.I,
+    )
+    if match is None:
+        return None
+    return _spec(
+        LAND_MANA_TAP_EVENT, OPPONENT_MANA_TAP_LANDS_VARIANT, match["body"],
+        OPPONENT_MANA_TAP_LANDS_TEMPLATE, "trigger-event-normalized-public-action",
+        condition=opponent_mana_tap_lands_condition(),
     )
 
 

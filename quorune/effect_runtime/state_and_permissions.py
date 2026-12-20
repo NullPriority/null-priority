@@ -186,6 +186,12 @@ def _apply_goad(
 
 
 
+def _apply_protect_stack_spell_from_counter(host, effect, *, actor, operation, reason):
+    from ..rules.target_spell_counter_protection import apply_target_spell_counter_protection
+
+    return apply_target_spell_counter_protection(host, effect, actor=actor, reason=reason)
+
+
 def _apply_next_spell_improvise_or_next_spell_uncounterable(
     host: Any,
     effect: Mapping[str, Any],
@@ -344,6 +350,7 @@ def _apply_scoped_turn_color_spell_protection(host, effect, *, actor, reason):
     from ..qualified_hexproof import (
         HEXPROOF_COLORS, TURN_PLAYER_COLOR_HEXPROOF, color_hexproof_keywords, turn_color_spell_protection_colors,
     )
+    from ..semantic_runtime.player_target_protection import TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS
 
     instruction = {key: value for key, value in effect.items() if key != "_runtime_source"}
     try:
@@ -357,8 +364,9 @@ def _apply_scoped_turn_color_spell_protection(host, effect, *, actor, reason):
         raise GameRuleError("Turn-long spell and color protection requires its original resolving spell")
     host._require_seat(actor, in_game=True)
     targets = matching_battlefield_objects(host, ObjectQuerySpec(zones=("battlefield",), controller=actor))
+    committed = None
     if targets:
-        create_resolution_continuous_effect(
+        committed = create_resolution_continuous_effect(
             host, source=source, targets=targets, layer=Layer.ABILITY, sublayer="6",
             operations=tuple(ContinuousOperation("add_ability", keyword) for keyword in color_hexproof_keywords(colors)),
         )
@@ -366,6 +374,12 @@ def _apply_scoped_turn_color_spell_protection(host, effect, *, actor, reason):
     stats = host.state.players[actor].stats
     granted = set(stats.get(TURN_PLAYER_COLOR_HEXPROOF, ())).union(colors)
     stats[TURN_PLAYER_COLOR_HEXPROOF] = [color for color in HEXPROOF_COLORS.values() if color in granted]
+    write_timestamp = committed.timestamp if committed is not None else host._next_zone_timestamp()
+    existing_timestamps = stats.get(TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS)
+    timestamps = dict(existing_timestamps) if isinstance(existing_timestamps, Mapping) else {}
+    for color in colors:
+        timestamps.setdefault(color, write_timestamp)
+    stats[TURN_PLAYER_COLOR_HEXPROOF_TIMESTAMPS] = timestamps
     stats["spells_cant_be_countered_until_end"] = True
     host._log(
         actor, "effect.temporary_spell_and_hexproof_permissions",
@@ -695,5 +709,6 @@ HANDLERS = {
     'grant_cast_cascade': _apply_cast_cascade_grant,
     'next_spell_improvise': _apply_next_spell_improvise_or_next_spell_uncounterable,
     'next_spell_uncounterable': _apply_next_spell_improvise_or_next_spell_uncounterable,
+    'protect_stack_spell_from_counter': _apply_protect_stack_spell_from_counter,
     'veil_of_summer': _apply_veil_of_summer,
 }

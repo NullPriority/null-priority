@@ -1,4 +1,5 @@
 """Native ordered graveyard copy costs and their entrant's counter result."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -178,7 +179,7 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
         result=compile_card(actual,self.registry)
         self.assertEqual("exact",result.status,result.material_residuals)
         self.assertTrue(any(node.template_id=="intrinsic-entry-copy-v13" for face in result.faces for node in face.nodes))
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap=next(row for row in raw["capabilities"] if row["id"]==GRAVEYARD_PAIR_COPY_CAPABILITY)
         cap.update(status="blocked",blockers=["Ordered graveyard copy authority withdrawn."])
         withdrawn=CapabilityRegistry(raw)

@@ -81,6 +81,7 @@ def resolve_attack_keyword_trigger(
     occurrence: AttackKeywordTriggerOccurrence,
     *,
     stack_ref: str,
+    controller: str | None = None,
 ) -> tuple[str, ...]:
     """Resolve one typed attack trigger for its recorded incarnations."""
 
@@ -89,6 +90,9 @@ def resolve_attack_keyword_trigger(
             "Attack-trigger resolution requires a typed occurrence"
         )
     _identity(stack_ref, field="Resolving attack-trigger stack reference")
+    effective_controller = occurrence.controller if controller is None else _identity(
+        controller, field="Resolving attack-trigger controller"
+    )
     from .battle_cry_resolution import battle_cry_recipient_identities
     identities = (battle_cry_recipient_identities(host.state, occurrence)
         if occurrence.kind is CombatKeywordTriggerKind.BATTLE_CRY else occurrence.affected)
@@ -116,7 +120,7 @@ def resolve_attack_keyword_trigger(
     if occurrence.kind is CombatKeywordTriggerKind.DECAYED:
         schedule_created_token_cleanup(
             host,
-            occurrence.controller,
+            effective_controller,
             targets,
             CreatedTokenCleanupSpec("sacrifice", "end_of_combat"),
             label=occurrence.label,
@@ -143,7 +147,7 @@ def resolve_attack_keyword_trigger(
             )
     applied = tuple(card.object_id for card in targets)
     host._log(
-        occurrence.controller,
+        effective_controller,
         "combat.attack_keyword.resolve",
         f"Resolved {occurrence.label} for {len(applied)} object(s).",
         {

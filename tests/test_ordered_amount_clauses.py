@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR608.2c/h: later typed quantities observe earlier committed instructions."""
 
@@ -197,7 +198,7 @@ class OrderedAmountClauseTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         known=set(discover_tests(ROOT).values())
         for owner in ('resolution.effect_program.closed_components','quantity_expression.scalar_effect_amount'):

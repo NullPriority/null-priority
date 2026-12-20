@@ -12,9 +12,12 @@ FIELD = "declared_attacker_recipient_damage"
 RECIPIENT_LKI = "declared_attacker_recipient_last_known"
 TEMPLATE = "controlled-small-attacker-recipient-damage-v1"
 UNBOUNDED_TEMPLATE = "controlled-attacker-recipient-damage-v2"
+SOURCE_TEMPLATE = "source-attacker-recipient-damage-v3"
 
 
 def condition(version=1):
+    if version == 3:
+        return {"field": "card", "op": "eq", "value": "$source.ref"}
     if version == 2:
         return {"field": "controller", "op": "eq", "value": "$source.controller"}
     return {"all": [
@@ -31,7 +34,7 @@ def instruction(version=1):
 
 def node_capabilities(effects, target_schema, mechanics):
     if (target_schema is not None or len(effects) != 1 or "cr-120-damage" not in mechanics
-            or effects[0] not in (instruction(), instruction(2))
+            or effects[0] not in (instruction(), instruction(2), instruction(3))
             or type(effects[0]["amount"]) is not int or type(effects[0][FIELD]) is not int):
         return ()
     from .damage_capability_shapes import fixed_damage_node_capabilities
