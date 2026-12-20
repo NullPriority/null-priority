@@ -40,8 +40,8 @@
         "quorune.rules.activation.commit.commit_activation",
         "quorune.drawing.coordinator.begin_draw_sequence",
         "quorune.rules.cycling_grants",
-        "quorune.compiler.p2_wire_kw2_cycling_kicker.P2_FACE_HANDLERS",
-        "quorune.compiler.p2_wire_sa_53.P2_FACE_HANDLERS",
+        "quorune/compiler/p2_wire_specs/kw.json",
+        "quorune/compiler/p2_wire_specs/sa_43_56.json",
         "rust/rules-runtime/src/python_activation_price_compiler.rs"
       ],
       "executable_test_ids": [
@@ -74,8 +74,8 @@
       ],
       "blockers": [],
       "notes": [
-        "Scoped to printed Commander-legal Cycling cards' keyword mechanism (ordinary fixed mana, one colored hybrid symbol, Pay 2 life, Sacrifice a land via Edge of Autumn, reviewed variable {X} prices, and static cycling grantors/alt-costs: New Perspectives, Gavi, Nest Warden, Jo Grant, and Rhet-Tomb Mystic via existing p2_wire_sa_53).",
-        "kw2-cycling-kicker added Rust ActivationPriceCompiler::fixed_sacrifice_cycling_price for Edge of Autumn ('Cycling\u2014Sacrifice a land.'), wired the sacrifice-a-land CostChoice into OrdinaryCyclingAbilitySpec / activation_mana_option_runtime_dependencies / cycling_nodes.py using already-trusted 3-profile capability activation.selected_zone_change.fixed, and added quorune.rules.cycling_grants + p2_wire_kw2_cycling_kicker.py without duplicating Rhet-Tomb Mystic.",
+        "Scoped to printed Commander-legal Cycling cards' keyword mechanism (ordinary fixed mana, one colored hybrid symbol, Pay 2 life, Sacrifice a land via Edge of Autumn, reviewed variable {X} prices, and static cycling grantors/alt-costs: New Perspectives, Gavi, Nest Warden, Jo Grant, and Rhet-Tomb Mystic via quorune/compiler/p2_wire_specs/sa_43_56.json).",
+        "kw2-cycling-kicker added Rust ActivationPriceCompiler::fixed_sacrifice_cycling_price for Edge of Autumn ('Cycling\u2014Sacrifice a land.'), wired the sacrifice-a-land CostChoice into OrdinaryCyclingAbilitySpec / activation_mana_option_runtime_dependencies / cycling_nodes.py using already-trusted 3-profile capability activation.selected_zone_change.fixed, and added quorune.rules.cycling_grants + quorune/compiler/p2_wire_specs/kw.json without duplicating Rhet-Tomb Mystic.",
         "Unrelated non-cycling body text (e.g., Edge of Autumn's sorcery land-search line) and unprinted hypothetical cycling costs remain explicitly outside this keyword scope."
       ]
     },

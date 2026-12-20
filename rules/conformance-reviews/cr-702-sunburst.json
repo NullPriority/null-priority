@@ -36,7 +36,7 @@
         "quorune.compiler.keyword_nodes.sunburst_keyword_node",
         "quorune.semantic_runtime.sunburst.SunburstEntryCounterHandler",
         "quorune.semantic_runtime.zone_replacements.capture_zone_change_replacement_snapshot",
-        "quorune.compiler.p2_wire_sa_44.P2_FACE_HANDLERS"
+        "quorune/compiler/p2_wire_specs/sa_43_56.json"
       ],
       "executable_test_ids": [
         "tests.test_sunburst_rules.SunburstCompilerAndModelTests.test_sunburst_compiles_printed_counter_kind_with_precise_spans",
@@ -67,7 +67,7 @@
       ],
       "blockers": [],
       "notes": [
-        "Scoped honestly to all 16/16 printed Commander-legal non-sticker Sunburst keyword lines (already exact) plus both Sunburst-granting cards (Lux Artillery and Solar Array, both already exact in worktree via p2_wire_sa_44.py).",
+        "Scoped honestly to all 16/16 printed Commander-legal non-sticker Sunburst keyword lines (already exact) plus both Sunburst-granting cards (Lux Artillery and Solar Array, both already exact in worktree via quorune/compiler/p2_wire_specs/sa_43_56.json).",
         "No new KW2 capability or duplicate P2 handler needed for Sunburst. Unrelated body residual remains on Infused Arrows ({T}, Remove X charge counters), and 4 nonkeyword Converge-style cards (Unified Front, Wildgrowth Archaic, Sweep the Skies, Magmablood Archaic) remain outside the Sunburst keyword grammar. Unprinted, un-set, and sticker cards are excluded."
       ]
     },
