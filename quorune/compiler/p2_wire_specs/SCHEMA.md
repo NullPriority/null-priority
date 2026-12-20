@@ -46,7 +46,7 @@ Python `p2_wire_*.py` modules) raise `ValueError`.
 | `kind` | yes | string | — | Output `OracleNode.kind`. |
 | `active_zone` | yes | string | — | Output `OracleNode.active_zone`. |
 | `template_id` | yes | string | — | Output `OracleNode.template_id`. |
-| `effects` | yes | array | — | Non-empty list of effect mapping objects. |
+| `effects` | yes | array | — | List of effect mapping objects (may be `[]` when runtime lowering is expressed via `handlers` / `template_id`; key is still required and must be a JSON array of objects). |
 | `capability_deps` | yes | array | — | Non-empty list of capability ID strings (fail-closed gate). |
 | `reason` | yes | string | — | Residual reason emitted when gated capabilities are missing/untrusted. |
 | `event` | no | string \| null | `null` | Output `OracleNode.event`. |

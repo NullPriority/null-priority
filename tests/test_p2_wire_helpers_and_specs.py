@@ -170,8 +170,7 @@ class TestP2WireHelpersAndSpecs(unittest.TestCase):
             NodeWireSpec(**{**base, "capability_deps": ()})
         with self.assertRaises(ValueError):
             NodeWireSpec(**{**base, "capability_deps": ("  ",)})
-        with self.assertRaises(ValueError):
-            NodeWireSpec(**{**base, "effects": ()})
+        self.assertEqual(NodeWireSpec(**{**base, "effects": ()}).effects, ())
         with self.assertRaises(TypeError):
             NodeWireSpec(**{**base, "lowerable": "false"})  # type: ignore[arg-type]
         with self.assertRaises(ValueError):
