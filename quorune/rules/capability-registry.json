@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 4158,
+  "capability_count": 4226,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1468,
+  "registry_version": 1469,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 832,
+      "count": 846,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.characteristics.conditional_keyword",
+      "last_id": "continuous.characteristics.dynamic_power_toughness",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "782143c83e786484da744a1ce70aa32deda3f87f4ac2955b8b62e3b74c0c88c1"
+      "sha256": "0268a4e9a38a6fe53edef399189d72c6b23e60cfbd6cee5ac635da41fd1e1f5a"
     },
     {
-      "count": 832,
-      "first_id": "continuous.characteristics.conditional_recipients",
-      "last_id": "mana.production.token_tap_life_combination",
+      "count": 845,
+      "first_id": "continuous.characteristics.enchanted_player_query",
+      "last_id": "mana.triggered.turn_land_subtype",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "590d958cee016a8bbfc3e847ac6b8b2689a05f11a327f24e28c9187914f65914"
+      "sha256": "33f84867f0c1abcaa58abb3ebc48c06cfca102a4d04429e669bb8079ddafadfe"
     },
     {
-      "count": 832,
-      "first_id": "mana.production.turn_retained_color",
-      "last_id": "spell.vision_of_love.optional_sac_artifact_or_discard_draw_two",
+      "count": 845,
+      "first_id": "monarch.become_controller",
+      "last_id": "spell.unstable_experiment.target_draw_optional_connive",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "b7fd3b939ac4c99da96f5d42fa4236835d33f268de88cf709cab50bf3c79b0f7"
+      "sha256": "29cc86cb559e4df97299f2b9289faf33d693a9cbd883cf6a0d9fe0f09d5d4850"
     },
     {
-      "count": 831,
-      "first_id": "spell.viviens_stampede.grant_keywords_and_melee_eot",
-      "last_id": "trigger.etb.target_player_shuffle_targeted_graveyard_cards",
+      "count": 845,
+      "first_id": "spell.untap.all_creatures_optional_end_combat",
+      "last_id": "trigger.etb.splinter_leo_choose_one_or_both_distinct_players",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "31d99a3cfa6916890c3e712fa2dadbdfcd7be3ed4256c9246fe9f25adcd9b115"
+      "sha256": "54782b28ad95862ff25883184d887db031c80ba24e534d8c08495e0b5c3c366e"
     },
     {
-      "count": 831,
-      "first_id": "trigger.etb.x23_other_mutant_counters_both",
+      "count": 845,
+      "first_id": "trigger.etb.steal_noncreature_artifact_optional_equip",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "867fe79144bf66680fa58bc8f7fa6e728eb7b068743138cf06dacd34eb4ddb3f"
+      "sha256": "5e07acef151b640566c17aeddf22221e5e2127091c027653082ba015fed7bfef"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

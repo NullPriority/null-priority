@@ -543,6 +543,69 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for activated.arcane_investigator.search_the_room_d20_draw_or_look_three"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.arcane_investigator.search_the_room_d20_draw_or_look_three"
+        ],
+        "summary": "Stage B verified capability activated.arcane_investigator.search_the_room_d20_draw_or_look_three (p2_sb_306)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_306.TestP2SB306.test_arcane_investigator_1_to_9_draws_card_p2_sb_306.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.arcane_investigator.search_the_room_d20_draw_or_look_three",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_06_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_306.TestP2SB306.test_arcane_investigator_10_to_20_look_three_hidden_info_p2_sb_306.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_arcane_investigator_10_to_20_look_three_hidden_info_p2_sb_306",
+        "test_arcane_investigator_1_to_9_draws_card_p2_sb_306",
+        "test_arcane_investigator_roll_helper_and_bounds_p2_sb_306"
+      ],
+      "multiplayer_tests": [
+        "test_arcane_investigator_10_to_20_look_three_hidden_info_p2_sb_306"
+      ],
+      "negative_tests": [
+        "test_arcane_investigator_1_to_9_draws_card_p2_sb_306"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_arcane_investigator_10_to_20_look_three_hidden_info_p2_sb_306"
+      ],
+      "privacy_tests": [
+        "test_arcane_investigator_10_to_20_look_three_hidden_info_p2_sb_306"
+      ],
+      "replay_tests": [
+        "test_arcane_investigator_10_to_20_look_three_hidden_info_p2_sb_306"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for activated.ashling_the_pilgrim.counter_and_third_resolution_sweep"
         ],
         "outputs": [
@@ -2149,6 +2212,68 @@
       ],
       "replay_tests": [
         "test_joo_dee_surveil_graveyard_copy_and_sacrifice_token_p2_sb_225"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.karfell_harbinger.tap_add_u_foretell_or_instant_sorcery"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.karfell_harbinger.tap_add_u_foretell_or_instant_sorcery"
+        ],
+        "summary": "Stage B verified capability activated.karfell_harbinger.tap_add_u_foretell_or_instant_sorcery (p2_sb_312)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_312.TestP2Sb312.test_karfell_harbinger_tap_add_restricted_u_p2_sb_312.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.karfell_harbinger.tap_add_u_foretell_or_instant_sorcery",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_12_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_312.TestP2Sb312.test_karfell_harbinger_summoning_sickness_and_restriction_p2_sb_312.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_karfell_harbinger_summoning_sickness_and_restriction_p2_sb_312",
+        "test_karfell_harbinger_tap_add_restricted_u_p2_sb_312"
+      ],
+      "multiplayer_tests": [
+        "test_karfell_harbinger_summoning_sickness_and_restriction_p2_sb_312"
+      ],
+      "negative_tests": [
+        "test_karfell_harbinger_tap_add_restricted_u_p2_sb_312"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_karfell_harbinger_summoning_sickness_and_restriction_p2_sb_312"
+      ],
+      "privacy_tests": [
+        "test_karfell_harbinger_summoning_sickness_and_restriction_p2_sb_312"
+      ],
+      "replay_tests": [
+        "test_karfell_harbinger_summoning_sickness_and_restriction_p2_sb_312"
       ],
       "required_evidence": [
         "positive",
@@ -4227,6 +4352,68 @@
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
+          "Stage B verified inputs for activated.tavern_swindler.coin_flip_gain_life"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.tavern_swindler.coin_flip_gain_life"
+        ],
+        "summary": "Stage B verified capability activated.tavern_swindler.coin_flip_gain_life (p2_sb_318)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_318.TestP2SB318.test_tavern_swindler_flip_win_and_lose_p2_sb_318.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.tavern_swindler.coin_flip_gain_life",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_18_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_318.TestP2SB318.test_tavern_swindler_cost_checks_p2_sb_318.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_tavern_swindler_cost_checks_p2_sb_318",
+        "test_tavern_swindler_flip_win_and_lose_p2_sb_318"
+      ],
+      "multiplayer_tests": [
+        "test_tavern_swindler_cost_checks_p2_sb_318"
+      ],
+      "negative_tests": [
+        "test_tavern_swindler_flip_win_and_lose_p2_sb_318"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_tavern_swindler_cost_checks_p2_sb_318"
+      ],
+      "privacy_tests": [
+        "test_tavern_swindler_cost_checks_p2_sb_318"
+      ],
+      "replay_tests": [
+        "test_tavern_swindler_cost_checks_p2_sb_318"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
           "Stage B verified inputs for activated.turtle_duck.set_base_power_4_gain_trample_eot"
         ],
         "outputs": [
@@ -4329,6 +4516,69 @@
       ],
       "replay_tests": [
         "test_wizard_mentor_bounces_self_and_target_to_owners_hand_p2_sb_290"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activated.wizards_spellbook.exile_graveyard_d20_copy_cast"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activated.wizards_spellbook.exile_graveyard_d20_copy_cast"
+        ],
+        "summary": "Stage B verified capability activated.wizards_spellbook.exile_graveyard_d20_copy_cast (p2_sb_316)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_316.TestP2Sb316.test_wizards_spellbook_illegal_target_auto_continues_p2_sb_316.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activated.wizards_spellbook.exile_graveyard_d20_copy_cast",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_16_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_316.TestP2Sb316.test_wizards_spellbook_d20_helper_and_branches_p2_sb_316.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_wizards_spellbook_d20_helper_and_branches_p2_sb_316",
+        "test_wizards_spellbook_illegal_target_auto_continues_p2_sb_316",
+        "test_wizards_spellbook_roll_10_to_19_pays_one_mana_p2_sb_316"
+      ],
+      "multiplayer_tests": [
+        "test_wizards_spellbook_d20_helper_and_branches_p2_sb_316"
+      ],
+      "negative_tests": [
+        "test_wizards_spellbook_illegal_target_auto_continues_p2_sb_316"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_wizards_spellbook_d20_helper_and_branches_p2_sb_316"
+      ],
+      "privacy_tests": [
+        "test_wizards_spellbook_d20_helper_and_branches_p2_sb_316"
+      ],
+      "replay_tests": [
+        "test_wizards_spellbook_d20_helper_and_branches_p2_sb_316"
       ],
       "required_evidence": [
         "positive",
@@ -28079,6 +28329,69 @@
         "test_original_agatha_bargain_entry_keeps_optional_target_and_source_incarnation",
         "test_original_farsight_bargain_changes_only_private_look_count",
         "test_original_farsight_copy_retains_bargain_without_repaying_sacrifice"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for casting.additional_cost.draconic_roar_reveal_dragon"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for casting.additional_cost.draconic_roar_reveal_dragon"
+        ],
+        "summary": "Stage B verified capability casting.additional_cost.draconic_roar_reveal_dragon (p2_sb_323)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_323.TestP2Sb323.test_draconic_roar_fizzle_p2_sb_323.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.additional_cost.draconic_roar_reveal_dragon",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b7_23_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_323.TestP2Sb323.test_draconic_roar_controlled_dragon_on_cast_p2_sb_323.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_draconic_roar_controlled_dragon_on_cast_p2_sb_323",
+        "test_draconic_roar_fizzle_p2_sb_323",
+        "test_draconic_roar_illegal_reveal_raises_p2_sb_323"
+      ],
+      "multiplayer_tests": [
+        "test_draconic_roar_controlled_dragon_on_cast_p2_sb_323"
+      ],
+      "negative_tests": [
+        "test_draconic_roar_fizzle_p2_sb_323"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_draconic_roar_controlled_dragon_on_cast_p2_sb_323"
+      ],
+      "privacy_tests": [
+        "test_draconic_roar_controlled_dragon_on_cast_p2_sb_323"
+      ],
+      "replay_tests": [
+        "test_draconic_roar_controlled_dragon_on_cast_p2_sb_323"
       ],
       "required_evidence": [
         "positive",
@@ -75924,6 +76237,779 @@
         "604.1",
         "611.3a",
         "613.1f"
+      ],
+      "positive_tests": [
+        "test_self_conditions_and_counts_use_typed_fragments_only"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_dynamic_characteristics_replay_exactly"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "unowned conditional type changes, hidden identity and numeric layer cycles",
+          "arbitrary antecedents or unmatched recipient clauses",
+          "independently unsupported whole-card siblings"
+        ],
+        "inputs": [
+          "closed conditional recipient roles with ordinary fixed-state descriptors",
+          "current land or creature counts and designated commander owner/controller facts",
+          "existing current static components and layer6/7c emission"
+        ],
+        "outputs": [
+          "separate fixed source and set contributions without overlap double counting",
+          "exactly-one live creature recipient and fixed keyword/stat result",
+          "owned controlled Commander presence distinct from opponent commander control"
+        ],
+        "summary": "Fixed characteristic clauses share a live source condition while preserving self, other-set and current sole-creature recipient scope."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_state"
+      ],
+      "dependency_fail_closed_rationale": "Complete descriptors independently derive recipient and Commander authority; stripped minima and canonically verified withdrawal keep sources residual.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.conditional_recipients",
+      "implementation_components": [
+        "quorune.conditional_recipient_model.ConditionalRecipientSpec",
+        "quorune.conditional_recipient_model.validate_conditional_recipient_descriptor",
+        "quorune.conditional_recipient_model.conditional_recipient_capabilities",
+        "quorune.compiler.conditional_recipients.conditional_recipient_template",
+        "quorune.compiler.conditional_recipient_conditions.conditional_recipient_condition",
+        "quorune.card_programs.runtime._FixedPublicStateSnapshotResolver",
+        "quorune.semantic_runtime.conditional_continuous.FixedPublicStateCharacteristicsHandler"
+      ],
+      "implementation_mutation_rationale": "Fresh complete-original and actual Lieutenant consequence witnesses detect recipient producer and current commander-fact omissions.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_advocate_cast_and_land_animation_apply_overlap_once",
+        "test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats",
+        "test_actual_baloth_cast_buffs_source_once_and_grants_other_creatures_trample",
+        "test_actual_seclusion_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_wanderings_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_second_creature_and_removal_move_the_unique_bonus_live",
+        "test_actual_source_ability_loss_and_departure_remove_both_recipient_grants",
+        "test_lieutenant_checks_current_controller_own_commander_and_phasing"
+      ],
+      "multiplayer_tests": [
+        "test_actual_advocate_cast_and_land_animation_apply_overlap_once",
+        "test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats",
+        "test_actual_baloth_cast_buffs_source_once_and_grants_other_creatures_trample",
+        "test_actual_seclusion_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_wanderings_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_second_creature_and_removal_move_the_unique_bonus_live",
+        "test_actual_source_ability_loss_and_departure_remove_both_recipient_grants"
+      ],
+      "negative_tests": [
+        "test_roles_and_exactly_one_condition_have_closed_legacy_compatible_wire",
+        "test_pinned_bodies_keep_separate_recipients_and_reject_scope_drift",
+        "test_commander_presence_fact_requires_boolean_designation_and_independent_minimum",
+        "test_actual_advocate_cast_and_land_animation_apply_overlap_once",
+        "test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats",
+        "test_actual_baloth_cast_buffs_source_once_and_grants_other_creatures_trample",
+        "test_actual_seclusion_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_wanderings_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_second_creature_and_removal_move_the_unique_bonus_live",
+        "test_actual_source_ability_loss_and_departure_remove_both_recipient_grants",
+        "test_lieutenant_checks_current_controller_own_commander_and_phasing",
+        "test_canonically_verified_conditional_recipient_withdrawal_blocks_all_originals"
+      ],
+      "official_rules": [
+        "109.2",
+        "109.5",
+        "611.3a",
+        "611.3b",
+        "611.3c",
+        "613.1d",
+        "613.1f",
+        "613.1g",
+        "613.4c",
+        "903.3",
+        "903.3a"
+      ],
+      "positive_tests": [
+        "test_roles_and_exactly_one_condition_have_closed_legacy_compatible_wire",
+        "test_pinned_bodies_keep_separate_recipients_and_reject_scope_drift",
+        "test_commander_presence_fact_requires_boolean_designation_and_independent_minimum",
+        "test_actual_advocate_cast_and_land_animation_apply_overlap_once",
+        "test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats",
+        "test_actual_baloth_cast_buffs_source_once_and_grants_other_creatures_trample",
+        "test_actual_seclusion_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_wanderings_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_second_creature_and_removal_move_the_unique_bonus_live",
+        "test_actual_source_ability_loss_and_departure_remove_both_recipient_grants",
+        "test_five_originals_have_complete_programs_and_independent_recipient_minimum"
+      ],
+      "privacy_tests": [
+        "test_actual_advocate_cast_and_land_animation_apply_overlap_once",
+        "test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats",
+        "test_actual_baloth_cast_buffs_source_once_and_grants_other_creatures_trample",
+        "test_actual_seclusion_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_wanderings_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_second_creature_and_removal_move_the_unique_bonus_live",
+        "test_actual_source_ability_loss_and_departure_remove_both_recipient_grants"
+      ],
+      "replay_tests": [
+        "test_actual_advocate_cast_and_land_animation_apply_overlap_once",
+        "test_actual_field_marshal_cast_grants_current_creatures_vigilance_and_self_stats",
+        "test_actual_baloth_cast_buffs_source_once_and_grants_other_creatures_trample",
+        "test_actual_seclusion_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_wanderings_cast_grants_only_current_sole_creature_and_lifelink_damage",
+        "test_actual_second_creature_and_removal_move_the_unique_bonus_live",
+        "test_actual_source_ability_loss_and_departure_remove_both_recipient_grants"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Player other than the current source controller, off-board cards and spells, noncreature Kindred, subtype replacement, and unsupported printed siblings"
+        ],
+        "inputs": [
+          "the original supported public entry designation",
+          "the current source controller and battlefield creature characteristics",
+          "the exact prospective controller and ordinary entering face or copied values"
+        ],
+        "outputs": [
+          "one ordinary additive layer-four operation",
+          "prospective types for the ordinary entry replacement proposal",
+          "the same resolved subtype under live controller changes and recorded replay"
+        ],
+        "summary": "Add a retained source creature subtype to creatures its controller controls on the battlefield. The same live type layer contributes to a prospective entrant or its selected copy before entry replacement checks."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "A runtime binding needs the independent controlled subtype authority and the original retained designation. Verified withdrawal leaves the older cross-zone owner intact.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.controlled_chosen_creature_subtype",
+      "implementation_components": [
+        "quorune.compiler.cross_zone_type_addition_templates.cross_zone_type_addition_handler",
+        "quorune.semantic_runtime.cross_zone_type_additions.ControlledChosenCreatureSubtypeHandler",
+        "quorune.semantic_runtime.fixed_characteristic_settings.prospective_creature_type_characteristics",
+        "quorune.semantic_runtime.entry_copy.entry_copy_replacement_effects",
+        "quorune.rules.cross_zone_characteristics.battlefield_entry_type_addition_effects"
+      ],
+      "implementation_mutation_rationale": "Omitting prospective type effects removes the actual counter while retaining the live subtype, demonstrating separate covered boundaries.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_xenograft_changes_actual_entry_and_tracks_its_new_controller",
+        "test_actual_artifact_copy_sees_the_controlled_entry_subtype_before_counters"
+      ],
+      "multiplayer_tests": [
+        "test_paid_xenograft_changes_actual_entry_and_tracks_its_new_controller",
+        "test_actual_artifact_copy_sees_the_controlled_entry_subtype_before_counters"
+      ],
+      "negative_tests": [
+        "test_original_admits_only_the_exact_battlefield_descriptor",
+        "test_paid_xenograft_changes_actual_entry_and_tracks_its_new_controller"
+      ],
+      "official_rules": [
+        "205.1b",
+        "205.3m",
+        "607.2d",
+        "611.3b",
+        "613.1d",
+        "614.12",
+        "614.12a",
+        "616.1",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_original_admits_only_the_exact_battlefield_descriptor",
+        "test_paid_xenograft_changes_actual_entry_and_tracks_its_new_controller",
+        "test_actual_artifact_copy_sees_the_controlled_entry_subtype_before_counters"
+      ],
+      "privacy_tests": [
+        "test_paid_xenograft_changes_actual_entry_and_tracks_its_new_controller",
+        "test_actual_artifact_copy_sees_the_controlled_entry_subtype_before_counters"
+      ],
+      "replay_tests": [
+        "test_paid_xenograft_changes_actual_entry_and_tracks_its_new_controller",
+        "test_actual_artifact_copy_sees_the_controlled_entry_subtype_before_counters"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "the source itself",
+          "Auras",
+          "foreign or phased-out permanents",
+          "controller below the threshold"
+        ],
+        "inputs": [
+          "the live source controller and five or more of their enchantments",
+          "other controlled non-Aura enchantments",
+          "each original recipient's current effective mana value"
+        ],
+        "outputs": [
+          "add the creature type without removing prior types",
+          "set base power and toughness to each animated recipient's mana value"
+        ],
+        "summary": "While the source's controller controls five or more enchantments, animate their other non-Aura enchantments and set recipient base stats from current mana value."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_setting",
+        "continuous.characteristics.fixed_public_state"
+      ],
+      "dependency_fail_closed_rationale": "A changed threshold, recipient scope or base characteristic is rejected by compiler or static component binding.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.controlled_enchantment_animation",
+      "implementation_components": [
+        "quorune.semantic_runtime.fixed_characteristic_settings.ControlledEnchantmentAnimationHandler",
+        "quorune.semantic_runtime.fixed_characteristic_settings.ControlledEnchantmentAnimationHandler.lower",
+        "quorune.compiler.static_land_animation.static_land_animation_handler",
+        "quorune.continuous_stat_operations.apply_stat_operation",
+        "quorune.continuous_type_dependencies.battlefield_type_effect_order"
+      ],
+      "implementation_mutation_rationale": "Replacing mana-value bases with 1/1 contradicts the native recipient's independently checked 3/3 and 7/7 characteristics.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values",
+        "test_enchantment_membership_change_is_a_same_layer_threshold_dependency"
+      ],
+      "multiplayer_tests": [
+        "test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values"
+      ],
+      "negative_tests": [
+        "test_static_result_requires_original_threshold_receiver_and_base_setting",
+        "test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values"
+      ],
+      "official_rules": [
+        "202.3",
+        "205.1b",
+        "611.3a",
+        "611.3b",
+        "613.1d",
+        "613.4b",
+        "613.6"
+      ],
+      "positive_tests": [
+        "test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values"
+      ],
+      "privacy_tests": [
+        "test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values"
+      ],
+      "replay_tests": [
+        "test_actual_threshold_counts_auras_and_animates_only_other_controlled_non_auras_with_their_mana_values"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Arbitrary coefficients or stats",
+          "Other counter names",
+          "Frozen controller values"
+        ],
+        "inputs": [
+          "Current source controller and experience",
+          "Exact source-only or controlled-creature selector"
+        ],
+        "outputs": [
+          "Independent live +1/+1 source bonus or +1/+0 team bonus"
+        ],
+        "summary": "Apply a live source-controller experience bonus in Layer 7c."
+      },
+      "blockers": [],
+      "dependencies": [
+        "quantity_expression.controller_experience",
+        "continuous.power_toughness.fixed_anthem"
+      ],
+      "dependency_fail_closed_rationale": "Withdraw the exact optional authority while preserving its independent printed card siblings.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.controller_experience_stats",
+      "implementation_components": [
+        "quorune.semantic_runtime.experience_characteristics.ExperienceCharacteristicsHandler",
+        "quorune.semantic_runtime.experience_characteristics.experience_static_quantity",
+        "quorune.compiler.experience_results.experience_static_modifier"
+      ],
+      "implementation_mutation_rationale": "Zeroing the Rust stat delta removes the original observed live bonus.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay"
+      ],
+      "multiplayer_tests": [
+        "test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay"
+      ],
+      "negative_tests": [
+        "test_experience_stat_shapes_and_capability_withdrawal_preserve_fail_closed_boundary",
+        "test_experience_cohort_owner_withdrawals_keep_independent_siblings"
+      ],
+      "official_rules": [
+        "109.5",
+        "122.1",
+        "604.1",
+        "611.3a",
+        "611.3b",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_live_experience_uses_current_controller_and_ordinary_layer_order_with_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncreature objects",
+          "unowned off-battlefield cards",
+          "objects outside the declared controller scopes"
+        ],
+        "inputs": [
+          "complete current static source",
+          "current source controller",
+          "closed creature scopes"
+        ],
+        "outputs": [
+          "layer-four subtype additions",
+          "prospective entry and spell characteristics"
+        ],
+        "summary": "Apply the pinned complete creature subtype set across controlled permanents and spells and owned off-battlefield creature cards."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_setting"
+      ],
+      "dependency_fail_closed_rationale": "The validated descriptor independently requires the complete subtype capability and genuine evidence withdrawal leaves the prior card-type grant trusted.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.cross_zone_all_creature_types",
+      "implementation_components": [
+        "quorune.compiler.cross_zone_type_addition_templates.cross_zone_type_addition_handler",
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneTypeAdditionHandler",
+        "quorune.rules.keyword_runtime_requirements.registered_component_capabilities",
+        "quorune.rules.cross_zone_characteristics.cross_zone_type_effects_for_card",
+        "quorune.rules.cross_zone_characteristics.prospective_cross_zone_spell_type_line",
+        "quorune.rules.cross_zone_characteristics.battlefield_entry_type_addition_effects"
+      ],
+      "implementation_mutation_rationale": "Omitting the prospective subtype effects loses the actual entry counter while the battlefield subtype grant still applies.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_original_updates_all_three_zones_and_survives_controller_handoff_and_replay"
+      ],
+      "multiplayer_tests": [
+        "test_actual_original_updates_all_three_zones_and_survives_controller_handoff_and_replay"
+      ],
+      "negative_tests": [
+        "test_original_requires_runtime_authority_for_the_exact_all_subtype_descriptor",
+        "test_genuine_capability_withdrawal_rejects_the_new_variant_and_keeps_prior_scope",
+        "test_actual_original_updates_all_three_zones_and_survives_controller_handoff_and_replay"
+      ],
+      "official_rules": [
+        "109.2a",
+        "109.2b",
+        "205.1b",
+        "205.3m",
+        "611.3b",
+        "613.1d",
+        "614.12a"
+      ],
+      "positive_tests": [
+        "test_original_requires_runtime_authority_for_the_exact_all_subtype_descriptor",
+        "test_actual_original_updates_all_three_zones_and_survives_controller_handoff_and_replay"
+      ],
+      "privacy_tests": [
+        "test_actual_original_updates_all_three_zones_and_survives_controller_handoff_and_replay"
+      ],
+      "replay_tests": [
+        "test_actual_original_updates_all_three_zones_and_survives_controller_handoff_and_replay"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Type replacement",
+          "unsupported receiver or choice kinds",
+          "owned-card qualification of copies"
+        ],
+        "inputs": [
+          "Complete current source and retained creature-type designation",
+          "receiver type, zone, ownership and control"
+        ],
+        "outputs": [
+          "Additive creature subtype in live and prospective spell characteristics"
+        ],
+        "summary": "Add the source's retained creature subtype to the three closed creature receiver scopes."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.cross_zone_type_addition",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Withdrawing either shared input owner or the chosen subtype capability leaves material rules residuals.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.cross_zone_chosen_creature_type",
+      "implementation_components": [
+        "quorune.compiler.cross_zone_type_addition_templates.cross_zone_type_addition_handler",
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneChosenCreatureTypeHandler",
+        "quorune.rules.cross_zone_characteristics.prospective_cross_zone_spell_type_line"
+      ],
+      "implementation_mutation_rationale": "Omitting the compiler production leaves a material whole-card residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_chosen_cross_zone_subtypes_follow_control_and_replay_without_revealing_hands"
+      ],
+      "multiplayer_tests": [
+        "test_chosen_cross_zone_subtypes_follow_control_and_replay_without_revealing_hands"
+      ],
+      "negative_tests": [
+        "test_chosen_cross_zone_subtypes_require_exact_scope_and_source_designation",
+        "test_chosen_cross_zone_subtype_withdrawal_prevents_exact_binding",
+        "test_chosen_cross_zone_subtypes_follow_control_and_replay_without_revealing_hands"
+      ],
+      "official_rules": [
+        "109.2a",
+        "109.2b",
+        "112.1a",
+        "205.1b",
+        "205.3m",
+        "611.3b",
+        "613.1d",
+        "614.12a",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_chosen_cross_zone_subtypes_require_exact_scope_and_source_designation",
+        "test_chosen_cross_zone_subtypes_follow_control_and_replay_without_revealing_hands"
+      ],
+      "privacy_tests": [
+        "test_chosen_cross_zone_subtypes_follow_control_and_replay_without_revealing_hands"
+      ],
+      "replay_tests": [
+        "test_chosen_cross_zone_subtypes_follow_control_and_replay_without_revealing_hands"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "type replacement",
+          "unbounded recipients",
+          "off-zone source effects",
+          "nonphysical copies in owned card scopes"
+        ],
+        "inputs": [
+          "complete current static source",
+          "closed public type predicate",
+          "selected spell form and controller"
+        ],
+        "outputs": [
+          "live layer-four types in the specified zones",
+          "consistent prospective stack characteristics for casting"
+        ],
+        "summary": "Apply a fixed additive card type to the printed controlled permanent, controlled spell, and owned card scopes."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_setting"
+      ],
+      "dependency_fail_closed_rationale": "Unknown scope shapes and withdrawal of the cross-zone type capability prevent exact admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.cross_zone_type_addition",
+      "implementation_components": [
+        "quorune.compiler.cross_zone_type_addition_templates.cross_zone_type_addition_handler",
+        "quorune.semantic_runtime.cross_zone_type_additions.CrossZoneTypeAdditionHandler",
+        "quorune.rules.cross_zone_characteristics.cross_zone_type_effects_for_card",
+        "quorune.rules.cross_zone_characteristics.prospective_cross_zone_spell_type_line"
+      ],
+      "implementation_mutation_rationale": "Removing the owned-card branch fails the exact receiver split witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_original_biotransference_changes_stack_target_and_cast_event_without_revealing_hand",
+        "test_original_mycosynth_uses_permanent_spell_types_for_price_and_keeps_land_cards_unmodified"
+      ],
+      "multiplayer_tests": [
+        "test_original_biotransference_changes_stack_target_and_cast_event_without_revealing_hand",
+        "test_original_mycosynth_uses_permanent_spell_types_for_price_and_keeps_land_cards_unmodified"
+      ],
+      "negative_tests": [
+        "test_cross_zone_type_addition_keeps_spell_and_owned_card_predicates_distinct",
+        "test_original_biotransference_changes_stack_target_and_cast_event_without_revealing_hand",
+        "test_original_mycosynth_uses_permanent_spell_types_for_price_and_keeps_land_cards_unmodified"
+      ],
+      "official_rules": [
+        "109.2a",
+        "109.2b",
+        "110.4a",
+        "110.4b",
+        "112.1a",
+        "205.1b",
+        "601.2f",
+        "601.2i",
+        "611.3b",
+        "613.1d",
+        "707.2"
+      ],
+      "positive_tests": [
+        "test_cross_zone_type_addition_keeps_spell_and_owned_card_predicates_distinct",
+        "test_original_biotransference_changes_stack_target_and_cast_event_without_revealing_hand",
+        "test_original_mycosynth_uses_permanent_spell_types_for_price_and_keeps_land_cards_unmodified"
+      ],
+      "privacy_tests": [
+        "test_original_biotransference_changes_stack_target_and_cast_event_without_revealing_hand"
+      ],
+      "replay_tests": [
+        "test_original_biotransference_changes_stack_target_and_cast_event_without_revealing_hand",
+        "test_original_mycosynth_uses_permanent_spell_types_for_price_and_keeps_land_cards_unmodified"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Oracle-equivalent nonkeyword wording",
+          "granted Devoid without typed ability propagation",
+          "text-changing interactions",
+          "face-down characteristics until their layer-1 owner is trusted",
+          "dynamic characteristic counts"
+        ],
+        "inputs": [
+          "one source-spanned ordinary printed Devoid keyword",
+          "current copied keyword and typed ability-fragment characteristics",
+          "current all-zone object characteristics"
+        ],
+        "outputs": [
+          "one all-zone colorless characteristic definition",
+          "CDA-first layer-5 ordering",
+          "current colorless object-query results without changing color identity"
+        ],
+        "summary": "Compile one ordinary printed Devoid instance into a copied typed characteristic-definition fragment that removes all colors in layer 5 in every zone."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The bounded definition uses the shared all-zone characteristic and continuous-layer substrates directly and has no capability dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.devoid",
+      "implementation_components": [
+        "quorune.compiler.keyword_nodes.closed_special_keyword_node",
+        "quorune.semantic_runtime.ability_fragments.ColorlessCharacteristicDefinitionAbilityFragmentHandler",
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.continuous_effects.evaluate_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and layer-5 mutations remove the typed fragment or color removal, and exact CardProgram plus current color assertions reject both survivors.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_devoid_is_retained_for_both_modal_exile_and_damage",
+        "test_devoid_and_compiled_aura_attachment_compose",
+        "test_devoid_executes_while_replacement_siblings_fail_closed",
+        "test_devoid_feeds_current_colorless_and_colored_predicates",
+        "test_devoid_orders_before_layer_five_color_addition_and_after_copy_values"
+      ],
+      "multiplayer_tests": [
+        "test_actual_devoid_is_retained_for_both_modal_exile_and_damage",
+        "test_devoid_is_colorless_in_every_zone_and_preserves_color_identity"
+      ],
+      "negative_tests": [
+        "test_devoid_descriptor_and_prose_only_objects_fail_closed_without_mutation",
+        "test_nonordinary_devoid_wording_remains_source_spanned_residual"
+      ],
+      "official_rules": [
+        "604.3",
+        "613.1e",
+        "702.114",
+        "702.114a"
+      ],
+      "positive_tests": [
+        "test_actual_devoid_is_retained_for_both_modal_exile_and_damage",
+        "test_devoid_is_colorless_in_every_zone_and_preserves_color_identity",
+        "test_ordinary_devoid_compiles_to_all_zone_characteristic_definition"
+      ],
+      "privacy_tests": [
+        "test_actual_devoid_is_retained_for_both_modal_exile_and_damage",
+        "test_devoid_projection_and_replay_are_identity_safe"
+      ],
+      "replay_tests": [
+        "test_actual_devoid_is_retained_for_both_modal_exile_and_damage",
+        "test_devoid_projection_and_replay_are_identity_safe"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "hidden opposing zones",
+          "variable or chosen card types",
+          "counter-derived values",
+          "negative predicates",
+          "characteristic-defining base-setting abilities",
+          "rules-text execution"
+        ],
+        "inputs": [
+          "current battlefield object",
+          "typed public count kind",
+          "per-object or fixed-threshold calculation",
+          "fixed power/toughness amount"
+        ],
+        "outputs": [
+          "current count-derived power and toughness",
+          "copiable executable fragment",
+          "phasing-aware artifact count",
+          "owner-scoped graveyard count"
+        ],
+        "summary": "Apply copied typed layer-7 power/toughness modifiers from controlled battlefield artifact counts or owned graveyard creature/land-card counts."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The fragment consumes only public battlefield and owner-visible graveyard card types through the current characteristic query and has no capability dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.dynamic_power_toughness",
+      "implementation_components": [
+        "quorune.compiler.continuous_templates.dynamic_self_power_toughness_handler",
+        "quorune.semantic_runtime.ability_fragments.DynamicPowerToughnessAbilityFragmentHandler",
+        "quorune.dynamic_characteristics.apply_dynamic_characteristic_fragments"
+      ],
+      "implementation_mutation_rationale": "The focused compiler and runtime mutation test removes the typed count or calculation and the exact current power/toughness assertions reject the survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_copied_dynamic_fragment_uses_current_public_state"
+      ],
+      "multiplayer_tests": [
+        "test_self_conditions_and_counts_use_typed_fragments_only"
+      ],
+      "negative_tests": [
+        "test_characteristic_descriptors_reject_malformed_values",
+        "test_raw_oracle_text_without_fragment_does_not_select_behavior"
+      ],
+      "official_rules": [
+        "604.1",
+        "611.3a",
+        "613.1g",
+        "613.4b"
       ],
       "positive_tests": [
         "test_self_conditions_and_counts_use_typed_fragments_only"
