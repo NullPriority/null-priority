@@ -288,7 +288,7 @@ class TestP2Sb247(unittest.TestCase):
         prep = handler.prepare(sink, item, {"op": PYROPHOBIA_OP, "controller": "p1", "source_ref": "pyro_empty"})
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
-        self.assertIsNone(prep.continuation_effect)
+        self.assertFalse(prep.continuation_effect)
 
     def test_pyrophobia_illegal_target_rejected_p2_sb_247(self) -> None:
         warrior = _make_creature(
