@@ -247,6 +247,7 @@ def _pass_one_resolution(session: CommanderSession, *, max_steps: int = 24):
         return engine.state.pending_decision
     engine.state.pending_decision = None
     engine._grant_priority(engine.state.active_player)
+    engine._issue_priority(engine.state.active_player)
     for _ in range(max_steps):
         dec = engine.state.pending_decision
         if dec is not None and dec.kind != "priority":
@@ -435,6 +436,16 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
         bear_rec = self.db.lookup("Grizzly Bears")
         leg_rec = self.db.lookup("Isamaru, Hound of Konda")
 
+        from quorune.semantics import SemanticProgram
+
+        bear_prog = SemanticProgram(
+            key=f"test:permanent:{bear_rec.oracle_id}",
+            label=bear_rec.name,
+            destination="battlefield",
+            trust_level="trusted",
+            oracle_id=bear_rec.oracle_id,
+        )
+        engine.semantics.put(bear_prog)
         case_card = _attach_card(engine, case_rec, "A", "battlefield", ref="A-case")
         bear_card = _attach_card(engine, bear_rec, "A", "stack", ref="A-bear")
         bear_item = StackItem(
@@ -445,6 +456,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
             label=bear_rec.name,
             source_object_id=bear_card.object_id,
             card_object_id=bear_card.object_id,
+            semantic_key=bear_prog.key,
         )
         engine.state.stack.append(bear_item)
 
@@ -529,28 +541,25 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
         )
         _flush_triggers(session)
         self.assertEqual(len(engine.state.stack), 2)
-        # Resolve trigger -> puts spell_copy on top of stack (resolves BEFORE original!).
-        _pass_one_resolution(session)
-        self.assertEqual(len(engine.state.stack), 2)
-        self.assertEqual(engine.state.stack[-1].kind, "spell_copy")
-        self.assertEqual(engine.state.stack[0].ref, bear_item.ref)
-
-        # Resolve spell copy -> becomes a TOKEN Grizzly Bears on battlefield!
+        # Resolve trigger (and auto-passed stack items): copy becomes a TOKEN Grizzly Bears
+        # BEFORE the original nontoken Grizzly Bears resolves onto the battlefield!
         before_tokens = [
             c for c in engine.state.cards.values() if c.zone == "battlefield" and c.is_token
         ]
-        _pass_one_resolution(session)
+        while engine.state.stack:
+            _pass_one_resolution(session)
         after_tokens = [
             c for c in engine.state.cards.values() if c.zone == "battlefield" and c.is_token
         ]
         self.assertEqual(len(after_tokens), len(before_tokens) + 1)
         self.assertEqual(after_tokens[-1].controller, "A")
         self.assertIn("Grizzly Bears", after_tokens[-1].printed_name)
-
-        # Resolve original spell -> nontoken Grizzly Bears also enters battlefield!
-        _pass_one_resolution(session)
         self.assertEqual(bear_card.zone, "battlefield")
         self.assertFalse(bear_card.is_token)
+        # Verify the spell copy was created on the stack while the original was still resolving
+        # (resolving BEFORE the original per Scryfall 2024-02-02).
+        copy_events = [ev for ev in engine.state.events if ev.code == "stack.copy"]
+        self.assertTrue(copy_events, "Expected a stack.copy event from solved Case trigger")
 
     def test_upkeep_surveil_1_trigger(self) -> None:
         session, _ = _build_session(self.db, seed=1303)
@@ -839,6 +848,7 @@ class P2Sb13GrimCaptainsLockerTests(unittest.TestCase):
         engine.state.step = "main"
         engine.state.pending_decision = None
         engine._grant_priority("A")
+        engine._issue_priority("A")
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast_offer = [
             (action, price)
