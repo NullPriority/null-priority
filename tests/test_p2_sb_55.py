@@ -90,18 +90,14 @@ def _cloned_registry_with_sb55_trusted() -> CapabilityRegistry:
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = {
-        seat: DeckDefinition(
-            name=f"Deck-{seat}",
-            commanders=(DeckEntry(name="Forest", quantity=1),),
-            maindeck=(DeckEntry(name="Forest", quantity=99),),
-        )
-        for seat in seats
-    }
-    config = GameConfig(seats=seats, seed=20261220)
-    engine = CommanderEngine(db, decks, config=config)
-    engine.setup()
-    return engine
+    deck = DeckDefinition(
+        "P2 SB55 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 40)],
+        ["Isamaru, Hound of Konda"],
+    )
+    decks = {seat: deck for seat in seats}
+    config = GameConfig(seed=20261220)
+    return CommanderEngine.create(db, decks, first_player=seats[0], config=config)
 
 
 def _attach_card(
@@ -144,9 +140,10 @@ def _add_gy_permanents(engine: CommanderEngine, seat: str, count: int, prefix: s
 
 class P2Sb55WireSpecAndFragmentTests(unittest.TestCase):
     def test_wire_spec_and_registries_p2_sb_55(self) -> None:
-        handlers = {h.operation for h in default_semantic_handler_registry().handlers}
-        self.assertTrue(P2_B2_43_OPS.issubset(handlers))
-        choices = {h.operation for h in default_semantic_choice_registry().handlers}
+        reg_h = default_semantic_handler_registry()
+        for op in P2_B2_43_OPS:
+            self.assertIsNotNone(reg_h.describe(op), f"Missing semantic handler for {op}")
+        choices = set(default_semantic_choice_registry().operations)
         self.assertIn(BYGONE_DESCEND_COPY_OP, choices)
 
         reg = _cloned_registry_with_sb55_trusted()

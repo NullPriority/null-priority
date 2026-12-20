@@ -574,11 +574,10 @@ class BygoneMarvelsDescendCopyHandler:
     operation: str = BYGONE_DESCEND_COPY_OP
     handler_id: str = "trigger.p2-b2-43.bygone-marvels-descend-copy.v1"
     schema_version: int = 1
+    family: str = "trigger.cast.descend_copy_spell_twice"
+    event: str = "spell.cast"
     rule_references: tuple[str, ...] = ("207.2c", "603.4", "608.2b", "608.2n", "707.10", "707.10c")
-    capability_dependencies: tuple[str, ...] = (
-        BYGONE_DESCEND_COPY_CAPABILITY,
-        *BYGONE_DESCEND_COPY_DEPS,
-    )
+    capability_dependencies: tuple[str, ...] = BYGONE_DESCEND_COPY_DEPS
 
     def validate(self, descriptor: Mapping[str, Any]) -> None:
         if descriptor.get("op") != self.operation or descriptor.get("player") != "$controller":
@@ -594,11 +593,10 @@ class AdiposeOffspringEtbHandler:
     operation: str = ADIPOSE_ETB_OP
     handler_id: str = ADIPOSE_ETB_HANDLER_ID
     schema_version: int = 1
+    family: str = "trigger.etb.adipose_offspring_alien_tokens"
+    event: str = "permanent.enter.self"
     rule_references: tuple[str, ...] = ("111.1", "111.4", "111.7", "400.7", "603.3", "608.2c", "702.119")
-    capability_dependencies: tuple[str, ...] = (
-        ADIPOSE_ETB_CAPABILITY,
-        *ADIPOSE_ETB_DEPS,
-    )
+    capability_dependencies: tuple[str, ...] = ADIPOSE_ETB_DEPS
 
     def validate(self, descriptor: Mapping[str, Any]) -> None:
         if descriptor.get("op") != self.operation or descriptor.get("player") != "$controller":
