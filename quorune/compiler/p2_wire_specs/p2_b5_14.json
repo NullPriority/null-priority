@@ -1,0 +1,139 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-14-heroic-teamwork",
+      "card_name": "Heroic Teamwork",
+      "face_name": "Heroic Teamwork",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 3"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-14-heroic-teamwork-keyword-v1",
+          "effects": [
+            {
+              "op": "p2_b5_14_heroic_teamwork_keyword",
+              "p2_b5_14_version": 1,
+              "player": "$controller",
+              "threshold": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-14",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B teamwork keyword wired via TeamworkDeclaration (threshold 3) and HeroicTeamworkKeywordChoiceHandler: as an additional cost to cast Heroic Teamwork, the controller may tap any number of untapped creatures they control with total power 3 or more."
+        },
+        {
+          "match": {
+            "exact_material": "One or two target creatures each get +2/+1 until end of turn. If this spell was cast using teamwork, draw a card."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-14-heroic-teamwork-v1",
+          "effects": [
+            {
+              "op": "p2_b5_14_heroic_teamwork",
+              "p2_b5_14_version": 1,
+              "player": "$controller",
+              "threshold": 3
+            }
+          ],
+          "mechanics": [
+            "p2-b5-14",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-613-4c",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "spell.heroic_teamwork.pump_one_or_two_conditional_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HeroicTeamworkChoiceHandler and HeroicTeamworkIntent: targets one or two distinct creatures on the battlefield, gives each surviving target +2/+1 until end of turn, and if cast using teamwork (via TeamworkDeclaration threshold 3) draws a card."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-14-beast-mode",
+      "card_name": "Beast Mode",
+      "face_name": "Beast Mode",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Teamwork 1"
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-14-beast-mode-keyword-v1",
+          "effects": [
+            {
+              "op": "p2_b5_14_beast_mode_keyword",
+              "p2_b5_14_version": 1,
+              "player": "$controller",
+              "threshold": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-14",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "keyword.teamwork.additional_tap_cost"
+          ],
+          "lowerable": true,
+          "reason": "Stage B teamwork keyword wired via TeamworkDeclaration (threshold 1) and BeastModeKeywordChoiceHandler: as an additional cost to cast Beast Mode, the controller may tap any number of untapped creatures they control with total power 1 or more."
+        },
+        {
+          "match": {
+            "exact_material": "Target creature gets +2/+2 and gains trample until end of turn. Also put a +1/+1 counter on that creature if this spell was cast using teamwork."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-14-beast-mode-v1",
+          "effects": [
+            {
+              "op": "p2_b5_14_beast_mode",
+              "p2_b5_14_version": 1,
+              "player": "$controller",
+              "threshold": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b5-14",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-613-4c",
+            "cr-702-194"
+          ],
+          "capability_deps": [
+            "spell.beast_mode.pump_trample_conditional_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BeastModeChoiceHandler and BeastModeIntent: targets one creature on the battlefield, gives it +2/+2 and trample until end of turn, and if cast using teamwork (via TeamworkDeclaration threshold 1) also puts a +1/+1 counter on that creature."
+        }
+      ]
+    }
+  ]
+}
