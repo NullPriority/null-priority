@@ -57,7 +57,7 @@ class CombatCastWindow:
 
         caster = state.players.get(actor)
         active = state.players.get(state.active_player)
-        return native is not None and native.combat_cast_window(
+        return native.combat_cast_window(
             self.turn.value, state.phase, actor == state.active_player,
             caster is not None and caster.in_game, active is not None and active.in_game,
         )

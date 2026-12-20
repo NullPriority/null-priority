@@ -39,7 +39,7 @@ def controlled_creature_power_totals(
     rows: tuple[ObjectQueryResult, ...], query: ObjectQuerySpec,
 ) -> tuple[int, int] | None:
     """Return signed total power and count distinct powers for one owned snapshot."""
-    if (_quorune_rules_native is not None and type(query) is ObjectQuerySpec
+    if (type(query) is ObjectQuerySpec
             and query == CONTROLLED_CREATURES_POWER_QUERY and standard_object_matchers_active()):
         totals = _quorune_rules_native.public_power_totals(rows, ObjectQueryResult)
         if totals is not None:
@@ -52,7 +52,7 @@ def controlled_creature_power_totals(
 
 def greatest_power_creatures(rows: Sequence[ObjectQueryResult]) -> tuple[ObjectQueryResult, ...]:
     """Return all tied creatures at the highest signed current battlefield power."""
-    if _quorune_rules_native is not None and type(rows) is tuple and standard_object_matchers_active():
+    if type(rows) is tuple and standard_object_matchers_active():
         positions = _quorune_rules_native.greatest_power_positions(rows, ObjectQueryResult)
         if positions is not None:
             return tuple(rows[index] for index in positions)
