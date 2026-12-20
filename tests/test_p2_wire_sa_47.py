@@ -302,7 +302,14 @@ class P2WireSa47RulingsTests(unittest.TestCase):
 
     def test_p2_wire_sa_47_colfenors_urn_rulings(self) -> None:
         rulings = _fetch_rulings("920c4df3-9517-44cd-8304-28b1ef69d60e")
-        self.assertEqual({46183, 46184, 46185}, {int(r["id"]) for r in rulings})
+        self.assertEqual(
+            {
+                ("2007-10-01", "wotc", "The first ability triggers when a token creature with toughness 4 or greater is put into your graveyard. However, that token will cease to exist before Colfenor’s Plans can exile it."),
+                ("2007-10-01", "wotc", "The second ability forces you to sacrifice Colfenor’s Urn. If the ability triggers and the Urn isn’t sacrificed (because it left the battlefield or changed controllers, for example), the exiled cards won’t be returned to the battlefield."),
+                ("2007-10-01", "wotc", "The second ability checks how many creatures have been exiled with Colfenor’s Urn over the course of the entire game."),
+            },
+            {(r["published_at"], r["source"], r["comment"]) for r in rulings},
+        )
 
         state = ColfenorsUrnState(source_controller="p1")
         # Ruling 46183: token with toughness >= 4 triggers but ceases to exist before exile.
@@ -391,7 +398,10 @@ class P2WireSa47RulingsTests(unittest.TestCase):
 
     def test_p2_wire_sa_47_expel_the_interlopers_bounds_ruling(self) -> None:
         rulings = _fetch_rulings("744b7e93-c893-4770-a3bb-6a45b7f8e4f7")
-        self.assertEqual([36697], [int(r["id"]) for r in rulings])
+        self.assertEqual(
+            [("2023-09-01", "wotc", "The numbers you may choose include 0 and 10.")],
+            [(r["published_at"], r["source"], r["comment"]) for r in rulings],
+        )
         creatures = [
             {"card_id": "neg", "power": -1},
             {"card_id": "zero", "power": 0},
