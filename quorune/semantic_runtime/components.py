@@ -194,7 +194,7 @@ def validate_runtime_handler_descriptors(
                 from .morph import default_variable_x_morph_registry
                 default_variable_x_morph_registry().validate(descriptor)
                 continue
-            from ..beam_me_up import (
+            from ..rules.casting.beam_me_up import (
                 BEAM_ME_UP_TEMPLATE_ID,
                 CANT_BE_BEAMED_UP_TEMPLATE_ID,
                 SCOTTY_GRANT_TEMPLATE_ID,

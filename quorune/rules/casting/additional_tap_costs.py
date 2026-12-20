@@ -67,7 +67,7 @@ def reject_unbound_cast_declarations(option):
     # Fixed reservations (including convoke) cannot establish a declaration.
     # Only a closed, schema-1, fingerprint-verified Beam me up option is admitted;
     # all other imitation/unbound receipts are strictly rejected.
-    from ...beam_me_up import is_admitted_beam_me_up_option
+    from .beam_me_up import is_admitted_beam_me_up_option
 
     pending = [option]
     seen = set()

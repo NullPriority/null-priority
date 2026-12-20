@@ -8,7 +8,6 @@ from typing import Any
 from ..continuous_effect_model import ContinuousEffectDuration
 from ..continuous_effect_state import ResolutionEffectSource
 from ..control_effects import gain_control_of_refs
-from ..model import GoadDesignation
 
 # Strictly larger than any reachable turns_begun while staying JSON-safe (<< 2**53).
 PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN = 10**12
@@ -63,6 +62,8 @@ def _apply_permanent_goad(host: Any, card: Any, *, actor: str, reason: str) -> b
         return False
     # Upgrade any shorter goad designation by the same player to rest-of-game.
     card.goaded_by = [d for d in card.goaded_by if d.player != actor]
+    from ..effect_runtime.state_and_permissions import GoadDesignation
+
     designation = GoadDesignation(
         player=actor,
         expires_at_turns_begun=PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN,

@@ -1867,8 +1867,7 @@ def _revalidate_cast_contracts(
     selected_option = dict(details["selected_cost_option"])
     _validate_random_leaf(selected_option)
     _revalidate_face_down_exile_quality(host, proposal, card, details, selected_option)
-    from ...beam_me_up import BeamMeUpError
-    from .beam_me_up import validate_beam_me_up_proposal
+    from .beam_me_up import BeamMeUpError, validate_beam_me_up_proposal
 
     try:
         validate_beam_me_up_proposal(
@@ -2454,13 +2453,13 @@ def _commit_cast_costs_and_stack_body(
         costs = _commit_additional_costs(
             host, proposal, response, card, selected_option, program=program, blight_payment=blight_payment,
         )
-    from ...beam_me_up import (
+    from .beam_me_up import (
         BEAM_ME_UP_GRANT_SOURCE_FIELD,
         BEAM_ME_UP_PAYMENT_FIELD,
         BeamMeUpError,
         commit_beam_me_up_return,
+        is_beam_me_up_option,
     )
-    from .beam_me_up import is_beam_me_up_option
 
     if is_beam_me_up_option(selected_option):
         try:

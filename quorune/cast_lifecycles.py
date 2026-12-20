@@ -978,7 +978,7 @@ def fixed_cast_lifecycle_resolution_destination(
     """Apply lifecycle destinations that are not replacement choices."""
 
     from .adventure import adventure_resolution_destination
-    from .beam_me_up import beam_me_up_leave_stack_destination
+    from .rules.casting.beam_me_up import beam_me_up_leave_stack_destination
     from .omen import omen_resolution_destination
 
     destination = beam_me_up_leave_stack_destination(
@@ -1128,7 +1128,7 @@ def fixed_cast_lifecycle_subject_replacements(
     cards: Mapping[str, CardInstance],
     object_ids: Sequence[str],
 ) -> tuple[ReplacementEffect, ...]:
-    from .beam_me_up import beam_me_up_stack_replacement
+    from .rules.casting.beam_me_up import beam_me_up_stack_replacement
 
     replacements: list[ReplacementEffect] = []
     for object_id in object_ids:

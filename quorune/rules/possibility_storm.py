@@ -33,6 +33,7 @@ from ..zone_transitions import ZoneTransitionOwner
 
 POSSIBILITY_STORM_ORACLE_ID = "8586169f-cb8c-4424-ba64-a7c1cc00680e"
 POSSIBILITY_STORM_NAME = "Possibility Storm"
+POSSIBILITY_STORM_TEMPLATE_ID = "possibility-storm-hand-cast-v1"
 POSSIBILITY_STORM_ABILITY_PAIR = "possibility-storm:exile-and-bottom"
 POSSIBILITY_STORM_CAPABILITY = "trigger.cast.hand_exile_until_shared_type_free_cast_bottom_random"
 POSSIBILITY_STORM_OPERATION = "possibility_storm_hand_cast"
@@ -123,13 +124,39 @@ def _card_type_line(host: Any, card: Any) -> str:
     return ""
 
 
+_COMPILED_POSSIBILITY_STORM_CACHE: dict[int, tuple[Any, bool]] = {}
+
+
+def _record_has_possibility_storm_trigger(record: Any) -> bool:
+    cached = _COMPILED_POSSIBILITY_STORM_CACHE.get(id(record))
+    if cached is not None and cached[0] == record:
+        return cached[1]
+    from ..oracle_ir import compile_oracle_card
+
+    try:
+        card_ir = compile_oracle_card(record)
+    except (AttributeError, TypeError, ValueError):
+        return False
+    matched = any(
+        node.template_id == POSSIBILITY_STORM_TEMPLATE_ID
+        or any(
+            isinstance(effect, Mapping) and effect.get("op") == POSSIBILITY_STORM_OPERATION
+            for effect in node.effects
+        )
+        for face in card_ir.faces
+        for node in face.nodes
+    )
+    if len(_COMPILED_POSSIBILITY_STORM_CACHE) >= 2048:
+        _COMPILED_POSSIBILITY_STORM_CACHE.clear()
+    _COMPILED_POSSIBILITY_STORM_CACHE[id(record)] = (record, matched)
+    return matched
+
+
 def _is_possibility_storm_card(host: Any, card: Any) -> bool:
-    if getattr(card, "oracle_id", None) == POSSIBILITY_STORM_ORACLE_ID:
-        return True
     record_fn = getattr(host, "card_record", None)
     if callable(record_fn):
         record = record_fn(card)
-        if record is not None and getattr(record, "oracle_id", None) == POSSIBILITY_STORM_ORACLE_ID:
+        if record is not None and _record_has_possibility_storm_trigger(record):
             return True
     return False
 
@@ -543,9 +570,9 @@ def resolve_possibility_storm_trigger(
 
     item, spell_card = live
     # Step 1: Exile the triggering spell from the stack via canonical Beam me up redirect.
-    from ..beam_me_up import remove_and_move_stack_item
+    from .casting.beam_me_up import dispatch_remove_and_move_stack_item
 
-    _, exiled_spell = remove_and_move_stack_item(
+    _, exiled_spell = dispatch_remove_and_move_stack_item(
         host,
         item,
         "exile",
@@ -735,7 +762,7 @@ def compile_possibility_storm_faces(
             # Dedicated commit.py StackItem emitter; op is not registered as a generic SemanticProgram op.
             lowerable=False,
             exact=not blocked,
-            template_id="possibility-storm-hand-cast-v1",
+            template_id=POSSIBILITY_STORM_TEMPLATE_ID,
             effects=({"op": POSSIBILITY_STORM_OPERATION, "schema_version": 1},),
             mechanics=(
                 "possibility-storm-hand-cast",
