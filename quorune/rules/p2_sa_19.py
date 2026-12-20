@@ -20,6 +20,7 @@ from .p2_common import (
     is_creature,
     normalize_tokens as _normalize_tokens,
 )
+from .p2_sa_col_2_common import count_wubrg_colors as count_spell_colors
 
 FAMILY_CARDS: tuple[str, ...] = (
     "Batroc the Leaper",
@@ -51,9 +52,6 @@ CRYSTAL_NONCREATURE_DAMAGE_CAPABILITY = (
 DAMOCLES_BASE_VILLAINOUS_CHOICE_CAPABILITY = (
     "trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw"
 )
-
-_MTG_COLORS = frozenset({"W", "U", "B", "R", "G"})
-
 
 def is_hero(card: Mapping[str, Any]) -> bool:
     """Return True if ``card`` has the Hero subtype."""
@@ -243,16 +241,6 @@ class CrystalNoncreatureTriggerResult:
     triggered: bool
     damage_per_opponent: int
     damage_by_opponent: tuple[tuple[str, int], ...]
-
-
-def count_spell_colors(colors: Iterable[str]) -> int:
-    """Count the distinct MTG colors (W, U, B, R, G) of a spell."""
-    normalized = {
-        c.strip().upper()
-        for c in colors
-        if isinstance(c, str) and c.strip().upper() in _MTG_COLORS
-    }
-    return len(normalized)
 
 
 def resolve_crystal_noncreature_trigger(
