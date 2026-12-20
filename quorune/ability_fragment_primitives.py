@@ -151,6 +151,8 @@ class ToxicSpec:
     def from_dict(cls, value: Mapping[str, Any]) -> "ToxicSpec":
         fields = _native_codecs.decode_toxic_spec(value)
         if fields is None:
+            if isinstance(value, Mapping) and set(value) == {"schema_version", "value"}:
+                cls(**dict(value))
             raise AbilityFragmentError('Toxic fragments have a closed schema')
         return cls(**fields)
 

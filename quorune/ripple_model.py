@@ -28,7 +28,8 @@ class RippleSpec:
 
     @classmethod
     def from_dict(cls,value):
-        fields = _native_codecs.decode_ripple_spec(value)
+        payload = dict(value) if type(value) is not dict and isinstance(value, Mapping) else value
+        fields = _native_codecs.decode_ripple_spec(payload)
         if fields is None:
             raise ValueError('Ripple has a closed numeric descriptor')
         return cls(**fields)
