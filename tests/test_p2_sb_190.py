@@ -18,7 +18,6 @@ from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, Event, GameConfig, PlayerState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_choices import default_semantic_choice_registry
-from tests.common import resolve_pinned_card_db
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
 from quorune.semantic_runtime.p2_b5_10_runtime import (
     BATTLE_SCARRED_GOBLIN_EVENT,
@@ -33,6 +32,14 @@ from quorune.semantic_runtime.p2_b5_10_runtime import (
     should_trigger_tactical_officer,
     total_controlled_creature_power,
 )
+from tests.common import resolve_pinned_card_db
+
+HILL_GIANT_OID = "342199e0-15b6-4824-83da-25caef2592b3"
+GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
+ELVISH_MYSTIC_OID = "3f3b2c10-21f8-4e13-be83-4ef3fa36e123"
+SAVANNAH_LIONS_OID = "60ba93eb-39e6-4af2-9c66-cd38f72daff2"
+RUNECLAW_BEAR_OID = "ec49dfcf-d16d-4621-af4b-4a6f09043221"
+SILVER_KNIGHT_OID = "aa7cd6e6-35a6-4c18-9d66-dc2a95206401"
 
 
 class _DummySink:
@@ -64,9 +71,6 @@ def _make_card(
     marked_damage: int = 0,
     counters: dict[str, int] | None = None,
     annotations: dict | None = None,
-    type_line: str = "Creature",
-    power: str | None = None,
-    toughness: str | None = None,
 ) -> CardInstance:
     card = CardInstance(
         object_id=object_id,
@@ -82,13 +86,6 @@ def _make_card(
     card.tapped = tapped
     if counters is not None:
         card.counters = dict(counters)
-    # Attach lightweight fallback metadata when using synthetic blockers.
-    if type_line:
-        setattr(card, "type_line", type_line)
-    if power is not None:
-        setattr(card, "power", power)
-    if toughness is not None:
-        setattr(card, "toughness", toughness)
     return card
 
 
@@ -198,31 +195,22 @@ class TestP2SB190(unittest.TestCase):
             TACTICAL_OFFICER_ORACLE_ID,
             "Tactical Officer",
             tapped=True,
-            power="2",
-            toughness="1",
         )
-        ally = _make_card(
-            "2",
-            "obj_ally",
-            "00000000-0000-0000-0000-000000000002",
-            "Hill Giant",
-            type_line="Creature — Giant",
-            power="5",
-            toughness="3",
-        )
-        state = _make_state({"1": officer, "2": ally})
+        giant = _make_card("2", "obj_giant", HILL_GIANT_OID, "Hill Giant")
+        bears = _make_card("3", "obj_bears", GRIZZLY_BEARS_OID, "Grizzly Bears")
+        state = _make_state({"1": officer, "2": giant, "3": bears})
         sink = _DummySink(state, self.db)
 
-        # Total power is 2 + 5 = 7 (< 8) -> should not trigger.
+        # Total power is 2 + 3 + 2 = 7 (< 8) -> should not trigger.
         self.assertEqual(total_controlled_creature_power(sink, "P1"), 7)
         self.assertFalse(should_trigger_tactical_officer(sink, officer.ref, "P1"))
 
-        # Add a +1/+1 counter to ally -> total power becomes 8 -> triggers!
-        ally.counters = {"+1/+1": 1}
+        # Add a +1/+1 counter to Hill Giant -> total power becomes 8 -> triggers!
+        giant.counters = {"+1/+1": 1}
         self.assertEqual(total_controlled_creature_power(sink, "P1"), 8)
         self.assertTrue(should_trigger_tactical_officer(sink, officer.ref, "P1"))
 
-        # Snapshot power at trigger time, then REMOVE ally before resolution!
+        # Snapshot power at trigger time, then REMOVE Hill Giant before resolution!
         # Per ruling (2026-10-07), Tactical Officer STILL gets +1/+1 counter and untaps.
         item = StackItem(
             ref="stk_1",
@@ -240,8 +228,8 @@ class TestP2SB190(unittest.TestCase):
             {"op": TACTICAL_OFFICER_OP, "p2_b5_10_version": 1, "player": "$controller"},
         )
         self.assertIsNotNone(bound)
-        ally.zone = "graveyard"
-        self.assertEqual(total_controlled_creature_power(sink, "P1"), 2)
+        giant.zone = "graveyard"
+        self.assertEqual(total_controlled_creature_power(sink, "P1"), 4)
 
         handler = self.registry.handler_for_operation(TACTICAL_OFFICER_OP)
         prep = handler.prepare(bound, SimpleNamespace(actor="P1", state=state, card_db=self.db))
@@ -261,8 +249,6 @@ class TestP2SB190(unittest.TestCase):
             TACTICAL_OFFICER_ORACLE_ID,
             "Tactical Officer",
             tapped=False,
-            power="2",
-            toughness="1",
         )
         state = _make_state({"1": officer})
         sink = _DummySink(state, self.db)
@@ -317,41 +303,30 @@ class TestP2SB190(unittest.TestCase):
             "obj_goblin",
             BATTLE_SCARRED_GOBLIN_ORACLE_ID,
             "Battle-Scarred Goblin",
-            power="2",
-            toughness="2",
         )
         b1 = _make_card(
             "2",
             "obj_b1",
-            "00000000-0000-0000-0000-000000000011",
-            "Soldier Token A",
+            ELVISH_MYSTIC_OID,
+            "Elvish Mystic",
             owner="P2",
             controller="P2",
-            type_line="Creature — Soldier",
-            power="1",
-            toughness="1",
         )
         b2 = _make_card(
             "3",
             "obj_b2",
-            "00000000-0000-0000-0000-000000000012",
-            "Soldier Token B",
+            SAVANNAH_LIONS_OID,
+            "Savannah Lions",
             owner="P2",
             controller="P2",
-            type_line="Creature — Soldier",
-            power="1",
-            toughness="1",
         )
         b3 = _make_card(
             "4",
             "obj_b3",
-            "00000000-0000-0000-0000-000000000013",
-            "Protected Knight",
+            SILVER_KNIGHT_OID,
+            "Silver Knight",
             owner="P2",
             controller="P2",
-            type_line="Creature — Knight",
-            power="2",
-            toughness="2",
             annotations={"granted_keywords": ["protection from red"]},
         )
         combat = SimpleNamespace(blockers={"1": ["2", "3", "4", "2"]})
@@ -399,32 +374,24 @@ class TestP2SB190(unittest.TestCase):
             "obj_goblin",
             BATTLE_SCARRED_GOBLIN_ORACLE_ID,
             "Battle-Scarred Goblin",
-            power="2",
-            toughness="2",
             annotations={"granted_keywords": ["deathtouch", "lifelink", "wither"]},
         )
         blocker = _make_card(
             "2",
             "obj_b1",
-            "00000000-0000-0000-0000-000000000021",
+            HILL_GIANT_OID,
             "Hill Giant",
             owner="P2",
             controller="P2",
-            type_line="Creature — Giant",
-            power="3",
-            toughness="3",
         )
         gone = _make_card(
             "3",
             "obj_gone",
-            "00000000-0000-0000-0000-000000000022",
-            "Fled Blocker",
+            RUNECLAW_BEAR_OID,
+            "Runeclaw Bear",
             owner="P2",
             controller="P2",
             zone="graveyard",
-            type_line="Creature — Bear",
-            power="2",
-            toughness="2",
         )
         state = _make_state({"1": goblin, "2": blocker, "3": gone})
         sink = _DummySink(state, self.db)
@@ -449,13 +416,10 @@ class TestP2SB190(unittest.TestCase):
         b2 = _make_card(
             "4",
             "obj_b2",
-            "00000000-0000-0000-0000-000000000023",
+            ELVISH_MYSTIC_OID,
             "Elvish Mystic",
             owner="P2",
             controller="P2",
-            type_line="Creature — Elf Druid",
-            power="1",
-            toughness="1",
         )
         state.cards["4"] = b2
         code, details = execute_creation_intent(
