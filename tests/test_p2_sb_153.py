@@ -98,6 +98,13 @@ from quorune.semantic_runtime.p2_b4_33_runtime import (
 )
 
 
+_RED_CREATURE_OID = "30997b43-fc13-41d3-8064-1ccc2cb6fd2b"      # Raging Goblin
+_GREEN_CREATURE_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"    # Grizzly Bears
+_WHITE_CREATURE_OID = "60ba93eb-39e6-4af2-9c66-cd38f72daff2"    # Savannah Lions
+_ARTIFACT_OID = "6ad8011d-3471-4369-9d68-b264cc027487"          # Sol Ring
+_ANGEL_OID = "4b7ac066-e5c7-43e6-9e7e-2739b24a905d"             # Serra Angel
+
+
 def _make_deck(name: str, commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
     entries = [DeckEntry(name=commander, quantity=1, board="commander")]
     for card_name, qty in fillers:
@@ -240,24 +247,24 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_red_src",
             ref="ref_red_src",
-            oracle_id=PRISMATIC_STRANDS_ORACLE_ID,
-            printed_name="Red Source",
+            oracle_id=_RED_CREATURE_OID,
+            printed_name="Raging Goblin",
             zone="battlefield",
             owner="p2",
             controller="p2",
-            type_line="Creature — Goblin",
+            type_line="Creature — Goblin Berserker",
             colors=["R"],
         )
         self._add_card(
             engine,
             object_id="obj_green_src",
             ref="ref_green_src",
-            oracle_id=PRISMATIC_STRANDS_ORACLE_ID,
-            printed_name="Green Source",
+            oracle_id=_GREEN_CREATURE_OID,
+            printed_name="Grizzly Bears",
             zone="battlefield",
             owner="p2",
             controller="p2",
-            type_line="Creature — Elf",
+            type_line="Creature — Bear",
             colors=["G"],
         )
 
@@ -330,12 +337,12 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_red_cr",
             ref="ref_red_cr",
-            oracle_id=PRISMATIC_STRANDS_ORACLE_ID,
-            printed_name="Red Creature",
+            oracle_id=_RED_CREATURE_OID,
+            printed_name="Raging Goblin",
             zone="battlefield",
             owner="p1",
             controller="p1",
-            type_line="Creature — Goblin",
+            type_line="Creature — Goblin Berserker",
             colors=["R"],
         )
         self.assertFalse(
@@ -346,12 +353,12 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_white_tap",
             ref="ref_white_tap",
-            oracle_id=PRISMATIC_STRANDS_ORACLE_ID,
-            printed_name="Tapped White Creature",
+            oracle_id=_WHITE_CREATURE_OID,
+            printed_name="Savannah Lions",
             zone="battlefield",
             owner="p1",
             controller="p1",
-            type_line="Creature — Soldier",
+            type_line="Creature — Cat",
             colors=["W"],
             tapped=True,
         )
@@ -364,12 +371,12 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_white_ok",
             ref="ref_white_ok",
-            oracle_id=PRISMATIC_STRANDS_ORACLE_ID,
-            printed_name="Untapped White Creature",
+            oracle_id=_WHITE_CREATURE_OID,
+            printed_name="Savannah Lions",
             zone="battlefield",
             owner="p1",
             controller="p1",
-            type_line="Creature — Knight",
+            type_line="Creature — Cat",
             colors=["W"],
             tapped=False,
         )
@@ -432,8 +439,8 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_dying_nt",
             ref="ref_dying_nt",
-            oracle_id=RAYAMI_ORACLE_ID,
-            printed_name="Dying Flyer",
+            oracle_id=_ANGEL_OID,
+            printed_name="Serra Angel",
             zone="battlefield",
             owner="p2",
             controller="p2",
@@ -445,14 +452,14 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_dying_tok",
             ref="ref_dying_tok",
-            oracle_id=RAYAMI_ORACLE_ID,
-            printed_name="Token Zombie",
+            oracle_id=_RED_CREATURE_OID,
+            printed_name="Token Goblin",
             zone="battlefield",
             owner="p2",
             controller="p2",
-            type_line="Creature — Zombie",
-            colors=["B"],
-            keywords=["deathtouch"],
+            type_line="Creature — Goblin",
+            colors=["R"],
+            keywords=["haste"],
             is_token=True,
         )
 
@@ -502,13 +509,13 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_ex_no_blood",
             ref="ref_ex_no_blood",
-            oracle_id=RAYAMI_ORACLE_ID,
-            printed_name="No Blood Flyer",
+            oracle_id=_ANGEL_OID,
+            printed_name="Serra Angel",
             zone="exile",
             owner="p2",
             controller="p2",
-            type_line="Creature — Bird",
-            keywords=["flying", "haste"],
+            type_line="Creature — Angel",
+            keywords=["flying", "vigilance"],
             counters={},
         )
         # Exiled WITH blood counter -> grants tracked keywords
@@ -516,12 +523,12 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_ex_blood_1",
             ref="ref_ex_blood_1",
-            oracle_id=RAYAMI_ORACLE_ID,
-            printed_name="Blood Creature 1",
+            oracle_id=_GREEN_CREATURE_OID,
+            printed_name="Grizzly Bears",
             zone="exile",
             owner="p2",
             controller="p2",
-            type_line="Creature — Beast",
+            type_line="Creature — Bear",
             keywords=["deathtouch", "lifelink", "protection from red", "flash"],
             counters={RAYAMI_BLOOD_COUNTER: 1},
         )
@@ -530,8 +537,8 @@ class TestP2Sb153(unittest.TestCase):
             engine,
             object_id="obj_ex_noncreature",
             ref="ref_ex_noncreature",
-            oracle_id=RAYAMI_ORACLE_ID,
-            printed_name="Blood Artifact",
+            oracle_id=_ARTIFACT_OID,
+            printed_name="Sol Ring",
             zone="exile",
             owner="p1",
             controller="p1",
