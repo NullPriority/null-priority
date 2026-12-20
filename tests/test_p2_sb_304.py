@@ -387,7 +387,7 @@ class TestP2Sb304(unittest.TestCase):
         effect = {"op": SEARING_BLOOD_OP}
         item = _make_stack_item("stk-sb-1", "60", "Searing Blood", "p1", "60", effect)
         prep = handler.prepare(host, item, effect)
-        self.assertEqual(prep.request.choice.legal_values, ("bears-sb",))
+        self.assertEqual(prep.request.choice.legal_refs, ("bears-sb",))
 
         comp = handler.complete(host, item, effect, prep.request, "bears-sb")
         _, details = execute_creation_intent(host, comp.intents[0])
