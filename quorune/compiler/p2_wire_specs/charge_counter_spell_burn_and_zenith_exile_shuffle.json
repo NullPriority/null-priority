@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "charge-counter-spell-burn-sphinx-bone-wand",
+      "card_name": "Sphinx-Bone Wand",
+      "face_name": "Sphinx-Bone Wand",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Whenever you cast an instant or sorcery spell, you may put a charge counter on this artifact. If you do, this artifact deals damage equal to the number of charge counters on it to any target."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "cast_spell",
+          "template_id": "sphinx-bone-wand-charge-counter-burn-v1",
+          "effects": [
+            {
+              "op": "sphinx_bone_wand_charge_counter_burn",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cast-instant-or-sorcery-trigger",
+            "optional-charge-counter",
+            "damage-equal-to-charge-counters",
+            "any-target",
+            "cr-115-1d",
+            "cr-120-3a",
+            "cr-120-3b",
+            "cr-120-3c",
+            "cr-120-3e",
+            "cr-122-1",
+            "cr-603-2",
+            "cr-603-3",
+            "cr-603-5",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "trigger.cast_instant_sorcery_optional_charge_counter_damage"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SphinxBoneWandChoiceHandler: whenever controller casts an instant or sorcery spell, optionally put a charge counter on Sphinx-Bone Wand; if placed while still on battlefield and target is legal, deal damage equal to its total charge counters to any target."
+        }
+      ]
+    },
+    {
+      "handler_id": "zenith-exile-shuffle-red-suns-zenith",
+      "card_name": "Red Sun's Zenith",
+      "face_name": "Red Sun's Zenith",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Red Sun's Zenith deals X damage to any target. If a creature dealt damage this way would die this turn, exile it instead. Shuffle Red Sun's Zenith into its owner's library."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "red-suns-zenith-damage-exile-shuffle-v1",
+          "effects": [
+            {
+              "op": "red_suns_zenith_damage_exile_shuffle",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "x-damage-any-target",
+            "die-exile-replacement-this-turn",
+            "shuffle-self-into-owner-library",
+            "cr-115-1a",
+            "cr-120-3a",
+            "cr-120-3b",
+            "cr-120-3c",
+            "cr-120-3e",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-608-2n",
+            "cr-614-1",
+            "cr-614-1a",
+            "cr-614-6",
+            "cr-701-20a"
+          ],
+          "capability_deps": [
+            "spell.x_damage_any_target_die_exile_shuffle_self"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RedSunsZenithChoiceHandler: deals X damage to any target, marks creatures dealt damage this way to be exiled instead of dying this turn, and shuffles Red Sun's Zenith into its owner's library (or puts it into its owner's graveyard if it fizzles)."
+        }
+      ]
+    }
+  ]
+}
