@@ -170,7 +170,7 @@ def build_sparkshaper_scry_program() -> Any:
     from ..semantics import SemanticProgram
 
     caps = load_default_capability_registry()
-    deps = sorted(("trigger.placement.apnap", "library.scry.fixed"))
+    deps = sorted(("trigger.placement.apnap", "library.scry.fixed_controller"))
     closure = caps.closure(deps, profile="commander_review")
     oracle_hash = hashlib.sha256(
         b"Whenever this creature deals combat damage to a player, scry 1."
