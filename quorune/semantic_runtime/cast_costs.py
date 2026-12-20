@@ -1150,6 +1150,7 @@ def active_fixed_spell_cost_reductions(
                     spec = replace(spec, **resolved_fields)
                 reductions.append(spec)
     from ..rules.eminence_subtype_costs import active_reductions as active_eminence_reductions
+    from .p2_b2_06_runtime import active_p2_b2_06_face_down_cost_reductions
     from .static_cast_rules import active_first_creature_cost_reductions
 
     return (
@@ -1157,6 +1158,9 @@ def active_fixed_spell_cost_reductions(
         + active_eminence_reductions(host, seat, card, row, face_down_method=face_down_method)
         + active_next_spell_cost_reductions(host, seat, card, cast_type_line, face_down_method)
         + active_first_creature_cost_reductions(host, seat, row)
+        + active_p2_b2_06_face_down_cost_reductions(
+            host, seat, card, cast_type_line=cast_type_line, face_down_method=face_down_method,
+        )
     )
 
 
