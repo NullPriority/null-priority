@@ -503,6 +503,7 @@ def _selection_and_replacement_handlers():
         UnexplainedAbsenceChoiceHandler,
     )
     from .p2_b2_14_choices import P2_B2_14_CHOICE_HANDLERS
+    from .p2_b2_18_choices import P2_B2_18_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -597,4 +598,5 @@ def _selection_and_replacement_handlers():
         CharnelSerenadeReanimateChoiceHandler(),
         *P2_B2_10_CHOICE_HANDLERS,
         DoomsdayConfluenceChoiceHandler(),
+        *P2_B2_18_CHOICE_HANDLERS,
     )
