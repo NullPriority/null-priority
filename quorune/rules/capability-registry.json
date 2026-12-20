@@ -294,7 +294,7 @@
       "mechanic_id": "vanishing"
     }
   ],
-  "capability_count": 3840,
+  "capability_count": 3861,
   "effective_date": "2026-11-06",
   "format": "sharded-v1",
   "profiles": [
@@ -302,44 +302,44 @@
     "commander_duel",
     "commander_review"
   ],
-  "registry_version": 1460,
+  "registry_version": 1461,
   "schema_version": 1,
   "shard_count": 5,
   "shards": [
     {
-      "count": 768,
+      "count": 773,
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
-      "last_id": "continuous.ability.self_cast_haste_and_ward",
+      "last_id": "continuous.ability.temporary_commander_lifelink",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "d21a3c16154e91d6a207db8f81dde853dde48af00a23ec1d5737a390bc043dad"
+      "sha256": "551e455eb2f3b0e9a2b74dd81e142ef893ed7c83b757e79554143ccca40ba0db"
     },
     {
-      "count": 768,
-      "first_id": "continuous.ability.spell_payment_grant",
-      "last_id": "life.change.set_total.controlled_creature_toughness",
+      "count": 772,
+      "first_id": "continuous.ability.temporary_each_color_protection",
+      "last_id": "life.gain.replacement.to_loss.opponent",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "34d47ff543efe18e0044eb369b26f2bae31bfa3ec31c1ecc596d285e05ac4524"
+      "sha256": "fb190dc5eedf5ef4ee39d49b0c7660e37b17c0a3c28384bee9c74cee9505e09d"
     },
     {
-      "count": 768,
-      "first_id": "life.change.set_total.source_charge_counters",
-      "last_id": "spell.x_damage_per_opponent_creature_mutagen_tokens",
+      "count": 772,
+      "first_id": "life.gain.target_player_greatest_creature_power",
+      "last_id": "stack.copy.cast_event_spell",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "8bd971303346e894b47131322286be8bdf8685cb6d7a583d8a548379b682c2be"
+      "sha256": "febeb6065ea7056e69dc67b29bd683cd4e255892412284312c58dd2c27fb17ff"
     },
     {
-      "count": 768,
-      "first_id": "spell.x_damage_target_creature.excess_damage_goblin_tokens",
-      "last_id": "trigger.etb_or_attack.flood_counter_add_island",
+      "count": 772,
+      "first_id": "stack.copy.cast_event_spell_for_creature_set",
+      "last_id": "trigger.etb_self.create_saprolings_target_player_creature_counters",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "d562e5612ae023343e1f9a7e9b8b32c54f6c0fb083bda07db9e29a8985918fac"
+      "sha256": "2b5408ee93001278dfb2dcd8f75f3973643bb07951d3f716217e7acfb1865d7f"
     },
     {
-      "count": 768,
-      "first_id": "trigger.etb_or_attack.opponent_reveal_historic_steal_life_loss",
+      "count": 772,
+      "first_id": "trigger.etb_upkeep.random_player_exile_copy_free_cast",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "39d21e2f7f945dfbf2d8383a49ca117a6a1b47ccb28f65f6d38cdb63ec773582"
+      "sha256": "f7564f4601e4b1742c90b33f0651315615056d66ffc28f8e9aafb927d77ea447"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

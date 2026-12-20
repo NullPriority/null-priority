@@ -193,7 +193,7 @@ class _FakeQuery:
 
 
 class P2Sb111WireAndRegistryTests(unittest.TestCase):
-    def test_wire_spec_loads_and_has_no_oracle_ids(self) -> None:
+    def test_wire_spec_loads_and_has_no_oracle_ids_p2_sb_111(self) -> None:
         raw_text = _WIRE_SPEC_PATH.read_text(encoding="utf-8")
         self.assertNotIn("oracle_id", raw_text)
         self.assertNotIn("oracle_text_hash", raw_text)

@@ -295,7 +295,7 @@ class TestProtectionRacket(unittest.TestCase):
         self.assertEqual(engine.state.cards[c1.object_id].zone, "hand")
         self.assertEqual(engine.state.players["B"].life, 2)
 
-    def test_empty_library_auto_continues(self) -> None:
+    def test_empty_library_auto_continues_p2_sb_110(self) -> None:
         engine = _build_engine(self.db, seats=("A", "B"))
         src = _add_permanent(engine, db=self.db, ref="PR3", card_name=PROTECTION_RACKET_NAME, owner="A")
         engine.state.players["A"].zones["library"].clear()

@@ -5992,6 +5992,67 @@
     {
       "applicability": {
         "exclusions": [
+          "Illegal targets, invalid costs, or phased-out/absent sources."
+        ],
+        "inputs": [
+          "Stage B verified inputs for activation.crooked_scales.coin_flip_destroy_or_pay_repeat"
+        ],
+        "outputs": [
+          "Canonical CommanderEngine execution for activation.crooked_scales.coin_flip_destroy_or_pay_repeat"
+        ],
+        "summary": "Stage B verified capability activation.crooked_scales.coin_flip_destroy_or_pay_repeat (p2_sb_112)."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_112.TestP2Sb112.test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.crooked_scales.coin_flip_destroy_or_pay_repeat",
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_52_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_112.TestP2Sb112.test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112"
+      ],
+      "multiplayer_tests": [
+        "test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112"
+      ],
+      "negative_tests": [
+        "test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2"
+      ],
+      "positive_tests": [
+        "test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112"
+      ],
+      "privacy_tests": [
+        "test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112"
+      ],
+      "replay_tests": [
+        "test_crooked_scales_win_loss_and_pay_repeat_same_targets_p2_sb_112"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "other variable Cycling prices",
           "nonmana or hybrid Cycling costs",
           "unbound or unrelated Cycling results"
@@ -70790,6 +70851,432 @@
         "interaction",
         "multiplayer",
         "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "ordinal and one-shot payment grants",
+          "unknown spell predicates or casting origins",
+          "unrepresented combinations with additional tap prices"
+        ],
+        "inputs": [
+          "complete typed battlefield source ability",
+          "current controller and ability presence",
+          "selected prospective spell characteristics and declared casting origin"
+        ],
+        "outputs": [
+          "existing Convoke, Improvise or Delve payment choice",
+          "redundant same-kind grants",
+          "current permission revalidation and atomic payment rollback"
+        ],
+        "summary": "Complete current battlefield abilities can grant a represented spell Convoke, Improvise, or Delve. The shared cast query uses the caster, selected spell characteristics and declared origin. Payment authority is rechecked after mana abilities and before the remaining costs."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Removing the grant capability keeps the printed provider residual. Each handler independently requires its selected payment capability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.spell_payment_grant",
+      "implementation_components": [
+        "quorune.compiler.spell_payment_grant_templates.spell_payment_grant_handler",
+        "quorune.semantic_runtime.spell_payment_grants.SpellPaymentGrantHandler",
+        "quorune.semantic_runtime.spell_payment_grants.active_spell_payment_grants",
+        "quorune.semantic_runtime.spell_payment_grants.matching_spell_payment_kinds",
+        "quorune.semantic_runtime.spell_payment_grants.revalidate_spell_payment_grant",
+        "quorune.rules.casting.option_expansion.expand_optional_resource_costs",
+        "quorune.rules.casting.commit._commit_cast_costs_and_stack",
+        "quorune.rules.casting.post_mana_checks.revalidate_resources_after_mana"
+      ],
+      "implementation_mutation_rationale": "Removing the source compiler is detected by the exact origin and predicate witness. The Fallaji witness exercises the removal guard after a real mana payment.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells",
+        "test_actual_statuary_and_teval_use_their_canonical_payment_resources",
+        "test_actual_fallaji_grant_rechecks_the_provider_after_mana_payment",
+        "test_actual_dazzling_theater_grant_requires_its_unlocked_door"
+      ],
+      "multiplayer_tests": [
+        "test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells",
+        "test_actual_statuary_and_teval_use_their_canonical_payment_resources",
+        "test_actual_fallaji_grant_rechecks_the_provider_after_mana_payment",
+        "test_actual_dazzling_theater_grant_requires_its_unlocked_door"
+      ],
+      "negative_tests": [
+        "test_battlefield_payment_grants_bind_the_kind_predicate_and_origin",
+        "test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells",
+        "test_actual_statuary_and_teval_use_their_canonical_payment_resources",
+        "test_actual_fallaji_grant_rechecks_the_provider_after_mana_payment",
+        "test_actual_dazzling_theater_grant_requires_its_unlocked_door"
+      ],
+      "official_rules": [
+        "601.2a",
+        "601.2f",
+        "601.2g",
+        "601.2h",
+        "611.3a",
+        "611.3b",
+        "702.51a",
+        "702.51d",
+        "702.66a",
+        "702.126a",
+        "702.126c"
+      ],
+      "positive_tests": [
+        "test_battlefield_payment_grants_bind_the_kind_predicate_and_origin",
+        "test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells",
+        "test_actual_statuary_and_teval_use_their_canonical_payment_resources",
+        "test_actual_fallaji_grant_rechecks_the_provider_after_mana_payment",
+        "test_actual_dazzling_theater_grant_requires_its_unlocked_door"
+      ],
+      "privacy_tests": [
+        "test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells"
+      ],
+      "replay_tests": [
+        "test_actual_chief_engineer_grants_convoke_only_to_its_controllers_artifact_spells",
+        "test_actual_statuary_and_teval_use_their_canonical_payment_resources",
+        "test_actual_fallaji_grant_rechecks_the_provider_after_mana_payment",
+        "test_actual_dazzling_theater_grant_requires_its_unlocked_door"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Recursive static grants",
+          "Type/color changes and dynamic quantities in granted static children",
+          "Unsupported inner abilities and other card residuals",
+          "Draft/deck partner keyword admission",
+          "other granted land-count thresholds, alternate subtype conditions, and companion modifiers in this child"
+        ],
+        "inputs": [
+          "Trusted version3 characteristic fragment and its independent hidden child",
+          "Current layer6 fragment snapshot",
+          "Current receiver identity, controller and attachment",
+          "Owning grant effect timestamp and current receiver timestamp",
+          "untapped-only Hexproof evaluated from the current granted ability source",
+          "current controller battlefield land query for the exact Swamp-conditioned +1/+1 child"
+        ],
+        "outputs": [
+          "Each grant occurrence is one independent continuous source",
+          "Receiver-relative live attachments and public token anthems",
+          "CR613.7a relative static effect order after Equipment reattachment",
+          "Current ability removal, source loss and exact replay"
+        ],
+        "summary": "A current permanent receives each independently closed static attached keyword/stat modifier or fixed public battlefield stat anthem. Version3 fragments bind each grant effect timestamp. Current receiver controller, attachment, incarnation and layer6 ability presence govern its effects. Duplicate occurrences and their relative timestamps survive reattachment through the existing continuous owner. An exact granted child can apply Hexproof while its current recipient is untapped. A fixed +1/+1 child may test the current receiving creature’s controller for a phased-in land with effective Swamp subtype."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Verified registry/evidence variants withdraw the grant or actual query/anthem child owners; an unrelated Monarch withdrawal preserves lowering. Parent and hidden child cannot omit the runtime grant capability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.static_characteristic_grant",
+      "implementation_components": [
+        "quorune.ability_fragments.StaticComponentSpec",
+        "quorune.card_programs.runtime._continuous_program_instances",
+        "quorune.card_programs.runtime._granted_characteristic_timestamp_order",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin._effective_static_component_fragment_map",
+        "quorune.compiler.granted_characteristic_nodes.characteristic_granted_plan",
+        "quorune.compiler.granted_characteristic_nodes.compile_granted_characteristic_inner",
+        "quorune.rules.granted_characteristic_shapes._fixed_public_state_child_is_closed",
+        "quorune.rules.granted_characteristic_shapes._untapped_source_hexproof_is_closed",
+        "quorune.rules.granted_characteristic_shapes.granted_characteristic_handlers_are_closed",
+        "quorune.rules.granted_characteristic_shapes.granted_characteristic_occurrences"
+      ],
+      "implementation_mutation_rationale": "Collapsing duplicate grant occurrences is killed by actual Rune of Might. Omitting reattachment relative order is killed by the pinned Rune of Flight/Colossus Hammer example. Omitting the granted occurrence also fails the paid original token protection witness. Omitting the live occurrence also defeats the actual Sedge Sliver recipient-controller Swamp witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_leader_uses_commander_controller_and_current_layer_six_grant_time",
+        "test_actual_morph_commander_keeps_granted_anthem_without_printed_abilities",
+        "test_actual_paid_token_tap_and_equip_change_opponent_target_legality",
+        "test_actual_swamp_bonus_is_recipient_relative_cumulative_and_live",
+        "test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment",
+        "test_original_might_grants_stack_move_and_disappear_independently",
+        "test_original_speed_on_vehicle_refreshes_creature_haste_and_mana_eligibility",
+        "test_relative_equipment_order_and_occurrences_have_distinct_effect_identities",
+        "test_two_actual_partner_commanders_each_supply_one_anthem"
+      ],
+      "multiplayer_tests": [
+        "test_actual_leader_uses_commander_controller_and_current_layer_six_grant_time",
+        "test_actual_paid_token_tap_and_equip_change_opponent_target_legality",
+        "test_actual_swamp_bonus_is_recipient_relative_cumulative_and_live",
+        "test_original_might_grants_stack_move_and_disappear_independently"
+      ],
+      "negative_tests": [
+        "test_actual_leader_uses_commander_controller_and_current_layer_six_grant_time",
+        "test_actual_morph_commander_keeps_granted_anthem_without_printed_abilities",
+        "test_actual_paid_token_tap_and_equip_change_opponent_target_legality",
+        "test_child_shapes_exclude_recursive_grants_and_unrepresented_characteristics",
+        "test_complete_grants_bind_closed_hidden_children_and_permanent_subjects",
+        "test_complete_original_keeps_separate_swamp_child_and_regeneration",
+        "test_each_original_rune_cast_draws_and_uses_its_equipment_receiver",
+        "test_marker_codec_preserves_legacy_and_requires_owning_effect_time",
+        "test_original_complete_graph_retains_paid_entry_equip_and_conditional_child",
+        "test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment",
+        "test_original_might_grants_stack_move_and_disappear_independently",
+        "test_original_speed_on_vehicle_refreshes_creature_haste_and_mana_eligibility",
+        "test_runtime_binding_requires_characteristic_grant_authority",
+        "test_verified_grant_and_inner_owner_withdrawal_fail_closed_with_unrelated_control",
+        "test_verified_withdrawal_keeps_the_independent_regeneration_child",
+        "test_verified_withdrawals_separate_regular_static_grants_and_the_untapped_condition"
+      ],
+      "official_rules": [
+        "113.2c",
+        "113.6",
+        "400.7",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "613.4c",
+        "613.7",
+        "613.7a",
+        "613.7e"
+      ],
+      "positive_tests": [
+        "test_actual_leader_uses_commander_controller_and_current_layer_six_grant_time",
+        "test_actual_morph_commander_keeps_granted_anthem_without_printed_abilities",
+        "test_actual_paid_token_tap_and_equip_change_opponent_target_legality",
+        "test_actual_swamp_bonus_is_recipient_relative_cumulative_and_live",
+        "test_complete_grants_bind_closed_hidden_children_and_permanent_subjects",
+        "test_complete_original_keeps_separate_swamp_child_and_regeneration",
+        "test_each_original_rune_cast_draws_and_uses_its_equipment_receiver",
+        "test_marker_codec_preserves_legacy_and_requires_owning_effect_time",
+        "test_original_complete_graph_retains_paid_entry_equip_and_conditional_child",
+        "test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment",
+        "test_original_might_grants_stack_move_and_disappear_independently",
+        "test_original_speed_on_vehicle_refreshes_creature_haste_and_mana_eligibility",
+        "test_relative_equipment_order_and_occurrences_have_distinct_effect_identities",
+        "test_two_actual_partner_commanders_each_supply_one_anthem"
+      ],
+      "privacy_tests": [
+        "test_actual_leader_uses_commander_controller_and_current_layer_six_grant_time",
+        "test_actual_paid_token_tap_and_equip_change_opponent_target_legality",
+        "test_actual_swamp_bonus_is_recipient_relative_cumulative_and_live",
+        "test_original_might_grants_stack_move_and_disappear_independently"
+      ],
+      "replay_tests": [
+        "test_actual_leader_uses_commander_controller_and_current_layer_six_grant_time",
+        "test_actual_morph_commander_keeps_granted_anthem_without_printed_abilities",
+        "test_actual_paid_token_tap_and_equip_change_opponent_target_legality",
+        "test_actual_swamp_bonus_is_recipient_relative_cumulative_and_live",
+        "test_each_original_rune_cast_draws_and_uses_its_equipment_receiver",
+        "test_original_flight_matches_pinned_hammer_timestamp_example_after_reattachment",
+        "test_original_might_grants_stack_move_and_disappear_independently",
+        "test_original_speed_on_vehicle_refreshes_creature_haste_and_mana_eligibility",
+        "test_two_actual_partner_commanders_each_supply_one_anthem"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other static component kinds or arbitrary executable references",
+          "Granted reductions or different protected-object queries",
+          "Unsupported grant shells and unrelated card siblings"
+        ],
+        "inputs": [
+          "Trusted exact outer grant and hidden static cost child",
+          "Version2 StaticComponentSpec with closed cost event",
+          "Current layer6 query/attachment/condition and ability presence",
+          "Actual recipient incarnation and controller",
+          "Canonical validated announced spell targets"
+        ],
+        "outputs": [
+          "Independent tax instances for duplicate providers and distinct recipients",
+          "One application per granted instance despite repeated target selection",
+          "Current membership and source removal through the existing continuous owner",
+          "Principal-correct cost payment, projection and exact replay"
+        ],
+        "summary": "Grant one independently compiled fixed source-target opponent spell tax through an existing represented permanent layer6 shell. A versioned current static component reference identifies a trusted hidden child; each recipient and each duplicate fragment contributes independently."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.cost.targeted_fixed_generic"
+      ],
+      "dependency_fail_closed_rationale": "Verified evidence variants block the grant, ordinary cost or query parent capability; an unrelated Monarch withdrawal retains exact source lowering.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.static_cost_grant",
+      "implementation_components": [
+        "quorune.ability_fragments.StaticComponentSpec",
+        "quorune.ability_fragments.canonical_ability_fragments",
+        "quorune.compiler.granted_static_costs.static_cost_granted_plan",
+        "quorune.compiler.granted_static_costs.bind_granted_plan_dependencies",
+        "quorune.compiler.attached_granted_ability_nodes.attached_granted_ability_plan",
+        "quorune.compiler.generated_program_identity.generated_ability_id",
+        "quorune.rules.granted_static_costs.granted_static_cost_sources",
+        "quorune.rules.keyword_runtime_requirements.keyword_runtime_dependencies",
+        "quorune.semantic_runtime.targeted_spell_costs.targeted_spell_cost_sources"
+      ],
+      "implementation_mutation_rationale": "Collapsing identical current cost fragments is detected by actual duplicate Skybonder casts and the eight-generic tax for two recipients.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_callaphe_grants_once_to_a_creature_enchantment_and_once_per_recipient",
+        "test_attached_grant_uses_borrowed_receiver_controller_instead_of_aura_provider",
+        "test_conditional_child_is_not_printed_and_only_current_condition_supplies_the_tax",
+        "test_repeated_target_is_one_tax_and_current_flying_membership_survives_later_grant_source",
+        "test_two_actual_identical_providers_supply_four_instances_and_source_removal_updates_them"
+      ],
+      "multiplayer_tests": [
+        "test_attached_grant_uses_borrowed_receiver_controller_instead_of_aura_provider",
+        "test_each_recipient_and_identical_grant_occurrence_is_an_independent_tax",
+        "test_two_actual_identical_providers_supply_four_instances_and_source_removal_updates_them"
+      ],
+      "negative_tests": [
+        "test_actual_callaphe_grants_once_to_a_creature_enchantment_and_once_per_recipient",
+        "test_attached_grant_uses_borrowed_receiver_controller_instead_of_aura_provider",
+        "test_conditional_child_is_not_printed_and_only_current_condition_supplies_the_tax",
+        "test_granted_cost_identity_does_not_change_existing_role_static_ids",
+        "test_missing_grant_cost_or_query_capability_fails_closed_with_unrelated_control",
+        "test_only_current_fragments_and_present_recipients_supply_costs",
+        "test_repeated_target_is_one_tax_and_current_flying_membership_survives_later_grant_source",
+        "test_unknown_untrusted_wrong_kind_and_malformed_child_references_fail_closed",
+        "test_versioned_grant_reference_is_closed_and_legacy_payload_is_exact"
+      ],
+      "official_rules": [
+        "113.2c",
+        "113.7",
+        "604.1",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "613.8",
+        "613.8a",
+        "613.8b",
+        "601.2c",
+        "601.2f"
+      ],
+      "positive_tests": [
+        "test_actual_callaphe_grants_once_to_a_creature_enchantment_and_once_per_recipient",
+        "test_attached_grant_uses_borrowed_receiver_controller_instead_of_aura_provider",
+        "test_conditional_child_is_not_printed_and_only_current_condition_supplies_the_tax",
+        "test_each_recipient_and_identical_grant_occurrence_is_an_independent_tax",
+        "test_query_grants_bind_one_hidden_cost_child_and_its_versioned_fragment",
+        "test_repeated_target_is_one_tax_and_current_flying_membership_survives_later_grant_source",
+        "test_two_actual_identical_providers_supply_four_instances_and_source_removal_updates_them"
+      ],
+      "privacy_tests": [
+        "test_attached_grant_uses_borrowed_receiver_controller_instead_of_aura_provider",
+        "test_two_actual_identical_providers_supply_four_instances_and_source_removal_updates_them"
+      ],
+      "replay_tests": [
+        "test_actual_callaphe_grants_once_to_a_creature_enchantment_and_once_per_recipient",
+        "test_attached_grant_uses_borrowed_receiver_controller_instead_of_aura_provider",
+        "test_conditional_child_is_not_printed_and_only_current_condition_supplies_the_tax",
+        "test_repeated_target_is_one_tax_and_current_flying_membership_survives_later_grant_source",
+        "test_two_actual_identical_providers_supply_four_instances_and_source_removal_updates_them"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Non-commanders of the same name or type",
+          "Commander cards in other zones"
+        ],
+        "inputs": [
+          "Two paid mana and a source tap",
+          "One actual battlefield commander designation"
+        ],
+        "outputs": [
+          "Lifelink on the selected incarnation until end of turn"
+        ],
+        "summary": "A fixed paid tap grants temporary lifelink to one actual designated commander on the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [
+        "state_query.commander.permanent_designation",
+        "continuous.ability.temporary_quoted_grant",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "The exact paid activation cannot accept a forged price, missing commander designation or creature-only qualifier.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.temporary_commander_lifelink",
+      "implementation_components": [
+        "quorune.rules.commander_lifelink.commander_lifelink_node_capabilities",
+        "quorune.rules.commander_lifelink.commander_lifelink_runtime_dependencies",
+        "quorune.effect_runtime.temporary_ability_bundle.apply_temporary_ability_bundle"
+      ],
+      "implementation_mutation_rationale": "Changing the printed price or target and removing the designated-commander schema fail exact binding.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_opponent_commander_damage_gains_life_for_its_controller"
+      ],
+      "multiplayer_tests": [
+        "test_actual_opponent_commander_damage_gains_life_for_its_controller"
+      ],
+      "negative_tests": [
+        "test_exact_paid_tap_and_designated_commander_scope_bind",
+        "test_actual_nonaura_planeswalker_commander_is_legal_but_a_copy_name_is_not"
+      ],
+      "official_rules": [
+        "115.1c",
+        "602.2",
+        "611.2c",
+        "702.15",
+        "903.3"
+      ],
+      "positive_tests": [
+        "test_exact_paid_tap_and_designated_commander_scope_bind",
+        "test_actual_nonaura_planeswalker_commander_is_legal_but_a_copy_name_is_not"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_nonaura_planeswalker_commander_is_legal_but_a_copy_name_is_not",
+        "test_actual_opponent_commander_damage_gains_life_for_its_controller"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
         "replay"
       ],
       "status": "trusted",

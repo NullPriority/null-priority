@@ -160,7 +160,7 @@ class _FakeSink:
 
 
 class TestP2Sb118(unittest.TestCase):
-    def test_wire_spec_loads_and_matches_real_db_oracle_ids(self) -> None:
+    def test_wire_spec_loads_and_matches_real_db_oracle_ids_p2_sb_118(self) -> None:
         spec_path = Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_58.json"
         raw = json.loads(spec_path.read_text(encoding="utf-8"))
         for handler in raw["handlers"]:
