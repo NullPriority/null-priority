@@ -9227,6 +9227,7 @@ async function openCardSizing(page: import("@playwright/test").Page) {
 }
 
 test("@browser-lifecycle @T36 resizes the fitted print and rules independently in both viewers", async ({ page }) => {
+  await quietTable(page);
   test.slow();
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
@@ -9921,6 +9922,7 @@ test("@browser-lifecycle @T22 keeps exact dense counters, damage and negative st
 });
 
 test("@browser-lifecycle @T08 lays out and inspects equipment and linked exile on the Meridian field", async ({ page }) => {
+  await quietTable(page);
   await page.setViewportSize({ width: 1366, height: 768 });
   const fixture = await table(page, {}, "A", "/tabletop");
   const equip = { id: "A8", n: "Nettlecyst", t: "Artifact — Equipment", at: "A3" };

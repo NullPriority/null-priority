@@ -60,7 +60,10 @@ mod tests {
     fn fast_path_handles_empty_ascii_utf8_and_boundary_escapes() {
         for (input, expected) in [
             ("", r#""""#),
-            ("damage.result.player_life", r#""damage.result.player_life""#),
+            (
+                "damage.result.player_life",
+                r#""damage.result.player_life""#,
+            ),
             ("Ω/😀", r#""Ω/😀""#),
             ("\"", r#""\"""#),
             ("abc\\", r#""abc\\""#),

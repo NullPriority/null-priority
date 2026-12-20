@@ -382,12 +382,7 @@ fn build_buckets(sources: &[SolverSource]) -> Vec<CollapsedBucket> {
             .max()
             .unwrap_or(0)
             .max(0);
-        let min_life_per_mana = source
-            .modes
-            .iter()
-            .map(|m| m.life_loss)
-            .min()
-            .unwrap_or(0);
+        let min_life_per_mana = source.modes.iter().map(|m| m.life_loss).min().unwrap_or(0);
         let mut unit_mask = 0u8;
         let is_pure_unit_unpriced = !has_priced
             && source.modes.iter().all(|m| {
@@ -793,7 +788,10 @@ impl SolverCtx<'_> {
             // Only prune when follow-ups are empty or best already achieved
             // missed_followup_weight == 0. `followup_life_loss >= 0`, so
             // `total_life_loss >= score.life_loss` is always a sound lower bound.
-            if !self.evaluate_followups || self.followups.is_empty() || best.score.missed_followup_weight == 0 {
+            if !self.evaluate_followups
+                || self.followups.is_empty()
+                || best.score.missed_followup_weight == 0
+            {
                 let lb = PlanScore {
                     missed_followup_weight: 0,
                     total_life_loss: score.life_loss,
@@ -844,8 +842,9 @@ impl SolverCtx<'_> {
             // Still allow checking if activating a priced filter improves follow-ups
             // (e.g. Signet turning `{C}` into `{U}{B}` to preserve `{W}`), only if
             // we have follow-ups not yet satisfied.
-            if self.best.as_ref().is_some_and(|b| b.score.missed_followup_weight == 0 && b.score.followup_life_loss == 0)
-                || !self.evaluate_followups
+            if self.best.as_ref().is_some_and(|b| {
+                b.score.missed_followup_weight == 0 && b.score.followup_life_loss == 0
+            }) || !self.evaluate_followups
                 || self.followups.is_empty()
             {
                 return;
@@ -898,8 +897,13 @@ impl SolverCtx<'_> {
                 {
                     continue;
                 }
-                let payments =
-                    canonical_price_payments(pool, fixed_p, generic_p, self.required, self.scarcity);
+                let payments = canonical_price_payments(
+                    pool,
+                    fixed_p,
+                    generic_p,
+                    self.required,
+                    self.scarcity,
+                );
                 if payments.is_empty() {
                     any_priced_unpayable = true;
                     continue;
@@ -954,7 +958,13 @@ impl SolverCtx<'_> {
                         continue;
                     }
                     let c_bonus = if mode.gain[5] > 0 { 10 } else { 0 };
-                    feeders.push((f_pos, bi, mi, c_bonus + mode.net_total_gain(), -mode.life_loss));
+                    feeders.push((
+                        f_pos,
+                        bi,
+                        mi,
+                        c_bonus + mode.net_total_gain(),
+                        -mode.life_loss,
+                    ));
                 }
             }
             feeders.sort_by(|a, b| (b.3, b.4).cmp(&(a.3, a.4)));
@@ -1064,8 +1074,13 @@ impl SolverCtx<'_> {
                 {
                     continue;
                 }
-                let payments =
-                    canonical_price_payments(pool, fixed_p, generic_p, self.required, self.scarcity);
+                let payments = canonical_price_payments(
+                    pool,
+                    fixed_p,
+                    generic_p,
+                    self.required,
+                    self.scarcity,
+                );
                 if payments.is_empty() {
                     any_priced_unpayable = true;
                     continue;
@@ -1320,7 +1335,12 @@ fn solve_inner(
     unpriced_indices.sort_by_key(|&i| {
         let b = &buckets[i];
         let min_life = b.min_life_per_mana;
-        let min_flex = b.modes.iter().map(|m| m.flexibility_cost).min().unwrap_or(0);
+        let min_flex = b
+            .modes
+            .iter()
+            .map(|m| m.flexibility_cost)
+            .min()
+            .unwrap_or(0);
         let max_gain = b.max_net_gain;
         (min_life, min_flex, -max_gain, b.class_id)
     });
@@ -1515,7 +1535,10 @@ mod tests {
         };
         assert_eq!(sol.score.life_loss, 0);
         assert_eq!(sol.steps.len(), 1);
-        assert_eq!(sol.steps[0].source_id, 1, "must tap Adarkar Wastes for {{C}}");
+        assert_eq!(
+            sol.steps[0].source_id, 1,
+            "must tap Adarkar Wastes for {{C}}"
+        );
         assert_eq!(sol.final_pool, [0, 0, 0, 0, 0, 1]);
     }
 
@@ -1558,7 +1581,11 @@ mod tests {
         assert_eq!(sol.score.life_loss, 0);
         // Should use Sol Ring -> Dimir Signet (spending {C}), leaving Plains & Swamp untouched AND {B} floating!
         let ids: Vec<u16> = sol.steps.iter().map(|s| s.source_id).collect();
-        assert_eq!(ids, vec![2, 3], "expected Sol Ring -> Dimir Signet, got {ids:?}");
+        assert_eq!(
+            ids,
+            vec![2, 3],
+            "expected Sol Ring -> Dimir Signet, got {ids:?}"
+        );
     }
 
     #[test]
@@ -1567,7 +1594,10 @@ mod tests {
         let buckets = vec![(0b000011u8, 2)];
         assert!(!can_cover_fixed_deficits_flow([2, 1, 0, 0, 0, 0], &buckets));
         let buckets_ok = vec![(0b000011u8, 3)];
-        assert!(can_cover_fixed_deficits_flow([2, 1, 0, 0, 0, 0], &buckets_ok));
+        assert!(can_cover_fixed_deficits_flow(
+            [2, 1, 0, 0, 0, 0],
+            &buckets_ok
+        ));
     }
 
     #[test]
@@ -1618,9 +1648,9 @@ mod tests {
         // Sol Ring ({C}{C}), Dimir Signet ({1}: {U}{B}) -> 7 total mana.
         // Shark Typhoon = {5}{U}; Extort = {W} OR {B}.
         let sources = vec![
-            basic_land(0, 1, 0), // Plains
-            basic_land(1, 2, 1), // Island
-            basic_land(5, 2, 1), // Island
+            basic_land(0, 1, 0),  // Plains
+            basic_land(1, 2, 1),  // Island
+            basic_land(5, 2, 1),  // Island
             painland(2, 3, 0, 1), // Adarkar Wastes
             sol_ring(3),
             dimir_signet(4),
@@ -1726,8 +1756,14 @@ mod tests {
             panic!("expected optimal solution using damage source + pay_life source, got {out:?}");
         };
         let ids: Vec<u16> = sol.steps.iter().map(|s| s.source_id).collect();
-        assert!(ids.contains(&0), "must use damage source (id 0), got {ids:?}");
-        assert!(ids.contains(&2), "must use pay_u source (id 2), got {ids:?}");
+        assert!(
+            ids.contains(&0),
+            "must use damage source (id 0), got {ids:?}"
+        );
+        assert!(
+            ids.contains(&2),
+            "must use pay_u source (id 2), got {ids:?}"
+        );
     }
 
     #[test]
@@ -1786,21 +1822,48 @@ mod tests {
             }],
         };
         // With life_budget=1, neither primary's leftover can pay paid_u (2 life).
-        let out_tight = solve_mana_plan([0; 6], &[paid_g.clone(), paid_u.clone()], primary, &[followup.clone()], [2; 6], Some(2), None);
+        let out_tight = solve_mana_plan(
+            [0; 6],
+            &[paid_g.clone(), paid_u.clone()],
+            primary,
+            &[followup.clone()],
+            [2; 6],
+            Some(2),
+            None,
+        );
         let SolverOutcome::Optimal(sol_tight) = out_tight else {
             panic!("expected optimal solution, got {out_tight:?}");
         };
-        assert_eq!(sol_tight.score.missed_followup_weight, 10, "spent all 2 life_budget on primary, so follow-up must be missed");
+        assert_eq!(
+            sol_tight.score.missed_followup_weight, 10,
+            "spent all 2 life_budget on primary, so follow-up must be missed"
+        );
 
         // With max_life_loss=2, paid_g + paid_u exceeds max_life_loss=2 so follow-up must be missed.
-        let out_dmg = solve_mana_plan([0; 6], &[paid_g, paid_u.clone()], primary, &[followup.clone()], [2; 6], None, Some(2));
+        let out_dmg = solve_mana_plan(
+            [0; 6],
+            &[paid_g, paid_u.clone()],
+            primary,
+            &[followup.clone()],
+            [2; 6],
+            None,
+            Some(2),
+        );
         let SolverOutcome::Optimal(sol_dmg) = out_dmg else {
             panic!("expected optimal solution, got {out_dmg:?}");
         };
         assert_eq!(sol_dmg.score.missed_followup_weight, 10);
 
         // With free_g available and life_budget=2, follow-up stays payable!
-        let out_ok = solve_mana_plan([0; 6], &[free_g, paid_u], primary, &[followup], [2; 6], Some(2), Some(2));
+        let out_ok = solve_mana_plan(
+            [0; 6],
+            &[free_g, paid_u],
+            primary,
+            &[followup],
+            [2; 6],
+            Some(2),
+            Some(2),
+        );
         let SolverOutcome::Optimal(sol_ok) = out_ok else {
             panic!("expected optimal solution, got {out_ok:?}");
         };
@@ -1812,9 +1875,18 @@ mod tests {
         // Pool {W:1, U:1, B:1}, price generic=2. Must include all 3 pairs: {W,U}, {W,B}, {U,B}.
         let pool = [1, 1, 1, 0, 0, 0];
         let payments = canonical_price_payments(pool, [0; 6], 2, [0; 6], [2, 2, 2, 2, 2, 0]);
-        assert!(payments.contains(&[1, 1, 0, 0, 0, 0]), "missing W+U in {payments:?}");
-        assert!(payments.contains(&[1, 0, 1, 0, 0, 0]), "missing W+B in {payments:?}");
-        assert!(payments.contains(&[0, 1, 1, 0, 0, 0]), "missing U+B in {payments:?}");
+        assert!(
+            payments.contains(&[1, 1, 0, 0, 0, 0]),
+            "missing W+U in {payments:?}"
+        );
+        assert!(
+            payments.contains(&[1, 0, 1, 0, 0, 0]),
+            "missing W+B in {payments:?}"
+        );
+        assert!(
+            payments.contains(&[0, 1, 1, 0, 0, 0]),
+            "missing U+B in {payments:?}"
+        );
         assert_eq!(payments.len(), 3);
     }
 
@@ -1937,13 +2009,27 @@ mod tests {
                 reserve: [0; 6],
             }],
         };
-        let out = solve_mana_plan([0; 6], &sources, primary, &[followup], [2, 2, 2, 2, 4, 0], None, None);
+        let out = solve_mana_plan(
+            [0; 6],
+            &sources,
+            primary,
+            &[followup],
+            [2, 2, 2, 2, 4, 0],
+            None,
+            None,
+        );
         let SolverOutcome::Optimal(sol) = out else {
             panic!("expected optimal solution, got {out:?}");
         };
         let ids: Vec<u16> = sol.steps.iter().map(|s| s.source_id).collect();
-        assert!(!ids.contains(&0), "pathway (id 0) must stay untapped, got {ids:?}");
-        assert!(ids.contains(&2), "peatland (id 2) must be tapped, got {ids:?}");
+        assert!(
+            !ids.contains(&0),
+            "pathway (id 0) must stay untapped, got {ids:?}"
+        );
+        assert!(
+            ids.contains(&2),
+            "peatland (id 2) must be tapped, got {ids:?}"
+        );
         assert!(ids.contains(&4), "mire (id 4) must be tapped, got {ids:?}");
         assert_eq!(sol.score.followup_life_loss, 0);
         assert_eq!(sol.score.life_loss, 1);

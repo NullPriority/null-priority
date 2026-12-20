@@ -165,7 +165,10 @@ fn read_builtin_shape<'py>(
     let effects: Py<PyTuple> = if !has_parent_effect && nonempty_effect_children == 0 {
         PyTuple::empty(py).unbind()
     } else if !has_parent_effect && nonempty_effect_children == 1 {
-        child_shapes[last_effect_child].borrow().effects.clone_ref(py)
+        child_shapes[last_effect_child]
+            .borrow()
+            .effects
+            .clone_ref(py)
     } else {
         let mut combined = Vec::new();
         if has_parent_effect {

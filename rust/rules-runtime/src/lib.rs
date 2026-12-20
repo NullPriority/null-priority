@@ -225,8 +225,6 @@ mod main_phase_attack_untap;
 pub mod mana_search;
 pub mod mana_solver;
 #[cfg(feature = "python")]
-mod python_mana_solver;
-#[cfg(feature = "python")]
 mod mixed_stack_counter_target;
 mod monarch_upkeep_tokens;
 pub mod named_counter_activation_x;
@@ -247,6 +245,8 @@ pub mod priority;
 #[cfg(feature = "python")]
 mod procedure_variants;
 pub mod projection_delta;
+#[cfg(feature = "python")]
+mod python_mana_solver;
 #[cfg(feature = "python")]
 mod qualified_zone_event_bindings;
 mod reanimation_qualities;
@@ -321,9 +321,9 @@ mod python_counter_power_tax;
 #[cfg(feature = "python")]
 mod python_countered_death_land;
 #[cfg(feature = "python")]
-mod python_current_face_keywords;
-#[cfg(feature = "python")]
 mod python_current_base_power_counters;
+#[cfg(feature = "python")]
+mod python_current_face_keywords;
 #[cfg(feature = "python")]
 mod python_damage_event_bindings;
 #[cfg(feature = "python")]

@@ -172,7 +172,8 @@ impl PrintedFaceKeywordTables {
                 zone.eq(intern!(py, "stack"))? || zone.eq(intern!(py, "battlefield"))?
             };
             if !in_play_or_stack {
-                let prospective = mapping_get(py, &annotations, intern!(py, "prospective_cast_face"))?;
+                let prospective =
+                    mapping_get(py, &annotations, intern!(py, "prospective_cast_face"))?;
                 let has_prospective = match prospective {
                     Some(v) => v.is_truthy()?,
                     None => false,
@@ -194,7 +195,8 @@ impl PrintedFaceKeywordTables {
                         let ls = l.to_str()?;
                         ls == "transform" || ls == "modal_dfc"
                     } else {
-                        layout.eq(intern!(py, "transform"))? || layout.eq(intern!(py, "modal_dfc"))?
+                        layout.eq(intern!(py, "transform"))?
+                            || layout.eq(intern!(py, "modal_dfc"))?
                     };
                     if !is_dfc {
                         return default_base_keywords(py, base);
@@ -218,21 +220,22 @@ impl PrintedFaceKeywordTables {
         let programs_obj = host
             .getattr(intern!(py, "semantics"))?
             .call_method1(intern!(py, "programs_for_oracle"), (oracle_id,))?;
-        let programs: Vec<Bound<'py, PyAny>> = if let Ok(tuple) = programs_obj.cast_exact::<PyTuple>() {
-            tuple.iter().collect()
-        } else if let Ok(list) = programs_obj.cast_exact::<PyList>() {
-            list.iter().collect()
-        } else {
-            programs_obj.try_iter()?.collect::<PyResult<_>>()?
-        };
+        let programs: Vec<Bound<'py, PyAny>> =
+            if let Ok(tuple) = programs_obj.cast_exact::<PyTuple>() {
+                tuple.iter().collect()
+            } else if let Ok(list) = programs_obj.cast_exact::<PyList>() {
+                list.iter().collect()
+            } else {
+                programs_obj.try_iter()?.collect::<PyResult<_>>()?
+            };
 
         let base_items = base_keywords_items(py, base)?;
         let base_folded: Vec<String> = base_items
             .iter()
             .map(|item| casefold_string(py, item))
             .collect::<PyResult<_>>()?;
-        let check_bound = record_has_faces
-            && base_folded.iter().any(|k| self.bound_names.contains(k));
+        let check_bound =
+            record_has_faces && base_folded.iter().any(|k| self.bound_names.contains(k));
 
         let mut current: HashSet<String> = HashSet::new();
         let trusted_fn = intern!(py, "semantic_program_is_current_trusted");
@@ -271,7 +274,9 @@ impl PrintedFaceKeywordTables {
                 continue;
             };
 
-            let matched = program_matches_face.call1((record, program, card))?.is_truthy()?;
+            let matched = program_matches_face
+                .call1((record, program, card))?
+                .is_truthy()?;
             if !matched {
                 continue;
             }
@@ -319,7 +324,8 @@ impl PrintedFaceKeywordTables {
             }
         }
 
-        let mut result: Vec<Bound<'py, PyAny>> = Vec::with_capacity(base_items.len() + qualified.len());
+        let mut result: Vec<Bound<'py, PyAny>> =
+            Vec::with_capacity(base_items.len() + qualified.len());
         let mut result_folded: Vec<String> = Vec::with_capacity(base_items.len() + qualified.len());
         if record_has_faces {
             for (item, folded) in base_items.into_iter().zip(base_folded.into_iter()) {

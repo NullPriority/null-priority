@@ -97,10 +97,10 @@ fn extract_sources(items: &Bound<'_, PyList>) -> PyResult<Vec<SolverSource>> {
         let mut modes = Vec::with_capacity(modes_list.len());
         for m_entry in modes_list.iter() {
             let md = m_entry.cast::<PyDict>()?;
-            let gain = extract_pool(
-                &md.get_item("gain")?
-                    .ok_or_else(|| pyo3::exceptions::PyValueError::new_err("mode missing gain"))?,
-            )?;
+            let gain =
+                extract_pool(&md.get_item("gain")?.ok_or_else(|| {
+                    pyo3::exceptions::PyValueError::new_err("mode missing gain")
+                })?)?;
             let snow_gain = match md.get_item("snow_gain")? {
                 Some(v) if !v.is_none() => extract_pool(&v)?,
                 _ => [0; 6],
@@ -113,7 +113,10 @@ fn extract_sources(items: &Bound<'_, PyList>) -> PyResult<Vec<SolverSource>> {
                             "mode price must be (fixed_tuple, generic_int)",
                         ));
                     }
-                    Some((extract_pool(&pt.get_item(0)?)?, pt.get_item(1)?.extract::<i64>()?))
+                    Some((
+                        extract_pool(&pt.get_item(0)?)?,
+                        pt.get_item(1)?.extract::<i64>()?,
+                    ))
                 }
                 _ => None,
             };

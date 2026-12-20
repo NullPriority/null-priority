@@ -19,7 +19,9 @@ enum ThreeValuedVerdict {
     Unresolved,
 }
 
-fn combine_each_set_verdicts(verdicts: impl IntoIterator<Item = ThreeValuedVerdict>) -> ThreeValuedVerdict {
+fn combine_each_set_verdicts(
+    verdicts: impl IntoIterator<Item = ThreeValuedVerdict>,
+) -> ThreeValuedVerdict {
     let mut unresolved = false;
     for item in verdicts {
         match item {
@@ -36,8 +38,10 @@ fn combine_each_set_verdicts(verdicts: impl IntoIterator<Item = ThreeValuedVerdi
 }
 
 fn expand_color_symbols(excluded: impl IntoIterator<Item = String>) -> Vec<&'static str> {
-    let excluded_upper: std::collections::HashSet<String> =
-        excluded.into_iter().map(|c| c.to_ascii_uppercase()).collect();
+    let excluded_upper: std::collections::HashSet<String> = excluded
+        .into_iter()
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
     ALL_PROTECTION_COLORS
         .into_iter()
         .filter(|c| !excluded_upper.contains(*c))
@@ -623,12 +627,24 @@ mod tests {
 
     #[test]
     fn color_expansion_handles_full_complement_case_and_duplicates() {
-        assert_eq!(expand_color_symbols(Vec::<String>::new()), ALL_PROTECTION_COLORS);
+        assert_eq!(
+            expand_color_symbols(Vec::<String>::new()),
+            ALL_PROTECTION_COLORS
+        );
         assert_eq!(
             expand_color_symbols(vec!["w".into(), "R".into(), "W".into()]),
             vec!["U", "B", "G"]
         );
-        assert!(expand_color_symbols(vec!["W".into(), "U".into(), "B".into(), "R".into(), "G".into()]).is_empty());
+        assert!(
+            expand_color_symbols(vec![
+                "W".into(),
+                "U".into(),
+                "B".into(),
+                "R".into(),
+                "G".into()
+            ])
+            .is_empty()
+        );
     }
 
     #[test]
@@ -639,15 +655,24 @@ mod tests {
             ThreeValuedVerdict::Allowed
         );
         assert_eq!(
-            combine_each_set_verdicts([ThreeValuedVerdict::Allowed, ThreeValuedVerdict::Unresolved]),
+            combine_each_set_verdicts([
+                ThreeValuedVerdict::Allowed,
+                ThreeValuedVerdict::Unresolved
+            ]),
             ThreeValuedVerdict::Unresolved
         );
         assert_eq!(
-            combine_each_set_verdicts([ThreeValuedVerdict::Unresolved, ThreeValuedVerdict::Blocked]),
+            combine_each_set_verdicts([
+                ThreeValuedVerdict::Unresolved,
+                ThreeValuedVerdict::Blocked
+            ]),
             ThreeValuedVerdict::Blocked
         );
         assert_eq!(
-            combine_each_set_verdicts([ThreeValuedVerdict::Blocked, ThreeValuedVerdict::Unresolved]),
+            combine_each_set_verdicts([
+                ThreeValuedVerdict::Blocked,
+                ThreeValuedVerdict::Unresolved
+            ]),
             ThreeValuedVerdict::Blocked
         );
     }
