@@ -171,7 +171,7 @@ class P2Sb104WireAndRegistryTests(unittest.TestCase):
             self.assertIn(expected_ops[name], emitted_ops, f"{name} missing wired op {expected_ops[name]}")
 
         registry = default_semantic_choice_registry()
-        handler = registry.handler_for(DECLARATION_IN_STONE_OP)
+        handler = registry.handler_for_operation(DECLARATION_IN_STONE_OP)
         self.assertIsInstance(handler, DeclarationInStoneTargetChoiceHandler)
 
 
