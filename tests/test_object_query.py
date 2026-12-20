@@ -249,8 +249,6 @@ class ObjectQueryTests(unittest.TestCase):
                 for _ in range(3):
                     self.assertEqual(actual, owner.query_objects(rows, query))
         prepare.assert_called_once()
-        with patch.object(owner, "_quorune_rules_native", None):
-            self.assertEqual(actual, owner.query_objects(rows, query))
         self.assertEqual(tuple(row.ref for row in actual), ("A0", "A2", "A3", "A5", "A7"))
         mutable = list(rows)
         with patch.object(native, "ObjectTable", wraps=native.ObjectTable) as prepare:

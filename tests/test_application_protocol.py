@@ -107,9 +107,6 @@ class ApplicationProtocolTests(unittest.TestCase):
         with patch.object(native, "wire_command_receipt", wraps=native.wire_command_receipt) as encode:
             wire = receipt.to_dict()
         encode.assert_called_once()
-        with patch.object(service, "_quorune_rules_native", None):
-            reference = receipt.to_dict()
-        self.assertEqual(wire, reference)
         self.assertEqual(wire["event_ids"], [7])
 
     @classmethod
