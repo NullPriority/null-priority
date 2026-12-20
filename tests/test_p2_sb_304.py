@@ -179,7 +179,7 @@ class TestP2Sb304(unittest.TestCase):
                 SEARING_BLOOD_CAPABILITY,
             ),
         ):
-            handler = registry.get(op)
+            handler = registry.handler_for_operation(op)
             self.assertIsNotNone(handler)
             self.assertEqual(handler.handler_id, hid)
             self.assertEqual(handler.capability, cap)
@@ -209,7 +209,7 @@ class TestP2Sb304(unittest.TestCase):
     def test_light_up_the_night_damage_player_p2_sb_304(self) -> None:
         host = _make_host()
         _add_card(host, "10", "sol-1", SOL_RING_OID, "Sol Ring", "battlefield", "p2")
-        handler = default_semantic_choice_registry().get(LIGHT_UP_THE_NIGHT_DAMAGE_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(LIGHT_UP_THE_NIGHT_DAMAGE_OP)
         effect = {"op": LIGHT_UP_THE_NIGHT_DAMAGE_OP, "x_value": 5}
         item = _make_stack_item("stk-1", "1", "Light Up the Night", "p1", "1", effect)
         prep = handler.prepare(host, item, effect)
@@ -232,7 +232,7 @@ class TestP2Sb304(unittest.TestCase):
     def test_light_up_the_night_damage_creature_plus_one_p2_sb_304(self) -> None:
         host = _make_host()
         bears = _add_card(host, "20", "bears-1", BEARS_OID, "Grizzly Bears", "battlefield", "p2")
-        handler = default_semantic_choice_registry().get(LIGHT_UP_THE_NIGHT_DAMAGE_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(LIGHT_UP_THE_NIGHT_DAMAGE_OP)
         effect = {"op": LIGHT_UP_THE_NIGHT_DAMAGE_OP, "x_value": 2}
         item = _make_stack_item("stk-2", "2", "Light Up the Night", "p1", "2", effect)
         prep = handler.prepare(host, item, effect)
@@ -324,7 +324,7 @@ class TestP2Sb304(unittest.TestCase):
         )
         host.state.players["p1"].mana_pool = {"R": 1, "C": 3}
 
-        handler = default_semantic_choice_registry().get(LIGHT_UP_THE_NIGHT_FLASHBACK_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(LIGHT_UP_THE_NIGHT_FLASHBACK_OP)
         effect = {
             "op": LIGHT_UP_THE_NIGHT_FLASHBACK_OP,
             "source_ref": "lutn-gy",
@@ -361,7 +361,7 @@ class TestP2Sb304(unittest.TestCase):
         _add_card(
             host, "50", "lutn-gy-2", LIGHT_UP_OID, "Light Up the Night", "graveyard", "p1"
         )
-        handler = default_semantic_choice_registry().get(LIGHT_UP_THE_NIGHT_FLASHBACK_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(LIGHT_UP_THE_NIGHT_FLASHBACK_OP)
         effect = {"op": LIGHT_UP_THE_NIGHT_FLASHBACK_OP, "source_ref": "lutn-gy-2"}
         item = _make_stack_item("lutn-gy-2", "50", "Light Up the Night", "p1", "50", effect)
         prep = handler.prepare(host, item, effect)
@@ -383,7 +383,7 @@ class TestP2Sb304(unittest.TestCase):
     def test_searing_blood_damage_and_delayed_trigger_same_turn_p2_sb_304(self) -> None:
         host = _make_host(turn_sequence=5)
         bears = _add_card(host, "60", "bears-sb", BEARS_OID, "Grizzly Bears", "battlefield", "p2")
-        handler = default_semantic_choice_registry().get(SEARING_BLOOD_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(SEARING_BLOOD_OP)
         effect = {"op": SEARING_BLOOD_OP}
         item = _make_stack_item("stk-sb-1", "60", "Searing Blood", "p1", "60", effect)
         prep = handler.prepare(host, item, effect)
@@ -440,7 +440,7 @@ class TestP2Sb304(unittest.TestCase):
 
     def test_searing_blood_auto_continue_and_illegal_target_p2_sb_304(self) -> None:
         host = _make_host()
-        handler = default_semantic_choice_registry().get(SEARING_BLOOD_OP)
+        handler = default_semantic_choice_registry().handler_for_operation(SEARING_BLOOD_OP)
         effect = {"op": SEARING_BLOOD_OP}
         item = _make_stack_item("stk-sb-none", "80", "Searing Blood", "p1", "80", effect)
         prep = handler.prepare(host, item, effect)
@@ -459,7 +459,7 @@ class TestP2Sb304(unittest.TestCase):
         self.assertEqual(fizzle["reason"], "target_no_longer_legal")
 
         _add_card(host, "81", "bears-ok", BEARS_OID, "Grizzly Bears", "battlefield", "p2")
-        lutn_handler = default_semantic_choice_registry().get(LIGHT_UP_THE_NIGHT_DAMAGE_OP)
+        lutn_handler = default_semantic_choice_registry().handler_for_operation(LIGHT_UP_THE_NIGHT_DAMAGE_OP)
         lutn_prep = lutn_handler.prepare(host, item, {"op": LIGHT_UP_THE_NIGHT_DAMAGE_OP, "x_value": 1})
         with self.assertRaises(SemanticChoiceError):
             lutn_handler.complete(
