@@ -319,13 +319,13 @@ class TestP2Sb125(unittest.TestCase):
             "7": _make_card("7", "p-old", owner="Carol", zone="graveyard"),
         }
         history_events = (
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation="1"),
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation="2"),
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation="3"),
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation="4"),
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="library", object_incarnation="5"),
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation="6"),
-            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=2, origin="battlefield", object_incarnation="7"),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation=cards["1"].logical_object_id),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation=cards["2"].logical_object_id),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation=cards["3"].logical_object_id),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation=cards["4"].logical_object_id),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="library", object_incarnation=cards["5"].logical_object_id),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=3, origin="battlefield", object_incarnation=cards["6"].logical_object_id),
+            _HistoryEvent(kind="card_arrived_graveyard", turn_sequence=2, origin="battlefield", object_incarnation=cards["7"].logical_object_id),
         )
         sink = _FakeSink(
             cards=cards,
@@ -392,7 +392,7 @@ class TestP2Sb125(unittest.TestCase):
                 kind="card_arrived_graveyard",
                 turn_sequence=3,
                 origin="battlefield",
-                object_incarnation="1",
+                object_incarnation=cards["1"].logical_object_id,
             ),
         )
         sink = _FakeSink(
