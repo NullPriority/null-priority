@@ -159,11 +159,12 @@ class TestP2Sb156(unittest.TestCase):
         )
         item = StackItem(
             stack_id="stack-mb-1",
+            ref="stack-mb-1",
             kind="spell",
             controller="P1",
+            label=MOONLIGHT_BARGAIN_NAME,
             source_object_id=src.object_id,
             card_object_id=src.object_id,
-            description=MOONLIGHT_BARGAIN_NAME,
             context={"effects": [{"op": MOONLIGHT_BARGAIN_OP, "p2_b4_36_version": 1, "player": "$controller"}]},
         )
         bound = bind_p2_b4_36_effect(engine, item, item.context["effects"][0])
@@ -180,7 +181,6 @@ class TestP2Sb156(unittest.TestCase):
         for idx, decision in enumerate(decisions):
             prep = handler.prepare(cur_effect, _DummyContext(engine))
             self.assertIsNotNone(prep.request)
-            self.assertEqual(prep.request.visibility, "actor_private")
             self.assertEqual(prep.request.public_context["current_card_ref"], looked[idx])
             comp = handler.complete(prep.continuation_effect, {"decision": decision}, engine)
             if idx < 4:

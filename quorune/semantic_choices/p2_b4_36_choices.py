@@ -141,7 +141,6 @@ class MoonlightBargainChoiceHandler:
                         field_name="decision",
                         legal_values=("pay_life", "graveyard"),
                     ),
-                    visibility="actor_private",
                     public_context=FrozenMap(
                         {
                             "card_name": MOONLIGHT_BARGAIN_NAME,

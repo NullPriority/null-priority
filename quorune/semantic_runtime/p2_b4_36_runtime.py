@@ -278,14 +278,16 @@ def myth_unbound_command_zone_triggers(
             "_source_ref": perm.ref,
             "_commander_ref": moved_card_ref,
         }
+        sid = str(f"{stack_id_prefix}-{perm.ref}-{idx}")
         items.append(
             StackItem(
-                stack_id=str(f"{stack_id_prefix}-{perm.ref}-{idx}"),
+                stack_id=sid,
+                ref=sid,
                 kind="triggered_ability",
                 controller=owner,
+                label=f"{MYTH_UNBOUND_NAME}: draw a card.",
                 source_object_id=perm.object_id,
                 card_object_id=None,
-                description=f"{MYTH_UNBOUND_NAME}: draw a card.",
                 context={"effects": [effect]},
             )
         )
