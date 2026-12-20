@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "swamp-combat-discard-slavering-nulls",
+      "card_name": "Slavering Nulls",
+      "face_name": "Slavering Nulls",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature deals combat damage to a player, if you control a Swamp, you may have that player discard a card."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "damage.dealt.self",
+          "template_id": "slavering-nulls-swamp-combat-discard-v1",
+          "effects": [
+            {
+              "op": "swamp_combat_discard_trigger",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "combat-damage-to-player-trigger",
+            "intervening-if-control-swamp",
+            "optional-target-player-discard",
+            "cr-305-6",
+            "cr-510-2",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "trigger.combat_damage_player.if_swamp_optional_discard"
+          ],
+          "lowerable": true,
+          "reason": "Wired via SlaveringNullsCombatDiscardChoiceHandler: triggers only on combat damage to a player while its controller controls a Swamp; rechecks Swamp control on resolution (CR 603.4); controller may choose whether the damaged player discards a card, and if yes the damaged player privately chooses a card from their hand to discard."
+        }
+      ]
+    },
+    {
+      "handler_id": "attacker-blocker-burn-freeze-arbalest-elite",
+      "card_name": "Arbalest Elite",
+      "face_name": "Arbalest Elite",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "{2}{W}, {T}: This creature deals 3 damage to target attacking or blocking creature. This creature doesn't untap during your next untap step."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "arbalest-elite-attacker-blocker-burn-freeze-v1",
+          "effects": [
+            {
+              "op": "attacker_blocker_burn_freeze_activate",
+              "version": 1,
+              "player": "$controller",
+              "damage_amount": 3
+            }
+          ],
+          "mechanics": [
+            "activated-tap-mana-ability",
+            "target-attacking-or-blocking-creature",
+            "deal-3-damage-creature",
+            "skip-next-untap-step-same-controller",
+            "cr-115-1a",
+            "cr-120-1",
+            "cr-502-3",
+            "cr-602-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "activated.tap_mana.deal_damage_combat_creature_skip_next_untap"
+          ],
+          "lowerable": true,
+          "reason": "Wired via ArbalestEliteBurnFreezeChoiceHandler: pays {2}{W}, {T} targeting an attacking or blocking creature; if illegal on resolution, fizzles with no damage and no skip-untap effect; otherwise deals 3 damage and prevents untapping during the activating controller's next untap step only if still controlled by that player."
+        }
+      ]
+    }
+  ]
+}
