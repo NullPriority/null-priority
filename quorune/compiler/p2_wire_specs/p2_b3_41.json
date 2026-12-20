@@ -1,0 +1,212 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-41-journey-to-the-lost-city",
+      "card_name": "Journey to the Lost City",
+      "face_name": "Journey to the Lost City",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of your upkeep, exile the top four cards of your library, then roll a d20."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "step.begin",
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
+          },
+          "template_id": "p2-b3-41-journey-to-the-lost-city-upkeep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_41_journey_to_the_lost_city_upkeep",
+              "p2_b3_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-603-handling-triggered-abilities",
+            "cr-706-rolling-a-die",
+            "cr-406-3-exile"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.journey_to_the_lost_city_d20_exile"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via JourneyToTheLostCityChoiceHandler and JourneyToTheLostCityIntent: exiles top four cards of controller's library linked to this enchantment, rolls a deterministic d20, and resolves the 1-9, 10-19, or 20 outcome."
+        },
+        {
+          "match": {
+            "exact_material": "1—9 | You may put a land card from among those cards onto the battlefield."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-41-journey-to-the-lost-city-row-1-9-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-706-rolling-a-die"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.journey_to_the_lost_city_d20_exile"
+          ],
+          "lowerable": true,
+          "reason": "Result table row 1-9 coupled to Journey to the Lost City upkeep trigger handler."
+        },
+        {
+          "match": {
+            "exact_material": "10—19 | Create a 2/2 green Wolf creature token, then put a +1/+1 counter on it for each creature card among those cards."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-41-journey-to-the-lost-city-row-10-19-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-706-rolling-a-die",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.journey_to_the_lost_city_d20_exile"
+          ],
+          "lowerable": true,
+          "reason": "Result table row 10-19 coupled to Journey to the Lost City upkeep trigger handler."
+        },
+        {
+          "match": {
+            "exact_material": "20 | Put all permanent cards exiled with this enchantment onto the battlefield, then sacrifice it."
+          },
+          "node_index": 3,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-41-journey-to-the-lost-city-row-20-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-706-rolling-a-die",
+            "cr-607-linked-abilities"
+          ],
+          "capability_deps": [
+            "trigger.upkeep.journey_to_the_lost_city_d20_exile"
+          ],
+          "lowerable": true,
+          "reason": "Result table row 20 coupled to Journey to the Lost City upkeep trigger handler."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-41-psionic-ritual",
+      "card_name": "Psionic Ritual",
+      "face_name": "Psionic Ritual",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Replicate—Tap an untapped Horror you control."
+          },
+          "node_index": 0,
+          "kind": "keyword_ability",
+          "active_zone": "all",
+          "event": "cast.cost",
+          "template_id": "p2-b3-41-psionic-ritual-replicate-v1",
+          "effects": [
+            {
+              "op": "p2_b3_41_psionic_ritual_replicate",
+              "p2_b3_41_version": 1,
+              "subtype": "horror"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-702-56-replicate",
+            "cr-707-10-copying-spells",
+            "cr-115-7d-choosing-new-targets"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.replicate_tap_untapped_horror"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via eligible_psionic_ritual_horrors, pay_psionic_ritual_replicate_cost, psionic_ritual_replicate_trigger_items, PsionicRitualReplicateTriggerHandler, and PsionicRitualReplicateCopiesIntent."
+        },
+        {
+          "match": {
+            "exact_material": "Exile target instant or sorcery card from a graveyard and copy it. You may cast the copy without paying its mana cost."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-41-psionic-ritual-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b3_41_psionic_ritual_resolve",
+              "p2_b3_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-406-3-exile",
+            "cr-608-2b",
+            "cr-707-12-casting-copy"
+          ],
+          "capability_deps": [
+            "spell.psionic_ritual.exile_gy_copy_cast_free"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PsionicRitualResolveChoiceHandler and PsionicRitualResolveIntent: exiles target instant or sorcery card from a graveyard, copies it, and lets the controller optionally cast the copy without paying its mana cost."
+        },
+        {
+          "match": {
+            "exact_material": "Exile Psionic Ritual."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-41-psionic-ritual-exile-self-v1",
+          "effects": [
+            {
+              "op": "p2_b3_41_psionic_ritual_exile_self",
+              "p2_b3_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-41",
+            "cr-406-3-exile",
+            "cr-608-2n"
+          ],
+          "capability_deps": [
+            "spell.psionic_ritual.exile_self"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via PsionicRitualExileSelfChoiceHandler and PsionicRitualExileSelfIntent: exiles Psionic Ritual on resolution (unless fizzled or a spell copy)."
+        }
+      ]
+    }
+  ]
+}
