@@ -154,9 +154,13 @@ class BerserkersFrenzyChoiceHandler:
                         "(1-14). Choose any number of creatures to block this turn if able."
                     ),
                     choice=ObjectChoice(
-                        candidate_refs=candidate_refs,
-                        min_count=0,
-                        max_count=len(candidate_refs),
+                        field_name="selected_refs",
+                        legal_refs=candidate_refs,
+                        zones=("battlefield",),
+                        minimum=0,
+                        maximum=len(candidate_refs),
+                        optional=True,
+                        distinct=True,
                     ),
                     public_context=FrozenMap(
                         {

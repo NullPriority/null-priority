@@ -144,7 +144,7 @@ def _find_seed_for_frenzy_mode(
     actor: str = "A",
     source_ref: str = "ref:frenzy",
     stack_ref: str = "stack:frenzy",
-    turn_seq: int = 1,
+    turn_seq: int = 0,
 ) -> int:
     for seed in range(1, 500):
         fake = SimpleNamespace(
@@ -235,7 +235,6 @@ class TestP2SB132(unittest.TestCase):
     def test_berserkers_frenzy_low_roll_must_block_p2_sb_132(self) -> None:
         seed = _find_seed_for_frenzy_mode("must_block")
         engine = _build_engine(self.db, seed=seed)
-        engine.state.turn_sequence = 1
         bear_a = _put_card_on_battlefield(engine, self.db, "A", "Grizzly Bears", object_id="bear_a")
         bear_b = _put_card_on_battlefield(engine, self.db, "B", "Grizzly Bears", object_id="bear_b")
 
@@ -249,9 +248,9 @@ class TestP2SB132(unittest.TestCase):
         }
         prep = handler.prepare(effect, engine)
         self.assertIsInstance(prep.request.choice, ObjectChoice)
-        self.assertEqual(prep.request.choice.min_count, 0)
-        self.assertIn(bear_a.ref, prep.request.choice.candidate_refs)
-        self.assertIn(bear_b.ref, prep.request.choice.candidate_refs)
+        self.assertEqual(prep.request.choice.minimum, 0)
+        self.assertIn(bear_a.ref, prep.request.choice.legal_refs)
+        self.assertIn(bear_b.ref, prep.request.choice.legal_refs)
 
         continuation = SimpleNamespace(effect=prep.continuation_effect)
         completion = handler.complete(continuation, {"selected_refs": [bear_b.ref]}, engine)
@@ -279,7 +278,6 @@ class TestP2SB132(unittest.TestCase):
     def test_berserkers_frenzy_high_roll_controls_blocks_p2_sb_132(self) -> None:
         seed = _find_seed_for_frenzy_mode("controller_chooses_blocks")
         engine = _build_engine(self.db, seed=seed)
-        engine.state.turn_sequence = 1
         _put_card_on_battlefield(engine, self.db, "B", "Grizzly Bears", object_id="bear_b")
 
         handler = default_semantic_choice_registry().handler_for_operation(BERSERKERS_FRENZY_OP)
@@ -317,7 +315,6 @@ class TestP2SB132(unittest.TestCase):
     def test_berserkers_frenzy_rejects_illegal_selection_p2_sb_132(self) -> None:
         seed = _find_seed_for_frenzy_mode("must_block")
         engine = _build_engine(self.db, seed=seed)
-        engine.state.turn_sequence = 1
         _put_card_on_battlefield(engine, self.db, "B", "Grizzly Bears", object_id="bear_b")
 
         handler = default_semantic_choice_registry().handler_for_operation(BERSERKERS_FRENZY_OP)
@@ -341,7 +338,6 @@ class TestP2SB132(unittest.TestCase):
         self.assertEqual(chaos_channeler_exile_count(20), 3)
 
         engine = _build_engine(self.db, seed=13209)
-        engine.state.turn_sequence = 2
         channeler = _put_card_on_battlefield(
             engine,
             self.db,
@@ -381,7 +377,7 @@ class TestP2SB132(unittest.TestCase):
         for ref in details["exiled_refs"]:
             self.assertTrue(chaos_channeler_can_play_card(engine, "A", ref))
         # Next turn permission expires.
-        engine.state.turn_sequence = 3
+        engine.state.turn_sequence += 1
         for ref in details["exiled_refs"]:
             self.assertFalse(chaos_channeler_can_play_card(engine, "A", ref))
 
@@ -398,7 +394,6 @@ class TestP2SB132(unittest.TestCase):
 
     def test_chaos_channeler_empty_library_safe_p2_sb_132(self) -> None:
         engine = _build_engine(self.db, seed=13220)
-        engine.state.turn_sequence = 1
         channeler = _put_card_on_battlefield(
             engine,
             self.db,
