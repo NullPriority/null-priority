@@ -1,0 +1,238 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-12-death-in-heaven",
+      "card_name": "Death in Heaven",
+      "face_name": "Death in Heaven",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "I, II — Target player mills two cards, then exiles their graveyard."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.1_2",
+          "target_schema": {
+            "zones": [
+              "player"
+            ],
+            "categories": [
+              "player"
+            ],
+            "count": 1
+          },
+          "template_id": "p2-b2-12-death-in-heaven-ch1-2-v1",
+          "effects": [
+            {
+              "op": "p2_b2_12_death_in_heaven_mill_exile",
+              "p2_b2_12_version": 1,
+              "mill_count": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-13-mill",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.chapter.target_player_mill_two_exile_graveyard_linked",
+            "counter.producer.saga_lore",
+            "card.exile.public_graveyard",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeathInHeavenMillExileHandler with per-incarnation linked exile annotations; awaiting trust promotion of saga.chapter.target_player_mill_two_exile_graveyard_linked."
+        },
+        {
+          "match": {
+            "exact_material": "III — Put all creature cards exiled with this enchantment onto the battlefield face down under your control. They're 2/2 Cyberman artifact creatures."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "saga.chapter.3",
+          "template_id": "p2-b2-12-death-in-heaven-ch3-v1",
+          "effects": [
+            {
+              "op": "p2_b2_12_death_in_heaven_reanimate_cybermen",
+              "p2_b2_12_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-603-handling-triggered-abilities",
+            "cr-708-face-down-permanents",
+            "cr-714-sagas"
+          ],
+          "capability_deps": [
+            "saga.chapter.return_linked_exiled_creatures_face_down_cybermen",
+            "counter.producer.saga_lore",
+            "state_based.saga_final_chapter",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DeathInHeavenReanimateCybermenHandler reusing Cybership Layer 4 Cyberman Artifact expiry; awaiting trust promotion of saga.chapter.return_linked_exiled_creatures_face_down_cybermen."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-12-displaced-dinosaurs",
+      "card_name": "Displaced Dinosaurs",
+      "face_name": "Displaced Dinosaurs",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As a historic permanent you control enters, it becomes a 7/7 Dinosaur creature in addition to its other types."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "replace",
+          "template_id": "p2-b2-12-displaced-dinosaurs-as-enters-v1",
+          "effects": [
+            {
+              "op": "p2_b2_12_displaced_dinosaurs_as_enters",
+              "p2_b2_12_version": 1,
+              "power": 7,
+              "toughness": 7,
+              "add_types": [
+                "Creature"
+              ],
+              "add_subtypes": [
+                "Dinosaur"
+              ]
+            }
+          ],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-613-layer-4-7b",
+            "cr-614-12-as-enters-replacement",
+            "cr-700-6-historic"
+          ],
+          "capability_deps": [
+            "replacement.entry.historic_permanent_becomes_7_7_dinosaur_creature",
+            "continuous.characteristics.fixed_public_state",
+            "trigger.event.normalized_zone_change"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via apply_displaced_dinosaurs_entry_effect in zone_transitions and token_creation before ETB trigger dispatch; awaiting trust promotion of replacement.entry.historic_permanent_becomes_7_7_dinosaur_creature."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-12-doomsday-confluence",
+      "card_name": "Doomsday Confluence",
+      "face_name": "Doomsday Confluence",
+      "expected_node_count": 4,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose X. You may choose the same mode more than once."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-12-doomsday-confluence-resolve-v1",
+          "effects": [
+            {
+              "op": "p2_b2_12_doomsday_confluence_resolve",
+              "p2_b2_12_version": 1
+            }
+          ],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-107-3-x-costs",
+            "cr-700-2-modal-spells",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "spell.modal.confluence_x_repeat_modes_black",
+            "token.creation.fixed_definition",
+            "choice.affected_player.fixed_sacrifice",
+            "choice.affected_player.fixed_discard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DoomsdayConfluenceChoiceHandler and DoomsdayConfluenceStepIntent enforcing written-order repeated X mode resolution; awaiting trust promotion of spell.modal.confluence_x_repeat_modes_black."
+        },
+        {
+          "match": {
+            "exact_material": "• Each player sacrifices a nonartifact creature of their choice."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-12-doomsday-confluence-mode-1-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-700-2-modal-spells",
+            "cr-701-17-sacrifice"
+          ],
+          "capability_deps": [
+            "spell.modal.confluence_x_repeat_modes_black",
+            "choice.affected_player.fixed_sacrifice"
+          ],
+          "lowerable": true,
+          "reason": "Mode 1 descriptor for Doomsday Confluence; executed in written order by p2_b2_12_doomsday_confluence_resolve."
+        },
+        {
+          "match": {
+            "exact_material": "• Create a 3/3 black Dalek artifact creature token with menace."
+          },
+          "node_index": 2,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-12-doomsday-confluence-mode-2-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-700-2-modal-spells",
+            "cr-111-tokens"
+          ],
+          "capability_deps": [
+            "spell.modal.confluence_x_repeat_modes_black",
+            "token.creation.fixed_definition"
+          ],
+          "lowerable": true,
+          "reason": "Mode 2 descriptor for Doomsday Confluence; executed in written order by p2_b2_12_doomsday_confluence_resolve."
+        },
+        {
+          "match": {
+            "exact_material": "• Each opponent discards a card."
+          },
+          "node_index": 3,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b2-12-doomsday-confluence-mode-3-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b2-12",
+            "cr-700-2-modal-spells",
+            "cr-701-8-discard"
+          ],
+          "capability_deps": [
+            "spell.modal.confluence_x_repeat_modes_black",
+            "choice.affected_player.fixed_discard"
+          ],
+          "lowerable": true,
+          "reason": "Mode 3 descriptor for Doomsday Confluence; executed in written order by p2_b2_12_doomsday_confluence_resolve."
+        }
+      ]
+    }
+  ]
+}

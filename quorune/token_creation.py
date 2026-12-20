@@ -1192,6 +1192,8 @@ def _commit_token_specs(
                 destination="battlefield",
                 destination_type_line=str(data.get("type_line") or ""),
             )
+            from .semantic_runtime.p2_b2_12_runtime import apply_displaced_dinosaurs_entry_effect
+            apply_displaced_dinosaurs_entry_effect(host, token)
     except (CounterPlacementError, EntryCounterError, EntryKeywordGrantError) as exc:
         raise TokenCreationError(str(exc)) from exc
     # Determine combat participation from the complete battlefield, including
