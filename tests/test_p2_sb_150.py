@@ -88,8 +88,8 @@ def _make_state(
     p2_life: int = 40,
     p2_in_game: bool = True,
 ) -> SimpleNamespace:
-    p1 = PlayerState(seat="p1", life=p1_life, in_game=True)
-    p2 = PlayerState(seat="p2", life=p2_life, in_game=p2_in_game)
+    p1 = PlayerState(seat="p1", name="P1", life=p1_life, in_game=True)
+    p2 = PlayerState(seat="p2", name="P2", life=p2_life, in_game=p2_in_game)
     for zone_name in ("library", "hand", "battlefield", "graveyard", "exile"):
         p1.zones.setdefault(zone_name, [])
         p2.zones.setdefault(zone_name, [])
