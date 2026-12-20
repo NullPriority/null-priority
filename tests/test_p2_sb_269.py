@@ -30,13 +30,13 @@ from quorune.semantic_runtime.p2_b6_29_runtime import (
     FAIRGROUNDS_TRUMPETER_ORACLE_ID,
     BillFernyIntent,
     FairgroundsTrumpeterIntent,
+    bind_p2_b6_29_effect,
     legal_bill_ferny_modes,
     plus_one_counter_placed_this_turn,
     record_plus_one_counter_placed,
     should_trigger_bill_ferny,
     should_trigger_fairgrounds_trumpeter,
 )
-from quorune.semantic_runtime.stack_effect_binding import bind_p2_b6_29_effect
 from tests.common import resolve_pinned_card_db
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
