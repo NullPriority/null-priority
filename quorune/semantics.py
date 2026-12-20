@@ -938,7 +938,7 @@ class SemanticRegistry:
     def indexed_program_identity(self, program: SemanticProgram) -> object | None:
         """Identify a current registry member without rebuilding its Oracle group."""
         read = self.programs_for_oracle
-        if (type(self) is SemanticRegistry and _native is not None
+        if (type(self) is SemanticRegistry
                 and _native.select_oracle_programs is _STOCK_NATIVE_ORACLE_SELECTOR
                 and type(read) is MethodType and read.__func__ is _STANDARD_ORACLE_READ
                 and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
@@ -954,8 +954,6 @@ class SemanticRegistry:
         active_zone: str | None = None,
         event: str | None = None,
     ) -> list[SemanticProgram]:
-        if _native is None:
-            raise RuntimeError("Build the native rules extension to read Oracle programs")
         select = _native.select_oracle_programs
         read = self._oracle_candidates
         if select is _STOCK_NATIVE_ORACLE_SELECTOR and _uses_stock_candidate_reader(self, read):
@@ -975,8 +973,6 @@ class SemanticRegistry:
         if (type(program_read) is MethodType and program_read.__self__ is self
                 and program_read.__func__ is _STANDARD_ORACLE_READ
                 and program_read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE):
-            if _native is None:
-                raise RuntimeError("Build the native rules extension to read runtime handlers")
             read = self._oracle_candidates
             if _uses_stock_candidate_reader(self, read):
                 current = _SELECT_SCOPED_ORACLE_PROGRAMS(

@@ -112,7 +112,7 @@ def _merge_current_static_programs(
     # Borrow the stock Oracle candidates without changing overridden reader
     # calls or bypassing the standard Oracle matcher for live program fields.
     borrowed = (
-        type(semantics) is SemanticRegistry and native is not None
+        type(semantics) is SemanticRegistry
         and type(read) is MethodType and read.__self__ is semantics
         and read.__func__ is _STANDARD_ORACLE_READ
         and read.__func__.__code__ is _STANDARD_ORACLE_READ_CODE
@@ -122,8 +122,6 @@ def _merge_current_static_programs(
     candidates = semantics._oracle_candidates(oracle_id) if borrowed else read(oracle_id)
     if (type(candidates) is tuple or type(candidates) is list) and not candidates:
         return
-    if native is None:
-        raise RuntimeError("Build the native rules extension to select compiled ability fragments")
     native.merge_compiled_fragment_programs(
         candidates, programs_by_key, card, handler_zones, ability_zones,
         CURRENT_ABILITY_FRAGMENT_COVERAGE, arrival_event,

@@ -569,7 +569,7 @@ def cost_affordability_quote(host, seat, *, spend_context):
     def prepared_quote(demand, pool, excluded):
         nonlocal unit_sources, fixed_sources
         native = mana._quorune_rules_native
-        if native is None or native.MANA_SEARCH_COLORS != mana.MANA_COLORS:
+        if native.MANA_SEARCH_COLORS != mana.MANA_COLORS:
             return None
         if unit_sources is _UNPREPARED_MANA_QUOTE:
             unit_sources = _prepare_unit_quote(sources())
@@ -602,7 +602,7 @@ def cost_affordability_quote(host, seat, *, spend_context):
         if not all(mana.valid_payment_requirements(demand, 0) for demand in demands):
             return None
         native = mana._quorune_rules_native
-        if (native is None or native.MANA_SEARCH_COLORS != mana.MANA_COLORS
+        if (native.MANA_SEARCH_COLORS != mana.MANA_COLORS
                 or current_mana_spending_policy(host, seat, spend_context) is not None):
             return None
         pool = host._spendable_mana_pool(seat, spend_context)
