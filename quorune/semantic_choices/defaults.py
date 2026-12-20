@@ -833,6 +833,12 @@ def _selection_and_replacement_handlers():
     from .forced_block_lure_and_counter_scaled_burn import FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_CHOICE_HANDLERS
     from .modal_charm_and_graveyard_exile_growth import MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_CHOICE_HANDLERS
     from .entwine_land_animation_and_goblin_death_flip import ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_CHOICE_HANDLERS
+    from .nonartifact_destroy_mill_and_combat_bounce import NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_CHOICE_HANDLERS
+    from .upkeep_life_loss_token_and_color_anthem import UPKEEP_LIFE_LOSS_TOKEN_AND_COLOR_ANTHEM_CHOICE_HANDLERS
+    from .no_regen_scry_burn_and_aura_bounce import NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_CHOICE_HANDLERS
+    from .spell_regrow_exile_and_enchantment_burn import SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_CHOICE_HANDLERS
+    from .empty_hand_draw_replace_and_delayed_reanimate import BloodScrivenerChoiceHandler, RescueFromTheUnderworldChoiceHandler
+    from .attack_bounce_cost_and_heroic_land_animation import ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1255,4 +1261,11 @@ def _selection_and_replacement_handlers():
         *FORCED_BLOCK_LURE_AND_COUNTER_SCALED_BURN_CHOICE_HANDLERS,
         *MODAL_CHARM_AND_GRAVEYARD_EXILE_GROWTH_CHOICE_HANDLERS,
         *ENTWINE_LAND_ANIMATION_AND_GOBLIN_DEATH_FLIP_CHOICE_HANDLERS,
+        *NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_CHOICE_HANDLERS,
+        *UPKEEP_LIFE_LOSS_TOKEN_AND_COLOR_ANTHEM_CHOICE_HANDLERS,
+        *NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_CHOICE_HANDLERS,
+        *SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_CHOICE_HANDLERS,
+        BloodScrivenerChoiceHandler(),
+        RescueFromTheUnderworldChoiceHandler(),
+        *ATTACK_BOUNCE_COST_AND_HEROIC_LAND_ANIMATION_CHOICE_HANDLERS,
     )

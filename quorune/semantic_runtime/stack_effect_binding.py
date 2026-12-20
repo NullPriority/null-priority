@@ -1817,6 +1817,26 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_entwine_gob = bind_entwine_land_animation_and_goblin_death_flip_effect(host, item, raw_effect)
             if bound_entwine_gob is not None:
                 return item, bound_entwine_gob
+        from .nonartifact_destroy_mill_and_combat_bounce import NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_OPS, bind_nonartifact_destroy_mill_and_combat_bounce_effect
+        if raw_effect.get("op") in NONARTIFACT_DESTROY_MILL_AND_COMBAT_BOUNCE_OPS:
+            bound_na_cb = bind_nonartifact_destroy_mill_and_combat_bounce_effect(host, item, raw_effect)
+            if bound_na_cb is not None:
+                return item, bound_na_cb
+        from .no_regen_scry_burn_and_aura_bounce import NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_OPS, bind_no_regen_scry_burn_and_aura_bounce_effect
+        if raw_effect.get("op") in NO_REGEN_SCRY_BURN_AND_AURA_BOUNCE_OPS:
+            bound_nrs_ab = bind_no_regen_scry_burn_and_aura_bounce_effect(host, item, raw_effect)
+            if bound_nrs_ab is not None:
+                return item, bound_nrs_ab
+        from .spell_regrow_exile_and_enchantment_burn import SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_OPS, bind_spell_regrow_exile_and_enchantment_burn_effect
+        if raw_effect.get("op") in SPELL_REGROW_EXILE_AND_ENCHANTMENT_BURN_OPS:
+            bound_sr_eb = bind_spell_regrow_exile_and_enchantment_burn_effect(host, item, raw_effect)
+            if bound_sr_eb is not None:
+                return item, bound_sr_eb
+        from .empty_hand_draw_replace_and_delayed_reanimate import EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_OPS, bind_empty_hand_draw_replace_and_delayed_reanimate_effect
+        if raw_effect.get("op") in EMPTY_HAND_DRAW_REPLACE_AND_DELAYED_REANIMATE_OPS:
+            bound_eh_dr = bind_empty_hand_draw_replace_and_delayed_reanimate_effect(host, item, raw_effect)
+            if bound_eh_dr is not None:
+                return item, bound_eh_dr
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
