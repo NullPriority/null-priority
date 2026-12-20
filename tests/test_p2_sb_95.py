@@ -63,7 +63,7 @@ from quorune.semantic_runtime.p2_b3_35_runtime import (
     resolve_out_of_the_tombs_multi_draw,
     resolve_out_of_the_tombs_upkeep,
 )
-from quorune.semantic_runtime.stack_effect_binding import _bind_custom_effect
+from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
 
 def _make_deck(commander: str, fillers: list[tuple[str, int]]) -> DeckDefinition:
@@ -439,7 +439,7 @@ class OutOfTheTombsRuntimeTests(unittest.TestCase):
             controller="p1",
             source_object_id=tombs.object_id,
         )
-        bound = _bind_custom_effect(
+        bound = _bind_original_occurrence_result(
             engine,
             item,
             {"op": OUT_OF_THE_TOMBS_UPKEEP_OP, "p2_b3_35_version": 1},
