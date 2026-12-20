@@ -57,9 +57,10 @@ def _controller(context_or_continuation: Any, effect: Mapping[str, Any]) -> str:
         ctrl = getattr(frame, "controller", None)
         if isinstance(ctrl, str) and ctrl:
             return ctrl
-    ctrl = getattr(context_or_continuation, "controller", None)
-    if isinstance(ctrl, str) and ctrl:
-        return ctrl
+    for attr in ("stack_controller", "controller", "actor"):
+        ctrl = getattr(context_or_continuation, attr, None)
+        if isinstance(ctrl, str) and ctrl:
+            return ctrl
     raise SemanticChoiceError("Escalate stat modifier choice requires a controller seat")
 
 

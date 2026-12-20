@@ -272,7 +272,7 @@ def is_creature_permanent(host_or_query: Any, card: Any) -> bool:
     tl = _card_type_line(host_or_query, card)
     if not tl:
         return False
-    _, types, _ = type_parts(tl)
+    types, _, _ = type_parts(tl)
     return "creature" in types
 
 
