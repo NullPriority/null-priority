@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "forced-block-lure-avalanche-tusker",
+      "card_name": "Avalanche Tusker",
+      "face_name": "Avalanche Tusker",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, target creature defending player controls blocks it this combat if able."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "template_id": "avalanche-tusker-force-block-self-v1",
+          "effects": [
+            {
+              "op": "avalanche_tusker_force_block_self",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "attack-trigger",
+            "forced-block",
+            "lure",
+            "defending-player",
+            "cr-115-1d",
+            "cr-508-1",
+            "cr-508-2",
+            "cr-509-1b",
+            "cr-509-1c",
+            "cr-509-1d",
+            "cr-603-2",
+            "cr-608-2b"
+          ],
+          "capability_deps": [
+            "trigger.attack_target_defending_creature_must_block_self"
+          ],
+          "lowerable": true,
+          "reason": "Wired via AvalancheTuskerChoiceHandler: when this creature attacks, target creature defending player controls must block it this combat if able, respecting tapped/can't-block restrictions, optional block costs, and attacker-specific evasion (Rulings 2014-09-20)."
+        }
+      ]
+    },
+    {
+      "handler_id": "counter-scaled-burn-bring-low",
+      "card_name": "Bring Low",
+      "face_name": "Bring Low",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Bring Low deals 3 damage to target creature. If that creature has a +1/+1 counter on it, Bring Low deals 5 damage to it instead."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "bring-low-counter-scaled-damage-v1",
+          "effects": [
+            {
+              "op": "bring_low_counter_scaled_damage",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "targeted-creature-damage",
+            "plus-one-counter-check",
+            "conditional-burn",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-120-3e",
+            "cr-122-1a",
+            "cr-608-2b",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.damage_three_or_five_if_plus_one_counter"
+          ],
+          "lowerable": true,
+          "reason": "Wired via BringLowChoiceHandler: deals 3 damage to target creature, or 5 damage instead if that creature has at least one +1/+1 counter on it as Bring Low resolves."
+        }
+      ]
+    }
+  ]
+}
