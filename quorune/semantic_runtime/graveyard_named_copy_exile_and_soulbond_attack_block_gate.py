@@ -649,8 +649,10 @@ def _execute_surgical_extraction(sink: Any, intent: SurgicalExtractionIntent) ->
                 f"{SURGICAL_EXTRACTION_NAME}: selected card {ref!r} has name "
                 f"{actual_name!r}, expected {intent.target_name!r}"
             )
-        _remove_from_all_zones(state, card)
         cid = str(getattr(card, "object_id", "") or getattr(card, "ref", "") or ref)
+        _remove_from_all_zones(state, cid)
+        if ref and ref != cid:
+            _remove_from_all_zones(state, ref)
         if cid not in exile_zone:
             exile_zone.append(cid)
         try:
