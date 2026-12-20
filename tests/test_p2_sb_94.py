@@ -116,10 +116,14 @@ def _put_on_battlefield(
         controller=seat,
         zone="battlefield",
         tapped=tapped,
+        entered_battlefield_turn_sequence=(
+            int(getattr(engine.state, "turn_sequence", 1) or 1) if summoning_sick else 0
+        ),
+        annotations={
+            "type_line": type_line,
+            **({"summoning_sick": True} if summoning_sick else {}),
+        },
     )
-    card.summoning_sick = summoning_sick  # type: ignore[attr-defined]
-    card.type_line = type_line  # type: ignore[attr-defined]
-    card.characteristics = {"type_line": type_line}  # type: ignore[attr-defined]
     engine.state.cards[object_id] = card
     engine.state.players[seat].zones["battlefield"].append(object_id)
     return card
@@ -295,7 +299,7 @@ class P2Sb94NecronOverlordTests(unittest.TestCase):
             [art1.object_id],
             "P2",
         )
-        engine.state.players["P2"].eliminated = True  # type: ignore[attr-defined]
+        engine.state.players["P2"].in_game = False
         life_before = engine.state.players["P2"].life
 
         intent = bind_p2_b3_34_effect(engine, item, item.context["effects"][0])

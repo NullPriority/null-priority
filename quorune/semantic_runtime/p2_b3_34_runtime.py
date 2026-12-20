@@ -33,7 +33,12 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Sequence
 
 from ..characteristic_evaluation import type_parts
-from ..mana_provenance import ManaProvenanceLot, mana_provenance_lots
+from ..mana_provenance import (
+    ManaProvenanceLot,
+    _store_lots,
+    add_mana as add_mana_with_provenance,
+    mana_provenance_lots,
+)
 from ..model import Event, StackItem
 from ..rules.p2_common import apnap_order
 from .context import SemanticNodeError
@@ -108,6 +113,8 @@ def _player_is_active(state: Any, seat: str) -> bool:
     player = state.players.get(seat)
     if player is None:
         return False
+    if not getattr(player, "in_game", True):
+        return False
     if getattr(player, "eliminated", False):
         return False
     if getattr(player, "conceded", False):
@@ -168,6 +175,10 @@ def _card_type_parts(host: Any, card: Any) -> tuple[set[str], set[str], set[str]
 
     tl = str(getattr(card, "type_line", "") or "")
     if not tl:
+        ann = getattr(card, "annotations", None)
+        if isinstance(ann, Mapping):
+            tl = str(ann.get("type_line") or "")
+    if not tl:
         db = getattr(host, "db", None)
         if db is not None:
             lookup = getattr(db, "lookup", None)
@@ -194,6 +205,17 @@ def _card_matches_identity(card: Any, *, name: str, oracle_id: str) -> bool:
     return printed.casefold() == name.casefold()
 
 
+def _card_is_summoning_sick(state: Any, card: Any) -> bool:
+    if getattr(card, "summoning_sick", False):
+        return True
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and ann.get("summoning_sick"):
+        return True
+    entered = int(getattr(card, "entered_battlefield_turn_sequence", 0) or 0)
+    current = int(getattr(state, "turn_sequence", 0) or 0)
+    return entered > 0 and current > 0 and entered == current
+
+
 def _card_has_haste(host: Any, card: Any) -> bool:
     kws = set()
     raw_kws = getattr(card, "keywords", ()) or ()
@@ -209,26 +231,8 @@ def _card_has_haste(host: Any, card: Any) -> bool:
     return "haste" in kws
 
 
-def _serialize_provenance_lot(lot: ManaProvenanceLot) -> dict[str, Any]:
-    return {
-        "bundle": [[color, int(amount)] for color, amount in lot.bundle],
-        "snow": bool(lot.snow),
-        "restriction": lot.restriction,
-        "retention": lot.retention,
-        "treasure": bool(lot.treasure),
-        "source_ref": lot.source_ref,
-        "producer_identity": list(lot.producer_identity) if lot.producer_identity is not None else None,
-    }
-
-
 def _set_provenance_lots(player: Any, lots: Sequence[ManaProvenanceLot]) -> None:
-    counters = getattr(player, "counters", None)
-    if not isinstance(counters, dict):
-        return
-    if lots:
-        counters[_MANA_PROVENANCE_KEY] = [_serialize_provenance_lot(lot) for lot in lots]
-    else:
-        counters.pop(_MANA_PROVENANCE_KEY, None)
+    _store_lots(player, lots)
 
 
 def _add_restricted_mana(
@@ -242,19 +246,12 @@ def _add_restricted_mana(
     """Add ``amount`` mana of ``color`` to ``player.mana_pool`` and provenance."""
     if amount <= 0:
         return
-    pool = player.mana_pool
-    pool[color] = int(pool.get(color, 0)) + amount
-    if restriction is None:
-        return
-    existing = list(mana_provenance_lots(player))
-    existing.append(
-        ManaProvenanceLot(
-            bundle=((color, amount),),
-            restriction=restriction,
-            source_ref=source_ref,
-        )
+    add_mana_with_provenance(
+        player,
+        {color: amount},
+        restriction=restriction,
+        source_ref=source_ref,
     )
-    _set_provenance_lots(player, existing)
 
 
 def _pay_generic_x_mana(player: Any, amount: int) -> dict[str, int]:
@@ -425,7 +422,7 @@ def activate_necron_overlord_ability(
     if getattr(source, "tapped", False):
         raise SemanticNodeError(f"{NECRON_OVERLORD_NAME} is already tapped.")
 
-    if check_summoning_sickness and getattr(source, "summoning_sick", False):
+    if check_summoning_sickness and _card_is_summoning_sick(state, source):
         types, _, _ = _card_type_parts(host, source)
         if "creature" in types and not _card_has_haste(host, source):
             raise SemanticNodeError(
