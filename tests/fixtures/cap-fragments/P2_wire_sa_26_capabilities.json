@@ -1,0 +1,174 @@
+{
+  "wave": "P2-wire-sa-26",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-26",
+  "branch": "private/sa-26-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-26: 6 newest Commander precon cards (all residual nodes wired via P2_FACE_HANDLERS)",
+  "cards": [
+    {"name": "Namor, Atlantean King", "oracle_id": "171a0a09-4aee-466c-aebd-3b0d4c1f51b4"},
+    {"name": "Negative Zone Portal", "oracle_id": "8430ae03-2d4c-4031-aa29-4d53815ded78"},
+    {"name": "Nova Flame", "oracle_id": "f4310dfd-52eb-4c1f-b1ad-bfbc9b50fe7b"},
+    {"name": "Okoye, Mighty and Adored", "oracle_id": "8fbfc5b1-2146-4d07-a5fe-5f025da31bd6"},
+    {"name": "Panther Habit", "oracle_id": "75ec25b3-ae91-46be-af8b-2649727638f4"},
+    {"name": "Power Pack", "oracle_id": "3d5c98ff-fcf1-42bd-9533-2648791a4f45"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack_player_more_life.other_attackers_same_player_plus2_0",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1", "508.1k", "603.2", "613.1f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_namor_faces",
+        "quorune.rules.p2_sa_26.resolve_namor_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_namor_and_okoye"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "activated.exile_opponent_graveyard_creature_draw",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["602.2", "607.2a", "608.2c", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "state_query.public_zone.condition",
+        "zone.change.destination_replacement"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_negative_zone_portal_faces",
+        "quorune.rules.p2_sa_26.resolve_negative_zone_exile_ability"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_negative_zone_and_power_pack"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.upkeep.four_exiled_creatures_coin_flip_sac_return_random",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "603.4", "607.2a", "701.21a", "705.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "state_query.public_zone.condition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_negative_zone_portal_faces",
+        "quorune.rules.p2_sa_26.resolve_negative_zone_upkeep_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_negative_zone_and_power_pack"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.put_x_plus1_counters_then_bite_each_other_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "122.1a", "608.2c", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.placement.mixed_controlled_recipients_plus_one"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_nova_flame_faces",
+        "quorune.rules.p2_sa_26.resolve_nova_flame"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_nova_flame_and_panther_habit"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.begin_combat.counter_delayed_attack_monarch_double_strike_trample",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "603.2", "603.7", "702.4", "702.19", "724.1"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.damage.assignment.trample",
+        "trigger.event.normalized_monarch_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_okoye_faces",
+        "quorune.rules.p2_sa_26.build_okoye_combat_trigger",
+        "quorune.rules.p2_sa_26.resolve_okoye_delayed_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_namor_and_okoye"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.equipped_creature_prevent_damage_plus1_counters",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "301.5c", "614.1a", "615.1", "615.6"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "damage.prevention.attached_recipient",
+        "damage.prevention.order"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_panther_habit_faces",
+        "quorune.rules.p2_sa_26.resolve_panther_habit_damage_prevention"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_nova_flame_and_panther_habit"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage_player.exile_random_gy_spell_cast_next_upkeep_free",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["117.1", "400.7", "510.1a", "603.2", "603.7", "607.2a", "614.1a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.resolution.random_own_graveyard_exile",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_26.compile_power_pack_faces",
+        "quorune.rules.p2_sa_26.resolve_power_pack_combat_damage_trigger",
+        "quorune.rules.p2_sa_26.resolve_power_pack_spell_destination"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_26.P2WireSa26Tests.test_p2_wire_sa_26_ruling_negative_zone_and_power_pack"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All 6 cards are auto-discovered via quorune/compiler/p2_wire_sa_26.py P2_FACE_HANDLERS with zero edits to oracle_ir.py or registry files. Scryfall rulings table has 0 rows for all 6 cards."
+}

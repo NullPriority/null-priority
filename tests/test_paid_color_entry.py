@@ -344,7 +344,8 @@ class PaidColorEntryTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        path=ROOT/'quorune/rules/capability-registry.json';base=json.loads(path.read_text(encoding='utf-8'))
+        from quorune.rules.capabilities import read_capability_registry_document
+        path=ROOT/'quorune/rules/capability-registry.json';base=read_capability_registry_document(path)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values())
         def verified(raw):
@@ -353,7 +354,7 @@ class PaidColorEntryTests(unittest.TestCase):
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry));return registry
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Ardenvale Paladin'),capability_registry=verified(base)).status)
         for cap in ('counter.producer.paid_color_self_entry','casting.payment.mana_unit_counts','counter.producer.dynamic_self_entry','counter.placement.quantity_replacement'):
-            raw=json.loads(path.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-entry authority'])
+            raw=read_capability_registry_document(path);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn paid-entry authority'])
             ir=compile_oracle_card(self.db.lookup('Ardenvale Paladin'),capability_registry=verified(raw))
             self.assertNotEqual('exact',ir.status)
             blockers=[b for residual in ir.material_residuals for b in residual.blockers]

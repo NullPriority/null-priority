@@ -1,4 +1,5 @@
 """Original Frodo progression, combat Ring branching, and incarnation replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -58,7 +59,7 @@ class FrodoProgressionTests(InheritedNativeFixture, unittest.TestCase):
 
         registry_path = ROOT / "quorune/rules/capability-registry.json"
         for cap in (PROGRESSION_CAPABILITY, RING_DAMAGE_OUTCOME_CAPABILITY, "game.loss.effect", "designation.ring.temptation"):
-            raw = json.loads(registry_path.read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(registry_path)
             row = next(row for row in raw["capabilities"] if row["id"] == cap)
             row.update(status="blocked", blockers=["Focused source progression dependency mutation"])
             registry = CapabilityRegistry(raw)

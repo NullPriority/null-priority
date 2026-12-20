@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -44,7 +45,7 @@ REGISTRY_PATH = (
 
 def current_capabilities() -> CapabilityRegistry:
     registry = CapabilityRegistry(
-        json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -148,7 +149,7 @@ class FixedDamageHistoryTargetCompilerTests(unittest.TestCase):
         ):
             self.assertNotEqual("exact", self.compile(fixture).status)
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         capability = next(
             row
             for row in value["capabilities"]

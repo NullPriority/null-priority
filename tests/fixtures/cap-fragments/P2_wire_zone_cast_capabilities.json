@@ -1,0 +1,107 @@
+{
+  "wave": "P2-wire-zone-cast",
+  "worktree": "F:\\NullPriority-development\\worktrees\\wire-zone_cast",
+  "branch": "private/wire-zone_cast-20261219",
+  "status": "ready-to-wire",
+  "scope": "Four p2-zone-cast cards wired via quorune/compiler/p2_wire_zone_cast.py auto-discovery",
+  "cards": [
+    {"name": "Flamerush Rider", "oracle_id": "f797a325-ec2a-4142-b0ff-90cac1356da9"},
+    {"name": "Phthisis", "oracle_id": "530f088d-bfa1-4410-b1aa-ade8abdb2b7a"},
+    {"name": "Transpose", "oracle_id": "77d5f298-06b4-49d1-9b33-f1f176665ba2"},
+    {"name": "Ultimate Magic: Meteor", "oracle_id": "31cc5d9d-9384-4a9b-ba7f-6a4edbcb7a35"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack.copy_attacking_creature_exile_eoc",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.4", "603.2", "702.109", "707.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.fixed_public",
+        "casting.lifecycle.fixed_zone_cast",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_zone_cast.FlamerushCopyTokenSpec",
+        "quorune.rules.p2_zone_cast.plan_flamerush_attack_copy",
+        "quorune.rules.p2_zone_cast.flamerush_tokens_to_exile_at_end_of_combat",
+        "quorune.compiler.p2_wire_zone_cast.compile_flamerush_rider_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_flamerush_rider_exact_and_fail_closed",
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_flamerush_rider_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.destroy.target_creature_controller_loses_power_plus_toughness",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.1b", "701.8", "702.62"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.fixed_public",
+        "casting.lifecycle.fixed_zone_cast"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_zone_cast.PhthisisResolutionResult",
+        "quorune.rules.p2_zone_cast.compute_phthisis_life_loss",
+        "quorune.rules.p2_zone_cast.resolve_phthisis",
+        "quorune.compiler.p2_wire_zone_cast.compile_phthisis_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_phthisis_exact_and_fail_closed",
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_phthisis_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.loot_lose_life.hand_cast_wizard_noncreature_ping_token",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "702.88"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.fixed_public",
+        "casting.lifecycle.fixed_zone_cast"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_zone_cast.TransposeResolutionResult",
+        "quorune.rules.p2_zone_cast.resolve_transpose",
+        "quorune.rules.p2_zone_cast.transpose_wizard_trigger_damage",
+        "quorune.compiler.p2_wire_zone_cast.compile_transpose_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_transpose_exact_and_fail_closed",
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_transpose_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.damage.each_creature_exile_cast_destroy_opponent_artifact_or_land",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["406.3a", "701.8", "702.143"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.lifecycle.fixed_public",
+        "casting.lifecycle.fixed_zone_cast"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_zone_cast.MeteorResolutionResult",
+        "quorune.rules.p2_zone_cast.resolve_ultimate_magic_meteor",
+        "quorune.rules.p2_zone_cast.project_foretold_card_for_viewer",
+        "quorune.compiler.p2_wire_zone_cast.compile_ultimate_magic_meteor_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_ultimate_magic_meteor_exact_and_fail_closed",
+        "tests.test_p2_wire_zone_cast.P2WireZoneCastTests.test_p2_wire_zone_cast_ultimate_magic_meteor_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All four p2-zone-cast cards auto-discover via quorune/compiler/p2_wire_zone_cast.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files. Ultimate Magic: Meteor colon-in-name bug is already fixed in oracle_ir.py."
+}

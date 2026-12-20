@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -258,7 +259,7 @@ class TargetedZeroManaCounterTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw = deepcopy(source)
         next(row for row in raw["capabilities"] if row["id"] == MANA_SPENT_COUNTS_CAPABILITY).update(
             status="blocked", blockers=["Original spell mana receipt authority withdrawn"])

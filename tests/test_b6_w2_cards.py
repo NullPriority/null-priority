@@ -1,4 +1,5 @@
 """Batch 6 Wave 2: The Flux, Spellbreaker Behemoth, Steel-Plume Marshal, and Shuri."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -50,7 +51,7 @@ class Batch6Wave2Tests(InheritedNativeFixture, unittest.TestCase):
         return (int(data["power"]), int(data["toughness"]))
 
     def _assert_requires_status_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

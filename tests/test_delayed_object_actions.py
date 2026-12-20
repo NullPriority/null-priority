@@ -1,4 +1,5 @@
 """CR400.7/603.7: future actions retain one exact object, controller and step."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
@@ -65,7 +66,7 @@ class DelayedObjectOwnerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_granted_skulk import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.delayed.fixed_object_action').update(status='blocked',blockers=['retained delayed authority withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -186,7 +187,7 @@ class TargetDeathReturnCompilerTests(unittest.TestCase):
         admitted = compile_oracle_card(together, capability_registry=load_default_capability_registry())
         self.assertEqual("exact", admitted.status, admitted.material_residuals)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         delayed = next(row for row in raw["capabilities"] if row["id"] == "trigger.delayed.fixed_object_action")
         delayed.update(status="blocked", blockers=["delayed object authority withdrawn"])
         registry = CapabilityRegistry(raw)

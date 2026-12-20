@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 113.7a/608.2b-c/609.3/701.3: a bound target outlives attachment success."""
 
@@ -116,7 +117,7 @@ class AttachmentFollowupCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for dependency in ("attachment.action.fixed_source", "resolution.effect_program.bound_references",
                            "continuous.resolution.fixed_characteristics_until_end_of_turn", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == dependency).update(
                 status="blocked", blockers=["attachment composition authority withdrawn"])
             negative = CapabilityRegistry(raw)

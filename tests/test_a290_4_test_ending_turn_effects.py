@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 import test_ending_turn_effects as fixtures
 from dataclasses import replace
@@ -233,7 +234,7 @@ class EndingTurnEffectTests(InheritedNativeFixture, unittest.TestCase):
                 # The older turn-only grant cannot authorize combat ending.
                 from quorune.rules.capabilities import CapabilityRegistry
                 from common import ROOT
-                raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+                raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 for row in raw["capabilities"]:
                     if row["id"] == "turn.phase.end_combat":
                         row.update(status="blocked", blockers=["withdrawn for regression"])

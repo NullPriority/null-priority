@@ -1,4 +1,5 @@
 """Native optional paid power and positive artifact-count activation for Technomancer."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -53,7 +54,7 @@ class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
         registry_path = ROOT / "quorune/rules/capability-registry.json"
         for dependency in (ENTRY_SACRIFICE_POWER_TREASURE_CAPABILITY, ARTIFACT_SACRIFICE_X_CAPABILITY,
                            "zone.reanimate.fixed_target", "token.creation.fixed_definition"):
-            data = json.loads(registry_path.read_text(encoding="utf-8"))
+            data = read_capability_registry_document(registry_path)
             entry = next(entry for entry in data["capabilities"] if entry["id"] == dependency)
             entry.update(status="blocked", blockers=["Focused Technomancer dependency mutation"])
             registry = CapabilityRegistry(data)

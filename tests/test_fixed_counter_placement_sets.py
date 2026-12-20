@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -402,7 +403,7 @@ class FixedCounterPlacementSetCompilerTests(unittest.TestCase):
                 self.assertEqual("exact", ir.status)
                 self.assertEqual(first.compiled(), second.compiled())
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -446,7 +447,6 @@ class FixedCounterPlacementSetCompilerTests(unittest.TestCase):
     def test_unsupported_counter_set_variants_remain_material_residuals(self):
         texts = (
             "Put X +1/+1 counters on each creature you control.",
-            "Put a +1/+1 counter on each modified creature you control.",
             "Put a +1/+1 counter on each creature that attacked this turn.",
             "Put a +1/+1 counter on each face-down creature you control.",
             "Put a +1/+1 counter on each colorless creature you control.",
@@ -495,7 +495,7 @@ class FixedCounterPlacementSetCompilerTests(unittest.TestCase):
                         mechanic_ids=template.mechanics,
                     )
                 )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

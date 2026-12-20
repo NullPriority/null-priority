@@ -109,10 +109,15 @@ def creature_entry_pump_node_capabilities(*, effects, target_schema, mechanic_id
 
 
 def creature_entry_pump_runtime_dependencies(program):
+    from .nonhand_cast_entry_haste import CAPABILITY as ENTRY_HASTE_CAPABILITY
+
     if CREATURE_ENTRY_PUMP_CAPABILITY not in program.capability_dependencies and (
-        program.event not in {"creature.enter", "permanent.enter"} or not any(
+        ENTRY_HASTE_CAPABILITY in program.capability_dependencies
+        or program.event not in {"creature.enter", "permanent.enter"} or not any(
             effect.get("op") == "apply_source_characteristics_until_end_of_turn"
-            and effect.get("card") == "$event.entry_object" for effect in program.effects
+            and effect.get("card") == "$event.entry_object"
+            and "original_nonhand_entry_haste" not in effect
+            for effect in program.effects
         )
     ):
         return ()

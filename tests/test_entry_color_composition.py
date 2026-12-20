@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 614/616: finite entry choices compose with unconditional tapped entry."""
 
@@ -72,7 +73,7 @@ class EntryColorCompositionCompilerTests(unittest.TestCase):
 
     def test_excluded_descriptor_dependency_and_value_validation_fail_closed(self):
         text = 'As this land enters, choose a color other than white.'
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'zone.entry.public_designation'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(

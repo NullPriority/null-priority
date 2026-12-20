@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 601.2c/608.2b: a replacement retains one selected target incarnation."""
 
@@ -56,7 +57,7 @@ class SameTargetKickedCompilerTests(unittest.TestCase):
 
     def test_each_required_authority_withdrawal_prevents_same_target_admission(self):
         body='Target creature gets +3/+3 until end of turn. If this spell was kicked, that creature gets +5/+5 until end of turn instead.'
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in (CAP,'resolution.effect.fixed_cast_fact','resolution.effect.fixed_public_self_replacement','target.revalidate_resolution'):
             changed=deepcopy(raw)
             next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn'])
@@ -411,7 +412,7 @@ class SameTargetKickedRuntimeTests(unittest.TestCase):
         from test_controller_creature_keyword_absence import register_card
 
         capability = "token.creation.fixed_copy"
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped fixed copy withdrawal"],

@@ -1,4 +1,5 @@
 """Independent CR400.7f contracts for attachment-source returns."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
 import unittest
@@ -271,7 +272,7 @@ class AttachmentSourceReturnCompilerTests(AttachmentSourceReturnFixture, unittes
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
         from quorune.attachment_source_return_model import CAPABILITY
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == CAPABILITY).update(status='blocked', blockers=['Aura return owner withdrawn'])
         registry = CapabilityRegistry(raw)
         index = build_index(registry_value=raw, declaration_source=read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'),

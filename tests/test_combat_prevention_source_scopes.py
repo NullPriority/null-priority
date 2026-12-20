@@ -1,4 +1,5 @@
 """CR615.1/113.7: live attacking sources and original self block shields."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -79,7 +80,7 @@ class CombatPreventionSourceCompilerTests(unittest.TestCase):
      program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review');bound=bind_card_program_runtime(program,capability_registry=self.registry,profile='commander_review')
      self.assertEqual(name != 'Chant of Vitu-Ghazi',bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),(name,bound['blockers']))
  def test_source_owner_withdrawal_preserves_plain_prevention_and_attacking_scope(self):
-  raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Source combat shield owner withdrawn'])
+  raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Source combat shield owner withdrawn'])
   registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
   for text,kind,exact in (('Whenever this creature blocks, '+TO_FROM,'Creature — Goblin',False),('Prevent all combat damage that would be dealt this turn by attacking creatures.','Instant',True),('Prevent all combat damage that would be dealt this turn.','Instant',True)):
    card=compiler_controls.record(text,kind);self.assertEqual(exact,compile_oracle_card(card,capability_registry=registry,capability_profile='commander_review').status=='exact')

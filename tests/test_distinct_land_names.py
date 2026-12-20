@@ -1,4 +1,5 @@
 """Witness current rules names through a live land-count characteristic."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -154,7 +155,7 @@ class DistinctLandNamesTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaises(CharacteristicFragmentError):
             replace(quantity, scope=CharacteristicQuantityScope.OPPONENT_ZONES)
         source = self.db.lookup("Awakened Amalgam", fuzzy=False)
-        document = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in document["capabilities"] if row["id"] == DISTINCT_PUBLIC_NAMES_CAPABILITY).update(
             status="blocked", blockers=["Withdraw the current public name reduction"],
         )

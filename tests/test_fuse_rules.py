@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR702.102/709.4: hand-only paired casting is one ordered split spell."""
 
@@ -484,7 +485,7 @@ class FuseTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'casting.method.fuse').update(
             status='blocked', blockers=['withdrawn hand-only paired casting owner'])
         registry = CapabilityRegistry(raw)

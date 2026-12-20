@@ -20,13 +20,14 @@ from quorune.transaction_snapshot import (
     borrow_checkpoint_card_batch,
     finish_checkpoint_card_rows,
 )
+from common import resolve_pinned_card_db
 
 
 class Batch1Commit9UnlockAndPerfTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = load_default_capability_registry()
-        cls.pinned_db = os.environ["QUORUNE_PINNED_CARD_DB"]
+        cls.pinned_db = resolve_pinned_card_db()
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

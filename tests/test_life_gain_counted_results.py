@@ -1,4 +1,5 @@
 """Pinned Cradle rulings: one event magnitude, target before optional payment."""
+from quorune.rules.capabilities import read_capability_registry_document
 from types import SimpleNamespace as Row
 import unittest
 from unittest.mock import patch
@@ -497,7 +498,7 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
                 result = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
                 self.assertNotEqual("exact", result.status)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for capability in ("quantity_expression.source_counter_kind_count", "counter.removal.all_named_source_effect"):
@@ -554,7 +555,7 @@ class LifeGainCountedCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'); known = set(discover_tests(ROOT).values())
         for missing in ('quantity_expression.scalar_effect_amount', 'effect.choice.optional_fixed_mana_payment',
                 'counter.producer.fixed_effect', 'trigger.event.normalized_life_gain'):

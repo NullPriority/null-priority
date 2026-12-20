@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -64,7 +65,7 @@ class PermanentAdditionalCostCompilerTests(unittest.TestCase):
             path=Path(directory)/'prices.sqlite3'
             build_fixture_database([ROOT/'tests/fixtures/permanent-additional-costs.json'],path)
             with CardDatabase(path) as db:
-                raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 for name,capability in (('Makeshift Mauler','casting.additional_cost.zone_change.fixed_exile'),
                     ('Goremand','casting.additional_cost.fixed_sacrifice'),('Bayou Groff','casting.additional_cost.fixed_alternative')):
                     value=deepcopy(raw);row=next(r for r in value['capabilities'] if r['id']==capability)

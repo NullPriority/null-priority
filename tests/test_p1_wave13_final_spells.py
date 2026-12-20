@@ -1,6 +1,7 @@
 """Wave 13 P1 final spell_effect rows: Chef's Kiss, Murmurs from Beyond, Zoyowa's Justice."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -44,18 +45,14 @@ from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
 from quorune.semantic_choices.murmurs_from_beyond import MurmursFromBeyondChoiceHandler
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry() -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     existing = {row["id"] for row in raw["capabilities"]}
     for cap_id, rules, deps, mod in (
         (CK_CAP, ["115.9", "707.10c"], CK_DEPS, "quorune.rules.chefs_kiss"),
@@ -91,12 +88,9 @@ def _extended_registry() -> CapabilityRegistry:
             "privacy_tests": ["test_p1_wave13_final_spells"],
             "replay_tests": ["test_p1_wave13_final_spells"],
         })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _cont(handler, eff):
@@ -184,14 +178,11 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def test_wave13_default_fails_closed_and_extended_compiles_exact(self):
-        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         excluded = {CK_CAP, MFB_CAP, ZJ_CAP}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "caps.json"
-            path.write_text(json.dumps(raw), encoding="utf-8")
-            stripped = CapabilityRegistry.from_path(path)
-            stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
+        stripped = CapabilityRegistry(raw)
+        stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
         for name, expected_cap in (
             ("Chef's Kiss", CK_CAP),
             ("Murmurs from Beyond", MFB_CAP),

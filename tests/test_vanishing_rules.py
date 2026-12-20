@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from collections.abc import Mapping
@@ -73,7 +74,7 @@ class VanishingCompilerTests(unittest.TestCase):
     def test_lifecycle_dependencies_and_variant_certificates_fail_closed(self):
         source = self.db.lookup("Calciderm")
         for cap in (CAP, EVENT_CAP, "trigger.condition.fixed_public_state", "counter.removal.rule_generated", "trigger.placement.apnap"):
-            value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             for row in value["capabilities"]:
                 if row["id"] == cap:
                     row.update(status="blocked", blockers=["independent owner unavailable"])

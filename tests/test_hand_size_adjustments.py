@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR402.2/514.1/613.11: current static adjustments govern private cleanup."""
 
@@ -217,7 +218,7 @@ class HandSizeAdjustmentTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.oracle_ir import compile_oracle_card
-        cap='hand.cleanup.fixed_adjustment';raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        cap='hand.cleanup.fixed_adjustment';raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn current hand-size adjustment owner'])
         registry=CapabilityRegistry(changed);declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=changed,declaration_source=declarations,discovered_test_ids=set(discover_tests(ROOT).values()))

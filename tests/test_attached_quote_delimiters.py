@@ -1,5 +1,6 @@
 """Closed quote punctuation and recipient-owned attachment grants."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -33,7 +34,7 @@ class AttachedQuoteDelimiterModelTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         text = 'Equipped creature gets +1/+1, has "Whenever this creature deals combat damage to a player, draw a card," and is a Rogue in addition to its other types.'
         card = replace(query_record(text), type_line='Artifact — Equipment')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('continuous.attached.fixed_characteristics', 'zone.draw.library_to_hand'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['omitted attached grant authority'])

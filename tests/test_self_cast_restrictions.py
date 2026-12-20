@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR113.6e/601.2e: intrinsic cast conditions precede payment and cast facts."""
 
@@ -136,7 +137,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
             capability_profile='commander_review').status)
         for cap in ('combat.goad.fixed_instruction', 'turn.phase.extra_combat_after_current',
                     'damage.prevention.persistent_amount'):
-            raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+            raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id'] == cap).update(
                 status='blocked', blockers=['withdrawn combat authority'])
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(raw),
@@ -167,7 +168,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         from quorune.rules.extra_turn_shapes import validate_versioned_end_turn
         with self.assertRaises(ValueError):
             validate_versioned_end_turn({'op': 'end_turn', 'end_turn_version': 2, 'extra': True})
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'turn.phase.end_combat').update(
             status='blocked', blockers=['withdrawn combat authority'])
         self.assertNotEqual('exact', compile_oracle_card(self.db.lookup('Mandate of Peace'),
@@ -318,7 +319,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
         self.private_replay(session, private)
 
     def test_combat_withdrawal(self):
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [row for row in raw['capabilities'] if row['id'] != SELF_CAST_RESTRICTION_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)
@@ -591,7 +592,7 @@ class SelfCastRestrictionTests(unittest.TestCase):
                 bound = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile='commander_review')
                 self.assertFalse(bound['strict'])
                 self.assertIn('capability:undeclared_runtime_dependency:' + cap, bound['blockers'])
-                raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 next(row for row in raw['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['withdrawn self-cast authority'])
                 ir = compile_oracle_card(self.db.lookup('Blizzard'), capability_registry=CapabilityRegistry(raw),
                     capability_profile='commander_review')

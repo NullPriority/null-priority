@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -66,7 +67,7 @@ class TreasureAttackDamageTests(InheritedNativeFixture, unittest.TestCase):
             capability = "quantity_expression.public_query_effect_amount"
             self.assertIn(capability, trigger.capability_dependencies)
             self.assertIn(capability, alternative.capability_dependencies)
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             owner = next(row for row in raw["capabilities"] if row["id"] == capability)
             owner.update(status="blocked", blockers=["Withhold the controlled amount query"])
             disabled = CapabilityRegistry(raw)

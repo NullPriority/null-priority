@@ -1,4 +1,5 @@
 """Original Scarab God commands with explicit public graveyard copy facts."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -225,7 +226,7 @@ class GraveyardExileCopyZombieTests(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup(NAME)
         original = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual([True, True, True], [node.exact for node in original.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == GRAVEYARD_EXILE_COPY_TOKEN_CAPABILITY:
                 row.update(status="blocked", blockers=["withheld copied zombie authority"])

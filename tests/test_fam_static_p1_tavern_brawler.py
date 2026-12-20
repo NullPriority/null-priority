@@ -2,6 +2,7 @@
 exiled card's mana value (CR 202.3), and temporary play permission this turn.
 Zero new capabilities.
 """
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -46,7 +47,7 @@ class FamilyStaticP1TavernBrawlerTests(InheritedNativeFixture, unittest.TestCase
         cls.temporary.cleanup()
 
     def _assert_tavern_brawler_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"

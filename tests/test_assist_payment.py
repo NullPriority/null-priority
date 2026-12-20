@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -82,7 +83,7 @@ class AssistRuntimeTests(unittest.TestCase):
         return frame
 
     def test_printed_assist_requires_its_declared_payment_capability(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == ASSIST_CAPABILITY)
         cap.update(status="blocked", blockers=["test Assist withdrawal"])
         withdrawn = CapabilityRegistry(raw)

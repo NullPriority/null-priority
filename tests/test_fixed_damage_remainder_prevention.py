@@ -1,4 +1,5 @@
 """Native event-local prevention, command emblems and paired loyalty placements."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -381,7 +382,7 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
                 changed, capability_registry=self.registry, profile="commander_review",
             )["strict"])
 
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         family = next(row for row in data["capabilities"] if row["id"] == FIXED_DAMAGE_REMAINDER_CAPABILITY)
         paired = next(row for row in data["capabilities"] if row["id"] == PAIRED_PLANESWALKER_LOYALTY_CAPABILITY)
         paired.update(status="blocked", blockers=["paired placements withdrawn"])

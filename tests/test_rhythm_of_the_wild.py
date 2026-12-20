@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -242,7 +243,7 @@ class RhythmOfTheWildTests(InheritedNativeFixture, unittest.TestCase):
             omitted = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual(["static_ability"], [row.kind for row in omitted.material_residuals])
         self.assertTrue(omitted.faces[0].nodes[0].exact)
-        source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in source["capabilities"] if row["id"] == RIOT_GRANT_CAPABILITY).update(
             status="blocked", blockers=["test withdrawal of the live nontoken grant"],
         )

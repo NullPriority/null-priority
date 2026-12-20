@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR205/611/613: constant live characteristic settings."""
 
@@ -168,7 +169,7 @@ class ConditionalCreatureTypeRemovalTests(unittest.TestCase):
             self.assertNotEqual('exact', ir.status)
         text = "As long as your devotion to blue is less than five, this permanent isn't a creature."
         record = replace(query_record(text), type_line='Enchantment Creature — God')
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('continuous.characteristics.conditional_creature_type_removal', 'state_query.devotion.current'):
             withdrawn = deepcopy(raw)
             next(row for row in withdrawn['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['withdrawn'])
@@ -253,7 +254,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
     def test_commander_setting_rejects_withdrawn_designation_dependency(self):
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.rules.evidence import read_evidence_document,validate_capability_evidence_index
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in data['capabilities'] if row['id']=='state_query.commander.designation').update(
             status='blocked',blockers=['withdrawn designation query'])
         registry=CapabilityRegistry(data)
@@ -335,7 +336,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
             malformed = deepcopy(descriptor); malformed[field] = value
             with self.assertRaises(ValueError):handler.validate(malformed)
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for cap in ('continuous.characteristics.fixed_public_setting', 'continuous.characteristics.fixed_public_state'):
             blocked = deepcopy(raw)
             next(row for row in blocked['capabilities'] if row['id'] == cap).update(status='blocked', blockers=['setting boundary'])
@@ -386,7 +387,7 @@ class StaticSettingCompilerTests(unittest.TestCase):
         base=fixed_characteristic_setting_handler('All creatures have base power and toughness 1/1.')[1]
         for field,value in [('schema_version',True),('event','resolve'),('extra',0)]:
             with self.assertRaises(ValueError):FixedCharacteristicSettingsHandler().validate({**base,field:value})
-        missing=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        missing=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in missing['capabilities'] if r['id']=='continuous.characteristics.fixed_public_setting').update(
             status='blocked',blockers=['Fixed setting owner withdrawn'])
         from quorune.rules.evidence import validate_capability_evidence_index

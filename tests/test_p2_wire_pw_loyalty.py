@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall-rulings tests for ``quorune.compiler.p2_wire_pw_loyalty``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -14,14 +15,11 @@ from quorune.model import CardInstance, GameConfig, GameState, PlayerState
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules import p2_pw_loyalty as pw
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from common import resolve_pinned_card_db
 
-_DEFAULT_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DEFAULT_DB_PATH = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = Path(wire.__file__).resolve().parents[1] / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_pw_loyalty_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_pw_loyalty_capabilities.json")
 _PROFILE = "commander_review"
 
 
@@ -33,7 +31,7 @@ def _load_db() -> CardDatabase:
 
 
 def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw.get("capabilities", []))
     by_id = {entry["id"]: idx for idx, entry in enumerate(caps)}
 
@@ -84,7 +82,7 @@ def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
 
 def _registry_without_fragment_caps() -> CapabilityRegistry:
     default_reg = load_default_capability_registry()
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     excluded = set(wire.WIRED_CAPABILITY_IDS)
     raw["capabilities"] = [entry for entry in raw.get("capabilities", []) if entry.get("id") not in excluded]
     reg = CapabilityRegistry(raw)

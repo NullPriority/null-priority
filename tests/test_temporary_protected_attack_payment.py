@@ -1,4 +1,5 @@
 """Native paid declarations under the original temporary defender tax."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -301,7 +302,7 @@ class TemporaryProtectedAttackPaymentTests(InheritedNativeFixture, unittest.Test
                          ("When this creature enters", "Whenever this creature attacks")):
             altered = replace(card, oracle_text=card.oracle_text.replace(old, new))
             self.assertNotEqual("exact", compile_card(altered).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         selected = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         selected.update(status="blocked", blockers=["Withdraw the protected-defender payment authority."])
         registry = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 """A cast trigger copies the referenced spell through current/LKI information."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -109,7 +110,7 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index,discover_tests
         record=query_record('Whenever you cast a creature spell, copy it.')
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=load_default_capability_registry()).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='token.creation.defined_transforming').update(
             status='blocked',blockers=['Physical spell-copy faces withdrawn'])
         registry=CapabilityRegistry(raw)
@@ -292,7 +293,7 @@ class EventSpellCopyCompilerTests(unittest.TestCase):
         self.assertEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status)
         permanent='Whenever you cast a creature spell, copy it.'
         self.assertEqual('exact',compile_oracle_card(query_record(permanent),capability_registry=registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['event spell reference withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['event spell reference withdrawn'])
         changed=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         changed.mark_evidence_verified(validate_capability_evidence_index(index,registry=changed))
         self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=changed).status)
@@ -1431,7 +1432,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         from test_controller_creature_keyword_absence import register_card
 
         capability = PERMANENT_SPELL_COPY_CAPABILITY
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped permanent spell copy exception withdrawal"],
@@ -1822,7 +1823,7 @@ class DirectCastSpellTokenNativeTests(InheritedNativeFixture, unittest.TestCase)
             query_record("Copy target instant or sorcery spell. You may choose new targets for the copy."),
             type_line="Instant",
         )
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
 
@@ -2540,7 +2541,7 @@ class SameTurnPermanentEntryDrawTests(InheritedNativeFixture, unittest.TestCase)
                       turn_creature_cast_draw_effect(2)|{'entry_types':['creature','creature']}):
             with self.assertRaises(ValueError):
                 validate_turn_creature_cast_draw_effect(wrong)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities'] = [row for row in raw['capabilities'] if row['id'] != TURN_PERMANENT_ENTRY_DRAW_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

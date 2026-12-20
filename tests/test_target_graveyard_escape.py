@@ -1,4 +1,5 @@
 """Native target, payment and lifetime evidence for a temporary Escape grant."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -69,7 +70,7 @@ class TargetGraveyardEscapeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "casting.lifecycle.source_granted_escape").update(
             status="blocked", blockers=["Withdraw the ordinary Escape payment authority"],
         )

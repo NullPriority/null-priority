@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Independent CR115/608 source object and targeting restriction contracts."""
 
@@ -123,7 +124,7 @@ class TargetRestrictionModelTests(unittest.TestCase):
         record=query_record("Creatures can't be the targets of spells.")
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (TARGET_RESTRICTION_CAPABILITY,'target.revalidate_resolution'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==capability).update(status='blocked',blockers=['withdrawn target authority'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(changed)).status)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.131: a persistent public designation precedes trigger checks."""
 
@@ -82,7 +83,7 @@ class AscendCompilerTests(unittest.TestCase):
 
     def test_withdrawn_city_activation_capability_prevents_guarded_ability_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='activation.condition.citys_blessing').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record("{T}: Draw a card. Activate only if you have the city's blessing.",'Artifact'),
@@ -106,7 +107,7 @@ class AscendCompilerTests(unittest.TestCase):
 
     def test_withdrawn_designation_owner_prevents_keyword_and_condition_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='player.designation.citys_blessing').update(
             status='blocked',blockers=['withdrawn'])
         for text in ('Ascend','This creature has flying as long as you have the city\'s blessing.'):
@@ -426,8 +427,9 @@ class OcelotPrideCopyTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(after=after):
                 changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 self.assertNotEqual("exact", compile_card(changed).status)
+        from quorune.rules.capabilities import read_capability_registry_document
         source = ROOT / "quorune" / "rules" / "capability-registry.json"
-        raw = deepcopy(json.loads(source.read_bytes()))
+        raw = deepcopy(read_capability_registry_document(source))
         owner = next(row for row in raw["capabilities"] if row["id"] == ENTERED_TOKEN_COPY_BATCH_CAPABILITY)
         owner.update(status="blocked", blockers=["Withhold the current-entry token-copy scope"])
         registry = CapabilityRegistry(raw)

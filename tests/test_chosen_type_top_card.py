@@ -1,4 +1,5 @@
 """Controller-relative chosen-type pricing and private singleton top choices."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -291,7 +292,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(r for r in raw["capabilities"] if r["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped chosen type private singleton withdrawal"],

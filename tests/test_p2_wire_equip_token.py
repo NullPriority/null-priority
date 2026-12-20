@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed, generated_programs, and Scryfall ruling tests for p2_equip_token."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -44,13 +45,9 @@ from quorune.rules.p2_equip_token import (
     project_equip_token_public_state,
     validate_family_equip_owners,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 REGISTRY_PATH = Path("quorune/rules/capability-registry.json")
 PROFILE = "commander_review"
 SUPPORTED_PROFILES = ["traditional", "commander_duel", "commander_review"]
@@ -75,7 +72,7 @@ _CARD_DEPENDENCIES: dict[str, tuple[str, ...]] = {
 
 
 def _load_raw_registry() -> dict:
-    return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    return read_capability_registry_document(REGISTRY_PATH)
 
 
 def _build_reg_with_caps(base: CapabilityRegistry) -> CapabilityRegistry:

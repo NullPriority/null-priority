@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 118.3/118.11/701.9: exact random hand costs precede activation results."""
 
@@ -27,7 +28,7 @@ import test_self_public_zone_casting as zone_actions
 class RandomDiscardActivationCompilerTests(unittest.TestCase):
     def test_withdrawn_random_cost_capability_prevents_promotion(self):
         from quorune.rules.capabilities import CapabilityRegistry
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='activation.random_discard.fixed').update(
             status='blocked',blockers=['withdrawn'])
         ir=compile_oracle_card(record('Discard a card at random: Draw a card.','Artifact'),

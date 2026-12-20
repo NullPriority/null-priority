@@ -1,6 +1,7 @@
 """Compiler-wiring and Scryfall-ruling tests for Stage A ``sa-44``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -54,11 +55,9 @@ from quorune.rules.p2_sa_44 import (
     tekuthal_proliferate_count,
     tekuthal_proliferate_step,
 )
+from common import resolve_pinned_card_db
 
-PINNED_CATALOG = os.environ.get(
-    "QUORUNE_CATALOG_PATH",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_CATALOG = Path(os.environ.get("QUORUNE_CATALOG_PATH") or resolve_pinned_card_db())
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 
 ALL_SIX_CARDS = (
@@ -117,7 +116,7 @@ _CAP_SPECS = (
 
 
 def _load_registry_doc() -> dict:
-    return json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    return read_capability_registry_document(REGISTRY_PATH)
 
 
 def _synthetic_cap_entry(

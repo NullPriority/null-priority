@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 610.3 contracts, typed admission, and actual conditional exile actions."""
 
@@ -164,7 +165,7 @@ class ConditionalExileCompilerRecognitionTests(unittest.TestCase):
         from quorune.oracle_ir import compile_oracle_card
         from test_linked_exile_return import record
         value=record('When this enchantment enters, exile target creature until this enchantment leaves the battlefield.',type_line='Enchantment')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('zone.exile_until_source_departure.fixed','zone.change.destination_replacement','target.revalidate_resolution'):
             modified=json.loads(json.dumps(raw));row=next(x for x in modified['capabilities'] if x['id']==dependency)
             row.update(status='blocked',blockers=['conditional exile dependency witness']);registry=CapabilityRegistry(modified)

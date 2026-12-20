@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -58,7 +59,7 @@ class LinkedExileCharacteristicsTests(unittest.TestCase):
         with patch("quorune.compiler.linked_exile_characteristics.paired_linked_exile_characteristics", side_effect=lambda nodes, *_a, **_k: nodes):
             with self.assertRaises(AssertionError):
                 assert_exact()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["linked characteristic source deliberately unavailable"])
         missing = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 """Original announced anchor, current rules names, replacement and replay witnesses."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -114,7 +115,7 @@ class SameNameDestructionWitnesses(InheritedNativeFixture, unittest.TestCase):
                                  capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
         self.assertIn(SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY, program.capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == SAME_NAME_ANCHORED_DESTRUCTION_CAPABILITY)
         row.update(status="blocked", blockers=["Withdraw the named-set authority for this witness"])
         withheld = CapabilityRegistry(raw)

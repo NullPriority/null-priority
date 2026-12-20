@@ -1,4 +1,5 @@
 """Original paid Navigator activation, blessing, and extra-turn replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -46,7 +47,7 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
         for new in ("top of its owner's library", "bottom of your library"):
             changed = replace(card, oracle_text=card.oracle_text.replace("bottom of its owner's library", new))
             self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == SOURCE_LIBRARY_BOTTOM_CAPABILITY)
         row.update(status="blocked", blockers=["Withhold exact source-placement authority"])
         registry = CapabilityRegistry(raw)

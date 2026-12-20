@@ -16,7 +16,10 @@ from quorune.rule_conformance import (
     case_by_rule_id, discover_unittest_ids, validate_rule_conformance,
 )
 from quorune.rules_scheduler import _capability_ids_by_rule, _scheduler_context
-from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.capabilities import (
+    load_default_capability_registry,
+    read_capability_registry_document,
+)
 from quorune.rules.evidence import MINIMUM_TRUSTED_EVIDENCE
 from quorune.rules.evidence_storage import read_evidence_document
 
@@ -167,7 +170,7 @@ def audit(profile):
 
     index = read("rules/rule-index.json")
     corpus = read("rules/conformance-cases.json")
-    raw = read("quorune/rules/capability-registry.json")
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     if any(raw[k] != index[k] for k in ("effective_date", "source_sha256")):
         raise ValueError("rule and capability snapshots differ")
     registry = load_default_capability_registry()

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.carddb import CardDatabase
@@ -19,12 +19,7 @@ from quorune.rules.reanimation_followup import ReturnedFinalitySpirit
 from test_controller_creature_keyword_absence import register_card
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        str(ROOT / "local" / "test-data" / "ci.sqlite3"),
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 EXCAVA = "Excava, the Risen Past"
 

@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A sa-61."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -33,22 +34,16 @@ from quorune.rules.p2_sa_61 import (
     resolve_rapid_augmenter_uncast_trigger,
     resolve_skyfisher_spider_dies_trigger,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_61_capabilities.json"
-)
+PINNED_DB = resolve_pinned_card_db()
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_61_capabilities.json")
 PROFILE = "commander_review"
 
 
 def _load_raw_registry() -> dict:
     src = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-    return json.loads(src.read_text(encoding="utf-8"))
+    return read_capability_registry_document(src)
 
 
 def _promote_entry(template: dict, entry: dict) -> dict:

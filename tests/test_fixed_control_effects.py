@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -43,7 +44,7 @@ from scripts.build_test_database import build_fixture_database
 class FixedControlCompilerTests(unittest.TestCase):
     def test_control_and_optional_untap_dependency_closures_fail_closed(self):
         registry = load_default_capability_registry()
-        raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         for row in raw["capabilities"]:
             if row["id"] == "permanent.untap.effect":
                 row["status"] = "blocked"
@@ -1524,7 +1525,7 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
             effects=({"op": SUSPECT_OPERATION, "card": "$target.0"},),
             target_schema=schema, mechanic_ids=(SUSPECT_MECHANIC, "cr-115-targets"),
         ))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == SUSPECT_CAPABILITY).update(
             status="blocked", blockers=["test withdraws Suspect authority"],
         )

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -84,7 +85,7 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
             self.assertFalse(self.binding(s,self.add(s.engine,name,zone='hand'))['strict_capability_ready'])
 
     def test_verified_counter_permission_withdrawal_is_a_specific_rules_block(self):
-        value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in value['capabilities'] if r['id'] == CAP).update(status='blocked',
             blockers=['withdrawn counter-placement permission'],dependency_fail_closed_status='not_run')
         registry = CapabilityRegistry(value)

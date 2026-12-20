@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -155,7 +156,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
             with self.subTest(change=change):
                 self.assertEqual((), all_counter_removal_node_capabilities(
                     effects=({**effect, **change},), target_schema=None, mechanic_ids=('cr-122-counters',)))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.all_named_source_effect').update(
             status='blocked', blockers=['Named-kind selector authority withdrawn'])
         registry = CapabilityRegistry(raw)
@@ -231,7 +232,7 @@ class FixedCounterRemovalCompilerTests(unittest.TestCase):
         with patch('quorune.compiler.counter_removal_templates.fixed_source_counter_removal_effect_template', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(source_counter_removal_record(text),
                 capability_registry=self.capabilities).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'counter.removal.fixed_source_effect').update(
             status='blocked', blockers=['Source-incarnation authority withdrawn'])
         registry = CapabilityRegistry(raw)

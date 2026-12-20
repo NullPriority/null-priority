@@ -1,4 +1,5 @@
 """P1 Fire Lord Ozai attack trigger: optional sacrifice another creature -> combat-retained red mana."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -37,7 +38,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
         cls.temporary.cleanup()
 
     def _demoted_registry(self, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"
@@ -81,7 +82,7 @@ class FamTailP1FireLordOzaiAttackTests(InheritedNativeFixture, unittest.TestCase
         ozai = self.db.lookup("Fire Lord Ozai", fuzzy=False)
         full_ir = compile_oracle_card(ozai, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", full_ir.status, full_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != FREE_ONE_TURN_PLAY_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

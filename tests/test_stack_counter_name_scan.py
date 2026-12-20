@@ -1,4 +1,5 @@
 """Pinned command and replay proof for countering into a different-name cast."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -71,7 +72,7 @@ class StackCounterNameScanTests(InheritedNativeFixture, unittest.TestCase):
         with patch("quorune.compiler.stack_counter_followup._COUNTER_NAME_SCAN", "unused"):
             self.assertNotEqual("exact", compile_with().status)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == NAME_SCAN_CAPABILITY).update(
             status="blocked", blockers=["Withdraw the different-name scan producer"],
         )

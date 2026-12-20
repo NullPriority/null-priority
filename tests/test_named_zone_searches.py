@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 701.23/701.24: choose searched zones before opening a hidden library."""
 
@@ -23,7 +24,7 @@ import test_bound_effect_programs as witnesses
 import test_attachment_followup_bindings as attachment_controls
 
 
-EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Chandra's Flame Wave", "Dovin's Dismissal",
+EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Dovin's Dismissal",
             "Elspeth, Undaunted Hero", "Grand Master of Flowers")
 FIXTURE = ROOT / "tests/fixtures/named-zone-search-cards.json"
 
@@ -144,7 +145,7 @@ class NamedZoneSearchCompilerTests(unittest.TestCase):
         self.assertEqual("exact", self.compile(text).status)
         for missing in ("library.search.named_library_graveyard", "library.search.restriction.static",
                         "zone.change.destination_replacement"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == missing).update(status="blocked", blockers=["named search owner withdrawn"])
             registry = CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
             ir = compile_oracle_card(witnesses.record(text), capability_registry=registry, capability_profile="commander_review")
@@ -520,7 +521,7 @@ class CastXZoneSearchModelTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_card(card).status)
         for missing in ("quantity_expression.declared_effect_amount", "library.search.restriction.static",
                         "zone.change.destination_replacement"):
-            source = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            source = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in source["capabilities"] if row["id"] == missing).update(
                 status="blocked", blockers=["search dependency withdrawn"])
             withdrawn = CapabilityRegistry(source)

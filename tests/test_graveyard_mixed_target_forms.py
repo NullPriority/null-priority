@@ -1,4 +1,5 @@
 """Independent OR boundaries for type, subtype and supertype graveyard cards."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 from pathlib import Path
@@ -26,7 +27,7 @@ class GraveyardMixedFormModelTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='target.card.own_graveyard_mixed_forms').update(status='blocked',blockers=['mixed target owner withdrawn'])
         registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

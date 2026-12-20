@@ -1,4 +1,5 @@
 """Closed upkeep comparison and independent artifact protection."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -87,7 +88,7 @@ class GreatestArtifactUpkeepTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(verdict["strict"])
         self.assertTrue(any("closed controller upkeep" in reason for reason in verdict["blockers"]), verdict)
 
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in value["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["current artifact comparison withdrawn"],
         )

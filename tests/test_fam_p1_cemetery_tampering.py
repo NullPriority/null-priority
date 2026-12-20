@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Cemetery Tampering (Hideaway 5 + upkeep mill/play)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -36,7 +37,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     hw_base = next(c for c in raw["capabilities"] if c["id"] == "trigger.keyword.hideaway")
     play_base = next(c for c in raw["capabilities"] if c["id"] == "zone.exile.linked_hideaway_play")
     hideaway_ids = {HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY, HIDEAWAY_GRAVEYARD_CAPABILITY}
@@ -102,7 +103,7 @@ class FamP1CemeteryTamperingTests(InheritedNativeFixture, unittest.TestCase):
             capability_profile="commander_duel",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         hideaway_ids = {HIDEAWAY_NONLAND_CAPABILITY, HIDEAWAY_NUMBERED_CAPABILITY, HIDEAWAY_GRAVEYARD_CAPABILITY}
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in hideaway_ids]
         stripped = CapabilityRegistry(raw)

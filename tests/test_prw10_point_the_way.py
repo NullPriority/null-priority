@@ -1,4 +1,5 @@
 """PRW10: Point the Way (speed-bounded tapped basic-land search)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -100,7 +101,7 @@ class PointTheWayTests(InheritedNativeFixture, unittest.TestCase):
 
         # Fail-closed when variant.speed.player is demoted.
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == SPEED_CAPABILITY:
                 entry["status"] = "implemented"

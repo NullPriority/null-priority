@@ -1,4 +1,5 @@
 """Creation and entry differ; cardinality and first-event time stay explicit."""
+from quorune.rules.capabilities import read_capability_registry_document
 from collections import Counter
 import unittest
 from pathlib import Path
@@ -86,12 +87,15 @@ class TokenCreationBindingTests(unittest.TestCase):
         record=query_record('Whenever you create one or more tokens, draw a card.')
         registry=load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review').status)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(row for row in value['capabilities'] if row['id']=='trigger.event.token_creation')
         row.update(status='blocked',blockers=['Token creation event owner deliberately withdrawn'])
         missing=CapabilityRegistry(value);missing.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=missing,capability_profile='commander_review').status)
-        with patch.object(token_creation_event_bindings,'token_creation_event_binding_spec',return_value=None):
+        with (
+            patch('quorune.compiler.tap_state_event_bindings._LAZY_IMPORTS_PUBLIC_TRIGGER_BINDING_SPEC', None),
+            patch.object(token_creation_event_bindings, 'token_creation_event_binding_spec', return_value=None),
+        ):
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review').status)
 
     def test_counter_target_self_exclusion_uses_the_source_reference_and_rejects_another_name(self):

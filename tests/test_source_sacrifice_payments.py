@@ -1,4 +1,5 @@
 """CR118.12/201.5/400.7/701.21a: sacrifice the bound original source."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from types import SimpleNamespace
@@ -92,7 +93,7 @@ class SourceSacrificePaymentOwnerTests(unittest.TestCase):
         current=load_default_capability_registry()
         ir=compile_oracle_card(record(text,'Creature — Human'),capability_registry=current)
         self.assertEqual('exact',ir.status,ir.material_residuals)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='cost.sacrifice.fixed_source_resolution').update(status='blocked',blockers=['Source cost withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -99,7 +100,7 @@ class FixedQueryQuotedAbilityGrantCompilerTests(unittest.TestCase):
         record=fixture_record(text,suffix=363170105)
         self.assertEqual('exact',self.compile(record).status)
         for cap in ('continuous.ability.fixed_query_grant','zone.draw.library_to_hand'):
-            raw=json.loads(REGISTRY.read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(REGISTRY)
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['ordinary grant dependency withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(raw)).status)
         for altered in (
@@ -258,7 +259,7 @@ class FixedQueryQuotedAbilityGrantCompilerTests(unittest.TestCase):
             inner_dependency,
         ):
             with self.subTest(capability_id=capability_id):
-                value = json.loads(REGISTRY.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY)
                 row = next(
                     item
                     for item in value["capabilities"]

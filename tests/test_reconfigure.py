@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR702.151: two paid actions and an attachment-bound creature-type effect."""
 
@@ -233,11 +234,11 @@ class ReconfigureTests(unittest.TestCase):
             registry=CapabilityRegistry(raw)
             registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
             return registry
-        baseline=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Rabbit Battery'),
             capability_registry=verified_registry(baseline),capability_profile='commander_review').status)
         for cap in ('attachment.reconfigure.fixed_mana','attachment.action.fixed_source','target.revalidate_resolution'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id']==cap).update(status='blocked',blockers=['withdrawn attachment authority'])
             ir=compile_oracle_card(self.db.lookup('Rabbit Battery'),capability_registry=verified_registry(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);self.assertTrue(ir.material_residuals)

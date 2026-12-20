@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Currency Converter (p1_res2 row 5)."""
 
@@ -9,7 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -24,14 +25,11 @@ from quorune.rules.currency_converter_linked import (
 )
 from scripts.build_test_database import build_fixture_database
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.own_discard_occurrence")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.exile.linked_ability_pair")
     cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
@@ -69,7 +67,7 @@ class CurrencyConverterCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cc_ids = {LINKED_DISCARD_EXILE_CAPABILITY, LINKED_EXILE_TOKEN_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in cc_ids]
         stripped = CapabilityRegistry(raw)

@@ -1,0 +1,154 @@
+{
+  "wave": "P2-wire-sa-61",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-61",
+  "branch": "private/sa-61-20261219",
+  "status": "ready-to-wire",
+  "scope": "Six newest Commander precon cards (sa-61); 5 wired via quorune/compiler/p2_wire_sa_61.py auto-discovery, Octomancer already exact and skipped, all already-exact nodes preserved untouched",
+  "cards": [
+    {"name": "Ms. Bumbleflower", "oracle_id": "25636214-c6ea-4655-a5e8-98e735da5b05"},
+    {"name": "Octomancer", "oracle_id": "1cf7e5a0-cc8f-4bf7-9767-2f3bcae26339"},
+    {"name": "Pyreswipe Hawk", "oracle_id": "35a03b0f-9dac-476a-97e9-67767c1e453e"},
+    {"name": "Rapid Augmenter", "oracle_id": "098a43e3-341d-4b27-8c17-ef5990e21b0a"},
+    {"name": "Skyfisher Spider", "oracle_id": "67158085-4807-4f0e-8599-c55ec7ec252e"},
+    {"name": "Sword of the Squeak", "oracle_id": "6ede28a7-57ea-47d6-a5fb-b0f061da2689"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.spell_cast.opponent_draw_counter_flying_second_draw_two",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "122.1a", "603.2", "608.2c", "702.9a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "continuous.ability.fixed_query_keyword_grant",
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_61.resolve_ms_bumbleflower_spell_trigger",
+        "quorune.compiler.p2_wire_sa_61.compile_ms_bumbleflower_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_ms_bumbleflower_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_ms_bumbleflower_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.expend_6.gain_control_artifact_while_controlled",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["603.2", "608.2c", "611.2b", "700.14"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.expend",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_61.check_pyreswipe_hawk_expend_6",
+        "quorune.rules.p2_sa_61.resolve_pyreswipe_hawk_gain_control",
+        "quorune.compiler.p2_wire_sa_61.compile_pyreswipe_hawk_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_pyreswipe_hawk_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_pyreswipe_hawk_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.other_base_power_1_creature_gains_haste_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["208.1", "208.2", "603.6a", "613.4b", "702.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.attack.haste",
+        "continuous.resolution.derived_base_power_toughness",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_61.CreaturePTCharacteristics",
+        "quorune.rules.p2_sa_61.compute_base_power_and_toughness",
+        "quorune.rules.p2_sa_61.resolve_rapid_augmenter_base_power_trigger",
+        "quorune.compiler.p2_wire_sa_61.compile_rapid_augmenter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_rapid_augmenter_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_rapid_augmenter_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.other_uncast_creature_counter_and_unblockable_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "509.1b", "603.4", "603.6a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "counter.producer.fixed_permanent_set_effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_61.resolve_rapid_augmenter_uncast_trigger",
+        "quorune.compiler.p2_wire_sa_61.compile_rapid_augmenter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_rapid_augmenter_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_rapid_augmenter_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.optional_gain_life_per_graveyard_creature_exile_self",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["119.3", "603.6c", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "life.gain.fixed_public_scope",
+        "permanent.exile.effect",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_61.resolve_skyfisher_spider_dies_trigger",
+        "quorune.compiler.p2_wire_sa_61.compile_skyfisher_spider_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_skyfisher_spider_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_skyfisher_spider_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.equipment.pump_per_base_power_or_toughness_1_creature",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["208.1", "208.2", "301.5", "613.4b", "613.4c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "attachment.equip.fixed_mana",
+        "continuous.resolution.derived_base_power_toughness"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_61.CreaturePTCharacteristics",
+        "quorune.rules.p2_sa_61.compute_base_power_and_toughness",
+        "quorune.rules.p2_sa_61.compute_sword_of_the_squeak_bonus",
+        "quorune.compiler.p2_wire_sa_61.compile_sword_of_the_squeak_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_sword_of_the_squeak_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_61.P2WireSa61Tests.test_p2_wire_sa_61_sword_of_the_squeak_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Five sa-61 Commander precon cards auto-discover via quorune/compiler/p2_wire_sa_61.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files. Octomancer is already exact in baseline IR and was skipped. All already-exact nodes are preserved untouched."
+}

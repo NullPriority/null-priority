@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from types import SimpleNamespace
 from copy import deepcopy
@@ -384,7 +385,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         with patch('quorune.compiler.stack_counter_followup.stack_counter_followup_template', return_value=None):
             with self.assertRaises(AssertionError):
                 witness()
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         dependency = 'stack.counter.effect'
         next(row for row in value['capabilities'] if row['id'] == dependency).update(
             status='blocked', blockers=['withdrawn counter authority'], dependency_fail_closed_status='not_run',
@@ -743,7 +744,7 @@ class MixedStackCounterRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
         names=('Consign to Memory',"Louisoix's Sacrifice","Tale's End",'Guttural Response')

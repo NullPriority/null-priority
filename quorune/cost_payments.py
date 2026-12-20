@@ -148,6 +148,23 @@ def sacrificing_mana_source_ids(host, seat, refs, *, spend_context, exclude_sour
     }
 
 
+def _order_unified_mana_sources(host, sources):
+    """Prefer non-creature lands over other sources and creatures on solver ties."""
+    def _source_rank(src):
+        card = host.state.cards.get(src.object_id)
+        if card is None:
+            return 1
+        data = host._effective_card_data(card)
+        card_types, _, _ = host._type_parts(str(data.get("type_line") or ""))
+        if "creature" in card_types:
+            return 2
+        if "land" in card_types:
+            return 0
+        return 1
+
+    return sorted(sources, key=_source_rank)
+
+
 def _payment_mana_sources(discovered, exclude_sources, preserve_source_id):
     sources = []
     for source in discovered:
@@ -455,8 +472,9 @@ def pay_for_cost(
 
         sources = discover() if plan is None else None
         if plan is None:
+            planned_sources = _order_unified_mana_sources(host, sources) if use_unified else sources
             plan = auto_plan_payment(
-                requirements, sources, funding=_plan_funding(host, seat, sources, spend_context), **options,
+                requirements, planned_sources, funding=_plan_funding(host, seat, planned_sources, spend_context), **options,
             )
         if (allow_sources and preference_version == 2 and demand and "reserve" not in response
                 and not activations and not (preserve_source_id or response.get("_mana_replacement_selections"))):

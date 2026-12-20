@@ -1,4 +1,5 @@
 """CR508.5/603.3d/608.2b: source occurrence binds a target controller."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -19,7 +20,7 @@ class DefendingPlayerTargetCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         card=record('Whenever this creature attacks, tap target creature defending player controls.','Creature — Human')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='target.revalidate_resolution').update(
             status='blocked',blockers=['Target authority withdrawn'])
         registry=CapabilityRegistry(raw)

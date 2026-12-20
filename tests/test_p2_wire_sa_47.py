@@ -1,6 +1,7 @@
 """Compiler wiring, fail-closed gating, and Scryfall ruling tests for Stage A ``sa-47``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -42,26 +43,16 @@ from quorune.rules.p2_sa_47 import (
     resolve_eshki_cast_creature,
     resolve_expel_the_interlopers,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_47_capabilities.json"
-)
+PINNED_DB = resolve_pinned_card_db()
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_47_capabilities.json")
 PROFILE = "commander_review"
 CANOPY_GARGANTUA_NAME = "Canopy Gargantuan"
 
 
 def _load_raw_registry() -> dict:
-    return json.loads(
-        (Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json").read_text(
-            encoding="utf-8"
-        )
-    )
+    return read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune/rules/capability-registry.json")
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
@@ -314,7 +305,14 @@ class P2WireSa47RulingsTests(unittest.TestCase):
 
     def test_p2_wire_sa_47_colfenors_urn_rulings(self) -> None:
         rulings = _fetch_rulings("920c4df3-9517-44cd-8304-28b1ef69d60e")
-        self.assertEqual({46183, 46184, 46185}, {int(r["id"]) for r in rulings})
+        self.assertEqual(
+            {
+                ("2007-10-01", "wotc", "The first ability triggers when a token creature with toughness 4 or greater is put into your graveyard. However, that token will cease to exist before Colfenor’s Plans can exile it."),
+                ("2007-10-01", "wotc", "The second ability forces you to sacrifice Colfenor’s Urn. If the ability triggers and the Urn isn’t sacrificed (because it left the battlefield or changed controllers, for example), the exiled cards won’t be returned to the battlefield."),
+                ("2007-10-01", "wotc", "The second ability checks how many creatures have been exiled with Colfenor’s Urn over the course of the entire game."),
+            },
+            {(r["published_at"], r["source"], r["comment"]) for r in rulings},
+        )
 
         state = ColfenorsUrnState(source_controller="p1")
         # Ruling 46183: token with toughness >= 4 triggers but ceases to exist before exile.
@@ -403,7 +401,10 @@ class P2WireSa47RulingsTests(unittest.TestCase):
 
     def test_p2_wire_sa_47_expel_the_interlopers_bounds_ruling(self) -> None:
         rulings = _fetch_rulings("744b7e93-c893-4770-a3bb-6a45b7f8e4f7")
-        self.assertEqual([36697], [int(r["id"]) for r in rulings])
+        self.assertEqual(
+            [("2023-09-01", "wotc", "The numbers you may choose include 0 and 10.")],
+            [(r["published_at"], r["source"], r["comment"]) for r in rulings],
+        )
         creatures = [
             {"card_id": "neg", "power": -1},
             {"card_id": "zero", "power": 0},

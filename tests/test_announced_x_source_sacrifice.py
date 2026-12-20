@@ -1,4 +1,5 @@
 """CR 107.3a, 113.7a and 602.2b: X and fixed source-sacrifice costs."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -72,7 +73,7 @@ class AnnouncedXSourceSacrificeModelTests(unittest.TestCase):
         missing=replace(node,capability_dependencies=tuple(c for c in node.capability_dependencies if c!=CAP))
         with self.assertRaisesRegex(TargetEffectAssuranceError,'lost required capabilities'):
             TargetEffectCorpusCollector().observe(card,replace(ir,faces=(replace(ir.faces[0],nodes=(missing,)),)))
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['self-sacrifice X withdrawn'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),
@@ -248,7 +249,7 @@ class AnnouncedXSourceSacrificeNativeTests(InheritedNativeFixture,unittest.TestC
             ANNOUNCED_UNBLOCKABLE_POWER2_CAPABILITY as UNBLOCKABLE_POWER2_CAP,
         )
 
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         stripped_ids={PAID_X_COMBO_CAP,UNBLOCKABLE_POWER2_CAP}
         raw['capabilities']=[row for row in raw['capabilities'] if row['id'] not in stripped_ids]
         without_paid_x=CapabilityRegistry(raw)

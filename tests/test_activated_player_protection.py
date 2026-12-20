@@ -1,4 +1,5 @@
 """Native next-turn player protection from an ordinary paid activation."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -191,7 +192,7 @@ class ActivatedPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         test_ids = set(discover_tests(ROOT).values())
         card = self.db.lookup(CARD)
         for dependency in (ACTIVATED_PROTECTION_CAPABILITY, "protection.typed.debt"):
-            raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+            raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
             row = next(row for row in raw["capabilities"] if row["id"] == dependency)
             row.update(status="blocked", blockers=["Test-only withdrawal"])
             registry = CapabilityRegistry(raw)

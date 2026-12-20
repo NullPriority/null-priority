@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -188,7 +189,7 @@ class TargetedReturnToHandTemplateTests(unittest.TestCase):
         self.assertEqual('exact', compile_oracle_card(card_record(text), capability_registry=registry).status)
         with patch.object(OwnGraveyardCardTargetSpec, 'from_target_schema', side_effect=ValueError('numeric target owner withdrawn')):
             self.assertNotEqual('exact', compile_oracle_card(card_record(text), capability_registry=registry).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'card.return.own_graveyard_to_owner_hand').update(
             status='blocked', blockers=['graveyard return authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(card_record(text),

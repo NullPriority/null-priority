@@ -1,4 +1,5 @@
 """Pinned CR119/608: fixed public life gain is one affected-player batch."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -82,8 +83,8 @@ class PublicLifeGainCompilerTests(unittest.TestCase):
             path=Path(d)/'life.sqlite3';build_fixture_database([FIXTURE],path)
             with CardDatabase(path) as db:
                 semantics=SemanticRegistry()
-                supported = (*CANDIDATES, "Grollub")
-                for name in (*supported,'Aria of Flame','Putrid Warrior','Fiery Justice','Grove of the Burnwillows'):
+                supported = (*CANDIDATES, "Grollub", "Putrid Warrior")
+                for name in (*supported,'Aria of Flame','Fiery Justice','Grove of the Burnwillows'):
                     card=db.lookup(name,fuzzy=False)
                     register_generated_programs(db,semantics,(card,),trust_level='provisional',capability_registry=self.registry,capability_profile='commander_review',promote_exact_runtime_handlers=True,promote_exact_trigger_programs=True,promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                     program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=self.registry,capability_profile='commander_review')
@@ -116,7 +117,7 @@ class PublicLifeGainCompilerTests(unittest.TestCase):
 
     def test_scope_capability_withdrawal_and_stripped_coverage_fail_closed(self):
         card=compiler_controls.fixture_card('Each player gains 4 life.')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']==CAPABILITY).update(status='blocked',blockers=['scope withdrawn'])
         withdrawn=CapabilityRegistry(raw);withdrawn.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=withdrawn,capability_profile='commander_review').status)

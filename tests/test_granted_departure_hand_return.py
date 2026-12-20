@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -88,7 +89,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
                      original.oracle_text.replace("its owner's hand", "your hand")):
             with self.subTest(line=line):
                 self.assertIsNone(source_departure_hand_return_binding(line, card_name=original.name))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(item for item in raw["capabilities"] if item["id"] == OTHER_LEGENDARY_HAND_RETURN_CAPABILITY)
         row.update(status="blocked", blockers=["The legendary departure authority is withheld"])
         instance = CapabilityRegistry(raw)

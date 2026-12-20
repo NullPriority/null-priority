@@ -1,4 +1,5 @@
 """CR611.3/613.4c: each recipient's current qualification gates one fixed bonus."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -137,7 +138,7 @@ class StaticRecipientQualifierCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==PERMANENT_MANA_VALUE_QUERY_CAPABILITY).update(status='blocked',blockers=['public permanent mana-value authority withdrawn'])
         registry=CapabilityRegistry(changed)
         index=build_index(registry_value=changed,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -241,7 +242,7 @@ class QualifiedGraveyardGrantTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        baseline=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for name,capability in ((NAMES[0],HISTORY),(NAMES[0],MILL),(NAMES[1],SHARED)):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn current provenance'],dependency_fail_closed_status='not_run')

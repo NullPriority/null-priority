@@ -1,4 +1,5 @@
 """Ordinary cast and replay proof for phasing up to X selected creatures."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -235,7 +236,7 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
                         "Up to X target creatures phase out. Draw a card."):
             self.assertIsNone(announced_target_set_effect_template(outside))
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == PHASE_OUT_TARGET_SET_CAPABILITY)
         row.update(status="blocked", blockers=["Announced phasing authority withdrawn."])
         registry = CapabilityRegistry(raw)

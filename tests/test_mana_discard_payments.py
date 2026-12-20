@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -90,7 +91,9 @@ class ManaDiscardPaymentTests(unittest.TestCase):
             self.assertIsNone(fixed_effect_payment_spec(cost),cost)
 
     def test_other_carriers_keep_independent_unsupported_results_and_siblings(self):
-        for name in ('Conspiracy Theorist',"Dralnu's Pet","Wolf of Devil's Breach"):
+        promoted=compile_oracle_card(self.db.lookup('Conspiracy Theorist'),capability_registry=self.registry,capability_profile='commander_review')
+        self.assertEqual('exact',promoted.status,promoted.material_residuals)
+        for name in ("Dralnu's Pet","Wolf of Devil's Breach"):
             ir=compile_oracle_card(self.db.lookup(name),capability_registry=self.registry,capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status,name);self.assertTrue(ir.material_residuals,name)
 
@@ -266,7 +269,7 @@ class ManaDiscardPaymentTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        baseline=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        baseline=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         for capability in (PAYMENT,ARRIVAL):
             raw=deepcopy(baseline);next(c for c in raw['capabilities'] if c['id']==capability).update(status='blocked',blockers=['withdrawn combined payment contract'],dependency_fail_closed_status='not_run')

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -124,7 +125,7 @@ def focused_database(directory: str) -> CardDatabase:
 class ClassLifecycleCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
     def compile(self, record: CardRecord, *, registry=None):
@@ -473,7 +474,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
         for card in cards:
             exact=compile_oracle_card(card,**options)
             self.assertEqual("exact",exact.status,exact.material_residuals)
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         for capability,expected in (
             ("counter.placement.quantity_replacement",(False,False)),
             ("counter.placement.mixed_controlled_recipients_plus_one",(False,True)),
@@ -1727,7 +1728,7 @@ class AlchemistsTalentTests(InheritedNativeFixture, unittest.TestCase):
                 result = bind_semantic_program_runtime(replace(program, effects=altered_effects),
                     capability_registry=self.registry, profile="commander_review")
                 self.assertFalse(result["strict"], result)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         selected = next(entry for entry in raw["capabilities"] if entry["id"] == DRAW_LOSS_CAPABILITY)
         selected.update(status="blocked", blockers=["Withdraw the independent ordered result"])
         denied = compile_oracle_card(row, capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")

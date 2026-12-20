@@ -1,4 +1,5 @@
 """Native Endure for the original entrant with the original source's counters."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -202,7 +203,7 @@ class EntrantEndureTests(InheritedNativeFixture, unittest.TestCase):
         profile = "commander_review"
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual([True, True], [node.exact for node in ir.faces[0].nodes])
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         record = next(row for row in data["capabilities"] if row["id"] == entrant_endure.CAPABILITY)
         record.update(status="blocked", blockers=["withheld original-entrant Endure authority"])
         registry = CapabilityRegistry(data)

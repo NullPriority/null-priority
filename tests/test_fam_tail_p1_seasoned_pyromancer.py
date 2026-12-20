@@ -1,4 +1,5 @@
 """P1 Seasoned Pyromancer: ETB discard 2, draw 2, 1/1 red Elemental per nonland discarded + graveyard exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
 from dataclasses import replace
@@ -21,7 +22,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(default_registry):
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
     raw["capabilities"].append({
         "id": CAPABILITY,
@@ -116,7 +117,7 @@ class FamTailP1SeasonedPyromancerTests(InheritedNativeFixture, unittest.TestCase
         rec = self.db.lookup("Seasoned Pyromancer", fuzzy=False)
         ir_registered = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir_registered.status, ir_registered.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

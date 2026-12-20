@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -239,7 +240,7 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
                 )
 
     def test_sunburst_dependencies_and_compiler_runtime_mutations_fail_closed(self):
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -282,6 +283,13 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
         from quorune.semantics import SemanticProgram
 
         profile = "commander_review"
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw["capabilities"]:
+            if row["id"] == "counter.producer.modular_sunburst":
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for provisional modular sunburst binding check"]
+        untrusted = CapabilityRegistry(raw)
+        untrusted.mark_evidence_verified(self.capabilities.evidence_fingerprint)
         required = {
             "counter.producer.sunburst",
             "counter.producer.modular",
@@ -291,14 +299,15 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
 
         def bind(program):
             return bind_semantic_program_runtime(
-                program, capability_registry=self.capabilities, profile=profile,
+                program, capability_registry=untrusted, profile=profile,
             )
 
         for record in (self.creature, self.noncreature):
             with self.subTest(card=record.name):
-                ir = self.compile(replace(
-                    record, oracle_text="Modular — Sunburst", keywords=("Modular",),
-                ))
+                ir = compile_oracle_card(
+                    replace(record, oracle_text="Modular — Sunburst", keywords=("Modular",)),
+                    capability_registry=untrusted, capability_profile=profile,
+                )
                 entry, = (node for node in ir.faces[0].nodes if node.handlers)
                 departure, = (
                     node for node in ir.faces[0].nodes
@@ -309,7 +318,7 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
                 self.assertEqual(entry.capability_dependencies, departure.capability_dependencies)
                 self.assertFalse(entry.exact)
                 self.assertFalse(departure.exact)
-                closure = self.capabilities.closure(entry.capability_dependencies, profile=profile)
+                closure = untrusted.closure(entry.capability_dependencies, profile=profile)
                 self.assertFalse(closure.trusted)
                 program = SemanticProgram(
                     key="fixture:modular-value", label="Modular — Sunburst",
@@ -664,12 +673,19 @@ class SunburstRuntimeTests(unittest.TestCase):
         from quorune.semantics import SemanticProgram
 
         record = self.db.by_oracle_id(card.oracle_id)
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw["capabilities"]:
+            if row["id"] == "counter.producer.modular_sunburst":
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for provisional modular sunburst entry check"]
+        untrusted = CapabilityRegistry(raw)
+        untrusted.mark_evidence_verified(self.capabilities.evidence_fingerprint)
         ir = compile_oracle_card(
             replace(record, oracle_text="Modular — Sunburst", keywords=("Modular",)),
-            capability_registry=self.capabilities, capability_profile="commander_review",
+            capability_registry=untrusted, capability_profile="commander_review",
         )
         entry, = (node for node in ir.faces[0].nodes if node.handlers)
-        closure = self.capabilities.closure(
+        closure = untrusted.closure(
             entry.capability_dependencies, profile="commander_review",
         )
         self.assertFalse(closure.trusted)

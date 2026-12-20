@@ -1,5 +1,6 @@
 """Pinned CR701.54 originals through normal binding, commands and records."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -66,7 +67,7 @@ class RingCompilerAdmissionTests(unittest.TestCase):
         record = replace(query_record('The Ring tempts you.'), type_line='Sorcery', keywords=())
         registry = load_default_capability_registry()
         self.assertEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Printed grants: CR 113.7a, 604.1, 611.3 and 613.1f establish expectations."""
 
@@ -72,7 +73,7 @@ class TemporaryQuotedGrantCompilerTests(unittest.TestCase):
         from test_bound_effect_programs import record
         text = "Until end of turn, target creature gains \"{T}: Return target nonland permanent to its owner's hand.\""
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(c for c in raw['capabilities'] if c['id'] == 'permanent.return.owner_hand')
         row.update(status='blocked', blockers=['Independent quoted-child boundary mutation'])
         altered = CapabilityRegistry(raw)
@@ -665,7 +666,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
             bad["modifier"]["add_ability_fragments"] = fragments
             with self.assertRaises(SemanticNodeError):
                 handler.validate(bad)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Deliberately unavailable owner"])
         blocked = compile_oracle_card(record, capability_registry=CapabilityRegistry(raw), capability_profile="commander_review")

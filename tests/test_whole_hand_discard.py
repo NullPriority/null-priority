@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR701/121/608: all discard destinations precede following draws."""
 
@@ -49,7 +50,7 @@ class WholeHandDiscardCompilerTests(unittest.TestCase):
         self.assertEqual(('B', 'C'), selected.intents[0].players)
         for change in ({'actor':'B'},{'players':['B','unknown']},{'players':True},{'extra':0}):
             with self.assertRaises(ValueError):WholeHandDiscardHandler().lower({**base,**change},context)
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in data['capabilities'] if r['id']=='zone.discard.whole_hand').update(status='blocked',blockers=['Whole-hand authority withdrawn'])
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document

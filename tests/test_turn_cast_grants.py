@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -188,7 +189,7 @@ class TurnCastGrantTests(unittest.TestCase):
             with self.assertRaises(ValueError):TurnCastGrantSpec.from_dict(raw)
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.turn_cast_grant_model import TURN_CAST_SERRA_CAPABILITY
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_bytes())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         raw['capabilities']=[row for row in raw['capabilities'] if row['id']!=TURN_CAST_SERRA_CAPABILITY]
         without_serra=CapabilityRegistry(raw);without_serra.mark_evidence_verified(self.registry.evidence_fingerprint)
         for name in ('Serra Paragon',):
@@ -419,7 +420,7 @@ class TurnCastGrantTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['withdrawn turn source grant'],dependency_fail_closed_status='not_run')
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -892,7 +893,7 @@ class ActivatedGraveyardPermitShapeTests(unittest.TestCase):
         ):
             with self.subTest(fields=tuple(invalid)):
                 self.assertFalse(activated_graveyard_turn_play_node_capabilities(**{**shape, **invalid}))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == ACTIVATED_CAPABILITY:
                 row.update(status="blocked", blockers=["new activation authority removed"])

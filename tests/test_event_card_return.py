@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -68,7 +69,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         registry = load_default_capability_registry()
         text = "When this creature dies, return it to the battlefield tapped under its owner's control with a +1/+1 counter on it."
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for dependency in ('zone.return.fixed_event_battlefield', 'counter.producer.effect_entry', 'zone.change.destination_replacement'):
             value = deepcopy(raw)
             row = next(c for c in value['capabilities'] if c['id'] == dependency)
@@ -87,7 +88,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
         import json
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         record = payment_record("When this creature dies, return it to its owner's hand.")
         for id in ('zone.return.fixed_event_card', 'trigger.event.normalized_zone_change', 'zone.change.destination_replacement'):
             value = deepcopy(raw); cap = next(r for r in value['capabilities'] if r['id'] == id)
@@ -174,7 +175,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
             ("fixed-kicked-spell-condition-existing-owner-v1", "resolution.effect.fixed_cast_fact",
              replace(payment_record("Kicker {1}{U}\nDraw two cards. If this spell was kicked, you gain 3 life.", type_line="Sorcery"), keywords=("Kicker",))),
         )
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         registry = load_default_capability_registry()
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "probe-binding.sqlite3"
@@ -225,7 +226,7 @@ class EventCardReturnCompilerTests(unittest.TestCase):
         from scripts.work_selection_cohort_measurements import _measurement
         import json
         registry = load_default_capability_registry()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for capability in ('trigger.source.fixed_maintenance', 'zone.return.fixed_event_card'):
             row = next(r for r in raw['capabilities'] if r['id'] == capability)
             row.update(status='blocked', blockers=['Independent batch baseline'])
@@ -645,8 +646,9 @@ class EventCardReturnActionTests(unittest.TestCase):
                 )
                 self.assertNotEqual("exact", missing_result.status)
 
+        from quorune.rules.capabilities import read_capability_registry_document
         path = ROOT / "quorune/rules/capability-registry.json"
-        raw = json.loads(path.read_bytes())
+        raw = read_capability_registry_document(path)
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for capability in ("zone.return.fixed_paid_death_equipment", "attachment.action.fixed_source"):

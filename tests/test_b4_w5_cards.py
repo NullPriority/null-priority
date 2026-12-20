@@ -27,11 +27,9 @@ from quorune.self_cast_reductions import (
 )
 from quorune.spell_mana_conditions import validate_paid_mana_instruction
 from quorune.trigger_participation import TriggerMultiplierPredicate, TriggerMultiplierSpec
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch4Wave5CardTests(unittest.TestCase):

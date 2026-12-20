@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Monk Gyatso (optional event-bound airbend)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -30,7 +31,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     if demote is not None:
         for entry in raw["capabilities"]:
             if entry["id"] == demote:
@@ -98,7 +99,7 @@ class FamP1MonkGyatsoTests(InheritedNativeFixture, unittest.TestCase):
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != TARGET_ANNOUNCEMENT_AIRBEND_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)

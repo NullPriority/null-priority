@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -37,7 +38,7 @@ class ExtortCompilerTests(unittest.TestCase):
         self.assertTrue(extort_node_capabilities(**args))
         for changes in ({'stage':'gain'},{'schema_version':True},{'source':'B'},{'before':{'B':40}}):
             self.assertEqual((),extort_node_capabilities(**{**args,'effects':({**effect,**changes},)}))
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in value['capabilities'] if r['id']=='life.change.effect');row.update(status='blocked',blockers=['life owner unavailable'])
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Extort'),keywords=('Extort',)),capability_registry=registry).status)
@@ -119,7 +120,7 @@ class ExtortRuntimeTests(unittest.TestCase):
         with patch('quorune.compiler.granted_keyword_event_nodes._grant_shell', return_value=None):
             self.assertFalse(exact(record))
         for key in (EXTORT_CAPABILITY, GRANTED_KEYWORD_EVENT_CAPABILITY):
-            value = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            value = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             row = next(r for r in value['capabilities'] if r['id'] == key)
             row.update(status='blocked', blockers=['withdrawn for grant test'])
             registry = CapabilityRegistry(value)

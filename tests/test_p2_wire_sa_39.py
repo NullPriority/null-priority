@@ -1,6 +1,7 @@
 """Unit and wiring tests for Stage A ``sa-39``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -46,16 +47,15 @@ from quorune.rules.p2_sa_39 import (
     resolve_mole_module_trigger,
 )
 from quorune.semantics import SemanticProgram
+from common import resolve_pinned_card_db
 
-CATALOG_PATH = Path(r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3")
+CATALOG_PATH = resolve_pinned_card_db()
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_39_capabilities.json"
-)
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_39_capabilities.json")
 
 
 def _registry_with_sa39_caps(*, exclude: str | None = None) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
     existing = {c["id"] for c in raw["capabilities"]}
     for cap in fragment["capabilities"]:
@@ -95,7 +95,7 @@ def _registry_with_sa39_caps(*, exclude: str | None = None) -> CapabilityRegistr
 
 
 def _base_registry_without(cap_id: str) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != cap_id]
     return CapabilityRegistry(raw)
 

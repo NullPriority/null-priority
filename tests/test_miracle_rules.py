@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from copy import deepcopy
 import json
@@ -58,7 +59,7 @@ class MiracleCompilerTests(unittest.TestCase):
 
     def test_miracle_dependency_and_compiler_mutations_fail_closed(self):
         source=record('Miracle {R}')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in (MIRACLE_CAPABILITY_ID,'zone.draw.library_to_hand','zone.draw.reveal_as_drawn','trigger.placement.apnap'):
             changed=deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==dependency).update(

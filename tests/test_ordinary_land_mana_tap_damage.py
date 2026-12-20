@@ -1,4 +1,5 @@
 """Original land mana damage waits for ordinary priority even during payment."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -679,7 +680,7 @@ class OrdinarySourceManaTapDamageTests(InheritedNativeFixture, unittest.TestCase
                 mutated = compile_oracle_card(replace(card, oracle_text=changed), **options)
                 self.assertFalse(any(SOURCE_MANA_TAP_CAPABILITY in node.capability_dependencies
                                      for face in mutated.faces for node in face.nodes))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == SOURCE_MANA_TAP_CAPABILITY)
         capability.update(status="blocked", blockers=["source tap observer withdrawn"])
         withdrawn = CapabilityRegistry(raw)

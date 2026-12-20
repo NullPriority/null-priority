@@ -1,4 +1,5 @@
 """Actual controller upkeep, public reveal, optional free cast and bottom."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -186,7 +187,7 @@ class MandatorySharedCreatureRevealCastTests(InheritedNativeFixture, unittest.Te
         node, = actual.faces[0].nodes
         self.assertIn(SHARED_TYPE_REVEAL_CAST_CAPABILITY, node.capability_dependencies)
         self.assertEqual(2, node.effects[0]["result"]["schema_version"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         authority = next(row for row in raw["capabilities"] if row["id"] == SHARED_TYPE_REVEAL_CAST_CAPABILITY)
         authority.update(status="blocked", blockers=["Scoped original"])
         self.assertNotEqual("exact", self.compile_original(registry=CapabilityRegistry(raw)).status)

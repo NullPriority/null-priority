@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -52,7 +53,7 @@ INTERACTION_FIXTURE_PATH = (
 def trusted_registry(value: dict | None = None) -> CapabilityRegistry:
     registry = CapabilityRegistry(
         value
-        or json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        or read_capability_registry_document(REGISTRY_PATH)
     )
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -187,9 +188,7 @@ class SelfZoneMoveModelTests(unittest.TestCase):
 
 class SelfZoneMoveCompilerTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        self.registry_value = read_capability_registry_document(REGISTRY_PATH)
         self.capabilities = trusted_registry(self.registry_value)
 
     def compile(

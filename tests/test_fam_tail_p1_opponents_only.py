@@ -1,4 +1,5 @@
 """Opponents-only activation permission (Detention Vortex exact + Oft-Nabbed Goat {1}: exact)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -44,7 +45,7 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
         cls.temporary.cleanup()
 
     def _demoted_registry(self, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"
@@ -79,7 +80,7 @@ class FamTailP1OpponentsOnlyTests(InheritedNativeFixture, unittest.TestCase):
         goat = self.db.lookup("Oft-Nabbed Goat", fuzzy=False)
         full_goat_ir = compile_oracle_card(goat, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", full_goat_ir.status, full_goat_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != GOAT_DEATH_CAP]
         stripped_goat_reg = CapabilityRegistry(raw)
         stripped_goat_reg.mark_evidence_verified(self.registry.evidence_fingerprint)

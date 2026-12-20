@@ -18,7 +18,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT, keep_all, make_session, prepare_fixture_main_phase
+from common import ROOT, keep_all, make_session, prepare_fixture_main_phase, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.keyword_templates import printed_keyword_parts
@@ -53,7 +53,7 @@ from quorune.trigger_participation import (
 from scripts.build_test_database import build_fixture_database
 
 
-CI_DB_PATH = ROOT / "local" / "test-data" / "ci.sqlite3"
+CI_DB_PATH = resolve_pinned_card_db()
 
 
 def _ci_db_available() -> bool:

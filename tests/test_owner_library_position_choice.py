@@ -1,4 +1,5 @@
 """A legal target's owner chooses its library position during the original resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -141,7 +142,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
                      record.oracle_text.replace("their library", "your library"),
                      record.oracle_text + " Rewrite the game."):
             self.assertNotEqual("exact", compile_card(replace(record, oracle_text=text), self.registry).status)
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in data["capabilities"] if row["id"] == OWNER_LIBRARY_POSITION_CAPABILITY)
         cap.update(status="blocked", blockers=["Withdraw the original owner's position choice."])
         review = CapabilityRegistry(data)

@@ -1,4 +1,5 @@
 """Native return of the graveyard arrivals from one qualified death."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -250,7 +251,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
             nearby = replace(record, oracle_text=record.oracle_text.replace(before, after))
             result = compile_oracle_card(nearby, capability_registry=self.registry, capability_profile=self.profile)
             self.assertNotEqual("exact", result.status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == DEATH_BATTLEFIELD_RETURN_CAPABILITY).update(
             status="blocked", blockers=["sealed creature death return authority withdrawn"],
         )

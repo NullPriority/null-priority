@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -14,6 +15,7 @@ from common import (
     pass_current,
     prepare_fixture_main_phase,
     register_current_fixture_programs,
+    resolve_pinned_card_db,
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -41,16 +43,11 @@ from quorune.rules.departure_counter_transfer import (
 from quorune.semantics import SemanticRegistry
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     found = False
     for entry in raw["capabilities"]:
         if entry["id"] == capability_id:
@@ -58,10 +55,7 @@ def _registry_downgrading(capability_id: str) -> CapabilityRegistry:
             found = True
     if not found:
         raise AssertionError(f"Unknown capability {capability_id}")
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        return CapabilityRegistry.from_path(path)
+    return CapabilityRegistry(raw)
 
 
 class Batch7Wave5Tests(unittest.TestCase):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR118.3/602.2b: a selected controlled creature pays one +1/+1 counter."""
 
@@ -713,7 +714,7 @@ class DistributedCounterCostRuntimeTests(InheritedNativeFixture, unittest.TestCa
         wrong_payer = replace(program, cost_schema={**program.cost_schema, "choices": [{**choice, "t": "artifact"}]})
         with self.assertRaisesRegex(ValueError, "printed permanent type"):
             selected_counter_runtime_dependencies(wrong_payer)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in (DISTRIBUTED_PLUS_COUNTER_COST_CAPABILITY, SELECTED_COUNTER_COST_CAPABILITY):
             with self.subTest(dependency=dependency):
                 registry = deepcopy(raw)

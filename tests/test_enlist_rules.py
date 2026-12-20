@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -37,7 +38,7 @@ class EnlistCompilerTests(unittest.TestCase):
         for text in ('Enlist 2','Enlist with haste'):
             self.assertNotEqual('exact',compile_oracle_card(replace(query_record(text),keywords=('Enlist',)),capability_registry=registry).status)
         with self.assertRaises(ValueError):EnlistSpec(True)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(c for c in value['capabilities'] if c['id']=='combat.attack.enlist').update(status='blocked',blockers=['missing optional attack cost'])
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(c for c in value['capabilities'] if c['id']=='combat.attack.enlist').update(status='blocked',blockers=['missing optional attack cost'])
         blocked=CapabilityRegistry(value);blocked.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Enlist'),keywords=('Enlist',)),capability_registry=blocked).status)
 
@@ -74,7 +75,7 @@ class ExertAttackCompilerTests(unittest.TestCase):
         for wrong in ({**value,'unknown':True},{**value,'schema_version':True},
                       {**value,'fragment':{'kind':'exert_as_attacks','spec':{'schema_version':1,'result_semantic_key':''}}}):
             with self.assertRaises(ValueError):handler.lower(wrong,object())
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in data['capabilities'] if cap['id']=='untap.step.exert_player').update(status='blocked',blockers=['missing acting-player duration'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         text='You may exert this creature as it attacks. When you do, draw a card.'

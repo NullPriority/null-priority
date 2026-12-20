@@ -1,4 +1,5 @@
 """Actual draws yield separate top-two exile results and ordinary turn play."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -58,7 +59,7 @@ class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(operation, operation_from_dict(operation.to_dict()))
         with self.assertRaises(ValueError):
             operation_from_dict({**operation.to_dict(), "count": 2})
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         row = next(row for row in raw["capabilities"] if row["id"] == "zone.impulse_access.fixed")
         row.update(status="blocked", blockers=["Test-only impulse access withdrawal"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

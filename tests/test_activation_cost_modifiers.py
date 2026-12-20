@@ -1,5 +1,6 @@
 """Independent CR118.7a/601.2f ordered cost examples and finite price property."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import UserDict
 from dataclasses import replace
@@ -214,7 +215,7 @@ class ActivationCostModifierModelTests(unittest.TestCase):
             with self.assertRaises(ValueError): FixedActivationCostModifierHandler().validate({**descriptor, **changes})
 
     def test_withdrawn_static_cost_capability_keeps_an_otherwise_closed_source_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='activation.mana_cost.static_generic').update(
             status='blocked',blockers=['withdrawn static activation-cost authority'])
         text="Activated abilities of creatures you control cost {2} less to activate. This effect can't reduce the mana in that cost to less than one mana."

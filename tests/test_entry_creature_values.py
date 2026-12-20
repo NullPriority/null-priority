@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pre-entry current creature values through the native as-enters owner."""
 
@@ -151,7 +152,7 @@ class EntryCreatureValueTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == ENTRY_CREATURE_VALUE_CAPABILITY).update(
             status="blocked", blockers=["The current public pre-entry creature read was withdrawn"],
             dependency_fail_closed_status="not_run",

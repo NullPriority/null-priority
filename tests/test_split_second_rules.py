@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json
@@ -35,7 +36,7 @@ class SplitSecondCompilerTests(unittest.TestCase):
         self.assertTrue(SplitSecondHandler().validate(valid))
         for changes in ({'schema_version':True},{'event':'battlefield'},{'extra':1}):
             with self.assertRaises(SemanticNodeError):SplitSecondHandler().validate({**valid,**changes})
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in raw['capabilities'] if r['id']==SPLIT_SECOND_CAPABILITY);row.update(status='blocked',blockers=['stack priority owner unavailable'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Split second\nDraw a card.'),type_line='Instant',keywords=('Split second',)),capability_registry=registry).status)

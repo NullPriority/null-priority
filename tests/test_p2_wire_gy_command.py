@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -41,11 +42,9 @@ from quorune.rules.p2_gy_command import (
     validate_graveyard_self_to_library_top,
     validate_sacrifice_x_reanimate,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 
 TARGET_SPECS: tuple[tuple[str, str, str, int], ...] = (
@@ -77,10 +76,7 @@ _CAP_DEPS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments"
-    r"\P2_wire_gy_command_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_gy_command_capabilities.json")
 
 
 def _registry_entry(cap_id: str, deps: tuple[str, ...]) -> dict:
@@ -127,7 +123,7 @@ def _load_temp_registry(
     add_caps: tuple[str, ...] = (),
     remove_caps: tuple[str, ...] = (),
 ) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     remove_set = set(remove_caps)
     caps = [entry for entry in raw["capabilities"] if entry["id"] not in remove_set]
     existing_ids = {entry["id"] for entry in caps}
@@ -141,9 +137,7 @@ def _load_temp_registry(
             caps.append(_registry_entry(cap_id, _CAP_DEPS[cap_id]))
             existing_ids.add(cap_id)
     raw["capabilities"] = caps
-    out = tmp_dir / filename
-    out.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    reg = CapabilityRegistry.from_path(out)
+    reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(reg.fingerprint)
     return reg
 

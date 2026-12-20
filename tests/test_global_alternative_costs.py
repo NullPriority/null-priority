@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR118.9/107.3b: a current permanent may supply one fixed alternate mana price."""
 
@@ -404,7 +405,7 @@ class GlobalAlternativeCostTests(unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['withdrawn current battlefield price owner'])
         registry=CapabilityRegistry(raw)
         decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')

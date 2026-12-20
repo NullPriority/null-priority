@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -12,7 +13,7 @@ class FixedEnergyPaymentCompilerTests(unittest.TestCase):
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
         from quorune.compiler.fixed_effect_payment_templates import fixed_effect_payment_spec
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id'] == 'cost.energy.fixed_resolution_payment').update(
             status='blocked', blockers=['Energy payment producer withdrawn'])
         text = 'Whenever this creature attacks, you may pay {E}{E}. If you do, put a +1/+1 counter on it.'

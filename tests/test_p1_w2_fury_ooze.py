@@ -43,14 +43,10 @@ from quorune.semantic_choices.model import (
     SemanticChoiceFrame,
 )
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 def _make_continuation(handler, eff):
     return SemanticChoiceContinuation(
         handler_id=handler.handler_id,

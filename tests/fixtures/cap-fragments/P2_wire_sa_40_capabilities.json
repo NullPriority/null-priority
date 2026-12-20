@@ -1,0 +1,172 @@
+{
+  "wave": "sa-40",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-40",
+  "branch": "private/sa-40-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-40: 6 newest Commander precon cards (all residual nodes wired; Shredder front:n2 and Cavalier front:n1 preserved exact)",
+  "cards": [
+    {"name": "Shellshock", "oracle_id": "f406630b-d9f1-4fc5-b3f3-5327384b2901"},
+    {"name": "Shredder, Shadow Master", "oracle_id": "ee82947d-1cf0-4c53-84d4-81f81c6201ee"},
+    {"name": "Special Move", "oracle_id": "7564afbb-b29e-4234-a3b2-3354c6f5c90a"},
+    {"name": "Swift Demise", "oracle_id": "7eaf3fd0-e141-42c2-874d-b471f4a94ad2"},
+    {"name": "Burning Curiosity", "oracle_id": "7f420633-901d-47f9-ae0f-0f5b0ea8359c"},
+    {"name": "Cavalier of Thorns", "oracle_id": "96b909ab-55f1-4cde-a675-2504de3da772"}
+  ],
+  "capabilities": [
+    {
+      "id": "spell.x_damage_per_opponent_creature_mutagen_tokens",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.3a", "111.10", "111.10a", "115.1a", "120.3", "608.2b", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "token.ability.fixed_mutagen"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_shellshock_faces",
+        "quorune.rules.p2_sa_40.resolve_shellshock_spell"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_untrusted_cap_fails_closed",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_shellshock_and_shredder"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack_player.myriad_nonlegendary_self_copy_end_combat_sac",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1", "508.4", "511.1", "603.2", "603.7", "702.116", "702.116a", "707.2", "707.9b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_self_attack",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_shredder_faces",
+        "quorune.rules.p2_sa_40.resolve_shredder_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_generated_programs_contract",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_shellshock_and_shredder"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.modal_two_jump_kick_dash_attack_foot_toss",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["115.6", "122.1a", "608.2c", "700.2", "700.2a", "700.2b", "701.7a", "701.17a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "choice.modal.fixed_nonrepeating",
+        "counter.producer.fixed_effect",
+        "permanent.sacrifice.fixed_source"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_special_move_faces",
+        "quorune.rules.p2_sa_40.resolve_special_move_spell"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_special_move_and_swift_demise"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.damage_one_then_destroy_damaged_opponents_creatures",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["120.3", "608.2b", "608.2c", "701.7a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_damage"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_swift_demise_faces",
+        "quorune.rules.p2_sa_40.resolve_swift_demise_spell"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_special_move_and_swift_demise"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.optional_blight_impulse_exile_play_until_next_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.8", "122.6", "305.1", "406.1", "601.2h", "608.2c", "704.5g", "704.5q"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "casting.additional_cost.fixed_blight",
+        "keyword_action.blight.fixed",
+        "zone.impulse_access.declared_count"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_burning_curiosity_faces",
+        "quorune.rules.p2_sa_40.resolve_burning_curiosity_spell",
+        "quorune.rules.p2_sa_40.burning_curiosity_can_play_exiled_land"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.reveal_top_five_land_to_bf_rest_graveyard",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["401.1", "401.3", "404.1", "603.2", "603.6a", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
+        "quorune.rules.p2_sa_40.resolve_cavalier_etb_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.may_exile_self_other_graveyard_card_to_top",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["401.2", "404.1", "406.1", "603.2", "603.6c", "608.2c", "700.4"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
+        "quorune.rules.p2_sa_40.resolve_cavalier_dies_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_40.P2WireSA40CompilerTests.test_p2_wire_sa_40_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_40.P2WireSA40RulesTests.test_p2_wire_sa_40_ruling_burning_curiosity_and_cavalier"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "All 6 cards are auto-discovered via P2_FACE_HANDLERS in quorune/compiler/p2_wire_sa_40.py. Pre-existing exact nodes (Shredder, Shadow Master front:n2 half-life combat damage trigger; Cavalier of Thorns front:n1 Reach) are preserved untouched."
+}

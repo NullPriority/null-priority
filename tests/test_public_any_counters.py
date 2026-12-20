@@ -1,5 +1,6 @@
 """CR122.1/122.2/611.3: any-kind presence and individual counter totals."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import itertools
@@ -62,7 +63,7 @@ class PublicAnyCounterModelTests(unittest.TestCase):
     def test_capability_withdrawal_preserves_any_counter_and_total_residuals(self):
         for cap,text in (('state_query.permanent.any_counter',"Defender\nAs long as this creature has a counter on it, it can attack as though it didn't have defender."),
                 ('quantity_expression.public_counter_total',"Defender\nAs long as there are two or more counters among creatures you control, this creature can attack as though it didn't have defender.")):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn counter query'])
             ir=compile_oracle_card(record(text,'Creature'),capability_registry=CapabilityRegistry(raw),
                 capability_profile='commander_review')
@@ -215,7 +216,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
     def test_named_counter_withdrawal_and_lowering_omission_reject_complete_sources(self):
         from quorune.characteristic_fragments import NAMED_COUNTER_TOTAL_CAPABILITY
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == NAMED_COUNTER_TOTAL_CAPABILITY)
         owner.update(status="blocked", blockers=["Test withdrawal of the current named counter collection owner"])
         withdrawn = CapabilityRegistry(raw)

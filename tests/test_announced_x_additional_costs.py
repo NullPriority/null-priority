@@ -1,5 +1,6 @@
 """CR107.3a/601.2b/601.2h: one declared X for additional prices and results."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -49,7 +50,7 @@ class AnnouncedAdditionalXModelTests(unittest.TestCase):
     def test_new_cost_capabilities_withdraw_to_residual_without_losing_result_scope(self):
         for cap,text in (('casting.additional_cost.announced_x_life','As an additional cost to cast this spell, pay X life.\nTarget creature gets +X/+0 until end of turn.'),
                 ('casting.additional_cost.announced_x_graveyard_exile','As an additional cost to cast this spell, exile X cards from your graveyard.\nYou draw X cards and you lose X life.')):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn declared-X additional cost'])
             ir=compile_oracle_card(record(text,'Instant'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);self.assertTrue(ir.material_residuals)

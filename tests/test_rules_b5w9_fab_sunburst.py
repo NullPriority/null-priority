@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -52,7 +53,7 @@ def _record(
 
 
 def _overlay_registry(*, mutate_id: str | None = None) -> CapabilityRegistry:
-    base = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    base = read_capability_registry_document(REGISTRY_PATH)
     if mutate_id is not None:
         target = next(c for c in base["capabilities"] if c["id"] == mutate_id)
         target["status"] = "blocked"

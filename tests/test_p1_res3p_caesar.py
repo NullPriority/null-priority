@@ -1,4 +1,5 @@
 """P1 slice W18 Wave 5: Caesar, Legion's Emperor (reflexive sacrifice choose-two modal attack trigger)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -26,7 +27,7 @@ PROFILE = "commander_review"
 
 
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     tpl = next(e for e in raw["capabilities"] if e["id"] == "trigger.reflexive.selected_sacrifice")
     raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != MODAL_REFLEXIVE_SACRIFICE_CAPABILITY]
     raw["capabilities"].append(dict(tpl, id=MODAL_REFLEXIVE_SACRIFICE_CAPABILITY, status="trusted"))
@@ -57,7 +58,7 @@ class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_default_fails_closed_extended_exact_and_model_validation(self):
         rec = self.db.lookup(CARD, fuzzy=False)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != MODAL_REFLEXIVE_SACRIFICE_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)

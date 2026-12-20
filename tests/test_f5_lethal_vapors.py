@@ -1,4 +1,5 @@
 """Lethal Vapors: creature-entry destruction and public self-destroy + turn skip."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -63,7 +64,7 @@ class LethalVaporsTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, seat)
 
     def assert_capability_required_by_status(self, record, capability):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         found = False
         for entry in raw["capabilities"]:
             if entry["id"] == capability:

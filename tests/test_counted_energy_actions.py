@@ -1,4 +1,5 @@
 """Native resolution-time counts for player energy placement."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -436,7 +437,7 @@ class CombatDamageEnergyNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         originals = [self.db.lookup(name) for name in ("Empyreal Voyager", "Peema Trailblazer")]

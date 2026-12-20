@@ -1,0 +1,192 @@
+{
+  "wave": "SA-42",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-42",
+  "branch": "private/sa-42-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-42: 6 newest Commander precon cards (all residual nodes wired; all already-exact nodes preserved untouched)",
+  "cards": [
+    {"name": "Jegantha, the Wellspring", "oracle_id": "f0587c55-06c1-4930-a62e-668f37464ce9"},
+    {"name": "Necroskitter", "oracle_id": "536f7c92-2f1e-49e7-98de-47382a9488f1"},
+    {"name": "Puca's Covenant", "oracle_id": "9b832f87-0bd5-47bd-ab9c-718bd9a6c441"},
+    {"name": "Slithermuse", "oracle_id": "4b6512aa-535e-4edf-8797-43df2b8463de"},
+    {"name": "Subterfuge", "oracle_id": "687cfdf7-8f35-464a-8d6e-9f2d769ed6b4"},
+    {"name": "The Reaper, King No More", "oracle_id": "39b67a4d-6a87-41f0-a86f-b66671ccc20d"}
+  ],
+  "capabilities": [
+    {
+      "id": "setup.commander.companion_unique_mana_symbols",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["107.4b", "107.4f", "116.2g", "702.139a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "mana.spend.noncast_payment",
+        "setup.commander.companion_role_ban"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.jegantha_companion_deck_legal",
+        "quorune.rules.p2_sa_42.jegantha_companion_special_action_legal",
+        "quorune.compiler.p2_wire_sa_42.compile_jegantha_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_handlers_discovered",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_jegantha_companion_and_mana"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "mana.activated.wubrg_no_generic_spend",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["106.1a", "106.6", "107.3a", "107.4b", "605.1a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "mana.activated.fixed_output",
+        "mana.activated.restricted_fixed_output",
+        "mana.activated.typed_spend_rules"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.jegantha_mana_output",
+        "quorune.rules.p2_sa_42.jegantha_mana_can_pay_symbol",
+        "quorune.compiler.p2_wire_sa_42.compile_jegantha_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_jegantha_companion_and_mana"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.opponent_minus_one_counter_reanimate",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "400.7", "603.2", "603.10a", "608.2c", "702.80a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.counter_qualified_zone_change",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.resolve_necroskitter_dies_trigger",
+        "quorune.compiler.p2_wire_sa_42.compile_necroskitter_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_necroskitter_and_reaper_dies_triggers"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.controlled_with_counter_return_permanent_mv_le",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["110.4a", "122.1a", "202.3", "202.3e", "400.7", "603.2", "603.10a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.counter_qualified_zone_change",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.usage.once_per_turn_optional_result"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.permanent_card_mana_value_in_graveyard",
+        "quorune.rules.p2_sa_42.resolve_pucas_covenant_dies_trigger",
+        "quorune.compiler.p2_wire_sa_42.compile_pucas_covenant_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_pucas_covenant_graveyard_mv"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.ltb.choose_opponent_draw_hand_difference",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["121.1", "603.2", "603.10a", "608.2c", "702.74a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_card_draw",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.resolve_slithermuse_ltb_trigger",
+        "quorune.compiler.p2_wire_sa_42.compile_slithermuse_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_slithermuse_ltb_draw"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.etb.grant_flying_and_combat_damage_draw_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.2", "603.2", "608.2c", "613.1f", "702.9a", "702.141a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "target.revalidate_resolution",
+        "trigger.event.normalized_card_draw",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.resolve_subterfuge_etb_trigger",
+        "quorune.rules.p2_sa_42.resolve_subterfuge_combat_damage_draw",
+        "quorune.compiler.p2_wire_sa_42.compile_subterfuge_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_subterfuge_etb_grant"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.dies.opponent_minus_one_counter_reanimate_once_per_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["122.1a", "400.7", "603.2", "603.10a", "608.2c"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.counter_qualified_zone_change",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "trigger.usage.once_per_turn_optional_result"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_42.resolve_reaper_dies_trigger",
+        "quorune.compiler.p2_wire_sa_42.compile_reaper_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_preserves_exact_nodes",
+        "tests.test_p2_wire_sa_42.P2WireSA42CompilerTests.test_p2_wire_sa_42_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_42.P2WireSA42RulingsTests.test_p2_wire_sa_42_ruling_necroskitter_and_reaper_dies_triggers"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    {
+      "file": "quorune/compiler/p2_wire_sa_42.py",
+      "function": "P2_FACE_HANDLERS",
+      "lines": [
+        "Auto-discovered by quorune.compiler.p2_face_registry.discover_p2_face_handlers()"
+      ]
+    }
+  ]
+}

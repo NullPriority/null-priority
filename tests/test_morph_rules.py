@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -306,9 +307,7 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
     @classmethod
     def tearDownClass(cls):
@@ -385,7 +384,24 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
             VARIABLE_X_MORPH_HANDLER_ID,
         )
 
-        variable_ir, variable = self.morph_node("Warbreak Trumpeter")
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
+        for row in raw["capabilities"]:
+            if row["id"] == VARIABLE_X_MORPH_CAPABILITY_ID:
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for residual morph cost check"]
+        blocked = CapabilityRegistry(raw)
+        blocked.mark_evidence_verified(self.capabilities.evidence_fingerprint)
+        variable_ir = compile_oracle_card(
+            self.db.lookup("Warbreak Trumpeter", fuzzy=False),
+            capability_registry=blocked,
+            capability_profile="commander_review",
+        )
+        variable, = (
+            node
+            for face in variable_ir.faces
+            for node in face.nodes
+            if "morph" in node.mechanics
+        )
         self.assertTrue(variable.lowerable)
         self.assertFalse(variable.exact)
         self.assertTrue(variable.residual_ids)

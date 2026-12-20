@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -830,10 +831,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
             )
         )
 
-        raw = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         dependency = next(
             value
             for value in raw["capabilities"]
@@ -2320,10 +2318,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 assert_turn_action_is_not_effect_generated(7143021)
 
     def test_blocked_dependency_prevents_trusted_saga_card_form(self):
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         dependency = next(
             row
             for row in registry_value["capabilities"]
@@ -2346,10 +2341,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
             )
 
     def test_blocked_final_lifecycle_prevents_trusted_saga_card_form(self):
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         dependency = next(
             row
             for row in registry_value["capabilities"]

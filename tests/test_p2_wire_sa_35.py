@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -70,16 +71,13 @@ from quorune.rules.p2_sa_35 import (
     resolve_quintorius_end_step_trigger,
     resolve_restore_relic_spell,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_35_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_35_capabilities.json")
 
 _WIRED_CARD_NAMES: tuple[str, ...] = (
     "Lorehold Archivist // Restore Relic",
@@ -136,7 +134,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing_ids = {entry["id"] for entry in caps}
     for card_name, _face_name, cap_id, deps in _WIRED_CAP_SPECS:
@@ -188,7 +186,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)

@@ -1,4 +1,5 @@
 """Real Tainted Pact commands exercise ordered exile, private choice and replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -117,7 +118,7 @@ class RepeatedLibraryExileTests(InheritedNativeFixture, unittest.TestCase):
         source = self.db.lookup("Tainted Pact", fuzzy=False)
         arguments = {"capability_profile": "commander_review"}
         self.assertEqual("exact", compile_oracle_card(source, capability_registry=self.registry, **arguments).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == EXILE_UNTIL_SAME_NAME_CAPABILITY)
         row.update(status="blocked", blockers=["Withhold the repeated library exile authority"])
         registry = CapabilityRegistry(raw)

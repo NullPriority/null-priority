@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -131,7 +132,7 @@ class SpellHistoryTransformationTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
-        cls.registry_value = json.loads(REGISTRY.read_text(encoding="utf-8"))
+        cls.registry_value = read_capability_registry_document(REGISTRY)
         cls.prepared_rules_by_players = {}
 
     @classmethod

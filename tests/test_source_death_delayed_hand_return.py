@@ -1,4 +1,5 @@
 """Native source-death timing and exact owner-hand return."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -107,7 +108,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
         self.assertEqual((source_death_hand_return_effect(),), node.effects)
         with patch("quorune.compiler.source_self_effect_templates.source_death_hand_return_template", return_value=None):
             self.assertNotEqual("exact", compile_with(self.registry).status)
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         declaration = next(row for row in raw["capabilities"] if row["id"] == SOURCE_DEATH_HAND_CAPABILITY)
         declaration.update(status="blocked", blockers=["Withdraw the exact delayed owner-hand result"])
         denied = compile_with(CapabilityRegistry(raw))
@@ -386,7 +387,7 @@ class ControlledDeathDelayedReturnTests(InheritedNativeFixture, unittest.TestCas
         granted, = [node for node in compiled.faces[0].nodes if OTHER_DEATH_HAND_CAPABILITY in node.capability_dependencies]
         self.assertIsNone(granted.target_schema)
         self.assertEqual((source_death_hand_return_effect(),), granted.effects)
-        payload = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        payload = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         declaration = next(item for item in payload["capabilities"] if item["id"] == OTHER_DEATH_HAND_CAPABILITY)
         declaration.update(status="blocked", blockers=["Independent owner hand return withdrawn"])
         denied = compile_with(row, CapabilityRegistry(payload))
@@ -454,7 +455,7 @@ class MulticoloredDeathOwnerHandTests(InheritedNativeFixture, unittest.TestCase)
                 result = compile_oracle_card(replace(row, oracle_text=variant), **options)
                 self.assertFalse(any(MULTICOLOR_DEATH_HAND_CAPABILITY in n.capability_dependencies
                                      for face in result.faces for n in face.nodes))
-        raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+        raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         raw['capabilities'] = [entry for entry in raw['capabilities'] if entry['id'] != MULTICOLOR_DEATH_HAND_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

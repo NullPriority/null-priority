@@ -310,6 +310,10 @@ class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.replay(game, load=True)
 
     def test_actual_same_turn_cleanup_death_still_returns_the_card(self):
+        """CR 514.2 / CR 603.7b / CR 703.4p: 'this turn' delayed death watchers
+        end simultaneously with 'until end of turn' effects during cleanup before
+        CR 514.3a checks state-based actions, so a 0-toughness SBA death in
+        cleanup does not trigger Together Forever."""
         game, source, watched = self.watched_scene(60377030)
         watched.counters["-1/-1"] = 1
         growth = self.add(game.engine, "Giant Growth", zone="hand")
@@ -326,11 +330,9 @@ class TogetherForeverNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda current: current.state.step == "cleanup"
                    and self.current(current, watched).zone == "graveyard")
         self.assertEqual(turn, game.state.turn_sequence)
-        delayed, = game.state.stack
-        self.assertEqual(("triggered_ability", "A"), (delayed.kind, delayed.controller))
-        game = self.replay(game, load=True)
-        self.assertIsNone(self.resolve(game))
-        self.assertIn(watched.object_id, game.state.players["B"].zones["hand"])
+        self.assertFalse(any(trigger.active for trigger in game.state.delayed_triggers))
+        self.assertEqual([], list(game.state.stack))
+        self.assertIn(watched.object_id, game.state.players["B"].zones["graveyard"])
         self.replay(game, load=True)
 
 

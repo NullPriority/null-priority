@@ -4,6 +4,7 @@
 - Urza's Bauble (#70)
 """
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -12,7 +13,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -35,12 +36,12 @@ from quorune.semantic_runtime.random_hand_look import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 
-PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
     new_entries = [
         {
@@ -155,12 +156,21 @@ class ThreeP1CompilerAndFailClosedTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_fameff_p1_default_registry_fails_closed_for_all_three(self) -> None:
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         excluded = {
             CONTROLLER_REDIRECTION_CAPABILITY,
             "zone.move.owned_commanders_and_shuffle_graveyard",
             LOOK_RANDOM_HAND_CARD_CAPABILITY,
         }
+        while True:
+            added = {
+                c["id"]
+                for c in raw["capabilities"]
+                if c["id"] not in excluded and excluded.intersection(c.get("dependencies", ()))
+            }
+            if not added:
+                break
+            excluded |= added
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in excluded]
         stripped_reg = CapabilityRegistry(raw)
         stripped_reg.mark_evidence_verified(DEFAULT_REGISTRY.evidence_fingerprint)

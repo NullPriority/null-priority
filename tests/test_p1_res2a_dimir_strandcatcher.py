@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Dimir Strandcatcher (p1_res2 row 6)."""
 
@@ -10,7 +11,7 @@ import tempfile
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attack_history_quantity import BEING_ATTACKED_CAPABILITY, OpponentsBeingAttacked
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -35,14 +36,11 @@ from quorune.rules.opponents_attacked import opponents_being_attacked
 from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
 from scripts.build_test_database import build_fixture_database
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     tmpl = next(
         row for row in raw["capabilities"] if row["id"] == "quantity_expression.opponents_attacked_this_turn"
     )
@@ -73,7 +71,7 @@ class DimirStrandcatcherCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != BEING_ATTACKED_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.registry.evidence_fingerprint)

@@ -348,6 +348,8 @@ def temporary_quoted_grant_node_capabilities(*, effects, target_schema, mechanic
         return _temporary_query_grant_capabilities(grant, query)
     from ..creature_subtypes import canonical_creature_subtype
 
+    if target_schema is None or not hasattr(target_schema, 'get'):
+        return ()
     subtypes = target_schema.get('subtypes_any')
     creature_subtype_target = (
         not target_schema.get('types_any')

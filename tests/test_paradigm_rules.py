@@ -1,4 +1,5 @@
 """Pinned CR702.192a recurring first-resolution spell-copy contract."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 import unittest
 from quorune.paradigm_model import RetainedSpellCopySnapshot
@@ -759,7 +760,7 @@ class ParadigmWithdrawalTests(ParadigmFixture, unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        original = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         family = ('Germination Practicum','Decorum Dissertation','Restoration Seminar','Echocasting Symposium','Improvisation Capstone')

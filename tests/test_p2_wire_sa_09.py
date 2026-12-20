@@ -1,6 +1,7 @@
 """Compiler wiring and Scryfall rulings tests for ``quorune/compiler/p2_wire_specs/sa_01_14.json``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import dataclass, field
 import json
@@ -50,10 +51,9 @@ from quorune.rules.p2_sa_09 import (
     resolve_tpring_delayed_die_draw,
     resolve_tpring_fight,
 )
+from common import resolve_pinned_card_db
 
-_DB_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_DB_PATH = resolve_pinned_card_db()
 _REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
@@ -99,7 +99,7 @@ def _cap_entry(cap_id: str) -> dict[str, Any]:
 
 
 def _build_registry(*, include_caps: tuple[str, ...] = _ALL_CAPS) -> CapabilityRegistry:
-    raw = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_REGISTRY_PATH)
     keep = set(include_caps)
     existing = [c for c in raw["capabilities"] if c["id"] not in set(_ALL_CAPS)]
     added = [_cap_entry(cid) for cid in _ALL_CAPS if cid in keep]

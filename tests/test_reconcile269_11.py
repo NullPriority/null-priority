@@ -9,6 +9,9 @@ class WorfRoomTests(unittest.TestCase):
     tearDown = rooms.ServerApplicationTests.tearDown
     guest = rooms.ServerApplicationTests.guest
     auth = staticmethod(rooms.ServerApplicationTests.auth)
+    _DECK_REVIEW_CACHE = rooms.ServerApplicationTests._DECK_REVIEW_CACHE
+    _DECK_REVIEW_CACHE_LOCK = rooms.ServerApplicationTests._DECK_REVIEW_CACHE_LOCK
+    _cached_deck_reviews = rooms.ServerApplicationTests._cached_deck_reviews
     create_ready_room = rooms.ServerApplicationTests.create_ready_room
 
     def test_worf_pending_format_and_ordinary_four_player_start(self):

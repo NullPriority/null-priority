@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -1144,7 +1145,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
         for old, new in (("{1}", "{2}"), ("your commander", "a creature"), ("scry X", "scry 1")):
             changed = replace(original, oracle_text=original.oracle_text.replace(old, new))
             self.assertTrue(compile_oracle_card(changed, **profile).material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_SPEND_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander spend Scry withdrawal"])
         withdrawn = CapabilityRegistry(raw)
@@ -1194,7 +1195,7 @@ class CommanderIdentityManaTests(InheritedNativeFixture, unittest.TestCase):
                     for face in original.faces))
                 self.assertNotEqual("exact", compile_oracle_card(card, capability_registry=self.registry,
                     capability_profile="commander_review").status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COMMANDER_TYPE_SCRY_CAPABILITY).update(
             status="blocked", blockers=["Commander Scry withdrawal witness"])
         withdrawn = CapabilityRegistry(raw)

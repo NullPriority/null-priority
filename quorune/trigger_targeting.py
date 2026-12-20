@@ -117,6 +117,7 @@ def _loop_participants(host):
         program = host.semantics.get(key)
         if program.oracle_id in programs:
             programs[program.oracle_id].append(program)
+    from .rules.object_continuation import CAST_COST_PROVENANCE_FIELD
     participants = {}
     for card in sources:
         if card.zone == "battlefield" and (

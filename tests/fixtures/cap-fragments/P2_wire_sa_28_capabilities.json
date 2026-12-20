@@ -1,0 +1,157 @@
+{
+  "wave": "sa-28",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-28",
+  "branch": "private/sa-28-20261219",
+  "status": "ready-to-wire",
+  "scope": "Stage A sa-28: 6 newest Commander precon cards (5 residual cards wired; Shuri, the Black Panther already exact)",
+  "cards": [
+    {"name": "Shuri, the Black Panther", "oracle_id": "1ea7b298-be87-4032-9f45-37f9b39ce3fa", "status": "already-exact"},
+    {"name": "Silver Surfer, Galactus's Herald", "oracle_id": "be02005c-0e37-4dba-ac8e-3c69d06bbec2"},
+    {"name": "Stilt-Man, Towering Terror", "oracle_id": "8ae1bda5-8f70-48ec-9df0-89e58a4ab21c"},
+    {"name": "Storm, Queen of Wakanda", "oracle_id": "d8e585c5-1de3-4558-8a2f-0d9fb07edad6"},
+    {"name": "Superior Foes of Spider-Man", "oracle_id": "a6a7af21-e52c-4f7f-a57f-bd365d075966"},
+    {"name": "The Fantasticar", "oracle_id": "9b0abb58-4e2c-45dc-99b1-61a4cb79354b"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.combat_damage_player.force_target_attack_player_until_next_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1d", "603.2", "611.2a", "611.2b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_28.compile_silver_surfer_faces",
+        "quorune.rules.p2_sa_28.resolve_silver_surfer_combat_damage_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_handlers_discovered",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_28.P2WireSA28RulesTests.test_p2_wire_sa_28_ruling_silver_surfer_and_stilt_man"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.villain_combat_damage_player.steal_noncreature_nonland_no_sac_until_next_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["510.2", "603.2c", "611.2a", "611.2b", "613.1b", "613.1f"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_28.compile_stilt_man_faces",
+        "quorune.rules.p2_sa_28.resolve_stilt_man_combat_damage_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_28.P2WireSA28RulesTests.test_p2_wire_sa_28_ruling_silver_surfer_and_stilt_man"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.another_attacker_flying_and_power_pump",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.1", "603.2", "613.1f", "613.1g"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_28.compile_storm_faces",
+        "quorune.rules.p2_sa_28.resolve_storm_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_28.P2WireSA28RulesTests.test_p2_wire_sa_28_ruling_storm_triggers"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.flying_attacks_you.source_deals_power_damage_to_attacker",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["120.3", "508.2", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.flying",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_28.compile_storm_faces",
+        "quorune.rules.p2_sa_28.resolve_storm_flying_attacks_you_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_28.P2WireSA28RulesTests.test_p2_wire_sa_28_ruling_storm_triggers"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast_mv_four_or_more.optional_exile_top_play_until_next_exile",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3", "406.1", "601.3", "603.2"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.impulse_access.declared_count"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_28.compile_superior_foes_faces",
+        "quorune.rules.p2_sa_28.resolve_superior_foes_cast_trigger",
+        "quorune.rules.p2_sa_28.superior_foes_can_play_exiled_card"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_28.P2WireSA28RulesTests.test_p2_wire_sa_28_ruling_superior_foes_impulse_and_timing"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["301.7", "301.7b", "603.2", "613.1d"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "continuous.resolution.target_vehicle_animation",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_28.compile_fantasticar_faces",
+        "quorune.rules.p2_sa_28.resolve_fantasticar_noncreature_cast_trigger"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_all_cards_exact_with_caps",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
+        "tests.test_p2_wire_sa_28.P2WireSA28CompilerTests.test_p2_wire_sa_28_fail_closed_without_caps_or_none",
+        "tests.test_p2_wire_sa_28.P2WireSA28RulesTests.test_p2_wire_sa_28_ruling_fantasticar_animate"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Auto-discovered via quorune/compiler/p2_wire_sa_28.py (P2_FACE_HANDLERS). Shuri, the Black Panther is already 100% exact and untouched."
+}

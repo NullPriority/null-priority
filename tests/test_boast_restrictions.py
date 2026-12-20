@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.142a: Boast retains its source-attack and once-per-turn limits."""
 
@@ -136,7 +137,7 @@ class BoastRestrictionTests(unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(
                 witness, capability_registry=self.registry, capability_profile="commander_review",
             ).status)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in value["capabilities"] if row["id"] == PAID_ACTIVATION_DAMAGE_MANA_VALUE_CAPABILITY)
         capability.update(status="blocked", blockers=["Withdrawn by the focused witness"])
         blocked = CapabilityRegistry(value)
@@ -366,7 +367,7 @@ class BoastRestrictionTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
         from quorune.card_programs.binding import bind_semantic_program_runtime
-        p=ROOT/'quorune/rules/capability-registry.json';baseline=json.loads(p.read_text(encoding='utf-8'))
+        p=ROOT/'quorune/rules/capability-registry.json';baseline=read_capability_registry_document(p)
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         def verified(raw):
             registry=CapabilityRegistry(raw);index=build_index(registry_value=raw,declaration_source=declarations,discovered_test_ids=known)
@@ -374,7 +375,7 @@ class BoastRestrictionTests(unittest.TestCase):
         self.assertEqual('exact',compile_oracle_card(self.db.lookup('Duskwielder'),capability_registry=verified(baseline),capability_profile='commander_review').status)
         caps=('activation.boast.fixed_restrictions','activation.usage.once_per_turn')
         for cap in caps:
-            raw=json.loads(p.read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn Boast authority'])
+            raw=read_capability_registry_document(p);next(r for r in raw['capabilities'] if r['id']==cap).update(status='blocked',blockers=['withdrawn Boast authority'])
             ir=compile_oracle_card(self.db.lookup('Duskwielder'),capability_registry=verified(raw),capability_profile='commander_review')
             self.assertNotEqual('exact',ir.status);blockers=[b for r in ir.material_residuals for b in r.blockers]
             self.assertTrue(any('status:'+cap+':blocked' in b for b in blockers),blockers);self.assertFalse(any('evidence_index:unverified' in b for b in blockers))

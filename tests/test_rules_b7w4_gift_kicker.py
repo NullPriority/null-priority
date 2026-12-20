@@ -38,6 +38,7 @@ from quorune.rules.paired_kicker_entry_life import (
     paired_kicker_entry_life_effect,
 )
 from quorune.stack_resolution import complete_stack_resolution, prepare_resolving_stack_effects
+from common import resolve_pinned_card_db
 
 
 def _permanent_record(name: str, oracle_text: str, type_line: str = "Enchantment") -> CardRecord:
@@ -213,7 +214,7 @@ class PermanentGiftWiringTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.registry = load_default_capability_registry()
-        cls.db = CardDatabase("local/test-data/ci.sqlite3")
+        cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_oracle_ir_wires_real_kitnap_and_all_six_permanent_gift_kinds(self) -> None:
         kitnap = self.db.lookup("Kitnap")

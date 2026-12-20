@@ -1,4 +1,5 @@
 """Native face-up and entry copy choices, same-incarnation refacing and expiry."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -223,7 +224,7 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
         intact=compile_card(self.registry)
         self.assertEqual("exact",intact.status,intact.material_residuals)
         self.assertTrue(any(n.template_id=="intrinsic-entry-copy-v12" for f in intact.faces for n in f.nodes))
-        raw=json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw=read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         cap=next(row for row in raw["capabilities"] if row["id"]==FACE_UP_OR_ENTRY_COPY_CAPABILITY)
         cap.update(status="blocked",blockers=["Face-status copy authority withdrawn."])
         withdrawn=CapabilityRegistry(raw)

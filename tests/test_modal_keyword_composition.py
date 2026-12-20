@@ -1,4 +1,5 @@
 """A modal spell and a separate keyword retain their independent owners."""
+from quorune.rules.capabilities import read_capability_registry_document
 from pathlib import Path
 from dataclasses import replace
 import json,tempfile,unittest
@@ -60,7 +61,7 @@ class ModalKeywordCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         record=replace(optional_record(MODAL+'\n'+REINFORCE),keywords=('Reinforce',))
         def compile_with(value):
             registry=CapabilityRegistry(value)

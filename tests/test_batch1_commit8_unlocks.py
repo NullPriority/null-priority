@@ -22,13 +22,14 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.external_entry_counters import snapshot_external_entry_counter_source
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.external_entry_counters import ExternalEntryCounterHandler
+from common import resolve_pinned_card_db
 
 
 class Batch1Commit8RustUnlockTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = load_default_capability_registry()
-        cls.pinned_db = os.environ["QUORUNE_PINNED_CARD_DB"]
+        cls.pinned_db = resolve_pinned_card_db()
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

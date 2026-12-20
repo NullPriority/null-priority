@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -206,7 +207,7 @@ class ThrummingStoneTests(ripple_controls.RippleNativeFixture, unittest.TestCase
             omitted = compile_oracle_card(record, capability_registry=self.registry, **closure_options)
         self.assertEqual("unresolved", omitted.status)
         self.assertEqual(1, len(omitted.material_residuals))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == RIPPLE_GRANT_CAPABILITY).update(
             status="blocked", blockers=["test withdrawal of the live Ripple grant"],
         )

@@ -1,4 +1,5 @@
 """Etrata, the Silencer: combat damage exile + hit counter + 3-card loss + owner shuffle."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -79,7 +80,7 @@ class EtrataP1Tests(InheritedNativeFixture, unittest.TestCase):
 
         for cap_id in (PLAYER_LOSS_CAPABILITY, "library.shuffle.fixed_controller"):
             with self.subTest(withdrawn=cap_id):
-                raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(REGISTRY_PATH)
                 entry = next(row for row in raw["capabilities"] if row["id"] == cap_id)
                 entry["status"] = "blocked"
                 entry["blockers"] = ["withdrawal check"]

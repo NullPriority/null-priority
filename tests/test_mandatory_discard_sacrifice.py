@@ -1,4 +1,5 @@
 """Native witnesses for one mandatory discard and one mandatory sacrifice."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -177,7 +178,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
         self.assertEqual(other.cost_schema["additional_costs"], list(reversed(pair.cost_schema["additional_costs"])))
         binding, _ = register_card(self.db, self.registry, SPELL)
         self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         ids = set(discover_tests(ROOT).values())
         for owner in requirements:

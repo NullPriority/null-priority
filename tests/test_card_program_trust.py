@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -649,7 +650,7 @@ class CardProgramTrustTests(unittest.TestCase):
         # Preserve fail-closed dynamic blocking against a cloned registry where
         # damage.combat.excess is blocked (the shipped registry promotes it).
         from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
-        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for row in raw_registry["capabilities"]:
             if row["id"] == "damage.combat.excess":
                 row["status"] = "blocked"
@@ -1224,7 +1225,7 @@ class CardProgramTrustTests(unittest.TestCase):
         from unittest.mock import patch
         from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY
         dep_id = status["runtime_components"][0]["capability_dependencies"][0]
-        raw_registry = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+        raw_registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         by_id = {row["id"]: row for row in raw_registry["capabilities"]}
         blocked_ids = {dep_id}
         changed = True

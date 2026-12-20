@@ -1,4 +1,5 @@
 """Native Fading exile activations with independent source-departure returns."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -322,7 +323,7 @@ class LinkedFadingExileTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_linked_fading_compiler_and_runtime_require_exact_pair_and_cost(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == LINKED_FADING_EXILE_CAPABILITY)
         row.update(status="blocked", blockers=["linked Fading authority withdrawn"])
         blocked = CapabilityRegistry(raw)

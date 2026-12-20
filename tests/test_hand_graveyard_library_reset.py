@@ -1,4 +1,5 @@
 """Pinned CR 121.2c/701.24: whole hidden hand plus public graveyard reset."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace,asdict
 from pathlib import Path
 from types import SimpleNamespace
@@ -116,7 +117,7 @@ class HandGraveyardResetCompilerTests(unittest.TestCase):
         for bad in (text.replace('hand and graveyard','hand, graveyard, and permanents'),text+' You exile the top ten cards of your library.'):
             self.assertNotEqual('exact',compile_oracle_card(self.record(bad),capability_registry=self.registry).status)
     def test_new_dependency_withdrawal_preserves_every_old_graveyard_scope(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['Hand reset withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for text,exact in (('Each player shuffles their hand and graveyard into their library.',False),
@@ -243,7 +244,7 @@ class HandGraveyardResetRuntimeTests(unittest.TestCase):
     def test_new_capability_is_required_without_declared_coverage_and_old_wire_stays_independent(self):
         s=self.start(790040);source=self.add(s.engine,'Timetwister',zone='hand')
         program=next(p for p in s.engine.semantics.programs_for_oracle(source.oracle_id) if p.effects)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAP).update(status='blocked',blockers=['Hand recycling omitted'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for candidate in (program,replace(program,coverage=(),capability_dependencies=(),capability_closure=None)):
@@ -564,7 +565,7 @@ class MidnightClockNativeTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "complete ordered results"):
             counter_threshold_runtime_dependencies(corrupt, None)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == COUNTER_TRANSITION_CAPABILITY).update(
             status="blocked", blockers=["Committed placement transition withdrawal"],
         )

@@ -1,4 +1,5 @@
 """Native evidence for shuffling an original object after its graveyard arrival."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -301,7 +302,7 @@ class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.Tes
                     result = compile_oracle_card(replace(card, oracle_text=changed),
                                                  capability_registry=self.registry, capability_profile=profile)
                     self.assertFalse(any(node.exact and node.event == ARRIVAL for node in result.faces[0].nodes))
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         authority = next(row for row in raw["capabilities"] if row["id"] == owner)
         authority.update(status="blocked", blockers=["Withdraw the source-owner whole-graveyard authority"])
         registry = CapabilityRegistry(raw)

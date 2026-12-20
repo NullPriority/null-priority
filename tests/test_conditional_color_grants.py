@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from copy import deepcopy
@@ -72,7 +73,7 @@ class ConditionalColorGrantCompilerTests(unittest.TestCase):
 
     def test_color_grant_and_child_capability_omissions_each_block_complete_admission(self):
         for missing in (CAPABILITY,'continuous.ability.fixed_public_state_grant','permanent.destroy.effect'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             row=next(row for row in raw['capabilities'] if row['id']==missing)
             row.update(status='blocked',blockers=['Conditional color grant omission witness'])
             with self.subTest(missing=missing):

@@ -1,4 +1,5 @@
 """Native and compiler witnesses for linked color-cast library exiles."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -86,7 +87,7 @@ class LinkedColorCastExileCompilerTests(unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(unexpected, registry).status)
 
     def test_withdrawn_authority_blocks_linked_group_but_keeps_independent_cast_rules(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         known = set(discover_tests(ROOT).values())
         for capability in (TOP_EXILE_CAPABILITY, EXILE_NAME_CAST_CAPABILITY):

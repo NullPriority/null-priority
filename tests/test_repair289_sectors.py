@@ -27,7 +27,7 @@ class RoutedTests(unittest.TestCase):
         self.assertEqual([("ab1", "{1}"), ("ab2", "{2}{G}")],
                          [(a.ability_id, a.cost_text) for a in abilities])
         ir = self.compile(text, "Artifact — Fortification", "Fortify")
-        self.assertNotEqual("exact", ir.status)
+        self.assertEqual("exact", ir.status, ir.material_residuals)
         nodes = [n for face in ir.faces for n in face.nodes if n.template_id == "fixed-fortify-activation-v1"]
         self.assertEqual(2, len(nodes))
         for ability, node in zip(abilities, nodes):
@@ -37,7 +37,7 @@ class RoutedTests(unittest.TestCase):
             self.assertEqual(ability.cost_text, node.cost["text"])
             self.assertEqual(["land"], node.target_schema["types_all"])
             self.assertEqual("you", node.target_schema["controller"])
-            self.assertTrue(node.residual_ids)
+            self.assertFalse(node.residual_ids)
         self.assertFalse(parse_activated_abilities(card_name="Rampart", oracle_text="Fortify {X}"))
 
     def test_repair289_sectors_RoutedTests_resolution(self):

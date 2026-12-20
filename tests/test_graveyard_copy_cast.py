@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -54,7 +55,10 @@ class GraveyardCopyCastCompilerTests(unittest.TestCase):
                 effects=node.effects, target_schema={**node.target_schema, "owner_relation": "any"},
             ))
         self.assertNotEqual("exact", compile_body(text.replace("Copy that card.", "Copy that card twice.")).status)
-        with patch("quorune.compiler.graveyard_copy_cast_templates.graveyard_copy_cast_template", return_value=None):
+        with (
+            patch("quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE", None),
+            patch("quorune.compiler.graveyard_copy_cast_templates.graveyard_copy_cast_template", return_value=None),
+        ):
             self.assertNotEqual("exact", compile_body(text).status)
         identity = LibrarySelectionObjectIdentity("copy", "copy@0", "O1")
         old = ExileCastProgress(None, (identity,), "O1", "A", "free")
@@ -130,7 +134,7 @@ class GraveyardCopyCastCompilerTests(unittest.TestCase):
         self.assertEqual("exact", exact.status, exact.material_residuals)
         self.assertIn(MANA_VALUE_POWER_CAPABILITY, exact.faces[0].nodes[0].capability_dependencies)
         self.assertNotEqual("exact", compile_body(body.replace("this creature's power", "another creature's power")).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for row in raw["capabilities"]:
             if row["id"] == MANA_VALUE_POWER_CAPABILITY:
                 row.update(status="blocked", blockers=["relative target authority withdrawn"])

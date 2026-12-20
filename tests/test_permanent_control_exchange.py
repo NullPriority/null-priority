@@ -1,4 +1,5 @@
 """Printed targeted control exchanges share one atomic layer-two transaction."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -287,7 +288,7 @@ class PermanentControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        registry_doc = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        registry_doc = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in registry_doc["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Scoped two-permanent exchange withdrawal"],

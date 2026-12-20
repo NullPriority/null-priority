@@ -1,5 +1,6 @@
 """Focused F3 Pass #6 tests for Samwise the Stouthearted, Terror of Towashi, and Uba Mask."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -9,7 +10,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.carddb import CardDatabase
@@ -38,18 +39,13 @@ from quorune.semantic_runtime.linked_exile_play import controller_linked_exile_p
 from test_controller_creature_keyword_absence import register_card
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        str(ROOT / "local" / "test-data" / "ci.sqlite3"),
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
 
 
 def _uba_mask_test_registry(default_reg: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     base = dict(
         next(row for row in raw["capabilities"] if row["id"] == "zone.draw.replacement.exile_top_turn_play")
     )
@@ -310,7 +306,7 @@ class F3Pass6CardsTests(InheritedNativeFixture, unittest.TestCase):
         # Exact under the registered default registry; fail-closed if the capability is removed.
         registered_ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile=PROFILE)
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        stripped_raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        stripped_raw = read_capability_registry_document(REGISTRY_PATH)
         stripped_raw["capabilities"] = [row for row in stripped_raw["capabilities"] if row["id"] != LINKED_DRAW_EXILE_PLAY_CAPABILITY]
         stripped_reg = CapabilityRegistry(stripped_raw)
         stripped_reg.mark_evidence_verified(self.registry.evidence_fingerprint)

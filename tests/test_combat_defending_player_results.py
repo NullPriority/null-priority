@@ -1,4 +1,5 @@
 """CR508.5/509: the defending player is an occurrence participant, not a target."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from types import SimpleNamespace
 from quorune.oracle_ir import compile_oracle_card
@@ -16,7 +17,7 @@ class CombatDefendingPlayerCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         card=record('Whenever this creature becomes blocked, defending player discards a card.','Creature — Human')
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']=='trigger.result.fixed_context_player_discard').update(
             status='blocked',blockers=['Affected-player result withdrawn'])
         registry=CapabilityRegistry(raw)

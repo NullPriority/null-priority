@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -78,7 +79,7 @@ class UndauntedCompilerTests(unittest.TestCase):
         for text in ('Undaunted {2}', 'Undaunted, unless an opponent pays {1}.',
                 'Undaunted for each creature.', 'Undaunted and draw a card.'):
             self.assertNotEqual('exact', self.compile(text).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in ('casting.cost.undaunted', 'casting.cost.self_public_reduction'):
             changed = json.loads(json.dumps(raw))
             next(row for row in changed['capabilities'] if row['id'] == capability).update(

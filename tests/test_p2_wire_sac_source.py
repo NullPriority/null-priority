@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -41,10 +42,9 @@ from quorune.rules.p2_sac_source import (
     snapshot_whisperwood_grant,
     validate_coin_of_fate_exile_cost,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 )
@@ -109,7 +109,7 @@ def _registry_with_overrides(
     filename: str,
     status_by_id: dict[str, str],
 ) -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     by_id = {entry["id"]: entry for entry in raw["capabilities"]}
     template = dict(by_id["activation.source_zone_change.fixed"])
     for cap_id, rules, deps in _CAP_SPECS:
@@ -138,9 +138,7 @@ def _registry_with_overrides(
             )
             by_id[cap_id] = entry
     raw["capabilities"] = list(by_id.values())
-    out = tmpdir / filename
-    out.write_text(json.dumps(raw, indent=2), encoding="utf-8")
-    reg = CapabilityRegistry.from_path(out)
+    reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
     return reg
 

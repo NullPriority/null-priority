@@ -1,4 +1,5 @@
 """Ominous Cemetery costs and owner-directed movement."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json
 import tempfile
 import unittest
@@ -36,7 +37,7 @@ class CemeteryTests(InheritedNativeFixture, unittest.TestCase):
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
         self.assertIn(dependency, ir.faces[0].nodes[1].capability_closure)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == dependency)
         self.assertEqual("trusted", owner["status"])
         owner["status"] = "blocked"

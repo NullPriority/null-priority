@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -56,7 +57,7 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 def current_capabilities() -> CapabilityRegistry:
-    value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    value = read_capability_registry_document(REGISTRY_PATH)
     registry = CapabilityRegistry(value)
     registry.mark_evidence_verified("0" * 64)
     return registry
@@ -125,7 +126,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
                                       name='Unrepresented payment choice', type_line='Sorcery',
                                       oracle_id_suffix=701_021_912)
         self.assertNotEqual('exact', self.compile(open_price).status)
-        value = json.loads(REGISTRY_PATH.read_text(encoding='utf-8'))
+        value = read_capability_registry_document(REGISTRY_PATH)
         owner = next(row for row in value['capabilities'] if row['id'] == APNAP_OBJECT_PAYMENT_CAPABILITY)
         owner.update(status='blocked', blockers=['Withdrawn for focused mutation'])
         self.assertNotEqual('exact', self.compile(source, registry=CapabilityRegistry(value)).status)
@@ -262,7 +263,7 @@ class FixedAffectedPlayerSacrificeCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
         ):
             with self.subTest(dependency=dependency_id):
-                value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+                value = read_capability_registry_document(REGISTRY_PATH)
                 row = next(
                     item
                     for item in value["capabilities"]
@@ -894,7 +895,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotEqual("exact", compile_oracle_card(without_x, **options).status)
         wrong_payment = replace(card, oracle_text=card.oracle_text.replace("nonland permanent", "creature"))
         self.assertNotEqual("exact", compile_oracle_card(wrong_payment, **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def _onyx_loyalty(self, session, onyx, cost):
@@ -924,7 +928,10 @@ class RepeatedOpponentPaymentTests(InheritedNativeFixture, unittest.TestCase):
             card.oracle_text.replace("may discard a card.", "may discard or sacrifice a permanent."),
         ):
             self.assertNotEqual("exact", compile_oracle_card(replace(card, oracle_text=changed), **options).status)
-        with patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()):
+        with (
+            patch("quorune.rules.special_node_shapes._LAZY_IMPORTS__EARLY_SOURCE_AND_CHOICE_CAPABILITIES", None),
+            patch("quorune.rules.repeated_apnap_payment.payment_round_node_capabilities", return_value=()),
+        ):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def test_onyx_ultimate_resolves_seven_private_rounds_without_a_sacrifice_window(self):

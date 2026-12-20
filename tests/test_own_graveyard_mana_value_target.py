@@ -1,4 +1,5 @@
 """Native announced-X reanimation with an exact own-graveyard target."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -292,7 +293,7 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
         self.assertIn(OWN_GRAVEYARD_MANA_VALUE_CAPABILITY, node.capability_dependencies)
         self.assertIn("zone.reanimate.fixed_target", node.capability_dependencies)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(r for r in raw["capabilities"] if r["id"] == OWN_GRAVEYARD_MANA_VALUE_CAPABILITY)
         row.update(status="blocked", blockers=["Owned graveyard bound withdrawn."])
         registry = CapabilityRegistry(raw)

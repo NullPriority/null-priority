@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 702.29d: a cycling discard is one occurrence for the combined wording."""
 
@@ -70,7 +71,7 @@ class CycleOrDiscardCompilerTests(unittest.TestCase):
             with self.subTest(text=text):
                 self.assertNotEqual('exact', self.compile(text).status)
         text = 'Whenever you cycle or discard a card, draw a card.'
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (CAPABILITY, 'trigger.event.normalized_zone_change', 'trigger.placement.apnap'):
             changed = json.loads(json.dumps(raw))
             next(r for r in changed['capabilities'] if r['id'] == capability).update(status='blocked', blockers=['owner omitted'])

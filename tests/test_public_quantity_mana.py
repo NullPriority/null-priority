@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR605/608: public amounts after costs and source LKI."""
 
@@ -79,7 +80,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
         ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
         self.assertEqual("exact", ir.status, ir.material_residuals)
         self.assertIn(PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY, ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == PAID_SACRIFICE_QUANTITY_MANA_CAPABILITY)
         capability.update(status="blocked", blockers=["selected sacrifice output withdrawn"])
         missing = CapabilityRegistry(raw)
@@ -109,7 +110,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
         with patch("quorune.public_quantity_mana_abilities._generic_two_tap_mana_price", return_value=True):
             with self.assertRaises(AssertionError):
                 assert_missing_price_is_rejected()
-        data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in data["capabilities"] if row["id"] == CHOSEN_DEVOTION_MANA_CAPABILITY).update(
             status="blocked", blockers=["devotion owner unavailable"])
         missing = CapabilityRegistry(data)
@@ -130,7 +131,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
             database=type('NoRulings',(),{'rulings':lambda self,record:()})()
             program=compile_card_program(database,record,capability_registry=registry,capability_profile='commander_review',trust_level='trusted')
             self.assertTrue(bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')['strict_capability_ready'])
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             altered=copy.deepcopy(raw)
             next(row for row in altered['capabilities'] if row['id']=='quantity_expression.public_characteristic_aggregate').update(status='blocked',blockers=['aggregate withdrawn'])
             self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(altered)).status)
@@ -244,7 +245,7 @@ class PublicQuantityManaCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.rules.evidence import validate_capability_evidence_index
         from scripts.update_capability_evidence import build_index,discover_tests
-        source=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        source=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('mana.production.public_quantity','quantity_expression.public_query_effect_amount',
                     'quantity_expression.scalar_effect_amount','activation.tap_untap_cost.haste'):
             value={**source,'capabilities':[row for row in source['capabilities'] if row['id']!=cap]}
@@ -1328,7 +1329,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
             self.assertEqual("exact", ir.status, ir.material_residuals)
             node, = ir.faces[0].nodes
             self.assertIn(CONTROLLED_CREATURE_POWER_MANA_CAPABILITY, node.capability_dependencies)
-            data = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            data = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(record for record in data["capabilities"]
                        if record["id"] == CONTROLLED_CREATURE_POWER_MANA_CAPABILITY)
             row.update(status="blocked", blockers=["effective power threshold withdrawn"])

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
@@ -91,7 +92,7 @@ class ConditionalFlashCompilerTests(unittest.TestCase):
                 (TEXT,'continuous.characteristics.fixed_public_state'),
                 ('If you control a creature with power 4 or greater, you may cast this spell as though it had flash.',
                  'condition.creature.fixed_numeric_exists')):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             row=next(row for row in raw['capabilities'] if row['id']==missing)
             row.update(status='blocked',blockers=['Conditional timing dependency omission witness'])
             with self.subTest(missing=missing):

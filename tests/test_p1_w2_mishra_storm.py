@@ -1,6 +1,7 @@
 """Live CommanderSession tests for P1-9: Mishra, Claimed by Gix and Redoubled Stormsinger."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -41,18 +42,14 @@ from quorune.rules.redoubled_stormsinger import (
 )
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.zone_transitions import ZoneTransitionOwner
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(base.evidence_fingerprint)

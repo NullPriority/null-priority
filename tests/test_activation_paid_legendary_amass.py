@@ -1,4 +1,5 @@
 """CR 602.2b and 701.47a: targeted life loss and a sealed legendary cost."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -182,7 +183,7 @@ class ActivationPaidLegendaryAmassTests(InheritedNativeFixture, unittest.TestCas
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Paid legendary Amass authority withdrawn"])
         registry = CapabilityRegistry(raw)

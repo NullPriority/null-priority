@@ -1,4 +1,5 @@
 """P1 slice W18 Wave 2: Erebos's Intervention (twice-X cardinality + closed modal owner)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -33,7 +34,7 @@ PROFILE = "commander_review"
 
 
 def _extended_registry(base_registry: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(e for e in raw["capabilities"] if e["id"] == "choice.modal.announced_x_destroy_or_life")
     raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != SHRINK_GRAVEYARD_X_MODAL_CAPABILITY]
     raw["capabilities"].append(dict(template, id=SHRINK_GRAVEYARD_X_MODAL_CAPABILITY, status="trusted"))
@@ -108,7 +109,7 @@ class ErebosInterventionTests(InheritedNativeFixture, unittest.TestCase):
         rec = self.db.lookup(CARD, fuzzy=False)
         registered_ir = compile_oracle_card(rec, capability_registry=self.default_registry, capability_profile=PROFILE)
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [e for e in raw["capabilities"] if e["id"] != SHRINK_GRAVEYARD_X_MODAL_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)

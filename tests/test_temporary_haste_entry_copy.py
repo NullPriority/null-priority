@@ -1,4 +1,5 @@
 """Native optional temporary copy entry, scoped haste and exact replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -127,7 +128,7 @@ class TemporaryHasteEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_required_timed_copy_authority_and_source_production_fail_closed(self):
         card = self.db.lookup("Cursed Mirror", fuzzy=False)
-        document = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         entry = next(row for row in document["capabilities"] if row["id"] == TEMPORARY_HASTE_COPY_CAPABILITY)
         entry.update(status="blocked", blockers=["Timed copy authority withdrawn in this witness."])
         blocked = compile_oracle_card(card, capability_registry=CapabilityRegistry(document),

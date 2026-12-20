@@ -270,7 +270,7 @@ class P1NeedsOfTheManyTests(unittest.TestCase):
         a_bolt = self._put_card(session, "Lightning Bolt", owner="A", zone="hand", ref="bolt-a")
         b_bolt = self._put_card(session, "Lightning Bolt", owner="B", zone="hand", ref="bolt-b")
 
-        engine.state.players["A"].mana_pool = {"W": 1, "U": 0, "B": 0, "R": 1, "G": 0, "C": 1}
+        engine.state.players["A"].mana_pool = {"W": 1, "U": 0, "B": 0, "R": 0, "G": 0, "C": 1}
         engine.state.players["B"].mana_pool = {"W": 0, "U": 0, "B": 0, "R": 1, "G": 0, "C": 0}
         a_life_before = engine.state.players["A"].life
         c_life_before = engine.state.players["C"].life
@@ -301,6 +301,7 @@ class P1NeedsOfTheManyTests(unittest.TestCase):
         self.assertEqual(engine.state.players["C"].life, c_life_before - 3)
 
         # Controller A can target self (hexproof allows self-targeting), and damage is prevented!
+        engine.state.players["A"].mana_pool["R"] = 1
         engine.permissions.invalidate_current()
         engine._grant_priority("A")
         engine._cast("A", {"card": a_bolt.ref, "targets": ["A"]})

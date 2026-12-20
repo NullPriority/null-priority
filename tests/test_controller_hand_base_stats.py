@@ -1,4 +1,5 @@
 """Measure the hand on resolution and retain only the original creature cohort."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import tempfile
@@ -75,7 +76,7 @@ class ControllerHandBaseStatsTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_jolrael_requires_the_verified_cohort_base_stat_capability(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"] if row["id"] == controller_hand_base_stats.CAPABILITY)
         owner.update(status="blocked", blockers=["withheld locked cohort base stats"])
         registry = CapabilityRegistry(raw)

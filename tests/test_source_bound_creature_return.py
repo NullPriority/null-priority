@@ -1,4 +1,5 @@
 """Exercise the original-source condition across a natural end step."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -264,7 +265,7 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
             result = compile_oracle_card(changed, capability_registry=self.registry, capability_profile=self.profile)
             self.assertFalse(any(effect == source_bound_creature_return_effect()
                                  for face in result.faces for node in face.nodes for effect in node.effects))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == SOURCE_BOUND_CREATURE_RETURN_CAPABILITY).update(
             status="blocked", blockers=["Source-bound return authority withdrawn"],
         )

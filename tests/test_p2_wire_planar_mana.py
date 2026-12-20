@@ -1,6 +1,7 @@
 """Compiler-wiring and Scryfall-ruling tests for P2 family ``p2-planar-mana``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import hashlib
 import json
@@ -81,7 +82,7 @@ def _make_cap_entry(cap_id: str, summary: str, deps: list[str], components: list
 
 
 def _build_registry_with_caps(tmp_dir: str) -> CapabilityRegistry:
-    raw = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_REGISTRY_PATH)
     by_id = {entry["id"]: entry for entry in raw["capabilities"]}
     fq_pos = "tests.test_p2_wire_planar_mana.P2WirePlanarManaTests.test_p2_wire_planar_mana_positive_exact_and_generated_programs"
     fq_neg = "tests.test_p2_wire_planar_mana.P2WirePlanarManaTests.test_p2_wire_planar_mana_fail_closed_without_caps"
@@ -112,20 +113,16 @@ def _build_registry_with_caps(tmp_dir: str) -> CapabilityRegistry:
     for entry in entries:
         by_id[entry["id"]] = entry
     raw["capabilities"] = sorted(by_id.values(), key=lambda item: item["id"])
-    target = Path(tmp_dir) / "registry_with_caps.json"
-    target.write_text(json.dumps(raw), encoding="utf-8")
-    reg = CapabilityRegistry.from_path(target)
-    reg.mark_evidence_verified(hashlib.sha256(target.read_bytes()).hexdigest())
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified(reg.fingerprint)
     return reg
 
 
 def _build_registry_without_cap(tmp_dir: str, omitted_cap: str) -> CapabilityRegistry:
-    raw = json.loads(_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_REGISTRY_PATH)
     raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != omitted_cap]
-    target = Path(tmp_dir) / f"registry_without_{omitted_cap.replace('.', '_')}.json"
-    target.write_text(json.dumps(raw), encoding="utf-8")
-    reg = CapabilityRegistry.from_path(target)
-    reg.mark_evidence_verified(hashlib.sha256(target.read_bytes()).hexdigest())
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified(reg.fingerprint)
     return reg
 
 

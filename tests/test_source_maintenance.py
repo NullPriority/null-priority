@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -217,7 +218,7 @@ class SourceMaintenanceCompilerTests(unittest.TestCase):
         from common import ROOT
         from test_fixed_optional_mana_payment_triggers import payment_record
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         original = load_default_capability_registry()
         for dependency in ('trigger.source.fixed_maintenance', *original.capability('trigger.source.fixed_maintenance')['dependencies']):
             blocked = json.loads(json.dumps(raw))

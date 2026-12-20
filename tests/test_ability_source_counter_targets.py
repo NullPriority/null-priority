@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -606,7 +607,7 @@ class AbilitySourceCounterRuntimeTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from quorune.oracle_ir import compile_oracle_card
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         tests=set(discover_tests(ROOT).values())
         for cap in ('target.ability_source.current_or_lki','casting.lifecycle.adventure','stack.counter.effect','target.revalidate_resolution'):

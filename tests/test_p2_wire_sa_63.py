@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -155,10 +156,9 @@ from quorune.rules.p2_sa_63 import (
     resolve_bismuth_mindrender_trigger,
     resolve_blaster_hulk_attack_trigger,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
@@ -258,7 +258,7 @@ def _cap_entry(
 
 
 def _registry_with_sa_63(status: str = "trusted") -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     by_id = {c["id"]: c for c in caps}
     for card_name, cap_id, deps, rules in _NEW_CAPS:
@@ -332,7 +332,7 @@ class P2WireSA63Tests(unittest.TestCase):
         self.assertTrue(set(CORAM_PT_CAPS).issubset(set(CORAM_ALL_CAPS)))
 
     def test_p2_wire_sa_63_fail_closed_without_caps_or_none(self) -> None:
-        raw_base = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw_base = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
         sa_63_ids = {cap_id for _, cap_id, _, _ in _NEW_CAPS}
         raw_base["capabilities"] = [c for c in raw_base["capabilities"] if c["id"] not in sa_63_ids]
         missing_registry = CapabilityRegistry(raw_base, _owns_document=True)

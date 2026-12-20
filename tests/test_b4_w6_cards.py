@@ -12,11 +12,9 @@ from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.zone_trigger_events import ZoneChangeOccurrence, normalized_zone_trigger_events
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch4Wave6CardTests(unittest.TestCase):

@@ -1,4 +1,5 @@
 """Native entry and departure triggers sharing one original exile batch."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
@@ -329,7 +330,7 @@ class LinkedBatchDepartureReturnTests(InheritedNativeFixture, unittest.TestCase)
             self.assertEqual(entry.effects[0]["spec"], departure.effects[0]["spec"])
             spec = LinkedExileReturnSpec.from_dict(entry.effects[0]["spec"])
             self.assertEqual(LINKED_BATCH_DEPARTURE_RETURN_VERSION, spec.schema_version)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = next(row for row in raw["capabilities"]
                      if row["id"] == LINKED_BATCH_DEPARTURE_RETURN_CAPABILITY)
         owner.update(status="blocked", blockers=["Linked batch authority withdrawn."])

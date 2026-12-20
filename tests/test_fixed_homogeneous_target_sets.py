@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -389,7 +390,7 @@ class FixedHomogeneousTargetSetCompilerTests(unittest.TestCase):
             FIXED_HOMOGENEOUS_TARGET_SET_CAPABILITY,
             "target.revalidate_resolution",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]

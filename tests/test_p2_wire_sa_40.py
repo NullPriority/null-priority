@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -64,17 +65,14 @@ from quorune.rules.p2_sa_40 import (
     resolve_special_move_spell,
     resolve_swift_demise_spell,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
 _RULE_INDEX_PATH = Path(__file__).resolve().parent.parent / "rules" / "rule-index.json"
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_40_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_40_capabilities.json")
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
@@ -116,7 +114,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
@@ -263,7 +261,7 @@ class P2WireSA40CompilerTests(unittest.TestCase):
                     self.assertEqual(list(programs), [])
 
     def test_p2_wire_sa_40_untrusted_cap_fails_closed(self) -> None:
-        raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
         caps = list(raw["capabilities"])
         caps.append(
             {
@@ -500,7 +498,7 @@ class P2WireSA40RulesTests(unittest.TestCase):
     def test_p2_wire_sa_40_fragment_consistency(self) -> None:
         frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(frag["status"], "ready-to-wire")
-        reg = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        reg = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
         trusted = {c["id"] for c in reg["capabilities"] if c.get("status") == "trusted"}
         same_frag = {c["id"] for c in frag["capabilities"]}
         ri = json.loads(_RULE_INDEX_PATH.read_text(encoding="utf-8"))

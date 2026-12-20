@@ -12,11 +12,9 @@ from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_exile_branches import graveyard_exile_branch_target_schema
 from quorune.rules.graveyard_exile_tokens import graveyard_exile_token_node_capabilities
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 class Batch8Wave4CardTests(unittest.TestCase):

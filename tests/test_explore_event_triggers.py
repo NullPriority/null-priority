@@ -1,4 +1,5 @@
 """Completed creature exploration is distinct from reveal, counters and new objects."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -130,7 +131,7 @@ class ExploreEventOwnerTests(unittest.TestCase):
         registry = load_default_capability_registry()
         self.assertEqual('exact',compile_oracle_card(record(line,'Creature — Human'),
             capability_registry=registry,capability_profile='commander_review').status)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in (CREATURE_EXPLORE_CAPABILITY,'keyword_action.explore.single','target.ability_source.current_or_lki'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id']==capability).update(status='blocked',blockers=['explore event owner withdrawn'])

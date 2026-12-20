@@ -1,4 +1,5 @@
 """Pinned Chalice rules: source counters matter at cast time only."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 from pathlib import Path
@@ -60,7 +61,7 @@ class SourceCounterCastValueCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']==CAPABILITY).update(status='blocked',blockers=['counter comparison owner withdrawn'])
         reg=CapabilityRegistry(raw);idx=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
         reg.mark_evidence_verified(validate_capability_evidence_index(idx,registry=reg))
@@ -200,7 +201,7 @@ class CastThresholdCounterNativeTests(InheritedNativeFixture, unittest.TestCase)
                 result = compile_oracle_card(replace(row, oracle_text=text), **options)
                 self.assertFalse(any(SOURCE_THRESHOLD_CAST_CAPABILITY in n.capability_dependencies
                                      for face in result.faces for n in face.nodes))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         raw['capabilities'] = [info for info in raw['capabilities'] if info['id'] != SOURCE_THRESHOLD_CAST_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

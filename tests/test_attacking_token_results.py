@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -56,7 +57,7 @@ class AttackingTokenResultCompilerTests(unittest.TestCase):
         from scripts.update_capability_evidence import build_index, discover_tests
         from test_qualified_zone_event_queries import query_record
         from quorune.oracle_ir import compile_oracle_card
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id'] == 'token.creation.fixed_attacking_definition').update(
             status='blocked', blockers=['Attacking entry owner withdrawn'])
         registry = CapabilityRegistry(raw)

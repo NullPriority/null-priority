@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -1512,7 +1513,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         capability = "combat.declaration.typed_components"
         self.assertIn(capability, node.capability_dependencies)
         path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(path)
         row = next(item for item in payload["capabilities"] if item["id"] == capability)
         row.update(status="blocked", blockers=["focused dependency mutation"])
         registry = CapabilityRegistry(payload)
@@ -2682,14 +2683,10 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 )
 
     def test_static_declaration_grant_dependencies_fail_closed(self):
-        registry_value = json.loads(
-            (
-                Path(__file__).resolve().parents[1]
+        registry_value = read_capability_registry_document(Path(__file__).resolve().parents[1]
                 / "quorune"
                 / "rules"
-                / "capability-registry.json"
-            ).read_text(encoding="utf-8")
-        )
+                / "capability-registry.json")
         cases = (
             (
                 "All creatures attack each combat if able.",

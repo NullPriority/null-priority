@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 603.12: action payment precedes a distinct, targeted triggered ability."""
 
@@ -68,7 +69,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             discarded_card_exile_runtime_dependencies(impulse_program)
         for capability in (BOUND_DISCARD_ATTACK_CAPABILITY, DISCARD_BATCH_CAPABILITY):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_bytes())
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(row for row in raw['capabilities'] if row['id'] == capability).update(
                 status='blocked', blockers=['Withdrawn focused ownership'])
             blocked = CapabilityRegistry(raw)
@@ -186,7 +187,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
                 self.assertIsNotNone(effect['reflexive_program']['target_schema'])
                 self.assertIn('trigger.reflexive.fixed_action_result', node.capability_dependencies)
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='trigger.reflexive.fixed_action_result').update(
             status='blocked', blockers=['withdrawn'])
         ir = compile_oracle_card(record(text, 'Creature — Human'), capability_registry=CapabilityRegistry(raw),
@@ -234,7 +235,7 @@ class ReflexivePaymentCompilerTests(unittest.TestCase):
                 program.effects = (altered,)
                 with self.assertRaises(ValueError):
                     reflexive_payment_runtime_dependencies(program)
-                value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+                value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 blocked = next(row for row in value["capabilities"] if row["id"] == capability)
                 blocked.update(status="blocked", blockers=["withdrawn sacrifice authority"])
                 custom = CapabilityRegistry(value)

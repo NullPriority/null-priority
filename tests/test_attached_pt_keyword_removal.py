@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 613.1f/613.7: fixed attached P/T and removal retain independent layers."""
 
@@ -42,7 +43,7 @@ class AttachedPtRemovalCompilerTests(unittest.TestCase):
             self.assertIsNone(attached_fixed_characteristics_handler(bad),bad)
 
     def test_withdrawn_attached_owner_keeps_combined_original_source_residual(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='continuous.attached.fixed_characteristics').update(status='blocked',blockers=['withdrawn'])
         source=attached_grant_record('Enchant creature\nEnchanted creature gets -6/-0 and loses flying.')
         self.assertNotEqual('exact',compile_oracle_card(source,capability_registry=CapabilityRegistry(raw),capability_profile='commander_review').status)

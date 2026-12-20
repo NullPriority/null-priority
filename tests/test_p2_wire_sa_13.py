@@ -1,6 +1,7 @@
 """Tests for ``sa-13`` Commander precon batch wiring and rulings."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -39,22 +40,21 @@ from quorune.rules.p2_sa_13 import (
     undead_butler_reflexive_targets,
     wojek_investigator_clue_count,
 )
+from common import resolve_pinned_card_db
 
 PROFILE = "commander_duel"
 PINNED_DB = Path(
     os.environ.get(
         "QUORUNE_TEST_CARDS_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
+        resolve_pinned_card_db(),
     )
 )
-FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_13_capabilities.json"
-)
+FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_13_capabilities.json")
 
 
 def _registry_raw(base: CapabilityRegistry) -> dict[str, object]:
     reg_path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
-    return json.loads(reg_path.read_text(encoding="utf-8"))
+    return read_capability_registry_document(reg_path)
 
 
 def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -12,6 +13,7 @@ from common import (
     add_fixture_permanent,
     make_rules_fixture_session,
     prepare_fixture_main_phase,
+    resolve_pinned_card_db,
 )
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -55,28 +57,20 @@ from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     excluded = set(cap_ids)
     raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in excluded]
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 def _extended_registry_with(cap_id: str, *, official_rules: list[str], dependencies: list[str]) -> CapabilityRegistry:
-    raw = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
     if not any(row["id"] == cap_id for row in raw["capabilities"]):
         raw["capabilities"].append({
             "id": cap_id,
@@ -105,12 +99,9 @@ def _extended_registry_with(cap_id: str, *, official_rules: list[str], dependenc
             "privacy_tests": ["test_repl5_entry_basic_land_sacrifice_cluster"],
             "replay_tests": ["test_repl5_entry_basic_land_sacrifice_cluster"],
         })
-    with tempfile.TemporaryDirectory() as tmp:
-        path = Path(tmp) / "caps.json"
-        path.write_text(json.dumps(raw), encoding="utf-8")
-        reg = CapabilityRegistry.from_path(path)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
+    reg = CapabilityRegistry(raw)
+    reg.mark_evidence_verified("0" * 64)
+    return reg
 
 
 class ReplacementFamilyWave5Tests(unittest.TestCase):

@@ -20,7 +20,7 @@ from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from common import ROOT, find_fixture_card, keep_all, load_assets, make_session
+from common import ROOT, find_fixture_card, keep_all, load_assets, make_session, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import GrantedTriggeredAbilitySpec
 from quorune.carddb import CardDatabase
@@ -246,7 +246,7 @@ class B2w2CR6036bEntryCharacteristicsTests(InheritedNativeFixture, unittest.Test
 
     @classmethod
     def setUpClass(cls) -> None:
-        ci_db = Path(ROOT) / "local" / "test-data" / "ci.sqlite3"
+        ci_db = resolve_pinned_card_db()
         cls.db = CardDatabase(ci_db)
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition(

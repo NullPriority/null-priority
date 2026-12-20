@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -50,7 +51,7 @@ class CommanderCharacteristicQueryTests(unittest.TestCase):
                 attacked_player_life_runtime_dependencies(SimpleNamespace(**{**program, **change}))
         unsupported = text.replace('no opponent has more life', 'no player has more life')
         self.assertNotEqual('exact', compile_oracle_card(query_record(unsupported), capability_registry=registry).status)
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         row = next(item for item in value['capabilities'] if item['id'] == ATTACKED_PLAYER_LIFE_CAPABILITY)
         row.update(status='blocked', blockers=['Attacked-player life comparison withdrawn'])
         blocked = CapabilityRegistry(value)
@@ -109,7 +110,7 @@ class CommanderCharacteristicQueryTests(unittest.TestCase):
                 with self.assertRaises(SemanticNodeError):default_continuous_effect_component_registry().validate(forged)
 
     def test_commander_designation_dependency_omission_rejects_grants(self):
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in value['capabilities'] if r['id']=='state_query.commander.designation');row.update(status='blocked',blockers=['designation owner unavailable'])
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         for text in ('Commander creatures you control get +2/+2 and have indestructible.',

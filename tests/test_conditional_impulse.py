@@ -67,8 +67,9 @@ class ConditionalImpulseTests(unittest.TestCase):
         self.assertIsNone(native.graveyard_price_impulse(text.replace("a graveyard", "your hand")))
         with patch("quorune.oracle_ir.fixed_impulse_access_effect_template", return_value=None):
             self.assertNotEqual("exact", self.compile(self.capabilities).status)
+        from quorune.rules.capabilities import read_capability_registry_document
         for capability in (GRAVEYARD_PRICE_CAPABILITY, "zone.impulse_access.fixed"):
-            data = json.loads(base.REGISTRY_PATH.read_text(encoding="utf-8"))
+            data = read_capability_registry_document(base.REGISTRY_PATH)
             row = next(r for r in data["capabilities"] if r["id"] == capability)
             row.update(status="blocked", blockers=["withdrawn"])
             self.assertNotEqual("exact", self.compile(base.CapabilityRegistry(data)).status)

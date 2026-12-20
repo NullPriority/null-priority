@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json,tempfile,unittest
@@ -41,7 +42,7 @@ class BlockCapacityCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=registry).status,text)
         for values in ({'additional':True},{'additional':-1},{'additional':100},{'additional':1,'unlimited':True},{'unlimited':1}):
             with self.assertRaises(ValueError):BlockCapacitySpec(**values)
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in data['capabilities'] if c['id']=='combat.block.capacity').update(status='blocked',blockers=['missing multi-block owner'])
         registry=CapabilityRegistry(data);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(query_record('This creature can block an additional creature each combat.'),capability_registry=registry).status)
@@ -177,7 +178,7 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
             self.assertEqual([blocker.object_id], engine.state.combat.blockers[card.object_id])
 
     def test_equipment_capacity_withdrawal_and_compiler_omission_reject_admission(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         owner = "combat.block.capacity.attached_equipment"
         next(row for row in raw["capabilities"] if row["id"] == owner).update(
             status="blocked", blockers=["Test withdrawal of the current attached Equipment capacity"])
@@ -667,7 +668,7 @@ class TemporaryBlockCapacityCompilerTests(unittest.TestCase):
 
     def test_temporary_capacity_dependencies_and_lowerer_fail_closed(self):
         from copy import deepcopy
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         card = self.db.lookup('Mounted Archers')
         for missing in (None, 'combat.block.capacity.temporary', 'combat.block.capacity',
                 'continuous.resolution.fixed_characteristics_until_end_of_turn'):

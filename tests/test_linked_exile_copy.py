@@ -1,4 +1,5 @@
 """Focused native evidence for a persistent copy of a linked exile target."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -194,7 +195,7 @@ class LinkedExileCopyTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
         result = compile_record(card, self.registry)
         self.assertEqual("exact", result.status, result.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == LINKED_EXILE_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Linked exile copy authority withdrawn."])
         withdrawn = CapabilityRegistry(raw)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 115.3/608.2c: one target occurrence, reused reference, printed order.
 
@@ -341,7 +342,7 @@ class BoundEffectProgramCompilerTests(unittest.TestCase):
         text = "Untap target creature. It gains flying until end of turn. Draw a card."
         self.assertEqual("exact", self.compile(text).status)
         for dependency in (CAPABILITY, "zone.draw.library_to_hand", "target.revalidate_resolution"):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             row = next(r for r in raw["capabilities"] if r["id"] == dependency)
             row.update(status="blocked", blockers=["bound-program dependency mutation"])
             registry = CapabilityRegistry(raw)

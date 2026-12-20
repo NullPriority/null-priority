@@ -68,7 +68,7 @@ def _alternative_body(base,alternative):
     else:return None
     if re.search(r'\b(?:may|instead|if|this way|that much)\b',base+' '+alternative,re.I):return None
     if alternative.casefold().startswith('those creatures '):
-        subject=re.match(r'(?P<subject>Creatures (?:you|target player) controls) get ',base,re.I)
+        subject=re.match(r'(?P<subject>Creatures (?:you control|target player controls)) get ',base,re.I)
         if subject is None:return None
         alternative=subject['subject']+alternative[len('those creatures'):]
     return alternative

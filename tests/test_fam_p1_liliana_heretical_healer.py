@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Liliana, Heretical Healer // Liliana, Defiant Necromancer."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -34,7 +35,7 @@ LILIANA_NAME = "Liliana, Heretical Healer // Liliana, Defiant Necromancer"
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     if demote is not None:
         for entry in raw["capabilities"]:
             if entry["id"] == demote:
@@ -151,7 +152,7 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
         )
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         drop = {LILIANA_FRONT_CAPABILITY, LILIANA_MINUS_X_CAPABILITY, LILIANA_EMBLEM_CAPABILITY}
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in drop]
         stripped = CapabilityRegistry(raw)

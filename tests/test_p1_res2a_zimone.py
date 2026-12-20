@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Zimone, Infinite Analyst (p1_res2 row 4)."""
 
@@ -9,7 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
@@ -26,15 +27,12 @@ from quorune.rules.x_cost_spell_history import (
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 FIXTURE_JSON = ROOT / "tests" / "fixtures" / "p1-res2a-cards.json"
 
 
 def _zimone_extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "casting.cost.modifier.minimum_spell_power")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "trigger.event.qualified_spell_ordinal")
     drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
@@ -60,7 +58,7 @@ class ZimoneInfiniteAnalystCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", registered_ir.status, registered_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         drop = {FIRST_X_COST_STATIC_CAPABILITY, FIRST_X_COST_TRIGGER_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in drop]
         stripped = CapabilityRegistry(raw)

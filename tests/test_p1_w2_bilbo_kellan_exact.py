@@ -1,6 +1,7 @@
 """Exact Oracle-IR, fail-closed, official Scryfall rulings, Meteor colon fix, and P2 registry tests."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -55,22 +56,16 @@ from quorune.rules.kellan_the_kid import (
     is_castable_permanent_type,
     resolve_kellan_choice,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 METEOR_NAME = "Ultimate Magic: Meteor"
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     removed = set(cap_ids)
-    raw = json.loads(
-        Path("quorune/rules/capability-registry.json").read_text(encoding="utf-8")
-    )
+    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
     caps = raw["capabilities"]
     if isinstance(caps, dict):
         for cap_id in removed:

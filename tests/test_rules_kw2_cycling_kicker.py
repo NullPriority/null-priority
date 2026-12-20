@@ -66,15 +66,11 @@ from common import (
     make_rules_fixture_session,
     prepare_fixture_main_phase,
     register_current_fixture_programs,
+    resolve_pinned_card_db,
 )
 from quorune.model import CardInstance
 
-_PINNED_DB = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+_PINNED_DB = resolve_pinned_card_db()
 
 
 class RulesKw2CyclingKickerTests(unittest.TestCase):

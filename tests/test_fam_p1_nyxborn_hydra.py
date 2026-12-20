@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Nyxborn Hydra (variable-mana Bestow {X}{G}{G})."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -28,7 +29,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(base: CapabilityRegistry, *, status: str = "trusted") -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     tpl = next(c for c in raw["capabilities"] if c["id"] == "casting.bestow.fixed_mana")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != VARIABLE_BESTOW_CAPABILITY_ID]
     raw["capabilities"].append({
@@ -92,7 +93,7 @@ class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != VARIABLE_BESTOW_CAPABILITY_ID]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)

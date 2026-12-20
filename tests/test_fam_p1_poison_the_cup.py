@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Poison the Cup (foretold cast-fact condition)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -31,7 +32,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(c for c in raw["capabilities"] if c["id"] == "resolution.effect.fixed_cast_fact")
     raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FORETOLD_CAST_CAPABILITY]
     raw["capabilities"].append({
@@ -98,7 +99,7 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
             capability_profile="commander_duel",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FORETOLD_CAST_CAPABILITY]
         stripped = CapabilityRegistry(raw)
         stripped.mark_evidence_verified(self.default_registry.evidence_fingerprint)
@@ -146,7 +147,7 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([], binding["blockers"])
 
         # Demoting foretold_cast_fact must fail closed.
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         template = next(c for c in raw["capabilities"] if c["id"] == "resolution.effect.fixed_cast_fact")
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] != FORETOLD_CAST_CAPABILITY]
         raw["capabilities"].append({**template, "id": FORETOLD_CAST_CAPABILITY, "status": "implemented"})

@@ -1,4 +1,5 @@
 """P1-11 slice: Tangle Wire (dynamic upkeep fade-counter multi-tap) and War's Toll (opponent land-mana-tap)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -7,7 +8,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -34,16 +35,11 @@ import test_next_player_untap_restrictions as untap_fixture
 
 
 PROFILE = "commander_review"
-PINNED_DB = Path(
-    os.environ.get(
-        "MTG_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
     excluded = set(cap_ids)
     base = load_default_capability_registry()
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["capabilities"] = [item for item in raw["capabilities"] if item["id"] not in excluded]
     registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(base.evidence_fingerprint or ("0" * 64))

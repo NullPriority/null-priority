@@ -1,4 +1,5 @@
 """Native cast-time commander authority, live opponent count, and impulse access."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -324,7 +325,7 @@ class CommanderCastBothModesTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        values = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        values = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         affected = next(row for row in values["capabilities"] if row["id"] == COMMANDER_CAST_BOTH_MODES_CAPABILITY)
         affected.update(status="blocked", blockers=["commander modal owner withdrawn"])
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")

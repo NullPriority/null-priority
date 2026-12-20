@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 107.1/608/701: rounded player quantities use current affected domains."""
 
@@ -81,7 +82,7 @@ class FractionalPlayerResultCompilerTests(unittest.TestCase):
         effect = deepcopy(node.effects[0])
         effect['count']['divisor'] = 3
         self.assertFalse(capability_dependencies_for_node(effects=(effect,), target_schema=node.target_schema, mechanic_ids=node.mechanics))
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for owner, text in ((LIFE_OWNER, 'Target opponent loses half their life, rounded up.'),
                             (CHOICE_OWNER, 'Target opponent discards half the cards in their hand, rounded up.')):
             changed = deepcopy(raw)

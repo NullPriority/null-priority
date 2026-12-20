@@ -514,8 +514,26 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
             return announced_unblockable_power2_runtime_dependencies(program)
     from ..phasing_model import PHASE_OUT_OPERATION
     from .target_characteristic_sets import OPERATION
-    effects = tuple(effect for effect in program.effects if effect.get("op") in {*_OPERATION_CAPABILITIES, "reanimate_targets", OPERATION, PHASE_OUT_OPERATION}
-        and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping)))
+    def _is_announced_effect(effect):
+        op = effect.get("op")
+        if op == "reanimate_targets":
+            # Only Return to the Ranks (schema_version=2 with CastXAmountSpec maximum_targets)
+            # uses count_parameter target sets; animated/distinct-MV reanimation schemas own their own checks.
+            from ..query_effect_amount_model import CastXAmountSpec
+
+            maximum = effect.get("maximum_targets")
+            return (
+                type(effect.get("schema_version")) is int
+                and effect.get("schema_version") == 2
+                and effect.get("announced_target_count") is True
+                and isinstance(maximum, Mapping)
+                and dict(maximum) == CastXAmountSpec().to_dict()
+            )
+        return (
+            op in {*_OPERATION_CAPABILITIES, OPERATION, PHASE_OUT_OPERATION}
+            and ("announced_target_count" in effect or isinstance(effect.get("maximum_targets"), Mapping))
+        )
+    effects = tuple(effect for effect in program.effects if _is_announced_effect(effect))
     if not parameterized and not effects:
         return ()
     if not parameterized or not effects:

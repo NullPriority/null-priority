@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -236,10 +237,7 @@ class IntrinsicBasicLandManaTests(unittest.TestCase):
                 trust_level="trusted",
             )
 
-        registry_value = json.loads(
-            (ROOT / "quorune" / "rules" / "capability-registry.json")
-            .read_text(encoding="utf-8")
-        )
+        registry_value = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
         capability = next(
             value
             for value in registry_value["capabilities"]

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -294,7 +295,7 @@ class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):
             (BLITZ_REDUCTION_CAPABILITY, reduction),
         ):
             with self.subTest(capability=capability):
-                raw = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_bytes())
+                raw = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
                 declaration = next(row for row in raw["capabilities"] if row["id"] == capability)
                 declaration.update(status="blocked", blockers=["Test withdraws this casting authority"])
                 withdrawn = CapabilityRegistry(raw)
@@ -620,7 +621,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         for updates in ({"controller_relation":"any"}, {"minimum_mana":1}, {"generic_adjustment":1}):
             with self.subTest(updates=updates), self.assertRaises(ValueError):
                 FixedActivationCostModifierSpec.from_dict({**spec.to_dict(), **updates})
-        raw = json.loads((ROOT/"quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT/"quorune/rules/capability-registry.json")
         next(entry for entry in raw["capabilities"] if entry["id"] == ACTIVATION_GENERIC_COST_CAPABILITY).update(
             status="blocked", blockers=["Flat activation-price authority withdrawn"])
         withdrawn = CapabilityRegistry(raw)

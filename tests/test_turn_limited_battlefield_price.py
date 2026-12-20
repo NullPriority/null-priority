@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -438,7 +439,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == TURN_LIMITED_ALTERNATIVE_CAPABILITY).update(
             status="blocked", blockers=["The turn-limited price authority was withdrawn"],
             dependency_fail_closed_status="not_run",

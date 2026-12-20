@@ -1,4 +1,5 @@
 """Versioned counter permissions for the current creature an Aura enchants."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -296,7 +297,7 @@ class AttachedCounterPermissionNativeTests(InheritedNativeFixture, unittest.Test
         from quorune.semantics import SemanticRegistry
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        value = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         declarations = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json')
         discovered = set(discover_tests(ROOT).values())
         profile = 'commander_review'

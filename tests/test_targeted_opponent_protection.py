@@ -1,4 +1,5 @@
 """Native timing and legality for a selected opponent's next-turn protection."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -71,7 +72,7 @@ class TargetedOpponentProtectionTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertNotEqual("exact", compile_oracle_card(
                     variant, capability_registry=self.registry, capability_profile="commander_review",
                 ).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CAPABILITY).update(
             status="blocked", blockers=["Selected opponent protection authority withdrawn"],
         )

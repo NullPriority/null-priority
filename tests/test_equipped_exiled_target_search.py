@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """A paid Equipment trigger resolves exile, private search, and joint entry."""
 
@@ -396,7 +397,7 @@ class EquippedExiledTargetSearchTests(InheritedNativeFixture, unittest.TestCase)
 
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == EXILED_TARGET_SEARCH_CAPABILITY).update(
             status="blocked", blockers=["Combined entry authority withdrawn"],
         )

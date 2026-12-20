@@ -1,4 +1,5 @@
 """CR122/603.7: fixed counter effects occur on the original object later."""
+from quorune.rules.capabilities import read_capability_registry_document
 from types import SimpleNamespace
 from unittest.mock import Mock,patch
 from copy import deepcopy
@@ -73,7 +74,7 @@ class DelayedCounterOwnerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_granted_skulk import record
-        original=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        original=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         declarations=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for capability,body in (('counter.removal.fixed_effect','remove a +1/+1 counter from it at end of combat.'),
                 ('counter.producer.fixed_effect','put a -1/-1 counter on it at end of combat.'),

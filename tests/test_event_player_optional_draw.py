@@ -1,4 +1,5 @@
 """CR121.3/508.5: the sealed defender chooses its own private optional draw."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from types import SimpleNamespace
 import unittest
@@ -171,7 +172,7 @@ class EventOptionalDrawCompilerTests(unittest.TestCase):
         self.assertEqual(text[node.span.start:node.span.end], node.text)
         for missing in (CAPABILITY, 'resolution.event_player.fixed_result', 'zone.draw.library_to_hand',
                         'trigger.event.normalized_self_attack'):
-            raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id'] == missing).update(status='blocked', blockers=['event draw authority withdrawn'])
             registry = CapabilityRegistry(raw)
             registry.mark_evidence_verified(self.registry.evidence_fingerprint)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 
@@ -246,7 +247,7 @@ class ManifestChoiceModelTests(unittest.TestCase):
         import json
         from common import ROOT
         from quorune.rules.capabilities import CapabilityRegistry
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id'] == 'keyword_action.manifest.card').update(
             status='blocked', blockers=['Manifest authority withdrawn'])
         self.assertNotEqual('exact', compile_oracle_card(manifest_record('Manifest dread.'),

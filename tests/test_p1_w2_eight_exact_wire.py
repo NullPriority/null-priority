@@ -1,6 +1,7 @@
 """Exact Oracle-IR wiring and fail-closed tests for 8 P1-W2 cards."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -28,20 +29,16 @@ from quorune.rules.unbound_flourishing import (
     CAPABILITY_COPY_X,
     CAPABILITY_DOUBLE_X,
 )
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
     removed = set(cap_ids)
-    raw = json.loads(
-        Path("quorune/rules/capability-registry.json").read_text(encoding="utf-8")
-    )
+    raw = read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
     caps = raw["capabilities"]
     if isinstance(caps, dict):
         for cap_id in removed:

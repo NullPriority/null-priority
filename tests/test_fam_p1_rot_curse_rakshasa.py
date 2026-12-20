@@ -1,4 +1,5 @@
 """P1 unlock owner tests for Rot-Curse Rakshasa (Renew graveyard {X}{B}{B} exile -> decayed counters)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -28,7 +29,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     if demote is not None:
         for entry in raw["capabilities"]:
             if entry["id"] == demote:
@@ -110,7 +111,7 @@ class FamP1RotCurseRakshasaTests(InheritedNativeFixture, unittest.TestCase):
             rec, capability_registry=self.default_registry, capability_profile="commander_duel",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         rak_ids = {ANNOUNCED_ACTIVATION_X_EXILE_CAPABILITY, ANNOUNCED_X_DECAYED_CAPABILITY}
         raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in rak_ids]
         stripped = CapabilityRegistry(raw)

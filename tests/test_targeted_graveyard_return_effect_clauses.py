@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import FrozenInstanceError
@@ -670,7 +671,7 @@ class PublicGraveyardReturnCompilerTests(unittest.TestCase):
         for capability in (PUBLIC_GRAVEYARD_RETURN_CAPABILITY, "card.return.own_graveyard_to_owner_hand",
                            "variant.commander.zone_return"):
             with self.subTest(capability=capability):
-                raw = json.loads(registry_path.read_text(encoding="utf-8"))
+                raw = read_capability_registry_document(registry_path)
                 entry = next(row for row in raw["capabilities"] if row["id"] == capability)
                 entry.update(status="blocked", blockers=["Withdrawn for the return scope witness"])
                 registry = CapabilityRegistry(raw)

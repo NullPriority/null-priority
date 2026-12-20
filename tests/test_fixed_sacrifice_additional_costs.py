@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -211,7 +212,7 @@ class FixedSacrificeAdditionalCostCompilerTests(unittest.TestCase):
             "As an additional cost to cast this spell, sacrifice a creature.\n"
             "Draw two cards."
         )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -893,7 +894,7 @@ class DamageQualifiedSacrificeNativeTests(InheritedNativeFixture, unittest.TestC
         from test_controller_creature_keyword_absence import register_card
 
         capability = DAMAGE_QUALIFIED_SACRIFICE_CAPABILITY
-        raw = json.loads(REGISTRY_PATH.read_bytes())
+        raw = read_capability_registry_document(REGISTRY_PATH)
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         next(row for row in raw["capabilities"] if row["id"] == capability).update(
             status="blocked", blockers=["Scoped damage-qualified sacrifice withdrawal"],

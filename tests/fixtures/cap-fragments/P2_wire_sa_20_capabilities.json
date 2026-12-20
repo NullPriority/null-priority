@@ -1,0 +1,129 @@
+{
+  "wave": "P2-wire-sa-20",
+  "worktree": "F:\\NullPriority-development\\worktrees\\sa-20",
+  "branch": "private/sa-20-20261219",
+  "status": "ready-to-wire",
+  "scope": "Five Stage A sa-20 Commander precon cards wired via quorune/compiler/p2_wire_sa_20.py auto-discovery (Dora Milaje Elite already compiles exact)",
+  "cards": [
+    {"name": "Doctor Doom, King of Latveria", "oracle_id": "9c9cd0fd-bfe9-409c-a9a9-146f5f4a2ef4"},
+    {"name": "Doom's Time Platform", "oracle_id": "78019626-1154-483f-b862-73982f9ddc7f"},
+    {"name": "Dora Milaje Elite", "oracle_id": "406f1982-5d0c-4dba-9010-28b1c6a3602c"},
+    {"name": "Dragon Man, Reformed Robot", "oracle_id": "c03ca2e6-fcce-4018-952f-1c451ab92cfd"},
+    {"name": "Endless Ranks of HYDRA", "oracle_id": "2fb76cdf-438b-48f5-aceb-db637381d052"},
+    {"name": "Extract Power", "oracle_id": "5c30a92b-2e88-4e66-b0a5-fa05304136e7"}
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.discard_land.opponent_life_loss_and_begin_combat_villain_menace_connive",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["507.1", "603.2", "701.9", "701.50", "702.111"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.menace",
+        "hand.connive.fixed_count",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_20.is_doctor_doom_land_discard_trigger",
+        "quorune.rules.p2_sa_20.resolve_doctor_doom_discard_trigger",
+        "quorune.rules.p2_sa_20.resolve_doctor_doom_begin_combat_trigger",
+        "quorune.compiler.p2_wire_sa_20.compile_doctor_doom_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_doctor_doom_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_doctor_doom_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.attack.graveyard_nonland_exile_two_time_suspend",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["508.3a", "603.2", "702.62a", "702.62b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap",
+        "zone.exile.optional_nonland_mana_value_suspend"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_20.validate_dooms_time_platform_target",
+        "quorune.rules.p2_sa_20.resolve_dooms_time_platform_attack_trigger",
+        "quorune.compiler.p2_wire_sa_20.compile_dooms_time_platform_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_dooms_time_platform_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_dooms_time_platform_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "static.cda.power_greatest_noncreature_mv_permanent_and_graveyard",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["202.3", "208.2a", "604.3", "613.4a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.rules.p2_sa_20.compute_dragon_man_power",
+        "quorune.rules.p2_sa_20.dragon_man_stats_in_zone",
+        "quorune.compiler.p2_wire_sa_20.compile_dragon_man_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_dragon_man_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_dragon_man_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.token_per_opponent_villain_menace_and_graveyard_commander_return",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["111.1", "603.2", "603.6a", "702.111", "903.3"],
+      "supported_profiles": ["commander_duel", "commander_review"],
+      "dependencies": [
+        "combat.block.menace",
+        "format.commander.designated_construction",
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_20.resolve_endless_ranks_of_hydra_spell",
+        "quorune.rules.p2_sa_20.resolve_endless_ranks_of_hydra_graveyard_trigger",
+        "quorune.compiler.p2_wire_sa_20.compile_endless_ranks_of_hydra_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_endless_ranks_of_hydra_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_endless_ranks_of_hydra_rulings"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "spell.exile_top_each_library_face_down_free_play",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["118.9", "406.3", "406.3a", "608.2c", "608.2h"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "zone.exile.linked_library_face_down"
+      ],
+      "implementation_components": [
+        "quorune.rules.p2_sa_20.resolve_extract_power_spell",
+        "quorune.rules.p2_sa_20.can_play_extract_power_exiled",
+        "quorune.rules.p2_sa_20.extract_power_public_view",
+        "quorune.compiler.p2_wire_sa_20.compile_extract_power_faces"
+      ],
+      "tests": [
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_extract_power_exact_and_fail_closed",
+        "tests.test_p2_wire_sa_20.P2WireSa20Tests.test_p2_wire_sa_20_extract_power_rulings"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Five sa-20 cards auto-discover via quorune/compiler/p2_wire_sa_20.py (P2_FACE_HANDLERS) with zero edits to oracle_ir.py or engine files. Dora Milaje Elite already compiles exact under the default trusted registry."
+}

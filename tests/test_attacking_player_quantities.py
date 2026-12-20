@@ -1,4 +1,5 @@
 """CR508.1b: count direct player attacks at resolution, independently of controller."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace,asdict
 from types import SimpleNamespace
 from pathlib import Path
@@ -97,7 +98,7 @@ class AttackingPlayerQuantityCompilerTests(unittest.TestCase):
         for bad in (text.replace('creatures attacking you','creatures attacking you or planeswalkers you control'),text+' Draw a card for each chosen creature.'):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.query_amount_record(bad,suffix=365201102),capability_registry=self.registry).status)
     def test_new_producer_withdrawal_preserves_the_existing_all_attacker_count(self):
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['Direct-player count withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for body,exact in (('Draw a card for each creature attacking you.',False),('Draw a card for each attacking creature.',True)):
@@ -201,7 +202,7 @@ class AttackingPlayerQuantityRuntimeTests(unittest.TestCase):
     def test_marker_requires_new_runtime_authority_even_without_coverage_or_declared_dependencies(self):
         s=self.start(791030);source=self.add(s.engine,'Arachnogenesis',zone='hand')
         program=next(p for p in s.engine.semantics.programs_for_oracle(source.oracle_id) if p.effects)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAP).update(status='blocked',blockers=['Direct-player count withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         for candidate in (program,replace(program,coverage=(),capability_dependencies=(),capability_closure=None)):

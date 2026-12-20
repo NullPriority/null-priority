@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -384,7 +385,7 @@ class LinkedLoyaltyEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(all(CAPABILITY in node.capability_dependencies for node in ir.faces[0].nodes))
         mutated = replace(original, oracle_text=original.oracle_text.replace("+2:", "+1:"))
         self.assertNotEqual("exact", compile_oracle_card(mutated, **options).status)
-        base = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        base = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row, = [value for value in base["capabilities"] if value["id"] == CAPABILITY]
         row.update(status="blocked", blockers=["withdrawn linked source authority"])
         withdrawn = CapabilityRegistry(base)

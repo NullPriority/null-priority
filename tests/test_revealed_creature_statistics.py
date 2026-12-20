@@ -1,4 +1,5 @@
 """Printed post-Scry reveal, draw replacement and revealed-stat binding."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -69,7 +70,7 @@ class RevealedCreatureStatisticsCompilerTests(TestCase):
             self.assertNotEqual("exact", compile_oracle_card(record(TEXT, "Sorcery"), capability_registry=registry).status)
 
     def test_reveal_withdrawal_retains_the_ordinary_scry_and_draw_owners(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == REVEALED_CREATURE_CAPABILITY)
         row.update(status="blocked", blockers=["Current controller reveal owner withdrawn"])
         registry = CapabilityRegistry(raw)

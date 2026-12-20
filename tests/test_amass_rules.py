@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from contextlib import contextmanager
@@ -88,9 +89,7 @@ def amass_record(
 class AmassCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
         cls.database = CardDatabase(DB_PATH)
 

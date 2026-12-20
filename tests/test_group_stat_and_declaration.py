@@ -5,7 +5,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from common import load_assets, make_session
+from common import load_assets, make_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.temporary_declaration_templates import (
     GroupTemporaryStatAndDeclarationTemplate,
@@ -22,7 +22,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import fixed_target_characteristics_node_capabilities
 
 
-PINNED_DB = Path(r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3")
+PINNED_DB = resolve_pinned_card_db()
 
 
 class GroupTemporaryStatAndDeclarationTests(unittest.TestCase):

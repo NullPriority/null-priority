@@ -1,4 +1,5 @@
 """Pinned Shovel ruling and CR608.2c/h: a particular chosen card's type."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import json
 import unittest
@@ -409,7 +410,7 @@ class GraveyardExileLifeResultNativeTests(InheritedNativeFixture, unittest.TestC
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
         from quorune.graveyard_exile_result_model import GRAVEYARD_EXILE_LIFE_RESULT_CAPABILITY as cap
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         doc = read_evidence_document(ROOT / 'platform/capability-evidence-declarations.json'); known = set(discover_tests(ROOT).values())
         def ready(name, registry):
             card = self.db.lookup(name); sem = SemanticRegistry()

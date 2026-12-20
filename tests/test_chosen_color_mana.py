@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 106/605: a mana ability uses its source's retained public color."""
 
@@ -66,7 +67,7 @@ class ChosenColorManaCompilerTests(unittest.TestCase):
 
     def test_chosen_output_descriptor_and_dependency_withdrawal_fail_closed(self):
         text = '{T}: Add one mana of the chosen color.'
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (OWNER, 'zone.entry.public_designation', 'mana.activated.fixed_output', 'mana.activated.restricted_fixed_output'):
             changed = deepcopy(raw)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(

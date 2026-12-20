@@ -55,7 +55,7 @@ class DeclarationTests(unittest.TestCase):
             fact, = slots.printed_markers(card, visible_slots={marker.key})
             self.assertEqual(fact["sticker"], marker.key)
             self.assertEqual("power" in fact, marker.kind is slots.MarkerKind.STATS)
-            self.assertEqual("abilities" in fact, marker.kind is slots.MarkerKind.ABILITY)
+            self.assertEqual("abilities" in fact, bool(slots.printed_grants(marker)))
             if marker == flying:
                 self.assertEqual(fact["abilities"], ["Flying"])
             if marker.kind is slots.MarkerKind.ART:

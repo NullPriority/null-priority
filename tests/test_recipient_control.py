@@ -1,4 +1,5 @@
 """CR110.2/611.2a/613.1b: resolving actor and control recipient differ."""
+from quorune.rules.capabilities import read_capability_registry_document
 import json,tempfile,unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -309,7 +310,7 @@ class RecipientControlCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(r for r in raw['capabilities'] if r['id']=='continuous.control.fixed_recipient').update(status='blocked',blockers=['Withheld recipient contract'])
         registry=CapabilityRegistry(raw)
         index=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))

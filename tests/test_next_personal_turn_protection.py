@@ -1,5 +1,6 @@
 """Native evidence for next-personal-turn protection and controlled phasing."""
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -228,7 +229,7 @@ class NextPersonalTurnProtectionTests(InheritedNativeFixture, unittest.TestCase)
     def test_full_source_withdrawal_and_nearby_scope_reject_before_native_admission(self):
         card = self.db.lookup(ORIGINAL)
         for cap in (NEXT_PERSONAL_TURN_PROTECTION_CAPABILITY, CONTROLLED_PERMANENT_PHASE_OUT_CAPABILITY):
-            raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+            raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
             next(row for row in raw["capabilities"] if row["id"] == cap).update(
                 status="blocked", blockers=["Exact next-turn authority withdrawn"],
             )

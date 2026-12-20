@@ -1,4 +1,5 @@
 """Actual paid spell occurrences and ordered original-source transformation."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -93,7 +94,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
                     paid_cast_transform_runtime_dependencies(changed)
         for capability in (CAPABILITY, "counter.producer.fixed_effect", "permanent.transform.face_change"):
             with self.subTest(capability=capability):
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 entry = next(row for row in raw["capabilities"] if row["id"] == capability)
                 entry.update(status="blocked", blockers=["Scoped original"])
                 self.assertNotEqual("exact", self.compile_original(CapabilityRegistry(raw)).status)

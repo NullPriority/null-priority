@@ -111,7 +111,7 @@ class ReductionChoices(unittest.TestCase):
     def test_payer_must_select_one_live_price_and_can_replay_it(self):
         card = {"mana_cost": "{2/R}", "type_line": "Creature"}
         host = SimpleNamespace(
-            state=SimpleNamespace(turn_sequence=3), _effective_card_data=lambda _: card,
+            state=SimpleNamespace(turn_sequence=3, players={}), _effective_card_data=lambda _: card,
             _cost_is_affordable=lambda seat, requirements, **kwargs: seat == "A",
         )
         source = SimpleNamespace(zone="battlefield", entered_battlefield_turn_sequence=3)
@@ -151,7 +151,7 @@ class ReductionChoices(unittest.TestCase):
         card = {"mana_cost": "{2/R}", "type_line": "Creature"}
         source = SimpleNamespace(zone="battlefield", entered_battlefield_turn_sequence=3)
         host = SimpleNamespace(
-            state=SimpleNamespace(turn_sequence=3), _effective_card_data=lambda _: card,
+            state=SimpleNamespace(turn_sequence=3, players={}), _effective_card_data=lambda _: card,
             _cost_is_affordable=lambda seat, requirements, **kw: (
                 seat == "A" and not any(requirements.values()) and kw["snow_required"] == 1
             ),
@@ -187,7 +187,7 @@ class ReductionChoices(unittest.TestCase):
 
         counts = {"A": 1, "B": 0}
         host = SimpleNamespace(
-            state=SimpleNamespace(turn_sequence=3),
+            state=SimpleNamespace(turn_sequence=3, players={}),
             _effective_card_data=lambda _: {"mana_cost": "{2/R}", "type_line": "Creature"},
             _legendary_creatures_controlled=counts.__getitem__,
             _cost_is_affordable=lambda seat, requirements, **kw: not any(requirements.values()),

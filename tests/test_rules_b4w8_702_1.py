@@ -13,6 +13,7 @@ Covers:
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import unittest
@@ -79,17 +80,22 @@ def _echo_record(text: str, suffix: int) -> CardRecord:
 
 
 def _registry_with_variable_echo_trusted() -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
-    template = dict(
-        next(
-            row
-            for row in raw["capabilities"]
-            if row["id"] == "trigger.keyword.echo.fixed_mana"
+    raw = read_capability_registry_document(REGISTRY_PATH)
+    existing = next((row for row in raw["capabilities"] if row["id"] == VARIABLE_ECHO_CAPABILITY), None)
+    if existing is None:
+        template = dict(
+            next(
+                row
+                for row in raw["capabilities"]
+                if row["id"] == "trigger.keyword.echo.fixed_mana"
+            )
         )
-    )
-    template["id"] = VARIABLE_ECHO_CAPABILITY
-    template["official_rules"] = ["702.1b", "702.30a"]
-    raw["capabilities"].append(template)
+        template["id"] = VARIABLE_ECHO_CAPABILITY
+        template["official_rules"] = ["702.1b", "702.30a"]
+        raw["capabilities"].append(template)
+    else:
+        existing["status"] = "trusted"
+        existing["blockers"] = []
     registry = CapabilityRegistry(raw)
     registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
     return registry
@@ -277,10 +283,17 @@ class VariableEchoCostTests(unittest.TestCase):
                     )
 
     def test_echo_node_gates_variable_echo_and_keeps_unbounded_residual(self):
+        raw = read_capability_registry_document(REGISTRY_PATH)
+        for row in raw["capabilities"]:
+            if row["id"] == VARIABLE_ECHO_CAPABILITY:
+                row["status"] = "blocked"
+                row["blockers"] = ["withheld for variable echo fail-closed check"]
+        blocked_capabilities = CapabilityRegistry(raw)
+        blocked_capabilities.mark_evidence_verified(self.capabilities.evidence_fingerprint)
         bounded_life_text = "Echo—Pay X life, where X is your life total."
         ir = compile_oracle_card(
             _echo_record(bounded_life_text, 1),
-            capability_registry=self.capabilities,
+            capability_registry=blocked_capabilities,
             capability_profile="commander_review",
         )
         self.assertNotEqual("exact", ir.status)
@@ -319,7 +332,7 @@ class VariableEchoCostTests(unittest.TestCase):
             material_line=bounded_mana_text,
             span=SourceSpan(start=0, end=len(bounded_mana_text), line=1),
             mechanics=("echo",),
-            capability_registry=self.capabilities,
+            capability_registry=blocked_capabilities,
             capability_profile="commander_review",
             residuals=default_mana_residuals,
         )

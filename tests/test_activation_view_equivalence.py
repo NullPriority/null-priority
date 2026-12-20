@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -190,7 +191,7 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
             with self.subTest(update=update), self.assertRaises(ValueError):
                 public_activation_program_timing(SimpleNamespace(**{**valid, **update}))
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == PUBLIC_ACTIVATION_CAPABILITY).update(
             status="blocked", blockers=["Withdrawn for the independent permission witness"])
         registry = CapabilityRegistry(raw)

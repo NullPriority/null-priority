@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -508,7 +509,7 @@ class FixedLibrarySelectionCompilerTests(unittest.TestCase):
                 mechanic_ids=mechanics,
             ),
         )
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]
@@ -1941,7 +1942,7 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
                      card.oracle_text.replace("its owner's hand", "your hand")):
             parsed = parse_compiled_activated_abilities(card_name=card.name, oracle_text=text, keywords=card.keywords)[0]
             self.assertFalse(parsed.source_hand_return)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         registration = next(row for row in raw["capabilities"] if row["id"] == SOURCE_HAND_RETURN_CAPABILITY)
         registration.update(status="blocked", blockers=["Withhold exact return cost"])
         registry = CapabilityRegistry(raw)

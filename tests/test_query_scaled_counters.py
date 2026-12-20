@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -60,7 +61,7 @@ class QueryScaledCounterCompilerTests(unittest.TestCase):
             'Put a +1/+1 counter on this creature for each creature you control. You win the game.'):
             ir=compile_oracle_card(replace(query_record(text if 'target creature' in text else '{1}: '+text),type_line='Sorcery' if 'target creature' in text else 'Creature'),capability_registry=load_default_capability_registry())
             self.assertNotEqual('exact',ir.status,text)
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for row in value['capabilities']:
             if row['id']=='counter.producer.fixed_effect':row.update(status='blocked',blockers=['placement owner unavailable'])
         ir=compile_oracle_card(replace(query_record('{1}: Put a +1/+1 counter on this creature for each creature you control.'),type_line='Creature'),capability_registry=CapabilityRegistry(value))

@@ -1,4 +1,5 @@
 """Witness all-player turn rules through a trusted cast and saved game."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -138,7 +139,7 @@ class AllPlayerTurnRuleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("exact", compile_oracle_card(card, capability_registry=self.registry, **options).status)
         changed = replace(card, oracle_text=card.oracle_text.replace("Players gain hexproof", "Opponents gain hexproof", 1))
         self.assertNotEqual("exact", compile_oracle_card(changed, capability_registry=self.registry, **options).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         found = set(discover_tests(ROOT).values())
         for capability in ALL_PLAYER_TURN_RULE_CAPABILITIES.values():

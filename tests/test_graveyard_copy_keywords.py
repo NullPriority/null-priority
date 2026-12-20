@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from pathlib import Path
 import json,tempfile,unittest
@@ -41,7 +42,7 @@ class GraveyardCopyCompilerTests(unittest.TestCase):
         self.assertIn('Zombie',result['type_line']);self.assertIn('Cat',result['type_line']);self.assertEqual('{3}{G}',printed['mana_cost'])
 
     def test_copy_dependency_omission_and_unsupported_sibling_fail_closed(self):
-        value=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        value=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         row=next(r for r in value['capabilities'] if r['id']=='token.creation.fixed_copy');row['status']='blocked';row['blockers']=['omitted-copy-owner']
         registry=CapabilityRegistry(value);registry.mark_evidence_verified('0'*64)
         self.assertNotEqual('exact',compile_oracle_card(replace(query_record('Embalm {W}'),keywords=('Embalm',)),capability_registry=registry).status)

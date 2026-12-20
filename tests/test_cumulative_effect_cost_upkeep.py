@@ -1,4 +1,5 @@
 """Independent beneficial upkeep costs retain payer and recipient roles."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.cumulative_effect_cost_upkeep import UpkeepEffectCostSpec,compile_effect_cost_upkeep
@@ -294,7 +295,7 @@ class CumulativeEffectCostCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_effect_costs').update(status='blocked',blockers=['effect cost owner withdrawn'])
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');next(r for r in raw['capabilities'] if r['id']=='counter.producer.cumulative_upkeep_effect_costs').update(status='blocked',blockers=['effect cost owner withdrawn'])
         reg=CapabilityRegistry(raw);idx=build_index(registry_value=raw,declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()));reg.mark_evidence_verified(validate_capability_evidence_index(idx,registry=reg))
         self.assertNotEqual('exact',compile_oracle_card(self.db.lookup('Braid of Fire'),capability_registry=reg,capability_profile='commander_review').status)
         for name in ('Memnite','Phyrexian Soulgorger','Aboroth','Earthen Goo'):

@@ -21,6 +21,7 @@ Every test method is uniquely prefixed ``test_kw2_``.
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import os
 from pathlib import Path
@@ -94,18 +95,22 @@ from quorune.rules.possibility_storm import PossibilityStormSource
 from quorune.errors import StateInvariantError
 
 
-def _synthetic_gate(caps: tuple[str, ...], profile: str = "commander_review") -> DependencyGate:
+def _synthetic_gate(
+    caps: tuple[str, ...],
+    profile: str = "commander_review",
+    blockers: tuple[str, ...] = (),
+) -> DependencyGate:
     closure = CapabilityClosure(
         requested=caps,
         reachable=caps,
         profile=profile,
-        trusted=True,
-        blockers=(),
+        trusted=not blockers,
+        blockers=blockers,
         registry_fingerprint="0" * 64,
         evidence_fingerprint="0" * 64,
         fingerprint="0" * 64,
     )
-    return DependencyGate(blockers=(), capabilities=caps, closure=closure)
+    return DependencyGate(blockers=blockers, capabilities=caps, closure=closure)
 
 
 def _decl(kind: CommanderPairingKind, partner_name: str | None = None, key: str | None = None):
@@ -154,7 +159,7 @@ class Kw2BeamPartnerMtTests(unittest.TestCase):
         import json
         from pathlib import Path
         base_reg = load_default_capability_registry()
-        raw_without = json.loads((Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+        raw_without = read_capability_registry_document(Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json")
         raw_without["capabilities"] = [c for c in raw_without["capabilities"] if c["id"] != BEAM_ME_UP_CAPABILITY_ID]
         reg_without = CapabilityRegistry(raw_without, _owns_document=True)
         reg_without.mark_evidence_verified(base_reg._evidence_fingerprint)
@@ -292,12 +297,28 @@ class Kw2BeamPartnerMtTests(unittest.TestCase):
         self.assertNotIn(akroma.object_id, applied)
         self.assertNotIn(other_no_kw.object_id, applied)
 
-        # Compiler gate fails closed when Akroma capability is absent, exact when present.
+        # Compiler gate is exact with trusted default registry, and fails closed when absent.
         base_reg = load_default_capability_registry()
         rec = self.db.lookup(AKROMA_IXIDOR_NAME)
-        ir_blocked = compile_oracle_card(
+        ir_default = compile_oracle_card(
             rec, capability_registry=base_reg, capability_profile="commander_review"
         )
+        nodes_d = [n for n in ir_default.faces[0].nodes if n.template_id == AKROMA_COMBAT_PUMP_TEMPLATE_ID]
+        self.assertEqual(1, len(nodes_d))
+        self.assertTrue(nodes_d[0].exact)
+        with (
+            mock.patch(
+                "quorune.compiler.p2_wire_kw_beam_partner.explicit_capabilities_gate",
+                return_value=_synthetic_gate((), blockers=("synthetic:missing",)),
+            ),
+            mock.patch(
+                "quorune.compiler.p2_face_registry.explicit_capabilities_gate",
+                return_value=_synthetic_gate((), blockers=("synthetic:missing",)),
+            ),
+        ):
+            ir_blocked = compile_oracle_card(
+                rec, capability_registry=base_reg, capability_profile="commander_review"
+            )
         nodes_b = [n for n in ir_blocked.faces[0].nodes if n.template_id == AKROMA_COMBAT_PUMP_TEMPLATE_ID]
         self.assertEqual(1, len(nodes_b))
         self.assertFalse(nodes_b[0].exact)
@@ -493,14 +514,29 @@ class Kw2BeamPartnerMtTests(unittest.TestCase):
         self.assertEqual((), resolve_savior_ltb_return(engine, savior, departed_logical_object_id="stale-incarnation-id"))
         self.assertEqual("exile", engine.state.cards[victim2.object_id].zone)
 
-        # Compiler fail-closed check for Aegis & Savior.
+        # Compiler exact (trusted default registry) & fail-closed check for Aegis & Savior.
         base_reg = load_default_capability_registry()
         for name, expected_templates in (
             (AEGIS_OF_THE_LEGION_NAME, (AEGIS_MENTOR_SHIELD_TEMPLATE_ID,)),
             (SAVIOR_OF_OLLENBOCK_NAME, (SAVIOR_EXILE_TEMPLATE_ID, SAVIOR_RETURN_TEMPLATE_ID)),
         ):
             rec = self.db.lookup(name)
-            ir_b = compile_oracle_card(rec, capability_registry=base_reg, capability_profile="commander_review")
+            ir_d = compile_oracle_card(rec, capability_registry=base_reg, capability_profile="commander_review")
+            for tmpl in expected_templates:
+                nodes = [n for n in ir_d.faces[0].nodes if n.template_id == tmpl]
+                self.assertEqual(1, len(nodes))
+                self.assertTrue(nodes[0].exact)
+            with (
+                mock.patch(
+                    "quorune.compiler.p2_wire_kw_mentor_training.explicit_capabilities_gate",
+                    return_value=_synthetic_gate((), blockers=("synthetic:missing",)),
+                ),
+                mock.patch(
+                    "quorune.compiler.p2_face_registry.explicit_capabilities_gate",
+                    return_value=_synthetic_gate((), blockers=("synthetic:missing",)),
+                ),
+            ):
+                ir_b = compile_oracle_card(rec, capability_registry=base_reg, capability_profile="commander_review")
             for tmpl in expected_templates:
                 nodes = [n for n in ir_b.faces[0].nodes if n.template_id == tmpl]
                 self.assertEqual(1, len(nodes))

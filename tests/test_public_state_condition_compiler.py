@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -39,7 +40,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
         ir=compile_oracle_card(query_record(text),capability_registry=registry)
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertIn('variant.monarch.designate',ir.faces[0].nodes[0].capability_dependencies)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         changed=copy.deepcopy(raw)
         next(row for row in changed['capabilities'] if row['id']=='variant.monarch.designate').update(status='blocked',blockers=['compound monarch producer withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(query_record(text),capability_registry=CapabilityRegistry(changed)).status)
@@ -124,7 +125,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
         legacy = {**descriptor, 'handler_id':FIXED_PUBLIC_STATE_CHARACTERISTICS_HANDLER_ID, 'schema_version':1}
         with self.assertRaises(SemanticNodeError):
             default_continuous_effect_component_registry().validate(legacy)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in ('continuous.characteristics.fixed_public_state', 'trigger.keyword.ward.fixed_generic'):
             altered = copy.deepcopy(raw)
             next(row for row in altered['capabilities'] if row['id']==capability).update(status='blocked', blockers=['conditional keyword dependency withdrawal'])
@@ -197,7 +198,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
             'As long as this card is in your graveyard and the top card of your library is blue, creatures you control have flying.',
         ):
             self.assertIsNone(graveyard_static_characteristics_handler(text, source_name='Generic Query Observer'))
-        raw = json.loads((Path(__file__).parents[1] / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(Path(__file__).parents[1] / 'quorune/rules/capability-registry.json')
         text = 'As long as this card is in your graveyard and you control an Island, creatures you control have flying.'
         for cap in ('continuous.ability.graveyard_static_grant', 'combat.block.flying'):
             changed = copy.deepcopy(raw)
@@ -271,7 +272,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
         changed['fragment']['value']['scope'] = 'all_creatures'
         with self.assertRaises((SemanticNodeError, ValueError)):
             validate(changed)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for capability in ('combat.declaration.typed_components', 'continuous.characteristics.fixed_public_state'):
             altered = copy.deepcopy(raw)
             next(row for row in altered['capabilities'] if row['id']==capability).update(status='blocked', blockers=['independent declaration dependency withdrawal'])
@@ -855,14 +856,10 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
             )
 
     def test_fixed_public_condition_dependencies_fail_closed(self):
-        registry_value = json.loads(
-            (
-                ROOT
+        registry_value = read_capability_registry_document(ROOT
                 / "quorune"
                 / "rules"
-                / "capability-registry.json"
-            ).read_text(encoding="utf-8")
-        )
+                / "capability-registry.json")
         base = self.db.lookup("Fresh-Faced Recruit")
         cases = (
             (

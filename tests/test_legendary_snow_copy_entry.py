@@ -1,4 +1,5 @@
 """Native evidence for legendary snow copy entries and their retained values."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -221,7 +222,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
             return compile_oracle_card(card, capability_registry=registry, capability_profile="commander_review")
 
         self.assertEqual("exact", compile_card(record, self.registry).status)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         cap = next(row for row in raw["capabilities"] if row["id"] == LEGENDARY_SNOW_COPY_CAPABILITY)
         cap.update(status="blocked", blockers=["Legendary snow copy entry withdrawn."])
         withdrawn = CapabilityRegistry(raw)

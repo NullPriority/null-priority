@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 from dataclasses import replace
@@ -503,7 +504,7 @@ class AttachedCounterCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 exact()
 
-        registry_value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        registry_value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in registry_value["capabilities"]

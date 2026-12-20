@@ -1,4 +1,5 @@
 """Batch 11 Wave 4: Golgari Brownscale, Infernal Caretaker, Illusionary Armor, Tenacity (+ War Flare, Unstable Mutation siblings)."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -52,7 +53,7 @@ class Batch11Wave4Tests(InheritedNativeFixture, unittest.TestCase):
             target_card.attachments.append(aura.object_id)
 
     def _assert_b11_w4_requires_capability(self, record, capability_id):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for entry in raw["capabilities"]:
             if entry["id"] == capability_id:
                 entry["status"] = "implemented"
@@ -72,7 +73,7 @@ class Batch11Wave4Tests(InheritedNativeFixture, unittest.TestCase):
             ("Infernal Caretaker", 2, "zone.move.fixed_public_set"),
             ("Illusionary Armor", 3, "trigger.event.normalized_target_announcement"),
             ("Tenacity", 1, "resolution.effect_sequence.fixed_clauses"),
-            ("War Flare", 1, "resolution.effect_sequence.fixed_clauses"),
+            ("War Flare", 1, "continuous.resolution.controller_creature_stats_then_untap"),
             ("Unstable Mutation", 3, "counter.producer.fixed_attached_effect"),
         )
         for name, program_count, required_cap in cases:

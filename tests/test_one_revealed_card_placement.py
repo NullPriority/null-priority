@@ -1,4 +1,5 @@
 """Public single-card reveal and exact placement through live decisions."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -312,7 +313,7 @@ class ScryLandOrDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
         from quorune.rules.capabilities import CapabilityRegistry
 
         source = self.db.lookup(SCRY_DRAW_NAME, fuzzy=False)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] != SCRY_DRAW_CAPABILITY]
         withheld = CapabilityRegistry(raw)
         withheld.mark_evidence_verified(self.registry.evidence_fingerprint)

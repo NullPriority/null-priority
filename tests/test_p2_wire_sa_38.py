@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -103,10 +104,9 @@ from quorune.rules.p2_sa_38 import (
     pizzasaur_validate_reflexive_target,
     resolve_here_comes_a_new_hero,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
@@ -122,7 +122,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], tuple[str, ...]], ...] 
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps, _ in _WIRED_CAP_SPECS:
@@ -174,7 +174,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
 
 
 def _registry_without_cap(missing_cap: str) -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = [entry for entry in raw["capabilities"] if entry["id"] != missing_cap]
     for card_name, cap_id, deps, _ in _WIRED_CAP_SPECS:
         if cap_id == missing_cap or cap_id in {entry["id"] for entry in caps}:

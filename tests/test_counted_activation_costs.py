@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from pathlib import Path
@@ -68,7 +69,7 @@ class CountedActivationCompilerTests(unittest.TestCase):
         from quorune.compiler import spell_additional_cost_templates as owner
         with mock.patch.object(owner, 'fixed_counted_zone_change_cost_clause', return_value=None):
             self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=registry).status)
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         capability = next(row for row in raw['capabilities'] if row['id'] == 'activation.selected_zone_change.fixed')
         capability['status'] = 'blocked'; capability['blockers'] = ['Independent counted-cost dependency mutation']
         self.assertNotEqual('exact', compile_oracle_card(record, capability_registry=CapabilityRegistry(raw)).status)
@@ -482,7 +483,7 @@ class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
         with self.assertRaises(ValueError):
             forage_activation_runtime_dependencies(invalid)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for dependency in (FORAGE_ACTIVATION_CAPABILITY, CONTROLLER_FOOD_SACRIFICE_GROUP_CAPABILITY,
                            "activation.selected_zone_change.fixed", "trigger.event.normalized_zone_change"):
             with self.subTest(dependency=dependency):

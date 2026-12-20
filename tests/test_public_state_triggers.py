@@ -1,4 +1,5 @@
 """Native state transitions use the ordinary stack and mandatory source owner."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json,tempfile,unittest
 from pathlib import Path
@@ -27,7 +28,7 @@ class StateTriggerCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         for cap in ('trigger.state.fixed_public_condition','trigger.source.fixed_maintenance','zone.change.destination_replacement'):
             changed=deepcopy(raw);next(r for r in changed['capabilities'] if r['id']==cap).update(status='blocked',blockers=['state trigger owner withdrawn']);registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,declaration_source=decl,discovered_test_ids=known);registry.mark_evidence_verified(validate_capability_evidence_index(index,registry=registry))
             self.assertNotEqual('exact',compile_oracle_card(query_record('When you control no artifacts, sacrifice this creature.'),capability_registry=registry).status)

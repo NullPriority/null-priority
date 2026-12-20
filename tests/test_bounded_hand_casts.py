@@ -1,4 +1,5 @@
 """Pinned CR 601.3e/608.2g: one current hand spell, with its actual costs."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError, replace
 import json, unittest
 from common import ROOT
@@ -121,9 +122,12 @@ class BoundedHandCastCompilerTests(unittest.TestCase):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(body),capability_registry=self.registry).status)
     def test_fine_permission_and_exact_lowering_withdrawals_fail_closed(self):
         text='You may cast a spell with mana value 3 or less from your hand without paying its mana cost.'
-        with patch('quorune.compiler.bounded_hand_cast_templates.bounded_hand_cast_template',return_value=None):
+        with (
+            patch('quorune.compiler.resolution_effect_templates._LAZY_IMPORTS__SOURCE_INDEPENDENT_RESOLUTION_TEMPLATE', None),
+            patch('quorune.compiler.bounded_hand_cast_templates.bounded_hand_cast_template', return_value=None),
+        ):
             self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(x for x in raw['capabilities'] if x['id']==CAP).update(status='blocked',blockers=['Hand cast permission withdrawn'])
         registry=CapabilityRegistry(raw);registry.mark_evidence_verified(self.registry.evidence_fingerprint)
         self.assertNotEqual('exact',compile_oracle_card(compiler_controls.record(text),capability_registry=registry).status)
@@ -184,7 +188,7 @@ class LegendaryWizardHandCastContractTests(unittest.TestCase):
             ))
             self.assertNotEqual("exact", compile_oracle_card(wrong_time, capability_registry=registry).status)
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         count = next(row for row in raw["capabilities"] if row["id"] == "quantity_expression.public_query_effect_amount")
         count.update(status="blocked", blockers=["public count authority withdrawn"])
         registry = CapabilityRegistry(raw)

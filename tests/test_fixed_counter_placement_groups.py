@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
 import json
@@ -367,7 +368,7 @@ class FixedCounterPlacementGroupCompilerTests(unittest.TestCase):
     def test_fixed_effect_producer_withdrawal_prevents_exact_group_admission(self):
         from test_qualified_zone_event_queries import query_record
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         next(row for row in value["capabilities"] if row["id"] == "counter.producer.fixed_effect").update(
             status="blocked", blockers=["ordinary counter producer withdrawn"])
         record = replace(query_record(
@@ -396,7 +397,7 @@ class FixedCounterPlacementGroupCompilerTests(unittest.TestCase):
             with self.assertRaises(AssertionError):
                 exact()
 
-        value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        value = read_capability_registry_document(REGISTRY_PATH)
         dependency = next(
             row
             for row in value["capabilities"]

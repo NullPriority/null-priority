@@ -1,4 +1,5 @@
 """Pinned CR702.46b: two Soulshift instances, two targets, separate resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from dataclasses import replace
 from unittest.mock import patch
@@ -269,7 +270,7 @@ class RepeatedNumericKeywordNativeTests(InheritedNativeFixture,unittest.TestCase
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_bound_effect_programs import record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         document=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         discovered=set(discover_tests(ROOT).values());changed=copy.deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']=='trigger.keyword.soulshift.fixed').update(status='blocked',blockers=['Soulshift owner withdrawn'])

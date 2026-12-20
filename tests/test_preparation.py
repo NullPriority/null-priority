@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -1258,7 +1259,7 @@ class PreparationRuntimeTests(unittest.TestCase):
         card=preparation_record()
         with patch('quorune.compiler.preparation_nodes.preparation_entry_node',return_value=None):
             self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=self.registry).status)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for dependency in ('card.preparation.fixed_entry_spell','zone.entry.fixed_copy','casting.cost.modifier.fixed_query','target.revalidate_resolution'):
             changed=json.loads(json.dumps(raw));next(row for row in changed['capabilities'] if row['id']==dependency).update(status='blocked',blockers=['Preparation dependency omitted'])
             self.assertNotEqual('exact',compile_oracle_card(card,capability_registry=CapabilityRegistry(changed)).status)

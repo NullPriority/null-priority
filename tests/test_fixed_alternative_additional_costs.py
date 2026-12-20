@@ -1,3 +1,4 @@
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -188,7 +189,7 @@ class FixedAlternativeAdditionalCostCompilerTests(unittest.TestCase):
             "zone.change.destination_replacement",
             "trigger.event.normalized_zone_change",
         ):
-            value = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+            value = read_capability_registry_document(REGISTRY_PATH)
             dependency = next(
                 row
                 for row in value["capabilities"]

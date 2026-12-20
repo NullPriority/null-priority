@@ -1,4 +1,5 @@
 """CR 608.2c/h, 701.13a and 712.8a for quantities from actual public exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import json
@@ -61,7 +62,7 @@ class PublicExileFollowupCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in raw["capabilities"] if row["id"] == PUBLIC_EXILE_RESULT_CAPABILITY)
         capability.update(status="blocked", blockers=["Committed public exile quantity withdrawn"])
         registry = CapabilityRegistry(raw)

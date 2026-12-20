@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
 import json
@@ -322,7 +323,7 @@ class FixedDamageEffectCompilerTests(unittest.TestCase):
         text='Whenever this creature attacks, it deals 1 damage to any target.'
         record=replace(self.base,name='Fixture',oracle_text=text,type_line='Creature — Dinosaur',keywords=())
         self.assertEqual('exact',self.compile(text,type_line='Creature — Dinosaur').status)
-        raw=json.loads((Path(__file__).parents[1]/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(Path(__file__).parents[1]/'quorune/rules/capability-registry.json')
         next(row for row in raw['capabilities'] if row['id']=='damage.amount.positive').update(status='blocked',blockers=['bound damage leaf withdrawn'])
         self.assertNotEqual('exact',compile_oracle_card(record,capability_registry=CapabilityRegistry(raw)).status)
         with patch('quorune.compiler.damage_templates._fixed_damage_instruction_template',return_value=None) as omitted:

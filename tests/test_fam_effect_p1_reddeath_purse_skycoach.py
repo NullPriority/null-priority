@@ -4,6 +4,7 @@
 - Skycoach Waypoint (#159)
 """
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -11,7 +12,7 @@ import sqlite3
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -43,12 +44,12 @@ from quorune.semantic_runtime.target_become_prepared import (
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 
-PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
 
 
 def _build_extended_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     template = next(c for c in raw["capabilities"] if c["id"] == "zone.shuffle.whole_graveyard")
     new_entries = [
         {
@@ -187,7 +188,7 @@ class ThreeP1RedDeathPurseSkycoachCompilerTests(unittest.TestCase):
         cls.addClassCleanup(cls.db.close)
 
     def test_fameff_p1_reddeath_purse_skycoach_default_registry_fails_closed(self) -> None:
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         excluded = {
             GOAD_DRAW_ADD_RED_CAPABILITY,
             ROLL_D4_TREASURES_PASS_RIGHT_CAPABILITY,

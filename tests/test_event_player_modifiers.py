@@ -1,4 +1,5 @@
 """CR611.2c/613.4c: versioned player selection delegates stat mutation and membership locking."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import FrozenInstanceError
 import unittest
 from unittest.mock import patch
@@ -373,7 +374,7 @@ class EventPlayerModifierNativeTests(InheritedNativeFixture,unittest.TestCase):
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program
         from quorune.card_programs import bind_card_program_runtime
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         doc=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json');known=set(discover_tests(ROOT).values())
         base='continuous.resolution.fixed_characteristics_until_end_of_turn'
         for missing in (EVENT_PLAYER_SET_CAPABILITY,base):

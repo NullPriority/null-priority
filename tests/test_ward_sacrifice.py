@@ -1,4 +1,5 @@
 """Native optional Ward sacrifice and the original targeting spell."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -192,7 +193,7 @@ class WardSacrificeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", compile_oracle_card(original, capability_registry=self.registry).status)
 
     def test_auntie_ool_authority_withdrawal_keeps_both_printed_abilities_material(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         authority = {"trigger.keyword.ward.fixed_blight", "trigger.counter_recipient.current_controller_branch"}
         for row in raw["capabilities"]:
             if row["id"] in authority:
@@ -367,7 +368,7 @@ class WardSacrificeTests(InheritedNativeFixture, unittest.TestCase):
             fragment, = (handler for node in ir.faces[0].nodes for handler in node.handlers
                          if handler["handler_id"] == "ability.trigger.ward.fixed-sacrifice.v1")
             self.assertEqual(WardSpec(sacrifice_scope=scope), WardSpec.from_dict(fragment["fragment"]["value"]))
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         row.update(status="blocked", blockers=["Ward sacrifice authority withdrawn."])
         registry = CapabilityRegistry(raw)

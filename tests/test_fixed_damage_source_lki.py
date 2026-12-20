@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """CR 608.2h/120.3f: source identity and characteristics survive departure."""
 
@@ -47,7 +48,7 @@ class FixedDamageSourceLkiValueTests(unittest.TestCase):
         ir = compile_oracle_card(record(text,'Creature — Human'),capability_registry=load_default_capability_registry(),capability_profile='commander_review')
         self.assertEqual('exact',ir.status,ir.material_residuals)
         self.assertIn('damage.source.stack_current_or_lki',ir.faces[0].nodes[0].capability_dependencies)
-        raw = json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(cap for cap in raw['capabilities'] if cap['id']=='damage.source.stack_current_or_lki').update(status='blocked',blockers=['withdrawn'])
         ir = compile_oracle_card(record(text,'Creature — Human'),capability_registry=CapabilityRegistry(raw),capability_profile='commander_review')
         self.assertNotEqual('exact',ir.status)

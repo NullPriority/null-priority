@@ -1,4 +1,5 @@
 """Living Death resolves three separate simultaneous batches through normal commands."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 from pathlib import Path
@@ -70,7 +71,7 @@ class GraveyardExchangeTests(InheritedNativeFixture, unittest.TestCase):
         for dependency in (GRAVEYARD_EXCHANGE_CAPABILITY, "zone.linked_exile_return.fixed",
                            "zone.change.destination_replacement", "trigger.placement.apnap",
                            "zone.graveyard.ordered_simultaneous_arrival", "zone.composition.departure_order"):
-            data = json.loads(registry_path.read_text(encoding="utf-8"))
+            data = read_capability_registry_document(registry_path)
             entry = next(entry for entry in data["capabilities"] if entry["id"] == dependency)
             entry.update(status="blocked", blockers=["Focused graveyard-exchange dependency mutation"])
             registry = CapabilityRegistry(data)

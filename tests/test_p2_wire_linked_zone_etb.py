@@ -7,6 +7,7 @@ behavior, and official Scryfall rulings edge cases for all five ``p2-fly-etb`` c
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -14,7 +15,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import make_rules_fixture_session
+from common import make_rules_fixture_session, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.rules.p2_linked_zone_etb import (
@@ -114,12 +115,7 @@ from quorune.rules.p2_linked_zone_etb import (
 from quorune.token_creation import create_tokens
 
 
-CANDIDATE_DB_PATH = Path(
-    os.environ.get(
-        "QUORUNE_PINNED_CARD_DB",
-        r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-    )
-)
+CANDIDATE_DB_PATH = resolve_pinned_card_db()
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 
 CARD_CAP_MAP: dict[str, tuple[str, tuple[str, ...]]] = {
@@ -209,7 +205,7 @@ def _make_trusted_entry(cap_id: str, spec: dict[str, object]) -> dict[str, objec
 
 
 def _load_temp_registry(*, include_caps: set[str], omit_caps: set[str] = frozenset()) -> CapabilityRegistry:
-    raw = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(REGISTRY_PATH)
     caps = raw["capabilities"]
     filtered = [entry for entry in caps if entry.get("id") not in omit_caps and entry.get("id") not in include_caps]
     for cap_id in sorted(include_caps):
@@ -220,7 +216,7 @@ def _load_temp_registry(*, include_caps: set[str], omit_caps: set[str] = frozens
         json.dump(raw, tmp)
         tmp_path = Path(tmp.name)
     try:
-        reg = CapabilityRegistry.from_path(tmp_path)
+        reg = CapabilityRegistry(raw)
         reg.mark_evidence_verified("0" * 64)
         return reg
     finally:

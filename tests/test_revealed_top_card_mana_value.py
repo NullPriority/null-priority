@@ -1,4 +1,5 @@
 """Original reveal-to-hand effects quote the actual revealed card mana value."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -359,7 +360,7 @@ class RevealedTopCardManaValueTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotEqual("exact", compile_oracle_card(changed,
                                         capability_registry=self.registry, capability_profile=profile).status)
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         row = next(row for row in raw["capabilities"] if row["id"] == REVEALED_TOP_HAND_OPPONENT_LIFE_CAPABILITY)
         row.update(status="blocked", blockers=["Withhold the original reveal opponent-life result"])
         registry = CapabilityRegistry(raw)

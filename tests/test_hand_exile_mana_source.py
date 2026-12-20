@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from contextvars import ContextVar
 import json
@@ -58,7 +59,7 @@ class HandExileManaCompilerTests(unittest.TestCase):
     def test_hand_source_dependencies_fail_closed(self):
         for key in (HAND_EXILE_MANA_CAPABILITY, "mana.activated.fixed_output"):
             with self.subTest(key=key):
-                data = json.loads(DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8"))
+                data = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
                 capability = next(row for row in data["capabilities"] if row["id"] == key)
                 capability.update(status="blocked", blockers=["withdrawn hand-exile mana authority"])
                 registry = CapabilityRegistry(data)

@@ -7,13 +7,14 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import direct_permanent_target_spec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from common import resolve_pinned_card_db
 
 
 class Batch1Commit17UnlocksTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.registry = load_default_capability_registry()
-        cls.pinned_db = os.environ["QUORUNE_PINNED_CARD_DB"]
+        cls.pinned_db = resolve_pinned_card_db()
 
     def _compile_pinned(self, name):
         with CardDatabase(self.pinned_db) as db:

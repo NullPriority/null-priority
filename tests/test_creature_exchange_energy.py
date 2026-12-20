@@ -1,4 +1,5 @@
 """Native control exchange, optional energy, and ability-kind Hexproof."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -260,7 +261,7 @@ class CreatureExchangeEnergyTests(InheritedNativeFixture, unittest.TestCase):
         profile = "commander_review"
         ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=profile)
         self.assertEqual([True, True], [node.exact for node in ir.faces[0].nodes])
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         authority = next(row for row in raw["capabilities"] if row["id"] == CAPABILITY)
         authority.update(status="blocked", blockers=["withheld creature-exchange energy authority"])
         registry = CapabilityRegistry(raw)

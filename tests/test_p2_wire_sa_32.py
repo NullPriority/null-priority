@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -62,19 +63,16 @@ from quorune.rules.p2_sa_32 import (
     resolve_groves_bounty_distribution,
     resolve_turn_stones_pest_tokens,
 )
+from common import resolve_pinned_card_db
 
-_PINNED_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
 _RULE_INDEX_PATH = (
     Path(__file__).resolve().parent.parent / "rules" / "rule-index.json"
 )
-_FRAGMENT_PATH = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\pr615-repair\cap-fragments\P2_wire_sa_32_capabilities.json"
-)
+_FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_32_capabilities.json")
 
 _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
@@ -116,7 +114,7 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 
 
 def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing_ids = {entry["id"] for entry in caps}
     for card_name, cap_id, deps in _WIRED_CAP_SPECS:
@@ -168,7 +166,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
-    raw = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     raw["capabilities"] = [entry for entry in raw["capabilities"] if entry["id"] != cap_id]
     registry = CapabilityRegistry(raw, _owns_document=True)
     registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
@@ -432,7 +430,7 @@ class P2WireSA32CompilerTests(unittest.TestCase):
         self.assertEqual(frag["status"], "ready-to-wire")
         rule_index = json.loads(_RULE_INDEX_PATH.read_text(encoding="utf-8"))
         valid_rules = {r["rule_id"] for r in rule_index["rules"]}
-        default_reg = json.loads(_DEFAULT_REGISTRY_PATH.read_text(encoding="utf-8"))
+        default_reg = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
         trusted_ids = {c["id"] for c in default_reg["capabilities"] if c["status"] == "trusted"}
         frag_ids = {c["id"] for c in frag["capabilities"]}
         for cap in frag["capabilities"]:

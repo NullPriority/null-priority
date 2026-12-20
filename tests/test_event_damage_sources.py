@@ -1,4 +1,5 @@
 """CR608.2h/120: dealer information differs from the source owning a trigger."""
+from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from types import SimpleNamespace
 from dataclasses import replace
@@ -194,7 +195,7 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
         from test_qualified_zone_event_queries import query_record
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'));changed=deepcopy(raw)
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json');changed=deepcopy(raw)
         next(r for r in changed['capabilities'] if r['id']==EVENT_DAMAGE_SOURCE_CAPABILITY).update(status='blocked',blockers=['sealed dealer source owner withdrawn'])
         registry=CapabilityRegistry(changed);index=build_index(registry_value=changed,
             declaration_source=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json'),discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -382,7 +383,7 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
             changed = replace(card, oracle_text=card.oracle_text.replace(before, after))
             ir = compile_oracle_card(changed, capability_registry=self.registry, capability_profile="commander_review")
             self.assertNotEqual("exact", ir.status, changed.oracle_text)
-        document = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        document = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         row = next(row for row in document["capabilities"] if row["id"] == DEALT_DAMAGE_LIFE_GAIN_PROHIBITION_CAPABILITY)
         row.update(status="blocked", blockers=["Fixture: game-duration life authority withdrawn"])
         registry = CapabilityRegistry(document)

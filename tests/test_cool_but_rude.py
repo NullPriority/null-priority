@@ -16,9 +16,10 @@ from quorune.rules.search_random_discard import (
     search_shuffle_then_random_discard_node_capabilities,
 )
 from quorune.rules.source_references import source_self_permanent_type
+from common import resolve_pinned_card_db
 
 
-PINNED_DB = Path(r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3")
+PINNED_DB = resolve_pinned_card_db()
 
 
 class CoolButRudeTests(unittest.TestCase):

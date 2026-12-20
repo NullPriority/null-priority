@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -57,7 +58,7 @@ class OpponentBlightTests(unittest.TestCase):
         with patch("quorune.compiler.blight_templates.opponent_blight_entry_spec", return_value=None):
             residual = compiled(self.registry)
         self.assertTrue(residual.material_residuals)
-        value = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        value = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         capability = next(row for row in value["capabilities"] if row["id"] == OPPONENT_BLIGHT_CAPABILITY)
         capability.update(status="blocked", blockers=["test capability withdrawal"])
         registry = CapabilityRegistry(value)

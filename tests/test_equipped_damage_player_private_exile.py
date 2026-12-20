@@ -1,4 +1,5 @@
 """The Equipment controller owns the private replayable permission."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -68,7 +69,7 @@ class EquippedDamagePrivateExileTests(InheritedNativeFixture, unittest.TestCase)
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
 
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == "attachment.reference.current_or_lki").update(
             status="blocked", blockers=["Withdraw the attached damage identity"],
         )

@@ -1,4 +1,5 @@
 """Production-registry withdrawal and focused mutations for opponent-library exile."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
@@ -44,7 +45,7 @@ class OpponentLibraryExileAuthorityTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
 
     def test_withdrawing_each_scoped_authority_closes_its_original_card(self):
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         declarations = read_evidence_document(ROOT / "platform/capability-evidence-declarations.json")
         discovered = set(discover_tests(ROOT).values())
         for card in dict.fromkeys(card for _, card in CAPABILITY_WITNESSES):

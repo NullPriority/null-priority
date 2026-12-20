@@ -1,6 +1,7 @@
 """Compiler-wiring, fail-closed gating, and Scryfall ruling tests for ``p2_wire_b47``."""
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 import os
@@ -48,11 +49,9 @@ from quorune.rules.p2_b47 import (
     should_trigger_wolfcallers_howl,
     validate_volcanic_offering_targets,
 )
+from common import resolve_pinned_card_db
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 PROFILE = "commander_review"
 
@@ -234,9 +233,7 @@ def _build_temp_registry(
         if cid in include_ids and cid != omit_id and cid not in existing:
             caps.append(_trusted_row(spec))
     payload["capabilities"] = caps
-    target = tmp_dir / filename
-    target.write_text(json.dumps(payload), encoding="utf-8")
-    registry = CapabilityRegistry.from_path(target)
+    registry = CapabilityRegistry(payload)
     if evidence_fingerprint is not None:
         registry._evidence_fingerprint = evidence_fingerprint
     return registry
@@ -247,7 +244,7 @@ class P2WireB47Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()
         cls._tmp_path = Path(cls._tmp.name)
-        cls.base_data = json.loads(Path(DEFAULT_CAPABILITY_REGISTRY).read_text(encoding="utf-8"))
+        cls.base_data = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
         cls._evidence_fingerprint = load_default_capability_registry()._evidence_fingerprint
         cls.reg_with_caps = _build_temp_registry(
             cls.base_data,

@@ -1,4 +1,5 @@
 """Native evidence for a power-bounded trample and combat draw grant."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -93,7 +94,7 @@ class PowerBoundedCombatGrantTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertNotEqual("exact", self.compile(mutated).status)
         self.assertEqual("exact", self.compile(replace(record, oracle_text=mana.text)).status)
 
-        raw = deepcopy(json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes()))
+        raw = deepcopy(read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json"))
         row = next(row for row in raw["capabilities"] if row["id"] == POWER_BOUNDED_COMBAT_DRAW_CAPABILITY)
         row.update(status="blocked", blockers=["Scoped owner withdrawn"])
         registry = CapabilityRegistry(raw)

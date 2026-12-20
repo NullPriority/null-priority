@@ -260,7 +260,7 @@ class DamageTier3CapabilityTests(unittest.TestCase):
                              context["amount"], context["source_damage_dealt"], context["event_id"]))
 
         host = SimpleNamespace(
-            state=SimpleNamespace(monarch=None),
+            state=SimpleNamespace(monarch=None, delayed_triggers=()),
             active_seats=("A", "B", "C", "D"),
             _semantic_pause_annotation=lambda: None,
             _dispatch_semantic_event=fake_dispatch,

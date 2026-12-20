@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 702.78: disjoint tap pairs and one copy trigger per paid instance."""
 
@@ -78,7 +79,7 @@ class FixedConspireModelCompilerTests(unittest.TestCase):
         for change in ({'type_line': 'Creature — Wizard', 'power': '2', 'toughness': '2'},
                 {'mana_cost': '{X}{G}'}, {'oracle_text': 'Invent an unrepresented sibling.\nConspire'}):
             self.assertNotEqual('exact', self.compile(self.record(**change)).status)
-        registry = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         for capability in (CONSPIRE_CAPABILITY, 'target.revalidate_resolution', 'trigger.placement.apnap'):
             changed = deepcopy(registry)
             next(row for row in changed['capabilities'] if row['id'] == capability).update(status='blocked', blockers=['Conspire owner withdrawn'])
@@ -86,7 +87,7 @@ class FixedConspireModelCompilerTests(unittest.TestCase):
 
     def test_printed_conspire_instances_preserve_distinct_lines_and_admission_boundary(self):
         record = self.record(keyword='Conspire\nConspire')
-        registry = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        registry = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         conspire = next(row for row in registry['capabilities'] if row['id'] == CONSPIRE_CAPABILITY)
         conspire['version'] = 1
         self.assertNotEqual('exact', self.compile(record, registry=CapabilityRegistry(registry)).status)

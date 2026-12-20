@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Ascent of the Worthy (p1_res2 row 10)."""
 
@@ -9,7 +10,7 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs import compile_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
@@ -26,14 +27,11 @@ from quorune.rules.ascent_of_the_worthy import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
-PINNED_DB = os.environ.get(
-    "QUORUNE_PINNED_CARD_DB",
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3",
-)
+PINNED_DB = resolve_pinned_card_db()
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
     t1 = next(row for row in raw["capabilities"] if row["id"] == "damage.redirection.controller_scope_until_cleanup")
     t2 = next(row for row in raw["capabilities"] if row["id"] == "zone.reanimate.fixed_target")
     aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
@@ -71,7 +69,7 @@ class AscentOfTheWorthyCompilerTests(unittest.TestCase):
             self.record, capability_registry=self.registry, capability_profile="commander_review",
         )
         self.assertEqual("exact", default_ir.status, default_ir.material_residuals)
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         aw_ids = {CREATURE_REDIRECTION_NEXT_TURN_CAPABILITY, REANIMATE_FLYING_ANGEL_WARRIOR_CAPABILITY}
         raw["capabilities"] = [row for row in raw["capabilities"] if row["id"] not in aw_ids]
         stripped = CapabilityRegistry(raw)

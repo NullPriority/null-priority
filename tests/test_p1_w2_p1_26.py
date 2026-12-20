@@ -4,6 +4,7 @@
 """
 
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -11,7 +12,7 @@ from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.carddb import CardDatabase
@@ -34,7 +35,7 @@ from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoic
 from quorune.semantics import SemanticProgram
 from scripts.build_test_database import build_fixture_database
 
-PINNED_DB = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+PINNED_DB = resolve_pinned_card_db()
 _BASE_PROFILES = ["traditional", "commander_duel", "commander_review"]
 _REQUIRED_EVIDENCE = ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"]
 
@@ -153,7 +154,7 @@ def _staged_capability_entries() -> list[dict]:
 
 
 def _augmented_registry() -> CapabilityRegistry:
-    raw = json.loads((ROOT / "quorune" / "rules" / "capability-registry.json").read_text(encoding="utf-8"))
+    raw = read_capability_registry_document(ROOT / "quorune" / "rules" / "capability-registry.json")
     raw["registry_version"] = int(raw["registry_version"]) + 1
     existing_ids = {entry["id"] for entry in raw["capabilities"]}
     for entry in _staged_capability_entries():

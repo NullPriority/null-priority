@@ -1,4 +1,5 @@
 """The original own-combat Entwine uses normal offers, payment and replay."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -68,7 +69,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["mode_1", "mode_2"], list(resolution.target_schema["modes"]))
         for cap in (CAP, EXTRA_COMBAT_CAPABILITY, "casting.additional_cost.entwine_fixed_modes"):
             with self.subTest(cap=cap):
-                raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_bytes())
+                raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
                 row = next(row for row in raw["capabilities"] if row["id"] == cap)
                 row.update(status="blocked", blockers=["Scoped original-card control"])
                 self.assertNotEqual("exact", self.compile_original(registry=CapabilityRegistry(raw)).status)

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 import tempfile
@@ -416,7 +417,7 @@ class FixedOptionalManaPaymentCompilerTests(unittest.TestCase):
             cursor[path[-1]]=value
             self.assertNotIn(FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY,capability_dependencies_for_node(effects=(wrapper,),target_schema=node.target_schema,mechanic_ids=node.mechanics))
         self.assertNotIn(FIXED_OPTIONAL_MANA_PAYMENT_CAPABILITY,capability_dependencies_for_node(effects=node.effects,target_schema=None,mechanic_ids=node.mechanics))
-        data=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        data=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         capability=next(row for row in data['capabilities']if row['id']=='choice.affected_player.fixed_discard')
         capability['status']='blocked';capability['blockers']=['Constructed cost dependency diagnostic']
         blocked=compile_oracle_card(payment_record(text,type_line='Instant'),capability_registry=CapabilityRegistry(data),capability_profile='commander_review')

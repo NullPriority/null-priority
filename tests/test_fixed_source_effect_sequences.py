@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -220,7 +221,7 @@ class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):
             "counter.producer.fixed_effect",
         }.issubset(set(node.capability_dependencies)))
 
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         row = next(
             value
             for value in payload["capabilities"]
@@ -389,7 +390,7 @@ class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):
                 self.assertNotIn(SOURCE_SEQUENCE_CAPABILITY, dependencies)
                 self.assertNotIn("counter.producer.fixed_effect", dependencies)
 
-        payload = json.loads(REGISTRY_PATH.read_text(encoding="utf-8"))
+        payload = read_capability_registry_document(REGISTRY_PATH)
         for blocked in (SOURCE_SEQUENCE_CAPABILITY, "counter.producer.fixed_effect"):
             mutated = json.loads(json.dumps(payload))
             row = next(

@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from pathlib import Path
@@ -63,9 +64,7 @@ def proliferate_record(
 class ProliferateCompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.registry_value = json.loads(
-            REGISTRY_PATH.read_text(encoding="utf-8")
-        )
+        cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
         cls.database = CardDatabase(DB_PATH)
 
@@ -98,7 +97,7 @@ class ProliferateCompilerTests(unittest.TestCase):
                     faces=tuple({**face,"oracle_text":face["oracle_text"].replace(old,new)} for face in card.faces))
                 self.assertNotEqual("exact",compile_oracle_card(edited,capability_registry=self.capabilities,
                     capability_profile="commander_review").status)
-        raw=json.loads(REGISTRY_PATH.read_bytes())
+        raw=read_capability_registry_document(REGISTRY_PATH)
         next(entry for entry in raw["capabilities"] if entry["id"]==PROLIFERATE_PHASE_OUT_CAPABILITY).update(
             status="blocked",blockers=["Counter-recipient phase-out owner withdrawn"])
         withdrawn=CapabilityRegistry(raw)

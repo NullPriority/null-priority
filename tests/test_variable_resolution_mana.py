@@ -1,4 +1,5 @@
 """CR106/608.2h: sealed variable mana allocation during resolution."""
+from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.oracle_ir import compile_oracle_card
@@ -16,7 +17,7 @@ class VariableResolutionManaCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index,discover_tests
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding="utf-8"))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id']==CAPABILITY).update(status='blocked',blockers=['Variable resolution choice withdrawn'])
         registry=CapabilityRegistry(raw);decl=read_evidence_document(ROOT/'platform/capability-evidence-declarations.json')
         index=build_index(registry_value=raw,declaration_source=decl,discovered_test_ids=set(discover_tests(ROOT).values()))
@@ -386,7 +387,7 @@ class MainPhaseOpponentManaNativeTests(InheritedNativeFixture, unittest.TestCase
         with self.assertRaisesRegex(ValueError, "usage capability dependency"):
             replace(program, capability_dependencies=remaining,
                     capability_closure=self.registry.closure(remaining, profile="commander_review").to_dict())
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         for owner in (MAIN_PHASE_OPPONENT_MANA_CAPABILITY, "quantity_expression.target_player_public_query",
                       "trigger.usage.once_per_turn_optional_result"):
             with self.subTest(owner=owner):

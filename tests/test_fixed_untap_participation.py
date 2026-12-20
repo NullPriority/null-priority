@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
 from dataclasses import replace
@@ -73,7 +74,7 @@ class FixedUntapParticipationCompilerTests(unittest.TestCase):
 
     def test_each_declared_untap_dependency_blocks_complete_admission(self):
         for missing in (CAP,'permanent.untap.effect','state_query.permanent.public_state_predicate'):
-            raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+            raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
             next(r for r in raw['capabilities'] if r['id']==missing).update(status='blocked',blockers=['Untap dependency witness'])
             with self.subTest(missing=missing):
                 self.assertNotEqual('exact',compile_oracle_card(record(TEXT,'Enchantment'),
@@ -139,7 +140,7 @@ class FixedUntapParticipationCompilerTests(unittest.TestCase):
         with patch("quorune.compiler.conditional_untap_templates.conditional_untap_step_handler",
                    return_value=None), self.assertRaises(AssertionError):
             witness()
-        raw = json.loads((ROOT / "quorune/rules/capability-registry.json").read_text(encoding="utf-8"))
+        raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
         next(row for row in raw["capabilities"] if row["id"] == CONDITIONAL_UNTAP_CAPABILITY).update(
             status="blocked", blockers=["Conditional untap withdrawal witness"],
         )

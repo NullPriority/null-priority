@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
@@ -169,9 +170,7 @@ class MadnessCompilerTests(unittest.TestCase):
                     )
                 )
 
-        value = json.loads(
-            DEFAULT_CAPABILITY_REGISTRY.read_text(encoding="utf-8")
-        )
+        value = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
         for capability_id in (
             MADNESS_CAPABILITY_ID,
             MADNESS_DISCARD_CAPABILITY_ID,

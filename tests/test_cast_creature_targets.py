@@ -1,4 +1,5 @@
 from __future__ import annotations
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -89,7 +90,7 @@ class CastCreatureTargetCompilerTests(unittest.TestCase):
             with CardDatabase(path) as db:
                 registry=load_default_capability_registry();record=db.lookup('Lecturing Scornmage')
                 records=(record,replace(record,oracle_id='fixture:cast-target-unrepresented-sibling',oracle_text=record.oracle_text+'\nWhenever a player sneezes, draw a card.'))
-                raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+                raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
                 row=next(r for r in raw['capabilities'] if r['id']=='trigger.event.spell_cast_creature_target')
                 row.update(status='blocked',blockers=['Independent pre-support baseline'])
                 baseline=[analyze_card_unlocks(compile_oracle_card(r,capability_registry=CapabilityRegistry(raw),capability_profile='commander_review'),
@@ -145,7 +146,7 @@ class CastCreatureTargetCompilerTests(unittest.TestCase):
         ir=compile_oracle_card(record,capability_registry=registry,capability_profile='commander_review')
         self.assertEqual('exact',ir.status)
         self.assertIn('trigger.event.spell_cast_creature_target',ir.faces[0].nodes[0].capability_dependencies)
-        raw=json.loads((ROOT/'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw=read_capability_registry_document(ROOT/'quorune/rules/capability-registry.json')
         for cap in ('trigger.event.spell_cast_creature_target','trigger.event.normalized_spell_cast'):
             value=deepcopy(raw);row=next(r for r in value['capabilities'] if r['id']==cap)
             row.update(status='blocked',blockers=['Independent cast-target dependency omission'])

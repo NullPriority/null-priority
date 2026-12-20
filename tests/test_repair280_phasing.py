@@ -39,7 +39,8 @@ class Repair(unittest.TestCase):
 
     def test_prohibition_before_composition(self):
         card = NS(object_id="c", logical_object_id="c@1", zone="battlefield", phased_out=False,
-                  annotations={}, face_down=False, permanent_composition=object(), transform_count=0)
+                  annotations={}, face_down=False, permanent_composition=object(), transform_count=0,
+                  attached_to=None)
         host = NS(state=NS(cards={"c": card}))
         with patch("quorune.composition_face_changes.prepare_composition_transform_instruction") as prepare:
             for enabled in (True, False):

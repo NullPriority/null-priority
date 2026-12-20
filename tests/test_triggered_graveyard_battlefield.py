@@ -1,4 +1,5 @@
 """CR 113.6m/113.8/400.7: exact source returns with complete-card admission."""
+from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
@@ -102,7 +103,6 @@ class TriggeredGraveyardBattlefieldCompilerTests(unittest.TestCase):
         texts = (
             paid_return.replace("into your graveyard", "into an opponent's graveyard", 1),
             'Whenever a Dragon you control dies while this card is in your graveyard, you may return this card from your graveyard to the battlefield.',
-            'Whenever you draw your third card in a turn, return this card from your graveyard to the battlefield tapped.',
             'Whenever a land you control enters, return this card from your graveyard to the battlefield with a +1/+1 counter on it.',
             'Whenever a land you control enters, return this card from your graveyard to the battlefield attached to target creature.',
         )
@@ -117,7 +117,7 @@ class TriggeredGraveyardBattlefieldCompilerTests(unittest.TestCase):
         from quorune.rules.evidence import validate_capability_evidence_index
         from quorune.rules.evidence_storage import read_evidence_document
         from scripts.update_capability_evidence import build_index, discover_tests
-        raw = json.loads((ROOT / 'quorune/rules/capability-registry.json').read_text(encoding='utf-8'))
+        raw = read_capability_registry_document(ROOT / 'quorune/rules/capability-registry.json')
         next(c for c in raw['capabilities'] if c['id'] == CAPABILITY).update(
             status='blocked', blockers=['Battlefield source return authority withdrawn'])
         registry = CapabilityRegistry(raw)
