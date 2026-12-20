@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-26-sarkhans-unsealing",
+      "card_name": "Sarkhan's Unsealing",
+      "face_name": "Sarkhan's Unsealing",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you cast a creature spell with power 4, 5, or 6, this enchantment deals 4 damage to any target."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b7-26-sarkhans-unsealing-power-4-6-v1",
+          "effects": [
+            {
+              "op": "p2_b7_26_sarkhans_unsealing_power_4_6",
+              "p2_b7_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-26",
+            "cr-120-3",
+            "cr-601-2",
+            "cr-603-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.sarkhans_unsealing.cast_creature_power_4_to_6_deal_4_any_target"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SarkhansUnsealingPower4To6ChoiceHandler: triggers when controller casts a creature spell with power 4, 5, or 6, selects any target (player, creature, planeswalker, or battle), and deals 4 damage to that target."
+        },
+        {
+          "match": {
+            "exact_material": "Whenever you cast a creature spell with power 7 or greater, this enchantment deals 4 damage to each opponent and each creature and planeswalker they control."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "p2-b7-26-sarkhans-unsealing-power-7-plus-v1",
+          "effects": [
+            {
+              "op": "p2_b7_26_sarkhans_unsealing_power_7_plus",
+              "p2_b7_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-26",
+            "cr-120-3",
+            "cr-601-2",
+            "cr-603-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.sarkhans_unsealing.cast_creature_power_7_plus_deal_4_each_opponent_and_creatures_planeswalkers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SarkhansUnsealingPower7PlusChoiceHandler: triggers when controller casts a creature spell with power 7 or greater and deals 4 damage to each opponent and each creature and planeswalker they control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-26-settle-the-score",
+      "card_name": "Settle the Score",
+      "face_name": "Settle the Score",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Exile target creature. Put two loyalty counters on a planeswalker you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-26-settle-the-score-v1",
+          "effects": [
+            {
+              "op": "p2_b7_26_settle_the_score",
+              "p2_b7_26_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-26",
+            "cr-122-1",
+            "cr-406-1",
+            "cr-608-2",
+            "cr-701-10"
+          ],
+          "capability_deps": [
+            "spell.settle_the_score.exile_creature_put_two_loyalty_on_planeswalker"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SettleTheScoreChoiceHandler: exiles the targeted creature on resolution and optionally lets controller choose a planeswalker they control (if any) to receive two loyalty counters."
+        }
+      ]
+    }
+  ]
+}
