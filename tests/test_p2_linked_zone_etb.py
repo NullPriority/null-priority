@@ -185,11 +185,8 @@ class P2LinkedZoneEtbTests(unittest.TestCase):
                 capability_registry=self.registry,
                 capability_profile="commander_review",
             )
-            if name == "Angel of Serenity":
-                self.assertEqual(ir.status, "exact", name)
-            else:
-                self.assertIn(ir.status, ("partial", "unresolved"), name)
-                self.assertTrue(ir.material_residuals, name)
+            self.assertEqual(ir.status, "exact", name)
+            self.assertEqual(ir.material_residuals, (), name)
         self.assertEqual(angel_of_serenity_target_schema()["up_to"], 3)
         self.assertEqual(demanding_dragon_target_schema()["player_relation"], "opponent")
         self.assertEqual(opportunistic_dragon_target_schema()["controller_relation"], "opponent")
