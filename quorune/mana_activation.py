@@ -150,7 +150,7 @@ def complete_mana_activation(
         host, seat, trigger_source if ability.tap_source else None, base_bundle, selected_output=response.get(LAND_MANA_REPLACEMENT_OUTPUT),
     )
     restriction = (captured_spending_rule if captured_spending_rule is not None
-                   else activated_mana_spending_rule(ability, source, seat))
+                   else activated_mana_spending_rule(ability, source, seat, host=host))
     host._add_mana_to_pool(
         seat,
         bundle,
