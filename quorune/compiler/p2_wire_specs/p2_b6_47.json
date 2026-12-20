@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-47-sokenzan-smelter",
+      "card_name": "Sokenzan Smelter",
+      "face_name": "Sokenzan Smelter",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of combat on your turn, you may pay {1} and sacrifice an artifact. If you do, create a 3/1 red Construct artifact creature token with haste."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "turn.step.begin_combat",
+          "template_id": "p2-b6-47-sokenzan-smelter-v1",
+          "effects": [
+            {
+              "op": "p2_b6_47_sokenzan_smelter",
+              "p2_b6_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-47",
+            "cr-118-1",
+            "cr-603-1",
+            "cr-603-5",
+            "cr-701-17",
+            "cr-702-10"
+          ],
+          "capability_deps": [
+            "trigger.sokenzan_smelter.begin_combat_pay_sac_artifact_construct"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SokenzanSmelterChoiceHandler: at the beginning of combat on your turn, optionally pay {1} and sacrifice an artifact you control to create a 3/1 red Construct artifact creature token with haste."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-47-blessed-defiance",
+      "card_name": "Blessed Defiance",
+      "face_name": "Blessed Defiance",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Target creature you control gets +2/+0 and gains lifelink until end of turn. When that creature dies this turn, create a 1/1 white Spirit creature token with flying."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-47-blessed-defiance-v1",
+          "effects": [
+            {
+              "op": "p2_b6_47_blessed_defiance",
+              "p2_b6_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-47",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-608-2",
+            "cr-613-4",
+            "cr-702-9",
+            "cr-702-15"
+          ],
+          "capability_deps": [
+            "spell.blessed_defiance.pump_lifelink_delayed_dies_spirit"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BlessedDefianceChoiceHandler and delayed dies-trigger execution: gives target creature you control +2/+0 and lifelink until end of turn and registers a delayed trigger on PlayerState.stats that creates a 1/1 white Spirit creature token with flying when that creature dies this turn."
+        }
+      ]
+    }
+  ]
+}
