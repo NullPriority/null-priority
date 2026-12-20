@@ -441,6 +441,9 @@ class P2Sb61TheSeventhDoctorTests(unittest.TestCase):
     def test_the_seventh_doctor_wrong_guess_cast_free_p2_sb_61(self) -> None:
         session, _ = _build_session(self.db, seed=6120)
         engine = session.engine
+        engine.state.active_player = "A"
+        engine.state.phase = "combat"
+        engine.state.step = "declare_attackers"
         doc = _attach_card(
             engine, self.db.by_oracle_id(THE_SEVENTH_DOCTOR_ORACLE_ID), "A", "battlefield"
         )
