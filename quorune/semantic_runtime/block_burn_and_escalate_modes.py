@@ -108,7 +108,7 @@ def _is_creature_on_battlefield(host: Any, card: Any) -> bool:
     type_line = _card_type_line(host, card)
     if not type_line:
         return False
-    _supertypes, card_types, _subtypes = type_parts(type_line)
+    card_types, _subtypes, _supertypes = type_parts(type_line)
     return "creature" in card_types
 
 
@@ -348,10 +348,10 @@ def blessed_alliance_total_cost(
         if amt:
             total[sym] = total.get(sym, 0) + int(amt)
     reduction = max(0, int(generic_reduction))
-    if reduction and total.get("generic", 0):
-        total["generic"] = max(0, total["generic"] - reduction)
-        if total["generic"] == 0:
-            total.pop("generic", None)
+    if reduction and total.get("GENERIC", 0):
+        total["GENERIC"] = max(0, total["GENERIC"] - reduction)
+        if total["GENERIC"] == 0:
+            total.pop("GENERIC", None)
     return {k: v for k, v in total.items() if v}
 
 
