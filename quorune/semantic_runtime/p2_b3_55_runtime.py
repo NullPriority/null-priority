@@ -199,9 +199,10 @@ def legal_any_target_refs(host: Any) -> tuple[str, ...]:
 
 def opponent_seats(host: Any, controller: str) -> tuple[str, ...]:
     """Return active opponents of ``controller`` in APNAP order."""
-    ordered = apnap_order(host)
-    if not ordered:
-        ordered = list(_active_seats(host))
+    seats = _active_seats(host)
+    if not seats:
+        return ()
+    ordered = apnap_order(seats, controller) if controller in seats else seats
     return tuple(seat for seat in ordered if seat != controller)
 
 
