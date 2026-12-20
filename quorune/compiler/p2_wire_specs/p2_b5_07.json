@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-07-dominion-saboteur",
+      "card_name": "Dominion Saboteur",
+      "face_name": "Dominion Saboteur",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may have this creature enter as a copy of any artifact or creature on the battlefield, except it isn't legendary. If you do, it enters with additional counters on it equal to the same number and kinds of counters the copied permanent has on it."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "zone.enter_battlefield",
+          "template_id": "p2-b5-07-dominion-saboteur-v1",
+          "effects": [
+            {
+              "op": "p2_b5_07_dominion_saboteur",
+              "p2_b5_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-07",
+            "cr-122-1",
+            "cr-614-1c",
+            "cr-614-12",
+            "cr-707-2",
+            "cr-707-5",
+            "cr-707-9b"
+          ],
+          "capability_deps": [
+            "replacement.etb.dominion_saboteur_copy_nonlegendary_with_counters"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DominionSaboteurChoiceHandler and DominionSaboteurIntent: optional ETB copy replacement choosing any artifact or creature on the battlefield (not targeting, ignoring shroud/hexproof/protection), copying printed/original/chained copiable characteristics with the non-legendary exception (CR 707.9b), and entering with additional counters equal to the same number and kinds of counters on the copied permanent (CR 122.1)."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-07-first-contact",
+      "card_name": "First Contact",
+      "face_name": "First Contact",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Mill four cards. You may put a permanent card from among them into your hand. If this spell is the first spell you've cast this game, you gain 2 life."
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b5-07-first-contact-v1",
+          "effects": [
+            {
+              "op": "p2_b5_07_first_contact",
+              "p2_b5_07_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-07",
+            "cr-110-4a",
+            "cr-119-3",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-701-13a"
+          ],
+          "capability_deps": [
+            "spell.first_contact.mill_four_return_permanent_first_spell_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FirstContactChoiceHandler and FirstContactIntent: mills four cards from controller's library into graveyard (CR 701.13a), optionally returns one permanent card from among those milled cards to hand (CR 110.4a/400.7), and gains 2 life if this spell is the first spell controller has cast this game (CR 119.3)."
+        }
+      ]
+    }
+  ]
+}
