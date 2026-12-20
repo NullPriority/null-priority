@@ -370,9 +370,9 @@ class BounceDiscardMillDrainTests(unittest.TestCase):
         handler = self.choice_registry.handler_for_operation(COMPELLING_DETERRENCE_OP)
         prep = handler.prepare(sink, item, {"target_ref": "obj:2"})
         self.assertIsNotNone(prep.request)
-        self.assertEqual(prep.request.actor, "p2")
-        self.assertIsInstance(prep.request.choice_schema, ObjectChoice)
-        self.assertEqual(prep.request.choice_schema.legal_refs, ("obj:2", "obj:3"))
+        self.assertEqual(prep.request.public_context["owner_seat"], "p2")
+        self.assertIsInstance(prep.request.choice, ObjectChoice)
+        self.assertEqual(prep.request.choice.legal_refs, ("obj:2", "obj:3"))
         with self.assertRaises(SemanticChoiceError):
             handler.complete(sink, item, prep.continuation_effect, prep.request, {"discard_ref": "obj:1"})
         comp = handler.complete(sink, item, prep.continuation_effect, prep.request, {"discard_ref": "obj:2"})
@@ -489,8 +489,8 @@ class BounceDiscardMillDrainTests(unittest.TestCase):
             self.assertIsInstance(handler, LilianasIndignationChoiceHandler)
             prep = handler.prepare(sink, item, {"x_value": 3})
             self.assertIsNotNone(prep.request)
-            self.assertIsInstance(prep.request.choice_schema, ScalarChoice)
-            self.assertEqual(prep.request.choice_schema.legal_values, ("p1", "p2"))
+            self.assertIsInstance(prep.request.choice, ScalarChoice)
+            self.assertEqual(prep.request.choice.legal_values, ("p1", "p2"))
             comp = handler.complete(sink, item, prep.continuation_effect, prep.request, {"target_seat": "p2"})
             execute_bounce_discard_mill_drain_intent(sink, comp.intents[0])
             # Milled obj:4 (creature), obj:3 (sorcery), obj:2 (creature); obj:1 stays in library.
