@@ -50,7 +50,7 @@ def _make_deck(name: str, commander_name: str, filler_name: str = "Plains") -> D
     return DeckDefinition(
         name=name,
         entries=[DeckEntry(filler_name, 99, "mainboard")],
-        commanders=[DeckEntry(commander_name, 1, "commander")],
+        commanders=[commander_name],
     )
 
 
