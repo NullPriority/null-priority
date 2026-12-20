@@ -111,9 +111,7 @@ def _put_card(
         revealed_to=[],
     )
     engine.state.cards[oid] = card
-    if zone == "library":
-        engine.state.players[owner].zones["library"].append(oid)
-    else:
+    if zone != "stack":
         engine.state.players[owner].zones[zone].append(oid)
     return card
 
@@ -378,7 +376,7 @@ class TestSummonsOfSarumanP2Sb77(unittest.TestCase):
         res = execute_p2_b3_17_intent(engine, intent)
         self.assertTrue(res["declined"])
         self.assertEqual(engine.state.cards[bolt.object_id].zone, "graveyard")
-        self.assertTrue(any(ev.kind == "spell.free_cast_declined" for ev in engine.state.events))
+        self.assertTrue(any(ev.code == "spell.free_cast_declined" for ev in engine.state.events))
 
     def test_flashback_exile_cost_helper(self) -> None:
         engine = _make_3p_engine(self.card_db)
