@@ -202,6 +202,9 @@ def _program_for_op(sem: SemanticRegistry, oracle_id: str, op: str):
 
 def _resolve_stack_item(session: CommanderSession, item: StackItem, responses: list[dict]) -> None:
     engine = session.engine
+    if engine.state.pending_decision is not None:
+        engine.permissions.close_decision()
+        engine.state.pending_decision = None
     engine.state.stack.append(item)
     engine._prepare_stack_resolution()
     idx = 0
