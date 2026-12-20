@@ -1867,6 +1867,36 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_pc_mcd = bind_plus_counter_transfer_and_mill_creature_draw_effect(host, item, raw_effect)
             if bound_pc_mcd is not None:
                 return item, bound_pc_mcd
+        from .opponent_cant_block_and_artifact_land_sacrifice_burn import OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_OPS, bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect
+        if raw_effect.get("op") in OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_OPS:
+            bound_ocb_als = bind_opponent_cant_block_and_artifact_land_sacrifice_burn_effect(host, item, raw_effect)
+            if bound_ocb_als is not None:
+                return item, bound_ocb_als
+        from .shuffle_top_free_cast_and_land_destroy_mill import SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_OPS, bind_shuffle_top_free_cast_and_land_destroy_mill_effect
+        if raw_effect.get("op") in SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_OPS:
+            bound_st_ldm = bind_shuffle_top_free_cast_and_land_destroy_mill_effect(host, item, raw_effect)
+            if bound_st_ldm is not None:
+                return item, bound_st_ldm
+        from .creature_counter_power_burn_and_color_pair_lifegain import CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_OPS, bind_creature_counter_power_burn_and_color_pair_lifegain_effect
+        if raw_effect.get("op") in CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_OPS:
+            bound_ccp_cpl = bind_creature_counter_power_burn_and_color_pair_lifegain_effect(host, item, raw_effect)
+            if bound_ccp_cpl is not None:
+                return item, bound_ccp_cpl
+        from .upkeep_top_spell_cast_and_guildmage_spell_copy import UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_OPS, bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect
+        if raw_effect.get("op") in UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_OPS:
+            bound_utsc_gsc = bind_upkeep_top_spell_cast_and_guildmage_spell_copy_effect(host, item, raw_effect)
+            if bound_utsc_gsc is not None:
+                return item, bound_utsc_gsc
+        from .charge_counter_spell_burn_and_zenith_exile_shuffle import CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_OPS, bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect
+        if raw_effect.get("op") in CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_OPS:
+            bound_ccs_zes = bind_charge_counter_spell_burn_and_zenith_exile_shuffle_effect(host, item, raw_effect)
+            if bound_ccs_zes is not None:
+                return item, bound_ccs_zes
+        from .team_pump_must_block_and_destroy_shrink_others import TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_OPS, bind_team_pump_must_block_and_destroy_shrink_others_effect
+        if raw_effect.get("op") in TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_OPS:
+            bound_tpm_dso = bind_team_pump_must_block_and_destroy_shrink_others_effect(host, item, raw_effect)
+            if bound_tpm_dso is not None:
+                return item, bound_tpm_dso
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)

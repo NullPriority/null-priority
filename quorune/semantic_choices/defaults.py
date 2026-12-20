@@ -845,6 +845,12 @@ def _selection_and_replacement_handlers():
     from .player_burn_discard_and_reanimate_mana_anthem import PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_CHOICE_HANDLERS
     from .upkeep_life_threshold_loss_and_etb_creature_fight import UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_CHOICE_HANDLERS
     from .plus_counter_transfer_and_mill_creature_draw import PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_CHOICE_HANDLERS
+    from .opponent_cant_block_and_artifact_land_sacrifice_burn import OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_CHOICE_HANDLERS
+    from .shuffle_top_free_cast_and_land_destroy_mill import SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_CHOICE_HANDLERS
+    from .creature_counter_power_burn_and_color_pair_lifegain import CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_CHOICE_HANDLERS
+    from .upkeep_top_spell_cast_and_guildmage_spell_copy import UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_CHOICE_HANDLERS
+    from .charge_counter_spell_burn_and_zenith_exile_shuffle import CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_CHOICE_HANDLERS
+    from .team_pump_must_block_and_destroy_shrink_others import TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_CHOICE_HANDLERS
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1280,4 +1286,10 @@ def _selection_and_replacement_handlers():
         *PLAYER_BURN_DISCARD_AND_REANIMATE_MANA_ANTHEM_CHOICE_HANDLERS,
         *UPKEEP_LIFE_THRESHOLD_LOSS_AND_ETB_CREATURE_FIGHT_CHOICE_HANDLERS,
         *PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_CHOICE_HANDLERS,
+        *OPPONENT_CANT_BLOCK_AND_ARTIFACT_LAND_SACRIFICE_BURN_CHOICE_HANDLERS,
+        *SHUFFLE_TOP_FREE_CAST_AND_LAND_DESTROY_MILL_CHOICE_HANDLERS,
+        *CREATURE_COUNTER_POWER_BURN_AND_COLOR_PAIR_LIFEGAIN_CHOICE_HANDLERS,
+        *UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_CHOICE_HANDLERS,
+        *CHARGE_COUNTER_SPELL_BURN_AND_ZENITH_EXILE_SHUFFLE_CHOICE_HANDLERS,
+        *TEAM_PUMP_MUST_BLOCK_AND_DESTROY_SHRINK_OTHERS_CHOICE_HANDLERS,
     )
