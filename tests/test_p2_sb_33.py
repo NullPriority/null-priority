@@ -202,7 +202,7 @@ def _attach_card(
     engine._p2_sb33_seq += 1  # type: ignore[attr-defined]
     object_id = f"sb33obj{engine._p2_sb33_seq:08d}"  # type: ignore[attr-defined]
     safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
+    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
     card = CardInstance(
         initial_identity=IdentitySnapshot.capture(record),
@@ -413,7 +413,7 @@ class P2Sb33GirlInFireplaceTests(unittest.TestCase):
 
         # Replay hash determinism & projection sanity.
         pkt = StateProjector(engine.card_db, engine.state).packet("pilot:A", ProjectionCursor())
-        self.assertIn("players", pkt)
+        self.assertIn("players", pkt["state"])
         self.assertTrue(authoritative_state_hash(engine.state))
 
     def test_chapter_2_creates_horse_granting_horsemanship_to_doctors(self) -> None:
