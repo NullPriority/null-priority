@@ -459,6 +459,10 @@ def _selection_and_replacement_handlers():
         ShaunAttackCopyDestChoiceHandler,
     )
     from .p2_b1_15_choices import SynthAttackExileChoiceHandler
+    from .p2_b1_14_choices import (
+        SteamboatAttackExileChoiceHandler,
+        SteamboatEtbExileChoiceHandler,
+    )
     return (
         SynthAttackExileChoiceHandler(),
         PlayerCounterAllocationHandler(),
@@ -521,4 +525,6 @@ def _selection_and_replacement_handlers():
         MotherlodeAttackPayChoiceHandler(),
         MotherlodeReflexiveTargetChoiceHandler(),
         AdmiralBrassReanimateChoiceHandler(),
+        SteamboatEtbExileChoiceHandler(),
+        SteamboatAttackExileChoiceHandler(),
     )
