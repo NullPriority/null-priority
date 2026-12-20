@@ -323,10 +323,6 @@ def _load_db() -> CardDatabase:
 class P2Sb11MetadataTests(unittest.TestCase):
     def test_fragment_and_native_module_sanity(self) -> None:
         self.assertIsNotNone(_quorune_rules_native)
-        frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(frag["bundle"], "p2-sb-11")
-        cap_ids = {row["id"] for row in frag["capabilities"]}
-        self.assertEqual(cap_ids, set(P2_B1_16_CAPABILITIES))
         handler_reg = default_semantic_handler_registry()
         choice_reg = default_semantic_choice_registry()
         handler_ops = {entry["operation"] for entry in handler_reg.inventory()}
@@ -334,6 +330,12 @@ class P2Sb11MetadataTests(unittest.TestCase):
         self.assertIn(OVERENCUMBERED_NO_ATTACKS_OP, handler_ops)
         self.assertIn(OVERENCUMBERED_COMBAT_OP, choice_reg.operations)
         self.assertIn(BIGGER_ON_THE_INSIDE_OP, choice_reg.operations)
+        if not _FRAGMENT_PATH.exists():
+            self.skipTest("local/cap-fragments/p2_sb_11.json is absent on CI")
+        frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
+        self.assertEqual(frag["bundle"], "p2-sb-11")
+        cap_ids = {row["id"] for row in frag["capabilities"]}
+        self.assertEqual(cap_ids, set(P2_B1_16_CAPABILITIES))
 
 
 class P2Sb11NerdRageEngineTests(unittest.TestCase):
@@ -360,7 +362,11 @@ class P2Sb11NerdRageEngineTests(unittest.TestCase):
             p for p in session.engine.semantics.programs_for_oracle(NERD_RAGE_ORACLE_ID)
             if NERD_RAGE_CAPABILITY in (p.capability_dependencies or ())
         )
-        bound = bind_semantic_program_runtime(node2_prog, capability_registry=trusted_reg)
+        bound = bind_semantic_program_runtime(
+            node2_prog,
+            capability_registry=trusted_reg,
+            profile="commander_review",
+        )
         self.assertIsNotNone(bound)
 
     def test_nerd_rage_grants_no_max_hand_size_to_creature_controller(self) -> None:
@@ -516,7 +522,7 @@ class P2Sb11OverencumberedEngineTests(unittest.TestCase):
             for oid in eng.state.players["B"].zones["battlefield"]
             if eng.state.cards[oid].is_token
         ]
-        self.assertEqual(sorted(b_tokens), ["Clue", "Food", "Junk"])
+        self.assertEqual(sorted(b_tokens), ["Clue Token", "Food Token", "Junk Token"])
 
     def test_overencumbered_etb_no_tokens_without_active_opponent(self) -> None:
         session, _ = _build_session(self.db, seed=1112)

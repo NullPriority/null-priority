@@ -158,7 +158,8 @@ def _build_closure(caps: tuple[str, ...]) -> dict[str, Any]:
     from ..rules.capabilities import load_default_capability_registry
 
     reg = load_default_capability_registry()
-    known = tuple(c for c in caps if c in reg.capabilities)
+    available = {row["id"] for row in reg.capabilities()}
+    known = tuple(c for c in caps if c in available)
     return reg.closure(known, profile="commander_review").to_dict()
 
 
