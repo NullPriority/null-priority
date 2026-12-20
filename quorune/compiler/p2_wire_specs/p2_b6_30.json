@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-30-storm-the-seedcore",
+      "card_name": "Storm the Seedcore",
+      "face_name": "Storm the Seedcore",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Distribute four +1/+1 counters among up to four target creatures you control. Creatures you control gain vigilance and trample until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-30-storm-the-seedcore-v1",
+          "effects": [
+            {
+              "op": "p2_b6_30_storm_the_seedcore",
+              "p2_b6_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-30",
+            "cr-122-1",
+            "cr-601-2d",
+            "cr-608-2b",
+            "cr-613-6"
+          ],
+          "capability_deps": [
+            "spell.storm_the_seedcore.distribute_counters_vigilance_trample"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via StormTheSeedcoreChoiceHandler and StormTheSeedcoreIntent: distributes four +1/+1 counters among up to four target creatures you control (skipping illegal targets without reassigning) and grants all creatures you control vigilance and trample until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-30-foray-of-orcs",
+      "card_name": "Foray of Orcs",
+      "face_name": "Foray of Orcs",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Amass Orcs 2. When you do, Foray of Orcs deals X damage to target creature an opponent controls, where X is the amassed Army's power."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-30-foray-of-orcs-v1",
+          "effects": [
+            {
+              "op": "p2_b6_30_foray_of_orcs",
+              "p2_b6_30_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-30",
+            "cr-122-1",
+            "cr-603-12",
+            "cr-608-2h",
+            "cr-701-44"
+          ],
+          "capability_deps": [
+            "spell.foray_of_orcs.amass_orcs_2_reflexive_damage"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ForayOfOrcsAmassChoiceHandler, ForayOfOrcsDamageChoiceHandler, ForayOfOrcsAmassIntent, and ForayOfOrcsDamageIntent: amasses Orcs 2 (creating a 0/0 black Orc Army token if needed, or adding two +1/+1 counters and the Orc subtype to an existing Army) and triggers a reflexive ability that deals damage equal to the amassed Army's power to target creature an opponent controls."
+        }
+      ]
+    }
+  ]
+}
