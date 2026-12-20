@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-25-flames-of-the-raze-boar",
+      "card_name": "Flames of the Raze-Boar",
+      "face_name": "Flames of the Raze-Boar",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Flames of the Raze-Boar deals 4 damage to target creature an opponent controls. Then Flames of the Raze-Boar deals 2 damage to each other creature that player controls if you control a creature with power 4 or greater."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-25-flames-of-the-raze-boar-v1",
+          "effects": [
+            {
+              "op": "p2_b7_25_flames_of_the_raze_boar",
+              "p2_b7_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-25",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.flames_of_the_raze_boar.damage_target_and_ferocious_sweeper"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FlamesOfTheRazeBoarChoiceHandler: selects a target creature controlled by an opponent, deals 4 damage to it, and if the controller controls a creature with power 4 or greater, deals 2 damage to each other creature that player controls."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-25-homing-lightning",
+      "card_name": "Homing Lightning",
+      "face_name": "Homing Lightning",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Homing Lightning deals 4 damage to target creature and each other creature with the same name as that creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b7-25-homing-lightning-v1",
+          "effects": [
+            {
+              "op": "p2_b7_25_homing_lightning",
+              "p2_b7_25_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-25",
+            "cr-115-1a",
+            "cr-120-3",
+            "cr-201-2",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.homing_lightning.damage_target_and_same_name_creatures"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HomingLightningChoiceHandler: selects a target creature and deals 4 damage to it and each other creature on the battlefield with the same name (ignoring nameless/face-down objects per CR 201.2a)."
+        }
+      ]
+    }
+  ]
+}
