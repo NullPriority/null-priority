@@ -86,7 +86,6 @@ def _cloned_registry_with_sb73_trusted() -> CapabilityRegistry:
         row["id"] = cap_id
         row["status"] = "trusted"
         row["dependencies"] = deps
-        row["test_modules"] = ["tests.test_p2_sb_73"]
         raw["capabilities"].append(row)
     return CapabilityRegistry(raw)
 
