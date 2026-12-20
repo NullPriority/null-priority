@@ -432,6 +432,7 @@ mod python_protection_fragments;
 mod python_qualified_destruction;
 #[cfg(feature = "python")]
 mod python_read_copy;
+pub mod python_effective_card_cache;
 #[cfg(feature = "python")]
 mod python_receiver_union_queries;
 #[cfg(feature = "python")]
@@ -1439,6 +1440,26 @@ fn _quorune_rules_native(module: &Bound<'_, PyModule>) -> PyResult<()> {
     )?)?;
     module.add_function(wrap_pyfunction!(
         experience_wards::python::experience_ward_generic_price,
+        module
+    )?)?;
+    module.add(
+        "EFFECTIVE_CARD_CACHE_ABI",
+        python_effective_card_cache::EFFECTIVE_CARD_CACHE_ABI,
+    )?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_lookup,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_store,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_invalidate,
+        module
+    )?)?;
+    module.add_function(wrap_pyfunction!(
+        python_effective_card_cache::effective_card_cache_stats,
         module
     )?)?;
     Ok(())
