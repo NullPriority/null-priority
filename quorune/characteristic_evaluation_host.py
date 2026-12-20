@@ -2,6 +2,7 @@ from __future__ import annotations
 from .characteristic_query_boundary_model import BATTLEFIELD_FRONT_FACE_VERSION, public_zone_front_faces_enabled
 from .entry_copy import copiable_oracle_id
 from .native_rules import native as _native
+from .transaction_snapshot import frozen_snapshot_protocol
 from .ring_effects import ring_legendary_effects
 from .ring_state import current_ring_rule_views
 from weakref import WeakKeyDictionary
@@ -1359,6 +1360,51 @@ class CharacteristicEvaluationHostMixin:
         _include_display: bool = False,
     ) -> tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation:
         card = value if isinstance(value, CardInstance) else self.state.cards[value]
+        layer_code = (
+            -1 if maximum_layer is None
+            else (int(maximum_layer) if type(maximum_layer) is Layer else -2)
+        )
+        zone = card.zone if type(card.zone) is str else ""
+        is_off_bf_non_stack = zone != "" and zone != "battlefield" and zone != "stack"
+        precomputed_off_bf: tuple[ContinuousEffect, ...] | None = None
+        off_bf_effects_empty = False
+        default_front = False
+        if is_off_bf_non_stack:
+            boundary = getattr(self.state, "characteristic_query_boundary_version", None)
+            default_front = (
+                zone in {"graveyard", "exile", "command"}
+                and not printed_entry_characteristics
+                and public_zone_front_faces_enabled(boundary)
+            )
+            cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
+            if not _has_any_off_battlefield_handler(self.semantics, cross_zone_mod, continuous_registry_mod):
+                precomputed_off_bf = ()
+                off_bf_effects_empty = True
+            else:
+                collected = (
+                    *cross_zone_mod.cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
+                    *cross_zone_mod.cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
+                )
+                if _enforce_static_component_applicability:
+                    collected += continuous_registry_mod.off_battlefield_ability_grant_effects(
+                        self, card, maximum_layer=maximum_layer,
+                    )
+                precomputed_off_bf = collected
+                off_bf_effects_empty = not collected
+        stock_guards = None
+        frozen_slots = None
+        if layer_code >= -1 and type(card) is CardInstance and (is_off_bf_non_stack or zone == "battlefield"):
+            stock_guards = _effective_card_stock_guards()
+            frozen_slots = frozen_snapshot_protocol(copy.deepcopy)
+            cached = _EFFECTIVE_CARD_CACHE_LOOKUP(
+                self, card, printed_entry_characteristics, ignore_face_down,
+                layer_code, include_base_power, _enforce_static_component_applicability,
+                _retain_unlayered_library, _retain_activated_models, _include_display,
+                default_front, stock_guards, off_bf_effects_empty,
+                copy.deepcopy, frozen_slots=frozen_slots,
+            )
+            if cached is not None:
+                return cached
         read = self._read_live_compiled_base
         if _stock_bound_read(read, _STANDARD_LIVE_COMPILED_BASE):
             base = read(card, printed_entry_characteristics=printed_entry_characteristics, _retain_activated_models=True)
@@ -1417,17 +1463,20 @@ class CharacteristicEvaluationHostMixin:
                 runtime_effects = (*runtime_effects, *compiled_conditional_flash_stack_effects(self, card),
                     *stack_cascade_grant_effects(self, card), *stack_ripple_grant_effects(self, card))
         if card.zone != "battlefield":
-            cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
+            if precomputed_off_bf is not None:
+                runtime_effects = (*runtime_effects, *precomputed_off_bf)
+            else:
+                cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
 
-            runtime_effects = (
-                *runtime_effects,
-                *cross_zone_mod.cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
-                *cross_zone_mod.cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
-            )
-            if _enforce_static_component_applicability:
-                runtime_effects += continuous_registry_mod.off_battlefield_ability_grant_effects(
-                    self, card, maximum_layer=maximum_layer,
+                runtime_effects = (
+                    *runtime_effects,
+                    *cross_zone_mod.cross_zone_type_effects_for_card(self, card, maximum_layer=maximum_layer),
+                    *cross_zone_mod.cross_zone_color_effects_for_card(self, card, maximum_layer=maximum_layer),
                 )
+                if _enforce_static_component_applicability:
+                    runtime_effects += continuous_registry_mod.off_battlefield_ability_grant_effects(
+                        self, card, maximum_layer=maximum_layer,
+                    )
         counter_effects = [] if card.attachments and (
             maximum_layer is None or maximum_layer >= Layer.POWER_TOUGHNESS
         ) else None
@@ -1509,9 +1558,22 @@ class CharacteristicEvaluationHostMixin:
                 cross_zone_mod.project_live_stats(card.zone, fields)
             if not detached:
                 LiveCharacteristics.project(card, fields)
-        if detached:
-            return base
-        return base, temporary_pt
+        outcome: tuple[dict[str, Any], dict[str, int | None] | None] | DetachedLibraryEvaluation = (
+            base if detached else (base, temporary_pt)
+        )
+        if stock_guards is not None:
+            tier_a_unlayered = False
+            if is_off_bf_non_stack and off_bf_effects_empty and not runtime_effects:
+                fields = base.fields if detached else base
+                tier_a_unlayered = _plain_off_battlefield_unlayered(fields)
+            _EFFECTIVE_CARD_CACHE_STORE(
+                self, card, printed_entry_characteristics, ignore_face_down,
+                layer_code, include_base_power, _enforce_static_component_applicability,
+                _retain_unlayered_library, _retain_activated_models, _include_display,
+                default_front, stock_guards, off_bf_effects_empty, tier_a_unlayered,
+                outcome, copy.deepcopy, frozen_slots=frozen_slots,
+            )
+        return outcome
 
 
 def _evaluate_component_fragments(host, source, base, effects, typed_base):
@@ -1567,8 +1629,194 @@ def _compiled_base_wire(value, selection):
 _PLAIN_COMPILED_BASE_CACHE: WeakKeyDictionary[Any, tuple[set[tuple], dict[tuple, Any]]] = WeakKeyDictionary()
 _PLAIN_COMPILED_BASE_MAX_ENTRIES = 4096
 _PLAIN_BASE_STOCK_CONTEXT: tuple | None = None
+_EFFECTIVE_CARD_STOCK_GUARDS: tuple | None = None
+_OFF_BF_HANDLER_PRESENCE: WeakKeyDictionary[Any, tuple[Any, bool]] = WeakKeyDictionary()
+_ALL_OFF_BF_HANDLER_IDS: frozenset[str] | None = None
+_TIER_A_LAYERED_SPEC_TYPES: tuple[type, ...] | None = None
 _TYPE_DEPS_MOD = None
 _OFF_BATTLEFIELD_MODS: tuple | None = None
+
+if getattr(_native, "EFFECTIVE_CARD_CACHE_ABI", None) != 1:
+    raise ImportError("Incompatible native effective card cache binding (expected EFFECTIVE_CARD_CACHE_ABI == 1)")
+_EFFECTIVE_CARD_CACHE_LOOKUP = _native.effective_card_cache_lookup
+_EFFECTIVE_CARD_CACHE_STORE = _native.effective_card_cache_store
+_EFFECTIVE_CARD_CACHE_INVALIDATE = _native.effective_card_cache_invalidate
+_EFFECTIVE_CARD_CACHE_STATS = _native.effective_card_cache_stats
+
+
+def _has_any_off_battlefield_handler(semantics, cross_zone_mod, continuous_registry_mod) -> bool:
+    identity = getattr(semantics, "_oracle_lookup_identity", None)
+    if identity is None:
+        return True
+    try:
+        cached = _OFF_BF_HANDLER_PRESENCE.get(semantics)
+    except TypeError:
+        return True
+    if cached is not None and cached[0] is identity:
+        return cached[1]
+    present = cross_zone_mod._characteristic_eval_handler_ids(semantics)
+    if present is None:
+        return True
+    global _ALL_OFF_BF_HANDLER_IDS
+    if _ALL_OFF_BF_HANDLER_IDS is None:
+        color_ids, _ = cross_zone_mod._global_colorless_constants()
+        _, zone_handlers = continuous_registry_mod._off_battlefield_helpers()
+        owned_flash_id, _ = continuous_registry_mod._off_battlefield_flash_helpers()
+        _ALL_OFF_BF_HANDLER_IDS = frozenset(
+            cross_zone_mod._CROSS_ZONE_HANDLER_IDS
+            | color_ids
+            | frozenset(zone_handlers.values())
+            | {owned_flash_id}
+        )
+    has_any = not present.isdisjoint(_ALL_OFF_BF_HANDLER_IDS)
+    _OFF_BF_HANDLER_PRESENCE[semantics] = (identity, has_any)
+    return has_any
+
+
+def _plain_off_battlefield_unlayered(fields: Mapping[str, Any]) -> bool:
+    raw_fragments = fields.get("ability_fragments")
+    if raw_fragments:
+        global _TIER_A_LAYERED_SPEC_TYPES
+        from . import characteristic_evaluation as ce
+        if _TIER_A_LAYERED_SPEC_TYPES is None:
+            _TIER_A_LAYERED_SPEC_TYPES = (
+                ce.ColorlessCharacteristicDefinitionSpec,
+                ce.AllNonbasicLandTypesDefinitionSpec,
+                ce.QueryPowerToughnessDefinitionSpec,
+                ce.OffBattlefieldSelfCreatureSpec,
+            )
+        fragments = canonical_ability_fragments(raw_fragments)
+        if (
+            any(isinstance(fragment, _TIER_A_LAYERED_SPEC_TYPES) for fragment in fragments)
+            or ce.defines_all_creature_types(fragments)
+            or ce._has_all_colors_definition(fragments)
+            or ce._fixed_creature_subtypes(fragments)
+        ):
+            return False
+    power = fields.get("power")
+    toughness = fields.get("toughness")
+    if (power is not None and "*" in str(power)) or (toughness is not None and "*" in str(toughness)):
+        return False
+    return True
+
+
+def _effective_card_stock_guards() -> tuple:
+    global _EFFECTIVE_CARD_STOCK_GUARDS
+    if _EFFECTIVE_CARD_STOCK_GUARDS is None:
+        import sys
+        from . import characteristic_evaluation as ce_mod
+        from .carddb import CardDatabase
+        from .engine import CommanderEngine
+
+        ceh_mod = sys.modules[__name__]
+        cross_zone_mod, continuous_registry_mod = _get_off_battlefield_mods()
+        (
+            engine_cls, eng_record, eng_record_code,
+            db_cls, db_by_oracle, db_by_oracle_code,
+            db_trust_ver, db_trust_ver_code,
+            afh_mod, frag_method, frag_code,
+            base_fn, base_code,
+            caf_fn, caf_code,
+            caa_fn, caa_code,
+            kw_scope_fn, kw_scope_code,
+            helper_checks,
+        ) = _plain_base_stock_context()
+        engine_names = (
+            "card_record",
+            "_compiled_base_characteristics",
+            "_compiled_ability_fragment_dicts",
+            "_read_compiled_base",
+            "_read_compiled_base_selection",
+            "_read_live_compiled_base",
+            "_read_effective_card_data",
+            "_apply_layered_characteristic_annotations",
+            "_effective_card_data",
+            "_effective_card_evaluation",
+            "_effective_card_selection",
+            "_attachment_public_state",
+            "_effective_static_component_key_map",
+            "_effective_static_component_fragment_map",
+            "_battlefield_program_characteristic_effects",
+            "_static_component_applicability_effects",
+            "_carried_static_ability_effects",
+            "_type_effect_order_for_recipients",
+            "_visible_text_subjects",
+            "_resolve_linked_exile_characteristics",
+            "_registered_commander_identity",
+            "semantic_program_is_current_trusted",
+        )
+        engine_attr_checks = tuple(
+            (engine_cls, name, fn, fn.__code__)
+            for name in engine_names
+            for fn in (getattr(engine_cls, name),)
+        )
+        live_project_fn = LiveCharacteristics.project.__func__
+        module_attr_checks = (
+            (ceh_mod, "evaluate_card_characteristics", evaluate_card_characteristics, evaluate_card_characteristics.__code__),
+            (ceh_mod, "separate_custom_display_text", separate_custom_display_text, separate_custom_display_text.__code__),
+            (ceh_mod, "apply_dynamic_characteristic_fragments", apply_dynamic_characteristic_fragments, apply_dynamic_characteristic_fragments.__code__),
+            (ceh_mod, "active_resolution_effects", active_resolution_effects, active_resolution_effects.__code__),
+            (ceh_mod, "stack_resolution_effects", stack_resolution_effects, stack_resolution_effects.__code__),
+            (ceh_mod, "has_expiring_stat_effect", has_expiring_stat_effect, has_expiring_stat_effect.__code__),
+            (ceh_mod, "public_zone_front_faces_enabled", public_zone_front_faces_enabled, public_zone_front_faces_enabled.__code__),
+            (ceh_mod, "copiable_oracle_id", copiable_oracle_id, copiable_oracle_id.__code__),
+            (ceh_mod, "_ring_characteristic_effects", _ring_characteristic_effects, _ring_characteristic_effects.__code__),
+            (LiveCharacteristics, "project", live_project_fn, live_project_fn.__code__),
+            (cross_zone_mod, "_characteristic_eval_handler_ids", cross_zone_mod._characteristic_eval_handler_ids, cross_zone_mod._characteristic_eval_handler_ids.__code__),
+            (cross_zone_mod, "cross_zone_type_effects_for_card", cross_zone_mod.cross_zone_type_effects_for_card, cross_zone_mod.cross_zone_type_effects_for_card.__code__),
+            (cross_zone_mod, "cross_zone_color_effects_for_card", cross_zone_mod.cross_zone_color_effects_for_card, cross_zone_mod.cross_zone_color_effects_for_card.__code__),
+            (cross_zone_mod, "project_live_stats", cross_zone_mod.project_live_stats, cross_zone_mod.project_live_stats.__code__),
+            (continuous_registry_mod, "off_battlefield_ability_grant_effects", continuous_registry_mod.off_battlefield_ability_grant_effects, continuous_registry_mod.off_battlefield_ability_grant_effects.__code__),
+            (ce_mod, "_normalized_unlayered_characteristics", ce_mod._normalized_unlayered_characteristics, ce_mod._normalized_unlayered_characteristics.__code__),
+            (ce_mod, "unique_preserving_order", ce_mod.unique_preserving_order, ce_mod.unique_preserving_order.__code__),
+            (ce_mod, "canonical_ability_fragments", ce_mod.canonical_ability_fragments, ce_mod.canonical_ability_fragments.__code__),
+            (ce_mod, "canonical_ability_fragment_dicts", ce_mod.canonical_ability_fragment_dicts, ce_mod.canonical_ability_fragment_dicts.__code__),
+            (afh_mod, "base_card_characteristics", base_fn, base_code),
+            (afh_mod, "compiled_ability_fragment_dicts", caf_fn, caf_code),
+            (afh_mod, "compiled_activated_ability_dicts", caa_fn, caa_code),
+            (afh_mod, "static_keyword_scope_keywords", kw_scope_fn, kw_scope_code),
+            *helper_checks,
+        )
+        db_attr_checks = (
+            (db_cls, "by_oracle_id", db_by_oracle, db_by_oracle_code),
+            (db_cls, "trust_cache_version", db_trust_ver, db_trust_ver_code),
+        )
+        semantics_names = (
+            "runtime_handler_programs_for_oracle",
+            "programs_for_oracle",
+            "programs_for_event",
+            "get",
+        )
+        semantics_attr_checks = tuple(
+            (SemanticRegistry, name, fn, fn.__code__)
+            for name in semantics_names
+            for fn in (getattr(SemanticRegistry, name),)
+        )
+        _EFFECTIVE_CARD_STOCK_GUARDS = (
+            CharacteristicReadHost,
+            CommanderEngine,
+            CardInstance,
+            CardDatabase,
+            SemanticRegistry,
+            object.__getattribute__,
+            engine_attr_checks,
+            module_attr_checks,
+            db_attr_checks,
+            semantics_attr_checks,
+            ContinuousEffect,
+            DetachedLibraryEvaluation,
+            engine_names,
+            ("by_oracle_id", "trust_cache_version"),
+            (
+                "runtime_handler_programs_for_oracle",
+                "programs_for_oracle",
+                "programs_for_event",
+                "get",
+                "runtime_handler_compatibility_enabled",
+                "_oracle_lookup_identity",
+            ),
+        )
+    return _EFFECTIVE_CARD_STOCK_GUARDS
 
 
 def _get_type_deps_mod():
