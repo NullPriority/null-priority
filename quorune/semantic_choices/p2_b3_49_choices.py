@@ -160,7 +160,8 @@ class ObscuraCharmChoiceHandler:
 
         if not legal_targets:
             return SemanticChoicePreparation(
-                request=AutoContinue(reason="obscura_charm_no_legal_targets"),
+                request=None,
+                auto_continue=AutoContinue(reason="obscura_charm_no_legal_targets"),
                 continuation_effect=FrozenMap(
                     {
                         **dict(effect),

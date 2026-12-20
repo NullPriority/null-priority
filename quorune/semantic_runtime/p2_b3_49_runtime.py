@@ -84,7 +84,7 @@ P2_B3_49_CAPABILITIES: frozenset[str] = frozenset(
 )
 
 PERMANENT_TYPES: frozenset[str] = frozenset(
-    {"Artifact", "Battle", "Creature", "Enchantment", "Land", "Planeswalker"}
+    {"artifact", "battle", "creature", "enchantment", "land", "planeswalker"}
 )
 COLORS_FIVE: frozenset[str] = frozenset({"W", "U", "B", "R", "G"})
 
@@ -216,7 +216,7 @@ def _is_permanent_card(card: Any, db: Any | None = None) -> bool:
     if not tl:
         return False
     types, _, _ = type_parts(tl)
-    return bool({t for t in types if t in PERMANENT_TYPES})
+    return bool({str(t).lower() for t in types} & PERMANENT_TYPES)
 
 
 def _is_multicolored(card: Any, db: Any | None = None) -> bool:
@@ -228,7 +228,8 @@ def _is_creature_or_planeswalker(card: Any, db: Any | None = None) -> bool:
     if not tl:
         return False
     types, _, _ = type_parts(tl)
-    return "Creature" in types or "Planeswalker" in types
+    lower_types = {str(t).lower() for t in types}
+    return "creature" in lower_types or "planeswalker" in lower_types
 
 
 def _stack_items(obj: Any) -> list[Any]:
@@ -262,20 +263,23 @@ def _is_instant_or_sorcery_spell(item: Any, obj: Any) -> bool:
         tl = _card_type_line(card, db)
         if tl:
             types, _, _ = type_parts(tl)
-            return "Instant" in types or "Sorcery" in types
+            lower_types = {str(t).lower() for t in types}
+            return "instant" in lower_types or "sorcery" in lower_types
     # Fallback to label / annotations / db lookup
     ann = getattr(item, "annotations", None)
     if isinstance(ann, Mapping):
         atl = ann.get("type_line")
         if isinstance(atl, str) and atl:
             types, _, _ = type_parts(atl)
-            return "Instant" in types or "Sorcery" in types
+            lower_types = {str(t).lower() for t in types}
+            return "instant" in lower_types or "sorcery" in lower_types
     label = getattr(item, "label", None)
     if db is not None and isinstance(label, str) and label:
         rec = db.lookup(label)
         if rec is not None and getattr(rec, "type_line", None):
             types, _, _ = type_parts(str(rec.type_line))
-            return "Instant" in types or "Sorcery" in types
+            lower_types = {str(t).lower() for t in types}
+            return "instant" in lower_types or "sorcery" in lower_types
     return False
 
 
