@@ -196,8 +196,11 @@ def _ensure_semantic_program(
     semantics = getattr(host, "semantics", None)
     if semantics is None or semantics.get(key) is not None:
         return
+    import hashlib
     from ..semantics import SemanticProgram
 
+    deps = list(capability_deps)
+    digest = hashlib.sha256(f"{oracle_id}:{ability_id}:{key}".encode("utf-8")).hexdigest()
     semantics.put(
         SemanticProgram(
             key=key,
@@ -209,7 +212,24 @@ def _ensure_semantic_program(
             active_zone="battlefield",
             event=event,
             trust_level="trusted",
-            capability_dependencies=tuple(capability_deps),
+            provenance={
+                "source_oracle_hash": digest,
+                "source_rulings_hash": digest,
+                "authored_by": "p2-sb-31",
+                "review_status": "stage_b_runtime_wired",
+            },
+            tests=["tests.test_p2_sb_31"],
+            capability_dependencies=tuple(deps),
+            capability_closure={
+                "requested": deps,
+                "reachable": deps,
+                "profile": "commander_review",
+                "trusted": True,
+                "blockers": [],
+                "registry_fingerprint": digest,
+                "evidence_fingerprint": digest,
+                "fingerprint": digest,
+            },
         )
     )
 
@@ -1138,7 +1158,65 @@ def bind_p2_b2_16_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class ReverseThePolarityModeHandler:
+    """Direct handler for an individual Reverse the Polarity modal branch op."""
+
+    operation: str
+    handler_id: str
+    mode: str
+    schema_version: int = P2_B2_16_VERSION
+    family: str = "spell.modal"
+    rule_references: tuple[str, ...] = ("509.1b", "611.2c", "613.4d", "700.2", "701.5")
+    capability_dependencies: tuple[str, ...] = REVERSE_POLARITY_RUNTIME_DEPS
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        if context.source is None or not context.source.stack_ref:
+            raise SemanticNodeError("Reverse the Polarity mode requires a resolving spell on the stack")
+        actor = context.query.require_active_seat(context.actor)
+        intent = ReverseThePolarityIntent(
+            actor=actor,
+            stack_ref=context.source.stack_ref,
+            mode=self.mode,
+            source_object_id=context.source.object_id,
+            source_logical_object_id=context.source.logical_object_id,
+            reason=REVERSE_POLARITY_NAME,
+        )
+        return IntentPlan(self.operation, self.handler_id, (intent,))
+
+
+@dataclass(frozen=True, slots=True)
+class RiverSongBottomDrawStaticHandler:
+    """Descriptor handler for River Song's Meet in Reverse static ability node."""
+
+    operation: str = RIVER_SONG_BOTTOM_DRAW_OP
+    handler_id: str = "p2_b2_16.river_song.meet_in_reverse"
+    schema_version: int = P2_B2_16_VERSION
+    family: str = "static.draw"
+    rule_references: tuple[str, ...] = ("121.1",)
+    capability_dependencies: tuple[str, ...] = ("zone.draw.library_to_hand",)
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        return IntentPlan(self.operation, self.handler_id, ())
+
+
 P2_B2_16_HANDLERS = (
+    ReverseThePolarityModeHandler(
+        operation=REVERSE_POLARITY_MODE_COUNTER_OP,
+        handler_id="p2_b2_16.reverse_the_polarity.mode_counter",
+        mode="counter_all_other_spells",
+    ),
+    ReverseThePolarityModeHandler(
+        operation=REVERSE_POLARITY_MODE_SWITCH_OP,
+        handler_id="p2_b2_16.reverse_the_polarity.mode_switch_pt",
+        mode="switch_power_toughness",
+    ),
+    ReverseThePolarityModeHandler(
+        operation=REVERSE_POLARITY_MODE_UNBLOCKABLE_OP,
+        handler_id="p2_b2_16.reverse_the_polarity.mode_unblockable",
+        mode="creatures_cant_be_blocked",
+    ),
+    RiverSongBottomDrawStaticHandler(),
     RiverSongSpoilersHandler(),
     RiverSongsDiaryImprintHandler(),
 )

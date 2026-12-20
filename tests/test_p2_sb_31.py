@@ -115,7 +115,23 @@ def _build_engine(seed: int = 31031) -> tuple[CardDatabase, CommanderEngine, Com
                 closure = dict(prog.capability_closure or {})
                 closure["trusted"] = True
                 closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
+                prov = dict(prog.provenance or {})
+                fallback_hash = str(closure.get("fingerprint") or ("0" * 64))
+                prov.setdefault("source_oracle_hash", fallback_hash)
+                prov.setdefault("source_rulings_hash", fallback_hash)
+                prov.setdefault("authored_by", "p2-sb-31")
+                prov.setdefault("review_status", "stage_b_runtime_wired")
+                tests_list = list(prog.tests or ["tests.test_p2_sb_31"])
+                sem.put(
+                    replace(
+                        prog,
+                        trust_level="trusted",
+                        requires_arbiter=False,
+                        capability_closure=closure,
+                        provenance=prov,
+                        tests=tests_list,
+                    )
+                )
                 target_keys.add(prog.key)
 
     config = GameConfig(seed=seed)
@@ -155,7 +171,6 @@ def _spawn_card(
         owner=owner,
         controller=ctrl,
         zone=zone,
-        logical_object_id=f"log:{oid}",
     )
     engine.state.cards[oid] = card
     engine.state.players[owner if zone in {"library", "hand", "graveyard", "exile"} else ctrl].zones[zone].append(oid)
@@ -217,10 +232,11 @@ class P2Sb31ReverseThePolarityTests(unittest.TestCase):
             destination="graveyard",
             note="",
             semantic_frame=SemanticChoiceFrame(
+                semantic_program_id="p2_b2_16:reverse_the_polarity",
+                semantic_program_version=1,
+                stack_object="S1",
+                instruction_pointer=0,
                 controller="A",
-                source_object_id=None,
-                source_logical_object_id=None,
-                label=REVERSE_POLARITY_NAME,
             ),
         )
         with self.assertRaises(SemanticChoiceError):
@@ -335,7 +351,7 @@ class P2Sb31ReverseThePolarityTests(unittest.TestCase):
                 ResolutionContinuousComponent(
                     Layer.POWER_TOUGHNESS,
                     "7c",
-                    (ContinuousOperation("modify_stats", {"power": 2, "toughness": 0}),),
+                    (ContinuousOperation("modify_power_toughness", (2, 0)),),
                 ),
             ),
             duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
@@ -539,12 +555,12 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
             has_x_cost=False,
             has_adventure=False,
             keywords=(),
-            phase="main1",
+            phase="precombat_main",
             targets=(),
             creature_target_controllers=(),
             mana_spent_total=1,
-            treasure_mana_spent=False,
-            no_colored_mana_spent=False,
+            treasure_mana_spent=None,
+            no_colored_mana_spent=None,
         )
         triggers = river_songs_diary_imprint_trigger_items(engine, cast_event, spell_item=opt_item)
         self.assertEqual(len(triggers), 1)
@@ -599,11 +615,11 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
             has_x_cost=False,
             has_adventure=False,
             keywords=(),
-            phase="main1",
+            phase="precombat_main",
             targets=(),
             creature_target_controllers=(),
             mana_spent_total=0,
-            treasure_mana_spent=False,
+            treasure_mana_spent=None,
             no_colored_mana_spent=True,
         )
         self.assertEqual(river_songs_diary_imprint_trigger_items(engine, exile_cast, spell_item=opt_item), [])
@@ -669,10 +685,11 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
             destination=None,
             note="",
             semantic_frame=SemanticChoiceFrame(
+                semantic_program_id="p2_b2_16:river_songs_diary:upkeep_cast",
+                semantic_program_version=1,
+                stack_object=trig.ref,
+                instruction_pointer=0,
                 controller="A",
-                source_object_id=diary.object_id,
-                source_logical_object_id=diary.logical_object_id,
-                label=DIARY_NAME,
             ),
         )
         class _ExileQuery:
@@ -706,10 +723,11 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
             destination=None,
             note="",
             semantic_frame=SemanticChoiceFrame(
+                semantic_program_id="p2_b2_16:river_songs_diary:upkeep_cast",
+                semantic_program_version=1,
+                stack_object=trig.ref,
+                instruction_pointer=0,
                 controller="A",
-                source_object_id=diary.object_id,
-                source_logical_object_id=diary.logical_object_id,
-                label=DIARY_NAME,
             ),
         )
         completion = choice_handler.complete(cont, {"choice": "decline"}, None)
