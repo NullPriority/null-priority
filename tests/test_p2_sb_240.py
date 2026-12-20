@@ -53,21 +53,22 @@ class _HarnessSink:
 
     def __init__(self, card_db: CardDatabase, *, turn_sequence: int = 1) -> None:
         self.card_db = card_db
+        players = {
+            "p1": PlayerState(seat="p1", name="p1", in_game=True, life=40),
+            "p2": PlayerState(seat="p2", name="p2", in_game=True, life=40),
+        }
         self.state = GameState(
             game_id="test-p2-sb-240",
             config=GameConfig(seed=240),
             turn_order=["p1", "p2"],
+            players=players,
             cards={},
             deck_names={"p1": "D1", "p2": "D2"},
-            commander_oracle_ids={"p1": (), "p2": ()},
+            commander_oracle_ids={"p1": [], "p2": []},
             current_turn=None,
             last_normal_turn_player=None,
         )
-        self.state.players = {
-            "p1": PlayerState(seat="p1", name="p1", in_game=True, life=40),
-            "p2": PlayerState(seat="p2", name="p2", in_game=True, life=40),
-        }
-        self.state.turn_number = turn_sequence
+        self.state.turn_sequence = turn_sequence
         self.state.active_player = "p1"
         self.state.phase = "main"
         self.state.events = []
@@ -77,7 +78,7 @@ class _HarnessSink:
         ev = Event(
             event_id=self._next_event_id,
             revision=self._next_event_id,
-            turn_sequence=self.state.turn_number,
+            turn_sequence=self.state.turn_sequence,
             active_player=self.state.active_player,
             phase=self.state.phase,
             step="",
