@@ -1,0 +1,114 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-47-turtle-duck",
+      "card_name": "Turtle-Duck",
+      "face_name": "Turtle-Duck",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{3}: Until end of turn, this creature has base power 4 and gains trample."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "template_id": "p2-b5-47-turtle-duck-v1",
+          "effects": [
+            {
+              "op": "p2_b5_47_turtle_duck",
+              "p2_b5_47_version": 1,
+              "player": "$controller",
+              "base_power": 4,
+              "keyword": "Trample"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-47",
+            "cr-602-2",
+            "cr-613-1f",
+            "cr-613-4b",
+            "cr-702-19"
+          ],
+          "capability_deps": [
+            "activated.turtle_duck.set_base_power_4_gain_trample_eot"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TurtleDuckChoiceHandler and TurtleDuckIntent: records a Layer 7b base power 4 override and Layer 6 trample grant on Turtle-Duck until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-47-desperate-plea",
+      "card_name": "Desperate Plea",
+      "face_name": "Desperate Plea",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, sacrifice a creature."
+          },
+          "node_index": 0,
+          "kind": "additional_cost",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-47-desperate-plea-additional-cost-v1",
+          "effects": [
+            {
+              "op": "p2_b5_47_desperate_plea_additional_cost",
+              "p2_b5_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-47",
+            "cr-118-8",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.sacrifice_creature"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DesperatePleaAdditionalCostChoiceHandler and DesperatePleaAdditionalCostIntent: sacrifices a creature you control as an additional cost and stores its last-known power as a CR 400.7 rider on PlayerState.stats."
+        },
+        {
+          "match": {
+            "exact_material": "Choose one or both —\n• Return target creature card from your graveyard to the battlefield if its power is less than or equal to the sacrificed creature's power.\n• Destroy target creature."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-47-desperate-plea-v1",
+          "effects": [
+            {
+              "op": "p2_b5_47_desperate_plea",
+              "p2_b5_47_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-47",
+            "cr-115-1",
+            "cr-118-8",
+            "cr-400-7",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.desperate_plea.modal_reanimate_by_sac_power_or_destroy"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DesperatePleaChoiceHandler and DesperatePleaIntent: choose one or both — return target creature card from your graveyard to the battlefield if its power is less than or equal to the sacrificed creature's power, and/or destroy target creature."
+        }
+      ]
+    }
+  ]
+}
