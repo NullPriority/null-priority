@@ -1,0 +1,85 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-53-fiery-gambit",
+      "card_name": "Fiery Gambit",
+      "face_name": "Fiery Gambit",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Flip a coin until you lose a flip or choose to stop flipping. If you lose a flip, Fiery Gambit has no effect. If you win one or more flips, Fiery Gambit deals 3 damage to target creature. If you win two or more flips, Fiery Gambit deals 6 damage to each opponent. If you win three or more flips, draw nine cards and untap all lands you control."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-53-fiery-gambit-v1",
+          "effects": [
+            {
+              "op": "p2_b3_53_fiery_gambit",
+              "p2_b3_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-53",
+            "cr-120-3",
+            "cr-121-1",
+            "cr-608-2b",
+            "cr-701-15b",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "spell.fiery_gambit.coin_flip_chain"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FieryGambitChoiceHandler and FieryGambitIntent: repeatedly flips a coin deterministically until the controller loses or chooses to stop; losing causes Fiery Gambit to have no effect, while winning 1+ deals 3 damage to target creature, 2+ also deals 6 damage to each opponent, and 3+ also draws nine cards and untaps all lands the controller controls."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-53-frenetic-sliver",
+      "card_name": "Frenetic Sliver",
+      "face_name": "Frenetic Sliver",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "All Slivers have \"{0}: If this permanent is on the battlefield, flip a coin. If you win the flip, exile this permanent and return it to the battlefield under its owner's control at the beginning of the next end step. If you lose the flip, sacrifice it.\""
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "p2-b3-53-frenetic-sliver-grant-v1",
+          "effects": [
+            {
+              "op": "p2_b3_53_frenetic_sliver_grant",
+              "p2_b3_53_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-53",
+            "cr-602-1",
+            "cr-603-7",
+            "cr-613-1f",
+            "cr-701-17a",
+            "cr-705-1"
+          ],
+          "capability_deps": [
+            "static.frenetic_sliver.grant_coin_flip_flicker_or_sac"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via FreneticSliverGrantChoiceHandler, FreneticSliverActivateChoiceHandler, FreneticSliverGrantIntent, and FreneticSliverActivateIntent: grants all Slivers '{0}: If this permanent is on the battlefield, flip a coin. Win -> exile and return under owner's control at next end step; lose -> sacrifice.' Skips flipping if permanent has already left the battlefield."
+        }
+      ]
+    }
+  ]
+}
