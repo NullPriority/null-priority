@@ -389,12 +389,19 @@ def _log_event(
     if isinstance(events, list):
         from ..model import Event
 
+        event_id = len(events) + 1
         events.append(
             Event(
+                event_id=event_id,
+                revision=int(getattr(state, "revision", event_id) or event_id),
+                turn_sequence=_current_turn_sequence(sink),
+                active_player=getattr(state, "active_player", actor) or actor,
+                phase=str(getattr(state, "phase", "") or ""),
+                step=str(getattr(state, "step", "") or ""),
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=_current_turn_sequence(sink),
             )
         )
 
