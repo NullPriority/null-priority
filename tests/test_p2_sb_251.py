@@ -184,7 +184,7 @@ class TestP2Sb251(unittest.TestCase):
         )
         state.stack = [p1_spell, p2_spell, p3_ability, wd_item]
         # p3 can pay {4}, p2 cannot.
-        state.players["p3"].mana_pool = {"COLORLESS": 4}
+        state.players["p3"].mana_pool = {"C": 4}
 
         refs = opponent_stack_item_refs(sink, "p1", source_ref="stk-wd")
         self.assertEqual(set(refs), {"stk-p2-spell", "stk-p3-ab"})
@@ -232,7 +232,7 @@ class TestP2Sb251(unittest.TestCase):
             object_id="oid-bear",
             ref="card-bear",
             oracle_id=FLAME_SPILL_ORACLE_ID,
-            name="Bear",
+            name="Grizzly Bears",
             zone="battlefield",
             owner="p2",
             type_line="Creature — Bear",
