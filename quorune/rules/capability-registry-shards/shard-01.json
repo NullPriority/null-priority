@@ -3,6 +3,586 @@
     {
       "applicability": {
         "exclusions": [
+          "Battlefield recipients",
+          "Other objects",
+          "Unbounded numeric terms",
+          "Unsupported concurrency or selections"
+        ],
+        "inputs": [
+          "One exact source-bound off-battlefield declaration",
+          "Current source incarnation and its active face",
+          "Existing exact single-commander setup"
+        ],
+        "outputs": [
+          "A layer-four addition preserving existing types",
+          "A layer-7b base power and toughness setting",
+          "A prospective creature spell view and single-commander eligibility"
+        ],
+        "summary": "A typed self declaration adds a fixed creature subtype and base stats strictly outside the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The standalone typed descriptor has no child capability. The canonical source withdrawal and scoped runtime controls retain the whole-source boundary.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.off_battlefield_self_creature",
+      "implementation_components": [
+        "quorune.off_battlefield_creatures.OffBattlefieldSelfCreatureSpec",
+        "quorune.semantic_runtime.off_battlefield_creatures.OffBattlefieldSelfCreatureHandler",
+        "quorune.characteristic_evaluation.off_battlefield_self_creature_effects",
+        "quorune.commander_pairing._has_off_battlefield_creature_eligibility"
+      ],
+      "implementation_mutation_rationale": "The focused setup check rejects an exact source with the classifier removed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "multiplayer_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
+      ],
+      "negative_tests": [
+        "test_off_battlefield_gate_requires_canonical_current_complete_source",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "official_rules": [
+        "113.6b",
+        "205.1b",
+        "604.3a",
+        "613.1d",
+        "613.4b",
+        "903.3"
+      ],
+      "positive_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "privacy_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "replay_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "The source itself, Humans, opponent-controlled creatures, and alternate stat or keyword combinations",
+          "Treating the live +1/+1 bonus as a counter"
+        ],
+        "inputs": [
+          "Current source static ability and typed controlled creature query excluding Human and the source",
+          "Closed typed Undying grant and fixed layer-7c modifier"
+        ],
+        "outputs": [
+          "Ordinary +1/+1 modification and a granted layer-6 Undying fragment for each live recipient",
+          "The recipient’s original qualifying death retains last-known Undying, including simultaneous disappearance of the grant source"
+        ],
+        "summary": "One current battlefield source gives other controlled non-Human creatures +1/+1 and an independently bound Undying trigger over the identical live object query."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_keyword_event_grant",
+        "continuous.ability.fixed_query_grant",
+        "continuous.power_toughness.fixed_anthem",
+        "counter.producer.undying"
+      ],
+      "dependency_fail_closed_rationale": "Removing the named capability from an otherwise verified program exposes an undeclared runtime dependency. Forged recipient changes, mismatched grant keys, and an exact key attached to a different executable child fail closed.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.characteristics.other_nonhuman_undying_anthem",
+      "implementation_components": [
+        "quorune.compiler.granted_keyword_event_nodes.compile_granted_keyword_event_nodes",
+        "quorune.rules.nonhuman_undying_anthem.nonhuman_undying_anthem_runtime_dependencies",
+        "quorune.semantic_runtime.continuous_components.FixedQueryAbilityGrantHandler",
+        "quorune.semantic_runtime.continuous_components.FixedQueryPowerToughnessAnthemHandler",
+        "quorune.rules.nonhuman_undying_anthem.nonhuman_undying_anthem_linkage_blockers"
+      ],
+      "implementation_mutation_rationale": "Omitting the exact compiler production leaves a material Oracle residual.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "multiplayer_tests": [
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "negative_tests": [
+        "test_nearby_damage_recipients_and_nonhuman_anthem_wording_stay_outside_the_cases",
+        "test_materialized_recipient_and_shared_receivers_cannot_be_forged"
+      ],
+      "official_rules": [
+        "122.6a",
+        "205.3m",
+        "400.7",
+        "603.10a",
+        "604.1",
+        "611.3b",
+        "613.1f",
+        "613.1g",
+        "613.4c",
+        "702.93a"
+      ],
+      "positive_tests": [
+        "test_exact_human_dealer_and_combined_nonhuman_anthem_keep_their_source_frames",
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_simultaneous_mikaeus_departure_retains_last_known_undying_and_excludes_the_source"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Devotion and its modifiers, chosen, named, modified, shared-type, top-library, hidden-identity, inverted existence, and ability-presence counts",
+          "dynamic coefficients, base-setting, type, color, two-object comparison, modal, attached-subject, and quoted-rule carriers outside their existing owners",
+          "negative or open arithmetic, nested sums, power/toughness aggregates, historical-event, combat-state, life, emblem, dungeon, party, and unsupported keyword conditions",
+          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
+        ],
+        "inputs": [
+          "active phased-in battlefield source",
+          "copied typed query-characteristic fragment",
+          "controller, opponent, or global public zone relation",
+          "layer-5 object types, subtypes, colors, token state, source attachments, source counters, or raw controller hand size",
+          "per-object or fixed minimum calculation",
+          "fixed power/toughness amount, supported fixed keywords, or both"
+        ],
+        "outputs": [
+          "controller-correct and multiplayer-correct live quantity",
+          "cycle-safe layer-5 characteristic predicate",
+          "ordinary layer-6 keyword and layer-7c power/toughness effects",
+          "copiable executable fragment",
+          "hidden-identity-free hand count",
+          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
+        ],
+        "summary": "Apply copied typed self modifiers in layers 6 and 7c from closed layer-5 public quantities, including explicit distinct values, mana-value reductions, colored mana symbols, fixed nonnegative arithmetic and two leaf sums. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Existing explicit collection values also lower complete where-X self modifiers, union card predicates and printed each-collection sums without counting a dual-type card twice in one union. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. The versioned controller-turn modifier reads one current basic land subtype count through the same earlier-layer boundary, applies only at or above its fixed minimum, and scales only power. One original entry opponent can supply the public numeric hand count for the exact continuous -1/-1 source modifier. The exact current source can add power equal to its controller's gross current-turn life loss. One exact source modifier adds +2/+2 for each current card in the original source’s associated conditional-exile batches. Another linked source or an object that left exile cannot contribute."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The fragment consumes a closed typed public quantity through the shared layer-5 characteristic boundary and declares each supported keyword consumer independently.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.query_count_modifier",
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.characteristic_fragments.QueryCharacteristicModifierSpec",
+        "quorune.compiler.collection_quantity_templates.collection_quantity",
+        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
+        "quorune.compiler.noncreature_quantity_subtypes._plural",
+        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
+        "quorune.compiler.query_characteristic_templates._self_collection_quantity",
+        "quorune.compiler.query_characteristic_templates.query_self_characteristics_handler",
+        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
+        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
+        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.public_quantity_reductions.reduce_public_quantity",
+        "quorune.semantic_runtime.ability_fragments.QueryCharacteristicModifierAbilityFragmentHandler",
+        "quorune.characteristic_evaluation._query_characteristic_effects",
+        "quorune.compiler.query_characteristic_templates._linked_opponent_hand_modifier",
+        "quorune.rules.live_modifier_quantities.controller_turn_life_loss_modifier_runtime_dependencies"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove or redirect the quantity relation, threshold, layer-5 type feed, layer-6 keyword grant, or layer-7c modifier; exact four-player, copy, projection, replay, and ordering assertions reject each survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
+        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
+        "test_query_ability_removal_sibling_withholds_runtime_admission",
+        "test_query_counts_use_layer_five_types_and_compose_in_layer_seven_c",
+        "test_query_fragment_copy_uses_current_source_and_controller",
+        "test_query_gate_recomputes_layer_six_and_seven_characteristics",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "multiplayer_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
+        "test_query_quantities_recompute_controller_correct_characteristics",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "negative_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
+        "test_missing_source_label_vocabulary_mutant_is_killed",
+        "test_originals_have_complete_admission_and_original_source_spans",
+        "test_query_characteristic_descriptors_fail_closed_without_behavior",
+        "test_query_characteristic_grammar_keeps_ambiguous_families_residual",
+        "test_query_gated_grammar_rejects_nonquery_and_open_modifiers",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_self_collection_quantity_requires_precise_owner_and_complete_producer",
+        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
+        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
+        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
+        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
+        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
+        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
+        "test_raw_scope_and_owner_withdrawal_preserve_legacy_fragment_version",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_raw_linked_quantity_requires_its_paired_hand_scope_and_omission_gate",
+        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
+        "test_raw_attack_cannot_replace_current_self_attack_and_committed_creature_exclusion",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "official_rules": [
+        "109.2",
+        "109.2a",
+        "205.3m",
+        "604.1",
+        "611.3a",
+        "613.1d",
+        "613.1e",
+        "613.1f",
+        "613.1g",
+        "613.4b",
+        "205.3a",
+        "205.3b",
+        "205.3c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_canonical_self_labels_bind_complete_fixed_and_live_characteristic_clauses",
+        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
+        "test_missing_source_label_vocabulary_mutant_is_killed",
+        "test_originals_have_complete_admission_and_original_source_spans",
+        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
+        "test_query_characteristic_grammar_compiles_closed_fragments",
+        "test_query_gated_prefix_and_keyword_only_grammar_is_closed",
+        "test_query_quantities_recompute_controller_correct_characteristics",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_self_label_characteristics_reject_unknown_referents_and_incomplete_bodies",
+        "test_self_modifiers_compose_existing_collection_values_without_repeating_dual_type_cards",
+        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
+        "test_static_labels_preserve_complete_bodies_and_functional_boundaries",
+        "test_complete_original_uses_one_current_basic_land_subtype_for_both_clauses",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_complete_original_binds_entry_choice_and_exact_current_hand_modifier",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_complete_original_admits_one_current_loss_modifier_and_one_other_creature_choice",
+        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "privacy_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_query_hand_count_projects_and_replays_without_hidden_identity",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early"
+      ],
+      "replay_tests": [
+        "test_actual_debris_crusher_entry_damage_stat_growth_and_new_incarnation_are_distinct",
+        "test_actual_research_craft_live_artifact_count_and_threshold_cast_trigger_compose",
+        "test_actual_vibranium_mech_stat_activation_expires_after_crew_attack_and_two_tokens",
+        "test_original_self_collection_stats_track_union_sum_and_maximum_with_real_casts",
+        "test_original_upriser_counts_controller_aura_and_counter_modifications_once",
+        "test_query_hand_count_projects_and_replays_without_hidden_identity",
+        "test_real_descend_graveyard_exile_removes_both_bonuses_and_block_limit",
+        "test_real_descend_thresholds_accumulate_and_restrict_blocking",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_power_tracks_blood_moon_land_entry_and_the_next_active_player",
+        "test_actual_brainstorm_intermediate_hand_changes_do_not_run_state_based_actions_early",
+        "test_actual_chosen_player_departure_leaves_the_battlefield_source_and_ends_the_count",
+        "test_actual_attack_reads_live_separate_stats_and_draws_before_losing_life",
+        "test_actual_donate_switches_the_gross_life_loss_lens_on_an_opponents_turn"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 9
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "chosen players, types, colors, names, and private object identities",
+          "Devotion and its modifiers, party, sticker, history, tapped, face-down, linked-exile, and aggregate-counter quantities",
+          "negative/open arithmetic, nested or more-than-two sums, comparisons, conditional/combat-state and quoted or granted definitions",
+          "ability-addition or ability-removal applicability outside the shared layer-6 ability-presence query"
+        ],
+        "inputs": [
+          "one source-spanned source-possessive power, toughness, or paired definition",
+          "copied typed all-zone definition fragment",
+          "controller, opponent, global, public-graveyard, raw hand-size, or source-counter quantity",
+          "layer-5 object types, subtypes, supertypes, colors, token state, and source exclusion",
+          "complete public negative-supertype predicate through the shared existing ObjectQuerySpec exclusion"
+        ],
+        "outputs": [
+          "controller-correct and multiplayer-correct live quantity",
+          "cycle-safe layer-5 characteristic predicate",
+          "all-zone characteristic-defining layer-7a power and/or toughness setting",
+          "copiable executable fragment",
+          "hidden-identity-free hand count",
+          "noncreature subtype quantity nouns correlate with the existing pinned card-type/subtype vocabulary, preserving zone, controller and printed token restrictions"
+        ],
+        "summary": "Define one or both printed power/toughness fields in all zones from closed layer-5 public quantities. Versioned reductions preserve distinctness, mana-value and colored-symbol meaning, fixed arithmetic, two independent leaf sums and separate paired-field offsets. Bare creature-subtype queries include Kindred objects; explicit Creature card-type predicates remain separate. Closed scalar arithmetic uses unfiltered public hand size and named source counters; singular instant/sorcery graveyard card definitions use the existing all-zone owner. Fixed nonlegendary-creature and nonbasic-land public descriptions preserve absence of a supertype, independently of subtype, token state and Commander designation, through the existing query owner. Closed public characteristic quantities compose the existing flat earlier-layer type/subtype union and count each current object once under the quantity source relation; unresolved branch-local references remain unsupported. A source definition can read its original chosen opponent's exact tapped-land count, one-plus creature count, or numeric hand size. The exact signed life definition sets both base statistics in all zones and preserves the printed defining ability in token copies. An exact definition can use the signed ceiling of half the highest opposing life total for both base statistics in every zone."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The definition consumes one closed typed quantity through the shared cycle-safe layer-5 characteristic boundary and has no capability dependency.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.query_power_toughness_definition",
+      "implementation_components": [
+        "quorune.characteristic_evaluation.evaluate_card_characteristics",
+        "quorune.characteristic_evaluation_host.CharacteristicEvaluationHostMixin",
+        "quorune.characteristic_fragments.QueryPowerToughnessDefinitionSpec",
+        "quorune.compiler.collection_quantity_templates.collection_quantity",
+        "quorune.compiler.collection_quantity_templates.fixed_quantity_arithmetic",
+        "quorune.compiler.noncreature_quantity_subtypes._plural",
+        "quorune.compiler.noncreature_quantity_subtypes.noncreature_quantity_subtype_fields",
+        "quorune.compiler.query_characteristic_templates.query_power_toughness_definition_handler",
+        "quorune.compiler.receiver_union_queries.characteristic_quantity_union",
+        "quorune.compiler.receiver_union_queries.relative_characteristic_quantity_query",
+        "quorune.compiler.shared_characteristic_queries.shared_characteristic_quantity",
+        "quorune.continuous_effects.evaluate_continuous_effects",
+        "quorune.dynamic_characteristics.query_characteristic_count",
+        "quorune.public_quantity_reductions.reduce_public_quantity",
+        "quorune.semantic_runtime.ability_fragments.QueryPowerToughnessDefinitionAbilityFragmentHandler",
+        "quorune.compiler.query_characteristic_templates._linked_opponent_definition_handler"
+      ],
+      "implementation_mutation_rationale": "Focused compiler and runtime mutations remove a defined field, redirect the quantity relation or layer, or expose hidden identity; exact all-zone, controller, copy, layer-ordering, projection, and replay assertions reject each survivor. Fresh native witnesses also kill omission of the shared negative-supertype producer.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_overlapping_public_objects_are_counted_once_under_the_shared_controller",
+        "test_query_definition_ability_removal_sibling_withholds_runtime_admission",
+        "test_query_definition_copy_and_control_change_use_current_source",
+        "test_query_definition_counts_layer_five_types_and_orders_in_layer_seven_a",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "multiplayer_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_query_definition_copy_and_control_change_use_current_source",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "negative_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_complete_public_phrases_reuse_versioned_supertype_exclusion_and_preserve_boundaries",
+        "test_hand_arithmetic_reads_only_cardinality_and_counter_arithmetic_remains_closed",
+        "test_query_power_toughness_definition_descriptors_fail_closed",
+        "test_query_power_toughness_definition_grammar_keeps_open_families_residual",
+        "test_shared_query_producer_mutation_and_unknown_terms_fail_closed",
+        "test_union_quantities_reject_hidden_nested_unresolved_and_ambiguous_queries",
+        "test_verified_each_owner_withdrawal_blocks_only_dependent_compositions",
+        "test_raw_defined_count_rejects_battlefield_only_scope_and_unowned_fields",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_complete_originals_use_one_all_zone_definition_and_keep_their_other_abilities",
+        "test_signed_definition_codec_rejects_offsets_inexact_roles_and_modifier_reuse",
+        "test_original_binds_both_defining_stats_and_the_independent_damage_prohibition",
+        "test_signed_half_ceiling_and_undetermined_opponent_maximum_use_the_typed_definition"
+      ],
+      "official_rules": [
+        "109.2",
+        "109.2a",
+        "205.3m",
+        "604.3",
+        "611.3a",
+        "613.1g",
+        "613.4a",
+        "205.4a",
+        "205.4b",
+        "205.4c",
+        "205.3a",
+        "205.3b",
+        "205.3c",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_closed_quantity_grammar_preserves_union_domains_and_old_descriptors",
+        "test_complete_public_phrases_reuse_versioned_supertype_exclusion_and_preserve_boundaries",
+        "test_definitions_preserve_complete_nested_public_arithmetic",
+        "test_originals_have_complete_normal_binding_and_exact_capability_minima",
+        "test_query_definitions_apply_in_every_zone_and_preserve_undefined_field",
+        "test_query_power_toughness_definition_grammar_compiles_closed_fragments",
+        "test_shared_characteristic_queries_preserve_union_exclusion_and_late_layer_boundary",
+        "test_complete_originals_preserve_all_zone_definitions_and_independent_specter_discard",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_complete_originals_use_one_all_zone_definition_and_keep_their_other_abilities",
+        "test_off_battlefield_life_definition_retains_a_signed_state_value",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_original_binds_both_defining_stats_and_the_independent_damage_prohibition",
+        "test_signed_half_ceiling_and_undetermined_opponent_maximum_use_the_typed_definition",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "privacy_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_query_definition_hand_count_projects_without_hidden_identity",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard"
+      ],
+      "replay_tests": [
+        "test_actual_duggan_reads_resolution_hand_count_and_once_usage_survives_untap",
+        "test_actual_magnivore_counts_all_players_sorceries_and_ignores_instants",
+        "test_actual_masumaro_tracks_private_draws_current_controller_and_new_zone",
+        "test_actual_mwonvuli_uses_nested_counter_arithmetic_before_later_modifiers",
+        "test_actual_nonbasic_count_distinguishes_land_types_and_keeps_cda_in_hand_after_real_responses",
+        "test_actual_sharpshooter_reads_current_count_or_its_battlefield_lki",
+        "test_actual_worldwagon_declined_entry_search_keeps_library_and_shuffle_count",
+        "test_actual_worldwagon_entry_and_attack_search_update_live_power_before_damage",
+        "test_original_keldon_warlord_excludes_walls_and_opponents_at_current_layer",
+        "test_query_definition_save_load_and_replay_exactly",
+        "test_real_disturb_aura_keeps_union_keywords_protection_and_exile_after_departure",
+        "test_real_paid_axe_equip_uses_equipment_controller_after_recipient_control_changes",
+        "test_real_paid_katilda_counts_enchantment_spirit_once_and_current_controller",
+        "test_real_paid_maraxus_counts_dual_types_once_and_rechecks_tap_and_ability_loss",
+        "test_actual_pallimud_counts_only_the_chosen_players_current_tapped_lands",
+        "test_actual_lost_order_counts_one_plus_the_chosen_creatures_and_leaves_a_live_one_one",
+        "test_actual_entropic_specter_uses_chosen_hand_and_keeps_flying_and_private_damage_discard",
+        "test_actual_borrowed_avatar_uses_controller_for_a_paid_sacrifice_and_owner_after_arrival",
+        "test_actual_encore_copies_reevaluate_life_and_retain_their_separate_attack_plans",
+        "test_actual_opposing_life_and_departure_update_the_original_and_its_damage_stays_unpreventable",
+        "test_actual_control_change_and_destroyed_card_use_different_opponent_rosters"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 10
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Other recipients, subtype replacement, other zones, duplicate or unlinked choices, and unrepresented printed siblings"
         ],
         "inputs": [
@@ -79544,202 +80124,6 @@
         "commander_review"
       ],
       "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "other permanent designations",
-          "effects that directly make a permanent renowned outside the represented typed intent",
-          "copied or granted Renown outside typed ability propagation",
-          "listeners whose own behavior is not capability closed"
-        ],
-        "inputs": [
-          "current physical permanent and logical incarnation",
-          "authoritative actor and resolution reason"
-        ],
-        "outputs": [
-          "one public renowned designation",
-          "normalized becomes-renowned semantic event",
-          "deterministic replay"
-        ],
-        "summary": "Mark one identity-pinned battlefield permanent renowned as a public noncopiable designation, preserve it across control changes and phasing, and clear it when that object changes zones."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The bounded renowned designation owner has no capability dependency and never discovers or mutates counters itself.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "permanent.designation.renowned",
-      "implementation_components": [
-        "quorune.permanent_designations.BecomeRenownedRequest",
-        "quorune.permanent_designations.become_renowned",
-        "quorune.semantic_runtime.intents.BecomeRenownedIntent",
-        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.become_renowned_intent",
-        "quorune.model.CardInstance.renowned"
-      ],
-      "implementation_mutation_rationale": "The focused designation mutation suppresses the typed transition and designation, event, projection, and replay assertions reject the survivor.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_counter_replacement_and_zero_result_still_create_renowned_designation",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "multiplayer_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "negative_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_renowned_designation_is_strict_identity_pinned_and_zone_scoped",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "official_rules": [
-        "400.7",
-        "702.112b"
-      ],
-      "positive_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_renowned_designation_survives_control_change_and_phasing",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "privacy_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "replay_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "destruction without an actual graveyard arrival, off-target copies, unrepresented result quantities and alternative outcomes"
-        ],
-        "inputs": [
-          "one revalidated battlefield creature target",
-          "the committed destruction death receipt and predestruction copiable values"
-        ],
-        "outputs": [
-          "two simultaneous copied objects for the last controller with new copiable base stats"
-        ],
-        "summary": "A single target creature destroyed into a graveyard creates two copies for its prior controller with both last battlefield stats halved and rounded up."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.effect",
-        "target.revalidate_resolution",
-        "token.creation.fixed_copy",
-        "token.creation.fixed_definition",
-        "zone.change.destination_replacement"
-      ],
-      "dependency_fail_closed_rationale": "The exact documented runtime binder rejects the absent destruction and copy authority.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.actual_death_copy_tokens",
-      "implementation_components": [
-        "quorune.compiler.destruction_followup_templates._destroyed_creature_half_copy_template",
-        "quorune.rules.destroyed_creature_copy.commit_destroyed_creature_copy",
-        "quorune.rules.destroyed_creature_copy.apply_committed_death_copy",
-        "quorune.token_copy_recipes.apply_copy_exception"
-      ],
-      "implementation_mutation_rationale": "Dropping the committed death receipt suppresses both expected native copies.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_indestructible_and_redirected_destruction_never_copy",
-        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
-      ],
-      "multiplayer_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
-      ],
-      "negative_tests": [
-        "test_exact_original_rejects_an_undeclared_death_copy_owner",
-        "test_actual_indestructible_and_redirected_destruction_never_copy"
-      ],
-      "official_rules": [
-        "107.1b",
-        "400.7",
-        "608.2h",
-        "700.4",
-        "701.8a",
-        "707.2",
-        "707.9"
-      ],
-      "positive_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay",
-        "test_actual_indestructible_and_redirected_destruction_never_copy",
-        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
     }
   ]
 }

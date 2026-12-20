@@ -171,7 +171,7 @@ def _make_base_state() -> _FakeGameState:
 
 
 class TestProtectionChoiceAndPhyrexianCastBurn(unittest.TestCase):
-    def test_wire_specs_and_registry_registration(self) -> None:
+    def test_protection_choice_and_phyrexian_cast_burn_wire_specs_and_registry(self) -> None:
         registry = SemanticChoiceRegistry(())
         blessing_handler = ApostlesBlessingChoiceHandler()
         extractor_handler = RageExtractorChoiceHandler()

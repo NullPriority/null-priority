@@ -250,7 +250,7 @@ def _base_host(
 
 
 class SwampCombatDiscardAndAttackerBlockerBurnFreezeTests(unittest.TestCase):
-    def test_registry_and_exports_present(self) -> None:
+    def test_swamp_combat_discard_and_burn_freeze_registry_and_exports_present(self) -> None:
         registry = SemanticChoiceRegistry(())
         for handler in SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_CHOICE_HANDLERS:
             registry.register(handler)

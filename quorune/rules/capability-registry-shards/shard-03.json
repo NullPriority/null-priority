@@ -3,6 +3,80 @@
     {
       "applicability": {
         "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.tokens_and_artifact_creature_protection_choice and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_borg_incursion."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.tokens_and_artifact_creature_protection_choice (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_each_color_protection",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.temporary_each_color_protection, token.creation.fixed_definition) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tokens_and_artifact_creature_protection_choice",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_02.compile_borg_incursion_faces",
+        "quorune.rules.p2_sa_02.resolve_borg_incursion"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.2",
+        "111.3",
+        "613.1f",
+        "702.16a",
+        "702.16b",
+        "702.16c",
+        "702.16d",
+        "702.16e"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -48357,6 +48431,80 @@
         "test_p2_wire_sa_28_all_cards_exact_with_caps",
         "test_p2_wire_sa_28_preserves_exact_nodes_and_cards",
         "test_p2_wire_sa_28_ruling_silver_surfer_and_stilt_man"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Noncombat damage, damage to creatures or planeswalkers, phased-out Swamps, and resolving when no Swamp is controlled."
+        ],
+        "inputs": [
+          "combat damage to player event, source controller, damaged player, battlefield Swamp check, optional controller choice, and private damaged-player hand discard choice"
+        ],
+        "outputs": [
+          "optional single-card discard from damaged player hand to graveyard and structured trigger resolution record"
+        ],
+        "summary": "A triggered ability that fires when its source deals combat damage to a player while its controller controls a Swamp, rechecks Swamp control on resolution (CR 603.4), and lets the controller have that player discard a card."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.discard.typed_cause"
+      ],
+      "dependency_fail_closed_rationale": "Rejects noncombat damage, non-player damage, missing Swamp at trigger time, missing Swamp on resolution, and out-of-hand discard refs in tests.test_swamp_combat_discard_and_attacker_blocker_burn_freeze.SwampCombatDiscardAndAttackerBlockerBurnFreezeTests.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.combat_damage_player.if_swamp_optional_discard",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.swamp_combat_discard_and_attacker_blocker_burn_freeze",
+        "quorune.semantic_choices.swamp_combat_discard_and_attacker_blocker_burn_freeze.SlaveringNullsCombatDiscardChoiceHandler",
+        "quorune.semantic_runtime.swamp_combat_discard_and_attacker_blocker_burn_freeze.execute_swamp_combat_discard_and_attacker_blocker_burn_freeze_intent"
+      ],
+      "implementation_mutation_rationale": "Covered by tests verifying intervening-if rejection at both trigger and resolution time, controller decline, empty-hand auto-continue, and private damaged-player discard validation.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_slavering_nulls_nonbasic_swamp_and_phased_out_swamp"
+      ],
+      "multiplayer_tests": [
+        "test_slavering_nulls_combat_damage_triggers_and_discards_chosen_card"
+      ],
+      "negative_tests": [
+        "test_slavering_nulls_no_trigger_without_swamp_or_noncombat_damage",
+        "test_slavering_nulls_intervening_if_fails_on_resolution_when_swamp_lost",
+        "test_slavering_nulls_rejects_illegal_discard_ref"
+      ],
+      "official_rules": [
+        "305.6",
+        "510.2",
+        "603.2",
+        "603.4",
+        "701.8"
+      ],
+      "positive_tests": [
+        "test_slavering_nulls_wire_spec_compiles_exact",
+        "test_slavering_nulls_combat_damage_triggers_and_discards_chosen_card",
+        "test_slavering_nulls_controller_declines_and_empty_hand"
+      ],
+      "privacy_tests": [
+        "test_slavering_nulls_discard_choice_is_actor_private"
+      ],
+      "replay_tests": [
+        "test_slavering_nulls_combat_damage_triggers_and_discards_chosen_card"
       ],
       "required_evidence": [
         "positive",

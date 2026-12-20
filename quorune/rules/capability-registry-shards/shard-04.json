@@ -23624,6 +23624,86 @@
     {
       "applicability": {
         "exclusions": [
+          "spells without any Phyrexian mana symbol in their mana cost",
+          "spells cast by opponents"
+        ],
+        "inputs": [
+          "controller's cast spell containing any Phyrexian mana symbol in its mana cost",
+          "any legal target (player, creature, planeswalker, or battle)"
+        ],
+        "outputs": [
+          "damage equal to the triggering spell's mana value (counting each Phyrexian symbol as 1) applied to the chosen target",
+          "damage annotation and player stat record"
+        ],
+        "summary": "Triggered ability fires whenever you cast a spell with any Phyrexian mana symbol in its mana cost regardless of color or payment method and deals damage equal to that spell's mana value to any target."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "quantity_expression.scalar_effect_amount",
+        "damage.effect.fixed_referenced_recipient",
+        "damage.result.creature_mark",
+        "damage.result.player_life",
+        "damage.result.planeswalker_loyalty",
+        "damage.result.battle_defense"
+      ],
+      "dependency_fail_closed_rationale": "Non-Phyrexian spells and opponent casts do not trigger, illegal targets fizzle without damage, and invalid target choices or wrong actors raise SemanticChoiceError.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.phyrexian_cast_mana_value_damage_any_target",
+      "implementation_components": [
+        "quorune.semantic_runtime.protection_choice_and_phyrexian_cast_burn.execute_protection_choice_and_phyrexian_cast_burn_intent",
+        "quorune.semantic_choices.protection_choice_and_phyrexian_cast_burn.RageExtractorChoiceHandler",
+        "quorune.compiler.p2_wire_specs.protection_choice_and_phyrexian_cast_burn"
+      ],
+      "implementation_mutation_rationale": "Verified by test_rage_extractor_trigger_condition_and_damage_targets, test_rage_extractor_illegal_target_fizzles, and test_phyrexian_mana_cost_rulings_helpers.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_rage_extractor_trigger_condition_and_damage_targets"
+      ],
+      "multiplayer_tests": [
+        "test_rage_extractor_trigger_condition_and_damage_targets"
+      ],
+      "negative_tests": [
+        "test_rage_extractor_illegal_target_fizzles"
+      ],
+      "official_rules": [
+        "107.4f",
+        "115.1a",
+        "120.3",
+        "202.3",
+        "603.2",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_rage_extractor_trigger_condition_and_damage_targets",
+        "test_phyrexian_mana_cost_rulings_helpers"
+      ],
+      "privacy_tests": [
+        "test_rage_extractor_trigger_condition_and_damage_targets"
+      ],
+      "replay_tests": [
+        "test_protection_choice_and_phyrexian_cast_burn_wire_specs_and_registry"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "trigger detection grammar",
           "hidden-zone target schemas",
           "reflexive and state triggers",
