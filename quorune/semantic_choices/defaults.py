@@ -636,6 +636,7 @@ def _selection_and_replacement_handlers():
     from .p2_b5_51_choices import P2_B5_51_CHOICE_HANDLERS
     from .p2_b5_53_choices import P2_B5_53_CHOICE_HANDLERS
     from .p2_b5_54_choices import P2_B5_54_CHOICE_HANDLERS
+    from .p2_b6_01_choices import P2_B6_01_CHOICE_HANDLERS
     from .p2_b5_33_choices import P2_B5_33_CHOICE_HANDLERS
     from .p2_b5_39_choices import P2_B5_39_CHOICE_HANDLERS
     from .p2_b5_38_choices import P2_B5_38_CHOICE_HANDLERS
@@ -933,6 +934,7 @@ def _selection_and_replacement_handlers():
         *P2_B5_51_CHOICE_HANDLERS,
         *P2_B5_53_CHOICE_HANDLERS,
         *P2_B5_54_CHOICE_HANDLERS,
+        *P2_B6_01_CHOICE_HANDLERS,
         *P2_B5_33_CHOICE_HANDLERS,
         *P2_B5_39_CHOICE_HANDLERS,
         *P2_B5_38_CHOICE_HANDLERS,
