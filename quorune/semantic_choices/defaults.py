@@ -485,6 +485,12 @@ def _selection_and_replacement_handlers():
     )
     from .p2_b2_08_choices import ClavilenoAttackChoiceHandler
     from .p2_b2_09_choices import P2_B2_09_CHOICE_HANDLERS
+    from .p2_b2_17_choices import (
+        CurseOfFenricCh1ChoiceHandler,
+        CurseOfFenricCh2ChoiceHandler,
+        CurseOfFenricCh3ChoiceHandler,
+        DayOfTheDoctorCh4ChoiceHandler,
+    )
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -567,4 +573,8 @@ def _selection_and_replacement_handlers():
         MobVerdictSecretCouncilChoiceHandler(),
         ClavilenoAttackChoiceHandler(),
         *P2_B2_09_CHOICE_HANDLERS,
+        CurseOfFenricCh1ChoiceHandler(),
+        CurseOfFenricCh2ChoiceHandler(),
+        CurseOfFenricCh3ChoiceHandler(),
+        DayOfTheDoctorCh4ChoiceHandler(),
     )
