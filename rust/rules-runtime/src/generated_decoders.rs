@@ -564,7 +564,14 @@ pub mod decode_counter_placement_cost_spec_model {
             if self.r#schema_version != 1i64 {
                 return Err(super::ValidationError { kind: "ValueError", message: "Counter placement price requires descriptor one" });
             }
-            if (!["+1/+1", "-1/-1"].contains(&self.r#counter_name.as_str()) || !["source", "opponent_creature"].contains(&self.r#recipient_scope.as_str())) {
+            let allowed_counters: &[&str] = if self.r#recipient_scope == "source" {
+                &["+1/+1", "-1/-1", "-0/-1"]
+            } else {
+                &["+1/+1", "-1/-1"]
+            };
+            if (!["source", "opponent_creature"].contains(&self.r#recipient_scope.as_str())
+                || !allowed_counters.contains(&self.r#counter_name.as_str()))
+            {
                 return Err(super::ValidationError { kind: "ValueError", message: "Counter price has an unrepresented counter or recipient scope" });
             }
             Ok(())
