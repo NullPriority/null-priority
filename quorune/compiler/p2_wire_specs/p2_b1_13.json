@@ -142,7 +142,7 @@
       ]
     },
     {
-      "handler_id": "p2-b1-13-dusk-legion-sergeant",
+      "handler_id": "p2-b1-13-dusk_legion_sergeant",
       "card_name": "Dusk Legion Sergeant",
       "face_name": "Dusk Legion Sergeant",
       "expected_node_count": 2,
@@ -160,7 +160,7 @@
           "preserve_fields": [
             "cost"
           ],
-          "template_id": "p2-b1-13-dusk-legion-sergeant-grant-persist-v1",
+          "template_id": "p2-b1-13-dusk_legion_sergeant-grant-persist-v1",
           "effects": [
             {
               "op": "p2_b1_13_dusk_legion_sergeant_grant_persist",

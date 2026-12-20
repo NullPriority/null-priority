@@ -55,7 +55,7 @@ TANGLETROVE_KELP_RUNTIME_DEPS: tuple[str, ...] = (
 
 DUSK_LEGION_SERGEANT_NAME = "Dusk Legion Sergeant"
 DUSK_LEGION_SERGEANT_ORACLE_ID = "f8b12c43-d83a-4e5b-a525-5ee1ae850817"
-DUSK_LEGION_SERGEANT_TEMPLATE_ID = "p2-b1-13-dusk-legion-sergeant-grant-persist-v1"
+DUSK_LEGION_SERGEANT_TEMPLATE_ID = "p2-b1-13-dusk_legion_sergeant-grant-persist-v1"
 DUSK_LEGION_SERGEANT_OP = "p2_b1_13_dusk_legion_sergeant_grant_persist"
 DUSK_LEGION_SERGEANT_HANDLER_ID = "p2.b1_13.dusk_legion_sergeant.grant_persist.v1"
 DUSK_LEGION_SERGEANT_CAPABILITY = "activation.grant_persist.controlled_nontoken_vampires_eot"
