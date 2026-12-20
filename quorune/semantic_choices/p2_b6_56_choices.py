@@ -102,6 +102,7 @@ class MaeveInsidiousSingerChoiceHandler:
         legal_refs = _battlefield_creature_refs(host_or_query)
         if not legal_refs:
             return SemanticChoicePreparation(
+                request=None,
                 auto_continue=AutoContinue(
                     reason="No legal target creature on the battlefield to goad."
                 ),
@@ -118,6 +119,7 @@ class MaeveInsidiousSingerChoiceHandler:
                 turn_sequence=turn_seq,
             )
             return SemanticChoicePreparation(
+                request=None,
                 auto_continue=AutoContinue(
                     reason=f"Target creature {bound_target} already bound for {MAEVE_NAME}."
                 ),
@@ -234,6 +236,7 @@ class SplitDecisionChoiceHandler:
 
         if not legal_refs:
             return SemanticChoicePreparation(
+                request=None,
                 auto_continue=AutoContinue(
                     reason="No legal instant or sorcery spell on the stack."
                 ),
@@ -344,6 +347,7 @@ class SplitDecisionVoteChoiceHandler:
                 votes=votes,
             )
             return SemanticChoicePreparation(
+                request=None,
                 auto_continue=AutoContinue(reason="All players have voted."),
                 continuation_effect=FrozenMap({}),
                 preparation_intents=(intent,),
