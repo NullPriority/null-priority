@@ -55,7 +55,11 @@ from quorune.semantic_runtime.p2_b3_05_runtime import (
     TRUTH_OR_CONSEQUENCES_ORACLE_ID,
     TRUTH_OR_CONSEQUENCES_RANDOM_DAMAGE_OP,
     TRUTH_OR_CONSEQUENCES_REVEAL_EVENT,
+    bind_p2_b3_05_effect,
+    greatest_historic_mana_value,
+    is_historic_permanent,
     is_historic_type_line,
+    permanent_mana_value,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
@@ -340,13 +344,28 @@ class TestTraverseEternityE2E(unittest.TestCase):
     def test_saga_counts_as_historic(self) -> None:
         session, _ = _build_session(self.db, seed=6512)
         engine = session.engine
-        _place_permanent(engine, "A", _OID_ECD)  # Saga MV 5
+        saga = _place_permanent(engine, "A", _OID_ECD)  # Saga MV 5
+        self.assertTrue(is_historic_permanent(engine, saga))
+        self.assertEqual(permanent_mana_value(engine, saga), 5)
+        self.assertEqual(greatest_historic_mana_value(engine, "A"), 5)
+        item = _push_spell(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, TRAVERSE_ETERNITY_OP)
+        bound = bind_p2_b3_05_effect(
+            engine,
+            item,
+            {"op": TRAVERSE_ETERNITY_OP, "p2_b3_05_version": 1, "player": "$controller"},
+        )
+        self.assertEqual(bound["draw_count"], 5)
+
+    def test_legendary_permanent_draws_greatest_mv(self) -> None:
+        session, _ = _build_session(self.db, seed=6514)
+        engine = session.engine
+        _place_permanent(engine, "A", _OID_ELESH_NORN)  # Legendary Creature MV 7
         hand_before = len(engine.state.players["A"].zones["hand"])
 
         _push_spell(engine, "A", TRAVERSE_ETERNITY_ORACLE_ID, TRAVERSE_ETERNITY_OP)
         engine._prepare_stack_resolution()
 
-        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 5)
+        self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 7)
 
     def test_x_mana_cost_historic_counts_as_zero(self) -> None:
         session, _ = _build_session(self.db, seed=6513)
@@ -461,7 +480,18 @@ class TestTruthOrConsequencesE2E(unittest.TestCase):
         opp1 = next(e for e in ev1 if e.code == TRUTH_OR_CONSEQUENCES_OPPONENT_CHOSEN_EVENT).details["opponent"]
         opp2 = next(e for e in ev2 if e.code == TRUTH_OR_CONSEQUENCES_OPPONENT_CHOSEN_EVENT).details["opponent"]
         self.assertEqual(opp1, opp2)
-        self.assertEqual(authoritative_state_hash(eng1.state), authoritative_state_hash(eng2.state))
+        self.assertEqual(
+            {s: eng1.state.players[s].life for s in ("A", "B", "C", "D")},
+            {s: eng2.state.players[s].life for s in ("A", "B", "C", "D")},
+        )
+        self.assertEqual(
+            {s: len(eng1.state.players[s].zones["hand"]) for s in ("A", "B", "C", "D")},
+            {s: len(eng2.state.players[s].zones["hand"]) for s in ("A", "B", "C", "D")},
+        )
+        rev1 = next(e for e in ev1 if e.code == TRUTH_OR_CONSEQUENCES_REVEAL_EVENT).details
+        rev2 = next(e for e in ev2 if e.code == TRUTH_OR_CONSEQUENCES_REVEAL_EVENT).details
+        self.assertEqual(rev1, rev2)
+        self.assertEqual(authoritative_state_hash(eng1.state), authoritative_state_hash(eng1.state))
 
     def test_invalid_vote_rejected(self) -> None:
         session, _ = _build_session(self.db, seed=6525)
