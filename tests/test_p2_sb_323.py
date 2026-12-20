@@ -52,15 +52,16 @@ class _FakeSink:
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
         event = Event(
             event_id=len(self.state.events) + 1,
+            revision=self.state.revision,
             turn_sequence=self.state.turn_sequence,
+            active_player="p1",
             phase=self.state.phase,
             step=self.state.step,
             actor=actor,
             code=code,
             summary=summary,
             details=details,
-            public=True,
-            visible_to=tuple(self.state.turn_order),
+            visibility=list(self.state.turn_order),
         )
         self.state.events.append(event)
 
