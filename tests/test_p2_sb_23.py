@@ -135,6 +135,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
     engine._p2_sb23_synth = {}  # type: ignore[attr-defined]
+    engine._p2_sb23_seq = 0  # type: ignore[attr-defined]
     orig_record = engine.card_record
 
     def _card_record(card_or_oid):
@@ -179,10 +180,12 @@ def _attach_card(
     owner: str | None = None,
     ref: str | None = None,
 ) -> CardInstance:
-    object_id = uuid.uuid4().hex
+    seq = int(getattr(engine, "_p2_sb23_seq", 0)) + 1
+    engine._p2_sb23_seq = seq  # type: ignore[attr-defined]
+    object_id = f"sb23-{seq:08d}"
     card_owner = owner or seat
     slug = record.name.lower().replace(" ", "-").replace(",", "").replace("'", "")
-    card_ref = ref or f"{seat}-{slug}-{object_id[:6]}"
+    card_ref = ref or f"{seat}-{slug}-{seq:04d}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
     card = CardInstance(
         initial_identity=IdentitySnapshot.capture(record),
@@ -329,7 +332,8 @@ def _resolve_warp_world_on_engine(engine: CommanderEngine, seat: str = "A") -> d
 
     ww_card = _add_card(engine, WARP_WORLD_ORACLE_ID, seat=seat, zone="stack", by_oid=True)
     item = StackItem(
-        ref=f"stack-warp-world-{ww_card.object_id[:8]}",
+        stack_id=f"stack-ww-{ww_card.object_id}",
+        ref=f"stack-warp-world-{ww_card.object_id}",
         kind="spell",
         label=WARP_WORLD_NAME,
         controller=seat,
