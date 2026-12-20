@@ -193,8 +193,8 @@ class TestP2SB302(unittest.TestCase):
             self.burn_rec.oracle_text,
         )
 
-        venom_handler = self.registry.for_operation(VENOM_OP)
-        burn_handler = self.registry.for_operation(BURN_OP)
+        venom_handler = self.registry.handler_for_operation(VENOM_OP)
+        burn_handler = self.registry.handler_for_operation(BURN_OP)
         for h, cap in ((venom_handler, VENOM_CAPABILITY), (burn_handler, BURN_CAPABILITY)):
             self.assertEqual(h.schema_version, 1)
             self.assertEqual(h.capability, cap)
@@ -272,7 +272,7 @@ class TestP2SB302(unittest.TestCase):
             annotations={"type_line": "Creature — Goblin"},
         )
 
-        handler = self.registry.for_operation(VENOM_OP)
+        handler = self.registry.handler_for_operation(VENOM_OP)
         item = _make_stack_item(
             ref="stk-venom",
             stack_id="10",
@@ -393,7 +393,7 @@ class TestP2SB302(unittest.TestCase):
 
         self.assertEqual(legal_burn_the_accursed_targets(sink), ("ref-opp-c",))
 
-        handler = self.registry.for_operation(BURN_OP)
+        handler = self.registry.handler_for_operation(BURN_OP)
         effect = {"op": BURN_OP, "controller": "p1", "source_ref": "ref-burn"}
         item = _make_stack_item(
             ref="stk-burn",
@@ -440,7 +440,7 @@ class TestP2SB302(unittest.TestCase):
     def test_burn_the_accursed_no_targets_and_fizzle_p2_sb_302(self) -> None:
         state = _make_state(lives={"p1": 20, "p2": 20}, turn_sequence=1)
         sink = _FakeSink(state, self.db)
-        handler = self.registry.for_operation(BURN_OP)
+        handler = self.registry.handler_for_operation(BURN_OP)
         effect = {"op": BURN_OP, "controller": "p1", "source_ref": "ref-burn"}
         item = _make_stack_item(
             ref="stk-burn",
