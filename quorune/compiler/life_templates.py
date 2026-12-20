@@ -7,6 +7,7 @@ from . import regex_working_set as re
 from ..native_rules import native
 from typing import Any, Mapping
 
+from .descriptor_template_common import player_target_schema as _player_target_schema
 from .fixed_numbers import FIXED_COUNT_PATTERN, fixed_number
 
 
@@ -174,18 +175,6 @@ class FixedLifeEffectTemplate:
             self.target_schema,
             self.mechanic_ids,
         )
-
-
-def _player_target_schema(relation: str) -> dict[str, Any]:
-    if relation not in {"any", "opponent"}:
-        raise ValueError("Life-change player relation is unsupported")
-    return {
-        "zones": ["player"],
-        "categories": ["player"],
-        "player_relation": relation,
-        "count": 1,
-    }
-
 
 def _public_actual_life_transfer_template(text,source_name):
     if source_name is None:return None

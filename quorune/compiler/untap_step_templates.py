@@ -3,6 +3,7 @@ from __future__ import annotations
 """Closed Oracle grammar for static CR 502 participation."""
 
 from . import regex_working_set as re
+from .descriptor_template_common import descriptor_envelope
 from typing import Any, Mapping
 
 from ..creature_subtypes import canonical_creature_subtype, canonical_creature_subtype_surface
@@ -28,14 +29,10 @@ def static_turn_step_skip_handler(text: str) -> UntapStepHandlerTemplate | None:
         )
         from ..turn_skip_model import TURN_SKIP_CAPABILITY
 
-        return STATIC_EXTRA_TURN_SKIP_TEMPLATE, {
-            "handler_id": STATIC_EXTRA_TURN_SKIP_HANDLER_ID,
-            "schema_version": 1,
-            "event": STATIC_STEP_SKIP_EVENT,
-            "step": EXTRA_TURN_SKIP_STEP,
-            "scope": "source_opponents",
-            "requires_empty_hand": False,
-        }, (STATIC_STEP_SKIP_CAPABILITY, TURN_SKIP_CAPABILITY)
+        return STATIC_EXTRA_TURN_SKIP_TEMPLATE, descriptor_envelope(
+            STATIC_EXTRA_TURN_SKIP_HANDLER_ID, STATIC_STEP_SKIP_EVENT,
+            step=EXTRA_TURN_SKIP_STEP, scope="source_opponents", requires_empty_hand=False,
+        ), (STATIC_STEP_SKIP_CAPABILITY, TURN_SKIP_CAPABILITY)
     own = re.fullmatch(r"skip your (?P<step>untap|upkeep|draw) step\.?", normalized)
     everyone = re.fullmatch(
         r"(?:players skip their (?P<steps>untap|upkeep|draw) steps"
@@ -56,14 +53,11 @@ def static_turn_step_skip_handler(text: str) -> UntapStepHandlerTemplate | None:
         step = own["step"]
     elif everyone is not None:
         step = everyone["step"] or everyone["steps"]
-    return "static-turn-step-skip-v1", {
-        "handler_id": STATIC_STEP_SKIP_HANDLER_ID,
-        "schema_version": 1,
-        "event": STATIC_STEP_SKIP_EVENT,
-        "step": step,
-        "scope": "all_players" if everyone else "source_controller",
-        "requires_empty_hand": hellbent,
-    }, STATIC_STEP_SKIP_CAPABILITY
+    return "static-turn-step-skip-v1", descriptor_envelope(
+        STATIC_STEP_SKIP_HANDLER_ID, STATIC_STEP_SKIP_EVENT,
+        step=step, scope="all_players" if everyone else "source_controller",
+        requires_empty_hand=hellbent,
+    ), STATIC_STEP_SKIP_CAPABILITY
 
 
 _GLOBAL_PROHIBITION = re.compile(
@@ -148,15 +142,14 @@ def _descriptor(
     maximum: int | None = None,
     predicate: ObjectQuerySpec | None = None,
 ) -> dict[str, Any]:
-    return {
-        "handler_id": "participation.untap-step.static.v1",
-        "schema_version": 1,
-        "event": "untap.step",
-        "condition": {
+    return descriptor_envelope(
+        "participation.untap-step.static.v1",
+        "untap.step",
+        condition={
             "turn_relation": turn_relation,
             "source_state": source_state,
         },
-        "subject": {
+        subject={
             "relation": subject_relation,
             "controller_relation": controller_relation,
             "predicate": (
@@ -165,11 +158,11 @@ def _descriptor(
                 else _predicate(creature=creature)
             ),
         },
-        "instruction": {
+        instruction={
             "kind": instruction,
             "maximum": maximum,
         },
-    }
+    )
 
 
 def static_untap_step_handler(
