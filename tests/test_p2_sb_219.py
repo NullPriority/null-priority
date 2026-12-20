@@ -78,19 +78,35 @@ def _make_state(*seats: str, active: str | None = None, turn_sequence: int = 1) 
     active_seat = active or seat_list[0]
     players = {}
     for seat in seat_list:
-        players[seat] = PlayerState(seat=seat, name=seat, in_game=True)
+        p = PlayerState(seat=seat, name=seat, in_game=True, life=40)
+        p.zones = {
+            "library": [],
+            "hand": [],
+            "battlefield": [],
+            "graveyard": [],
+            "exile": [],
+            "command": [],
+        }
+        players[seat] = p
     return GameState(
+        game_id="test-p2-sb-219",
         config=GameConfig(seed=219),
         players=players,
-        turn_order=seat_list,
-        active_player=active_seat,
-        priority_player=active_seat,
-        turn_sequence=turn_sequence,
-        phase="main1",
-        step="main1",
+        cards={},
+        deck_names={seat: f"{seat}-deck" for seat in seat_list},
+        commander_oracle_ids={seat: [] for seat in seat_list},
+        turn_order=list(seat_list),
         current_turn=None,
         last_normal_turn_player=None,
-        turn_history=TurnHistory(),
+        active_player=active_seat,
+        priority_player=active_seat,
+        phase="main",
+        step="precombat_main",
+        turn_sequence=turn_sequence,
+        stack=[],
+        events=[],
+        annotations=[],
+        turn_history=TurnHistory(schema_version=1),
     )
 
 
