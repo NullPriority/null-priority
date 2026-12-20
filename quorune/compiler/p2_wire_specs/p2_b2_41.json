@@ -1,0 +1,178 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-41-otherworldly-escort",
+      "card_name": "Otherworldly Escort",
+      "face_name": "Otherworldly Escort",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature dies, if it's not a Spirit, return it to the battlefield under its owner's control with four charge counters on it. It's a Spirit Detective. (It's no longer a Human.)"
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "zone.move",
+          "event_condition": {
+            "all": [
+              {
+                "field": "from_zone",
+                "op": "eq",
+                "value": "battlefield"
+              },
+              {
+                "field": "to_zone",
+                "op": "eq",
+                "value": "graveyard"
+              },
+              {
+                "field": "card",
+                "op": "eq",
+                "value": "$source.ref"
+              }
+            ]
+          },
+          "template_id": "p2-b2-41-otherworldly-escort-dies-return-v1",
+          "effects": [
+            {
+              "op": "p2_b2_41_otherworldly_escort_dies_return",
+              "p2_b2_41_version": 1,
+              "player": "$controller",
+              "charge_counters": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b2-41",
+            "cr-122-1-counters",
+            "cr-205-1a-type-change",
+            "cr-205-3m-creature-subtypes",
+            "cr-603-4-intervening-if",
+            "cr-700-4-dies"
+          ],
+          "capability_deps": [
+            "trigger.death.not_spirit_return_charge_spirit_detective",
+            "trigger.placement.apnap",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OtherworldlyEscortDiesReturnHandler; awaiting trust promotion of trigger.death.not_spirit_return_charge_spirit_detective."
+        },
+        {
+          "match": {
+            "exact_material": "{1}{W}, {T}, Remove a charge counter from this creature: Destroy target creature that dealt damage to you this turn."
+          },
+          "node_index": 2,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-41-otherworldly-escort-destroy-v1",
+          "effects": [
+            {
+              "op": "p2_b2_41_otherworldly_escort_destroy",
+              "p2_b2_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-41",
+            "cr-122-1-counters",
+            "cr-602-2b-activated-abilities",
+            "cr-608-2b-targeting",
+            "cr-701-7a-destroy"
+          ],
+          "capability_deps": [
+            "activation.source_counter_removal.escort_destroy_damaged_you",
+            "activation.source_counter_removal.fixed",
+            "permanent.destroy.effect",
+            "target.permanent.damage_history_predicate",
+            "target.revalidate_resolution"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OtherworldlyEscortDestroyHandler; awaiting trust promotion of activation.source_counter_removal.escort_destroy_damaged_you."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-42-lunar-hatchling",
+      "card_name": "Lunar Hatchling",
+      "face_name": "Lunar Hatchling",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Basic landcycling {2}"
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "hand",
+          "event": "activate",
+          "preserve_fields": [
+            "cost"
+          ],
+          "template_id": "p2-b2-42-lunar-hatchling-basic-landcycling-v1",
+          "effects": [
+            {
+              "op": "p2_b2_41_lunar_hatchling_basic_landcycling",
+              "p2_b2_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-42",
+            "cr-701-23a-search",
+            "cr-701-24a-shuffle",
+            "cr-702-29e-typecycling"
+          ],
+          "capability_deps": [
+            "activation.typecycling.lunar_hatchling_basic_land",
+            "activation.typecycling.hand",
+            "combat.block.flying",
+            "combat.damage.assignment.trample"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LunarHatchlingBasicLandcyclingChoiceHandler; awaiting trust promotion of activation.typecycling.lunar_hatchling_basic_land."
+        },
+        {
+          "match": {
+            "startswith": "Escape—{4}{G}{U}, Exile a land you control, Exile five other cards from your graveyard."
+          },
+          "node_index": 2,
+          "kind": "static_ability",
+          "active_zone": "graveyard",
+          "event": "cast.permission",
+          "template_id": "p2-b2-42-lunar-hatchling-escape-v1",
+          "effects": [
+            {
+              "op": "p2_b2_41_lunar_hatchling_escape",
+              "p2_b2_41_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-42",
+            "cr-118-9-alternative-costs",
+            "cr-601-2-casting-spells",
+            "cr-702-138a-escape"
+          ],
+          "capability_deps": [
+            "casting.lifecycle.lunar_hatchling_escape",
+            "casting.lifecycle.source_granted_escape",
+            "combat.block.flying",
+            "combat.damage.assignment.trample"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LunarHatchlingEscapeHandler; awaiting trust promotion of casting.lifecycle.lunar_hatchling_escape."
+        }
+      ]
+    }
+  ]
+}
