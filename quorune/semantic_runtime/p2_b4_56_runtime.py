@@ -180,21 +180,23 @@ def _emit_event(sink: Any, event_code: str, summary: str, payload: dict[str, Any
     events = getattr(state, "events", None)
     if isinstance(events, list):
         turn_seq = int(payload.get("turn_sequence") or _current_turn_sequence(sink))
-        try:
-            from ..model import Event
+        actor = str(payload.get("controller") or payload.get("player") or "") or None
+        from ..model import Event
 
-            events.append(
-                Event(
-                    code=event_code,
-                    summary=summary,
-                    details=dict(payload),
-                    turn_sequence=turn_seq,
-                )
+        events.append(
+            Event(
+                event_id=len(events) + 1,
+                revision=int(getattr(state, "revision", 0) or 0),
+                turn_sequence=turn_seq,
+                active_player=getattr(state, "active_player", None),
+                phase=str(getattr(state, "phase", "") or ""),
+                step=str(getattr(state, "step", "") or ""),
+                actor=actor,
+                code=event_code,
+                summary=summary,
+                details=dict(payload),
             )
-            return
-        except Exception:
-            pass
-        events.append({"code": event_code, "summary": summary, "details": dict(payload)})
+        )
 
 
 def _card_type_line(host_or_query: Any, card: Any) -> str:
