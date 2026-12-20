@@ -76,7 +76,8 @@ class _FakeSink:
         )
         self.card_db = None
         self.semantics = SimpleNamespace(
-            runtime_handler_programs_for_oracle=lambda *_args, **_kwargs: ()
+            runtime_handler_programs_for_oracle=lambda *_args, **_kwargs: (),
+            programs_for_oracle=lambda *_args, **_kwargs: (),
         )
 
     def semantic_program_is_current_trusted(self, _program) -> bool:
