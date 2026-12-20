@@ -50,6 +50,53 @@ OPPONENT_CREATURE_ENTRY_LOSS_TEMPLATE = "opponent-creature-entry-optional-loss-v
 OPPONENT_CREATURE_ENTRY_CONDITION = {"field": "controller", "op": "ne", "value": "$source.controller"}
 
 
+def _mapping_matches(actual, expected):
+    return FrozenMap(actual or {}) == FrozenMap(expected)
+
+
+def _has_plain_trigger_envelope(program, *, require_no_limit=False, require_no_target=False):
+    return (
+        program.cost_schema is None
+        and not program.handlers
+        and (not require_no_limit or program.trigger_limit is None)
+        and (not require_no_target or program.target_schema is None)
+    )
+
+
+def _program_satisfies(program, required):
+    return bool(required) and set(required) <= set(program.capability_dependencies)
+
+
+def _program_dependencies_satisfied(program, resolver):
+    try:
+        return set(resolver(program)) <= set(program.capability_dependencies)
+    except (TypeError, ValueError):
+        return False
+
+
+def _trusted_program(host, item):
+    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
+    return program if program is not None and host.semantic_program_is_current_trusted(program) else None
+
+
+def _require_in_game_effect(state, seat, effect, message):
+    player = state.players.get(seat)
+    if player is None:
+        raise ValueError(message)
+    return effect if player.in_game else None
+
+
+def _matches_source_mana_tap_trigger(program, *, event, condition, require_no_limit=False):
+    from ..replacement.immutable import thaw_value
+
+    return (
+        (program.event, program.active_zone) == (event, "battlefield")
+        and _has_plain_trigger_envelope(program, require_no_limit=require_no_limit)
+        and thaw_value(program.event_condition) == condition
+        and len(program.effects) == 1
+    )
+
+
 def opponent_creature_entry_loss_effect(*, chooser="$controller", affected="$context.controller"):
     return {"op": "offer_optional_effect", "schema_version": OPPONENT_CREATURE_ENTRY_LOSS_VERSION,
             "player": chooser, "effects": [{"op": "lose_life", "player": affected, "amount": 1}]}
@@ -87,10 +134,11 @@ def opponent_creature_entry_loss_runtime_dependencies(program):
     from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 
     required = opponent_creature_entry_loss_node_capabilities(program.effects, program.target_schema)
-    if (not required or marked != tuple(program.effects) or program.handlers or program.cost_schema is not None
-            or program.trigger_limit is not None or not program.ability_id.startswith("trigger:")
+    if (not required or marked != tuple(program.effects)
+            or not _has_plain_trigger_envelope(program, require_no_limit=True)
+            or not program.ability_id.startswith("trigger:")
             or (program.event, program.active_zone) != ("creature.enter", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(OPPONENT_CREATURE_ENTRY_CONDITION)
+            or not _mapping_matches(program.event_condition, OPPONENT_CREATURE_ENTRY_CONDITION)
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)):
         raise ValueError("Optional entry life loss requires its original singular opponent creature entry")
@@ -136,14 +184,13 @@ def _damaged_player_poison_capabilities(effects, target_schema):
 
 def _damaged_player_poison_dependencies(program):
     from ..compiler.fixed_public_event_trigger_bindings import source_damage_incarnation_condition
-    from ..replacement.immutable import FrozenMap
 
     expected = {"all": [
         {"field": "target_kind", "op": "eq", "value": "player"}, source_damage_incarnation_condition(),
     ]}
     if ((program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
-            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
-            or FrozenMap(program.event_condition or {}) != FrozenMap(expected)):
+            or not _has_plain_trigger_envelope(program, require_no_limit=True)
+            or not _mapping_matches(program.event_condition, expected)):
         return ()
     return _damaged_player_poison_capabilities(program.effects, program.target_schema)
 
@@ -157,11 +204,9 @@ def unblocked_defender_poison_node_capabilities(effects, target_schema):
 
 
 def unblocked_defender_poison_program_capabilities(program):
-    from ..replacement.immutable import FrozenMap
-
     required = unblocked_defender_poison_node_capabilities(program.effects, program.target_schema)
     if (required and program.event == UNBLOCKED_ATTACKER_EVENT and program.active_zone == "battlefield"
-            and FrozenMap(program.event_condition or {}) == FrozenMap(intrinsic_unblocked_condition())):
+            and _mapping_matches(program.event_condition, intrinsic_unblocked_condition())):
         return required
     return ()
 
@@ -182,17 +227,13 @@ def attached_attack_defender_rad_node_capabilities(effects, target_schema):
 
 
 def attached_attack_defender_rad_program_capabilities(program):
-    from ..replacement.immutable import FrozenMap
-
     required = attached_attack_defender_rad_node_capabilities(program.effects, program.target_schema)
     expected = {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.card"}
     if (
         required
         and (program.event, program.active_zone) == ("creature.attacks", "battlefield")
-        and program.cost_schema is None
-        and not program.handlers
-        and program.trigger_limit is None
-        and FrozenMap(program.event_condition or {}) == FrozenMap(expected)
+        and _has_plain_trigger_envelope(program, require_no_limit=True)
+        and _mapping_matches(program.event_condition, expected)
     ):
         return required
     return ()
@@ -337,7 +378,7 @@ def damaged_player_artifact_treasure_runtime_dependencies(program):
     owned = _damaged_player_artifact_treasure_capabilities(program.effects, program.target_schema)
     if (not owned or (program.event, program.active_zone) != ("damage.dealt.self", "battlefield")
             or thaw_value(program.event_condition) != damaged_player_artifact_treasure_condition()
-            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
+            or not _has_plain_trigger_envelope(program, require_no_limit=True)
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
         raise ValueError("Artifact Treasures require one exact self combat damage occurrence addressed to a player")
     return (*owned, "trigger.event.normalized_damage", "trigger.placement.apnap")
@@ -447,8 +488,8 @@ def _sacrificed_noncreature_token_poison_dependencies(program):
 
     required = sacrificed_noncreature_token_poison_capabilities(program.effects, program.target_schema)
     if (not required or (program.event, program.active_zone) != ("permanent.sacrificed", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(SACRIFICED_NONCREATURE_TOKEN_POISON_CONDITION)
-            or program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+            or not _mapping_matches(program.event_condition, SACRIFICED_NONCREATURE_TOKEN_POISON_CONDITION)
+            or not _has_plain_trigger_envelope(program, require_no_limit=True)
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or {"intervening_condition", "one_or_more_event_batch"}.intersection(program.coverage)):
         raise ValueError("Sacrifice poison requires the original opposing noncreature-token sacrifice")
@@ -497,10 +538,9 @@ def bind_event_player_count_effect(state, item, effect):
             raise ValueError("Unblocked attack draw lost its committed attacking player")
         return effect if player.in_game else None
     if _closed_draw_damage_has_recipient(item, effect):
-        player = state.players.get(item.context.get("player"))
-        if player is None:
-            raise ValueError("Draw damage is missing its committed drawing player")
-        return effect if player.in_game else None
+        return _require_in_game_effect(
+            state, item.context.get("player"), effect, "Draw damage is missing its committed drawing player",
+        )
     from ..land_entry_condition_model import OTHER_LAND_ARRIVAL_EVENT, other_land_arrival_damage_effect
 
     if (item.context.get("event") == OTHER_LAND_ARRIVAL_EVENT and effect == other_land_arrival_damage_effect()
@@ -508,10 +548,9 @@ def bind_event_player_count_effect(state, item, effect):
         from ..land_entry_condition_model import uses_other_land_arrival_condition
 
         if uses_other_land_arrival_condition(item.context["intervening_condition"]):
-            player = state.players.get(item.context.get("controller"))
-            if player is None:
-                raise ValueError("Land entry history damage lost its entering player")
-            return effect if player.in_game else None
+            return _require_in_game_effect(
+                state, item.context.get("controller"), effect, "Land entry history damage lost its entering player",
+            )
     from ..triggered_mana_model import LAND_MANA_TAP_EVENT, land_mana_tap_damage_effect
 
     if item.context.get("event") == LAND_MANA_TAP_EVENT and effect == land_mana_tap_damage_effect():
@@ -659,36 +698,29 @@ def fixed_event_player_result_covered_mechanics(supplied):
 def is_closed_fixed_event_player_result_program(program):
     from .combat_return_search import FIELD as SEARCH_FIELD, program_dependencies as search_dependencies
     if any(SEARCH_FIELD in effect for effect in program.effects):
-        try:
-            return set(search_dependencies(program)) <= set(program.capability_dependencies)
-        except (TypeError, ValueError):
-            return False
+        return _program_dependencies_satisfied(program, search_dependencies)
     if _damaged_player_poison_capabilities(program.effects, program.target_schema):
-        required = _damaged_player_poison_dependencies(program)
-        return bool(required) and set(required) <= set(program.capability_dependencies)
+        return _program_satisfies(program, _damaged_player_poison_dependencies(program))
     if attached_attack_defender_rad_node_capabilities(program.effects, program.target_schema):
-        required = attached_attack_defender_rad_program_capabilities(program)
-        return bool(required) and set(required) <= set(program.capability_dependencies)
+        return _program_satisfies(program, attached_attack_defender_rad_program_capabilities(program))
     if program.event == UNBLOCKED_PLAYER_ATTACK_EVENT:
-        required = unblocked_source_control_program_capabilities(program)
-        return bool(required) and set(required) <= set(program.capability_dependencies)
+        return _program_satisfies(program, unblocked_source_control_program_capabilities(program))
     if UNBLOCKED_DEFENDER_POISON_MECHANIC in program.coverage:
-        required = unblocked_defender_poison_program_capabilities(program)
-        return bool(required) and set(required) <= set(program.capability_dependencies)
+        return _program_satisfies(program, unblocked_defender_poison_program_capabilities(program))
     if UNBLOCKED_LIFE_ONE_NO_DAMAGE_MECHANIC in program.coverage:
         return (
             program.event == UNBLOCKED_ATTACKER_EVENT
             and program.active_zone == "battlefield"
-            and FrozenMap(program.event_condition or {}) == FrozenMap(intrinsic_unblocked_player_condition())
+            and _mapping_matches(program.event_condition, intrinsic_unblocked_player_condition())
             and program.target_schema is None
             and tuple(program.effects) == unblocked_defender_life_one_no_damage_effects()
             and set(UNBLOCKED_LIFE_ONE_NO_DAMAGE_CAPABILITIES) <= set(program.capability_dependencies)
         )
     required=fixed_event_player_result_node_capabilities(effects=program.effects,
         target_schema=program.target_schema,mechanic_ids=program.coverage)
-    if not required or not set(required).issubset(program.capability_dependencies):return False
+    if not _program_satisfies(program, required):return False
     if native.native_has_opponent_land_counter_effects(program.effects):
-        return (program.cost_schema is None and not program.handlers
+        return (_has_plain_trigger_envelope(program)
                 and not {"one_or_more_event_batch", "intervening_condition"} & set(program.coverage)
                 and native.native_opponent_land_counter_scope(
                     program.event, program.active_zone, program.event_condition,
@@ -696,20 +728,11 @@ def is_closed_fixed_event_player_result_program(program):
     from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, program_dependencies
 
     if METRIC_CAPABILITY in required:
-        try:
-            return set(program_dependencies(program)) <= set(program.capability_dependencies)
-        except (TypeError, ValueError):
-            return False
+        return _program_dependencies_satisfied(program, program_dependencies)
     if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY in required:
-        try:
-            return set(damaged_player_artifact_treasure_runtime_dependencies(program)) <= set(program.capability_dependencies)
-        except (TypeError, ValueError):
-            return False
+        return _program_dependencies_satisfied(program, damaged_player_artifact_treasure_runtime_dependencies)
     if uses_death_opponent_results(program.effects):
-        try:
-            return set(death_opponents_program_dependencies(program)) <= set(program.capability_dependencies)
-        except (TypeError, ValueError):
-            return False
+        return _program_dependencies_satisfied(program, death_opponents_program_dependencies)
     return all(_event_player_reference_is_closed(program,
         effect['target'] if effect.get('op') == 'damage' else effect['player'], amount=effect.get('amount'))
         for effect in program.effects)
@@ -848,8 +871,6 @@ def blocking_controller_runtime_dependencies(program):
 
 
 def _equipped_combat_hand_count_runtime_dependencies(program):
-    from ..replacement.immutable import FrozenMap
-
     expected = {"all": [
         {"field": "source_attachment_target_ref", "op": "eq", "value": "$context.source"},
         {"field": "target_kind", "op": "eq", "value": "player"},
@@ -857,8 +878,8 @@ def _equipped_combat_hand_count_runtime_dependencies(program):
     ]}
     required = _equipped_combat_hand_count_capabilities(program.effects, program.target_schema, program.coverage)
     if (not required or (program.event, program.active_zone) != ("damage.dealt", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(expected)
-            or program.cost_schema is not None or program.handlers):
+            or not _mapping_matches(program.event_condition, expected)
+            or not _has_plain_trigger_envelope(program)):
         raise ValueError("The ordered hand counts require the original equipped combat player damage")
     return required
 
@@ -926,8 +947,8 @@ def event_player_damage_runtime_dependencies(program):
             program.effects, program.target_schema, program.coverage,
         )
         if (not required or (program.event, program.active_zone) != ("spell.cast", "battlefield")
-                or FrozenMap(program.event_condition or {}) != FrozenMap(opponent_noncreature_cast_condition())
-                or program.cost_schema is not None or program.handlers):
+                or not _mapping_matches(program.event_condition, opponent_noncreature_cast_condition())
+                or not _has_plain_trigger_envelope(program)):
             raise ValueError("Caster power damage needs the original opponent noncreature cast and source")
         return required
     if artifact_control := artifact_mana_tap_control_program_dependencies(program):
@@ -997,7 +1018,7 @@ def _opponent_other_land_arrival_dependencies(program):
             or condition != opponent_other_land_arrival_condition()
             or not other_land_arrival_leaf_is_closed(condition["all"][1])
             or len(program.effects) != 1
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers):
+            or not _has_plain_trigger_envelope(program, require_no_target=True)):
         raise ValueError("Opponent land entry history requires the original committed other arrival and fixed result")
     raw_effect = thaw_value(program.effects[0])
     if raw_effect == other_land_arrival_damage_effect() and type(raw_effect.get("amount")) is int:
@@ -1040,9 +1061,7 @@ def _source_mana_tap_token_dependencies(program):
             "colors": [], "power": "1", "toughness": "1",
         },
     }
-    if ((program.event, program.active_zone) != (SOURCE_MANA_TAP_EVENT, "battlefield")
-            or program.cost_schema is not None or program.handlers
-            or thaw_value(program.event_condition) != source_mana_tap_condition()
+    if (not _matches_source_mana_tap_trigger(program, event=SOURCE_MANA_TAP_EVENT, condition=source_mana_tap_condition())
             or target != fixed_token_player_target_schema("opponent") or effect != expected
             or type(effect["quantity"]) is not int):
         raise ValueError("Source mana tap token requires the exact source, opponent and fixed token result")
@@ -1062,11 +1081,10 @@ def _source_mana_tap_damage_dependencies(program):
     )
     from .damage_capability_shapes import fixed_damage_node_capabilities
 
-    if (program.event != SOURCE_MANA_TAP_EVENT or program.active_zone != "battlefield"
+    if (not _matches_source_mana_tap_trigger(program, event=SOURCE_MANA_TAP_EVENT, condition=source_mana_tap_condition())
             or SOURCE_MANA_TAP_DAMAGE_MECHANIC not in program.coverage
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or thaw_value(program.event_condition) != source_mana_tap_condition()
-            or len(program.effects) != 1 or thaw_value(program.effects[0]) != source_mana_tap_damage_effect()
+            or program.target_schema is not None
+            or thaw_value(program.effects[0]) != source_mana_tap_damage_effect()
             or type(program.effects[0].get("amount")) is not int):
         raise ValueError("Source mana tap damage requires the exact activating source and fixed opponent damage")
     damage = fixed_damage_node_capabilities(effects=program.effects, target_schema=None,
@@ -1086,13 +1104,13 @@ def _source_mana_tap_target_token_dependencies(program):
 
     token_mechanics = {"cr-111-tokens", "cr-115-targets"}
     if (program.provenance.get("template_id") != SOURCE_MANA_TAP_TARGET_TOKEN_TEMPLATE
-            or (program.event, program.active_zone) != (SOURCE_MANA_TAP_EVENT, "battlefield")
+            or not _matches_source_mana_tap_trigger(
+                program, event=SOURCE_MANA_TAP_EVENT, condition=source_mana_tap_condition(), require_no_limit=True,
+            )
             or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or not token_mechanics.issubset(program.coverage)
-            or thaw_value(program.event_condition) != source_mana_tap_condition()
             or thaw_value(program.target_schema) != fixed_token_player_target_schema("opponent")
-            or program.cost_schema is not None or program.handlers or program.trigger_limit is not None
-            or len(program.effects) != 1 or thaw_value(program.effects[0]) != source_mana_tap_spirit_effect()):
+            or thaw_value(program.effects[0]) != source_mana_tap_spirit_effect()):
         raise ValueError("Source mana tap token creation requires its original source and one opponent target")
     token = fixed_token_creation_node_capabilities(
         effects=program.effects, target_schema=program.target_schema, mechanic_ids=token_mechanics,
@@ -1149,7 +1167,6 @@ def _event_player_reference_is_closed(program,player,*,amount=None):
 
 
 def _source_combat_player_scope(condition):
-    from collections.abc import Mapping
     if not isinstance(condition,Mapping):return False
     if condition=={'field':'card','op':'eq','value':'$source.ref'}:return True
     if set(condition)=={'all'} and isinstance(condition['all'],(list,tuple)):return any(_source_combat_player_scope(child) for child in condition['all'])
@@ -1179,7 +1196,6 @@ def _occurrence_player_reference_is_closed(event,condition,coverage,player):
     if player=='$context.owner':
         return event=='permanent.graveyard' and condition=={'field':'owner','op':'ne','value':'$source.controller'}
     if player == '$context.target':
-        from ..native_rules import native
         return native.DamageEventBindings.player_recipient(event, condition) == player
     if player=='$context.defending_player' and event in {'creature.becomes_blocked','creature.unblocked'}:
         return _source_combat_player_scope(condition) and 'one_or_more_event_batch'not in coverage
@@ -1232,10 +1248,10 @@ def deathtouch_combat_poison_program_dependencies(program):
             and not contains_nested_key((program.effects, program.handlers), DEATHTOUCH_COMBAT_POISON_FIELD)):
         return ()
     if ((program.event, program.active_zone) != ("damage.dealt", "battlefield")
-            or FrozenMap(program.event_condition or {}) != FrozenMap(deathtouch_combat_poison_condition())
+            or not _mapping_matches(program.event_condition, deathtouch_combat_poison_condition())
             or tuple(FrozenMap(effect) for effect in program.effects) != (FrozenMap(deathtouch_combat_poison_effect()),)
-            or program.target_schema is not None or program.cost_schema is not None or program.handlers
-            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+            or not _has_plain_trigger_envelope(program, require_no_limit=True, require_no_target=True)
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
         raise ValueError("Deathtouch poison requires one original positive combat damage to a player")
     return DEATHTOUCH_COMBAT_POISON_DEPENDENCIES
 
@@ -1243,8 +1259,8 @@ def deathtouch_combat_poison_program_dependencies(program):
 def bind_deathtouch_combat_poison(host, item, effect):
     context = item.context
     player = host.state.players.get(context.get("target"))
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
-    if (program is None or not host.semantic_program_is_current_trusted(program)
+    program = _trusted_program(host, item)
+    if (program is None
             or not set(deathtouch_combat_poison_program_dependencies(program)) <= set(program.capability_dependencies)
             or FrozenMap(effect) != FrozenMap(deathtouch_combat_poison_effect())
             or context.get("currently_resolving") is not True or context.get("event") != "damage.dealt"
@@ -1373,8 +1389,6 @@ def noncombat_opponent_draw_condition():
 
 
 def noncombat_opponent_draw_effect():
-    from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-
     return {"op": "draw", "player": "$controller", "private": True, NONCOMBAT_OPPONENT_DRAW_FIELD: 1,
             "count": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()}
 
@@ -1386,7 +1400,7 @@ def noncombat_opponent_draw_dependencies(program):
             and not contains_nested_key((program.effects, program.handlers), NONCOMBAT_OPPONENT_DRAW_FIELD)):
         return ()
     if (not native.noncombat_opponent_damage_draw_scope(program)
-            or FrozenMap(program.event_condition or {}) != FrozenMap(noncombat_opponent_draw_condition())
+            or not _mapping_matches(program.event_condition, noncombat_opponent_draw_condition())
             or not native.noncombat_opponent_damage_draw_declared_version(program.effects[0], NONCOMBAT_OPPONENT_DRAW_FIELD)
             or FrozenMap(program.effects[0]) != FrozenMap(noncombat_opponent_draw_effect())):
         raise ValueError("Noncombat damage draw needs its complete opponent damage and private controller result")
@@ -1394,8 +1408,8 @@ def noncombat_opponent_draw_dependencies(program):
 
 
 def bind_noncombat_opponent_damage_draw(host, item, effect):
-    program = host.semantics.get(item.semantic_key) if item.semantic_key else None
-    if (program is None or not host.semantic_program_is_current_trusted(program)
+    program = _trusted_program(host, item)
+    if (program is None
             or NONCOMBAT_OPPONENT_DRAW_CAPABILITY not in program.capability_dependencies
             or not noncombat_opponent_draw_dependencies(program)
             or FrozenMap(effect) != FrozenMap(program.effects[0])):
