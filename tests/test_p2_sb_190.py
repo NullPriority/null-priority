@@ -48,12 +48,19 @@ class _DummySink:
         self.card_db = card_db
 
     def _log(self, actor: str, code: str, summary: str, details: dict) -> None:
+        next_id = len(self.state.events) + 1
         self.state.events.append(
             Event(
+                event_id=next_id,
+                revision=next_id,
+                turn_sequence=self.state.turn_sequence,
+                active_player=actor,
+                phase="combat",
+                step="declare_blockers",
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=dict(details),
-                turn_sequence=self.state.turn_sequence,
             )
         )
 

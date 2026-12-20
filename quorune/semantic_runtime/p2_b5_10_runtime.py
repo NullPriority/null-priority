@@ -295,12 +295,19 @@ def _log_event(sink: Any, actor: str, code: str, summary: str, details: Mapping[
         turn_seq = getattr(state, "turn_sequence", 0)
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = 0
+        next_id = len(events) + 1
         events.append(
             Event(
+                event_id=next_id,
+                revision=int(getattr(state, "revision", next_id) or next_id),
+                turn_sequence=turn_seq,
+                active_player=getattr(state, "active_player", None) or actor,
+                phase=str(getattr(state, "phase", "combat") or "combat"),
+                step=str(getattr(state, "step", "declare_blockers") or "declare_blockers"),
+                actor=actor,
                 code=code,
                 summary=summary,
                 details=payload,
-                turn_sequence=turn_seq,
             )
         )
 
