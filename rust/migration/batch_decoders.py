@@ -32,8 +32,21 @@ PYTHON_INPUT = """
         }
         value.cast_exact::<PyString>().ok()?.to_str().ok().map(|value| WireValue::Text(value.to_owned()))
     }
+    fn exact_mapping_dict<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
+        if let Ok(dict) = value.cast_exact::<PyDict>() {
+            return Some(dict.clone());
+        }
+        let py = value.py();
+        let frozen_mod = py.import(pyo3::intern!(py, "quorune.replacement.immutable")).ok()?;
+        let frozen_cls = frozen_mod.getattr(pyo3::intern!(py, "FrozenMap")).ok()?;
+        if value.get_type().as_any().is(&frozen_cls) {
+            let lookup = value.getattr(pyo3::intern!(py, "_lookup")).ok()?;
+            return lookup.cast_exact::<PyDict>().ok().cloned();
+        }
+        None
+    }
     fn object(value: &Bound<'_, PyAny>) -> Option<WireValue> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() > 128 {
             return None;
         }
@@ -45,7 +58,23 @@ PYTHON_INPUT = """
     }
 """
 
-DIRECT_INPUT = """
+EXACT_MAPPING = """
+    fn exact_mapping_dict<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
+        if let Ok(dict) = value.cast_exact::<PyDict>() {
+            return Some(dict.clone());
+        }
+        let py = value.py();
+        let frozen_mod = py.import(pyo3::intern!(py, "quorune.replacement.immutable")).ok()?;
+        let frozen_cls = frozen_mod.getattr(pyo3::intern!(py, "FrozenMap")).ok()?;
+        if value.get_type().as_any().is(&frozen_cls) {
+            let lookup = value.getattr(pyo3::intern!(py, "_lookup")).ok()?;
+            return lookup.cast_exact::<PyDict>().ok().cloned();
+        }
+        None
+    }
+"""
+
+DIRECT_INPUT = EXACT_MAPPING + """
     fn optional<T>(value: &Bound<'_, PyAny>, read: impl FnOnce(&Bound<'_, PyAny>) -> Option<T>) -> Option<Option<T>> {
         if value.is_none() { Some(None) } else { read(value).map(Some) }
     }
@@ -209,7 +238,7 @@ def direct_decoder(model, decoder, validator, export, domain):
     return [
         "    #[pyfunction]",
         f"    pub fn {export}<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {{",
-        "        let object = value.cast_exact::<PyDict>().ok()?;",
+        "        let object = exact_mapping_dict(value)?;",
         f"        if object.len() != {len(mapping)} || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {{",
         "            return None;",
         "        }",
@@ -235,7 +264,7 @@ def emit_rust(candidates, output, direct=False):
     imports = ["PyDict", "PyString", *(names[kind] for kind in used if kind in names)] if direct else [
         "PyBool", "PyDict", "PyFloat", "PyInt", "PyString",
     ]
-    input_reader = DIRECT_INPUT if "Option" in used else ""
+    input_reader = (DIRECT_INPUT if "Option" in used else EXACT_MAPPING) if direct else ""
     if direct and "Vec" in used:
         imports.extend(("PyList", "PyTuple"))
         input_reader += DIRECT_SEQUENCE

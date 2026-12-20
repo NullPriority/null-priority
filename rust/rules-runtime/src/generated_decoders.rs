@@ -1649,13 +1649,27 @@ pub mod python {
     use pyo3::prelude::*;
     use pyo3::types::{PyBool, PyDict, PyInt, PyString};
 
+    fn exact_mapping_dict<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
+        if let Ok(dict) = value.cast_exact::<PyDict>() {
+            return Some(dict.clone());
+        }
+        let py = value.py();
+        let frozen_mod = py.import(pyo3::intern!(py, "quorune.replacement.immutable")).ok()?;
+        let frozen_cls = frozen_mod.getattr(pyo3::intern!(py, "FrozenMap")).ok()?;
+        if value.get_type().as_any().is(&frozen_cls) {
+            let lookup = value.getattr(pyo3::intern!(py, "_lookup")).ok()?;
+            return lookup.cast_exact::<PyDict>().ok().cloned();
+        }
+        None
+    }
+
     fn optional<T>(value: &Bound<'_, PyAny>, read: impl FnOnce(&Bound<'_, PyAny>) -> Option<T>) -> Option<Option<T>> {
         if value.is_none() { Some(None) } else { read(value).map(Some) }
     }
 
     #[pyfunction]
     pub fn decode_crew_toughness_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1673,7 +1687,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_toxic_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1691,7 +1705,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_all_colors_characteristic_definition_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1706,7 +1720,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_as_unblocked_assignment_permission<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1721,7 +1735,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_all_nonbasic_land_types_definition_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1736,7 +1750,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_complete_card_program_admission<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1757,7 +1771,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_fixed_spell_mana_floor_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1775,7 +1789,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_mana_surcharge_flash_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1793,7 +1807,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_all_creature_types_characteristic_definition_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1808,7 +1822,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_colorless_characteristic_definition_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1823,7 +1837,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_conditional_keyword_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1844,7 +1858,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_conditional_copy_exception<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1862,7 +1876,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_conditional_recipient_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1880,7 +1894,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_copiable_static_instance_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1901,7 +1915,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_counter_placement_cost_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1922,7 +1936,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_graveyard_library_cost_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1940,7 +1954,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_attached_goad_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1958,7 +1972,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_declare_attack_cast_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1976,7 +1990,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_defender_attack_permission<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -1991,7 +2005,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_enchanted_player_attack_requirement_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2006,7 +2020,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_enlist_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2021,7 +2035,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_entry_copy_predicate<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2039,7 +2053,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_exert_attack_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2057,7 +2071,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_mana_value_limit_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2075,7 +2089,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_fixed_hand_size_adjustment_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2096,7 +2110,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_optional_target_result_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2114,7 +2128,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_poison_counter_threshold_life_loss<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2132,7 +2146,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_power_up_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2147,7 +2161,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_target_player_creature_overwrite_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2162,7 +2176,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_ripple_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2180,7 +2194,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_cast_suspended_exile<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2201,7 +2215,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_classic_flash_cast_mark<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2219,7 +2233,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_paid_die_adjustment<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2240,7 +2254,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_self_graveyard_discard_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2258,7 +2272,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_paid_creature_stat_snapshot<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 4 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2282,7 +2296,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_paid_sacrifice_mana_value_snapshot<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2303,7 +2317,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_upkeep_hand_departure<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2324,7 +2338,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_fixed_stack_spell_copy_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2342,7 +2356,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_priority_grant_plan<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2363,7 +2377,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_umbra_armor_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2378,7 +2392,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_partner_with_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2393,7 +2407,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_temporary_all_blocker_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2408,7 +2422,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_damage_allocation_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2423,7 +2437,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_counter_absence_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2435,7 +2449,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_fixed_resolution_subtype_setting_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 1 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2447,7 +2461,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_fixed_connive_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2462,7 +2476,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_counter_maximum_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2480,7 +2494,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_allocated_damage_recipient<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 3 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2498,7 +2512,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_conniving_object<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 4 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
@@ -2519,7 +2533,7 @@ pub mod python {
     }
     #[pyfunction]
     pub fn decode_fixed_conspire_spec<'py>(value: &Bound<'py, PyAny>) -> Option<Bound<'py, PyDict>> {
-        let object = value.cast_exact::<PyDict>().ok()?;
+        let object = exact_mapping_dict(value)?;
         if object.len() != 2 || !object.iter().all(|(key, _)| key.is_exact_instance_of::<PyString>()) {
             return None;
         }
