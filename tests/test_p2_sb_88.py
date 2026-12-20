@@ -364,7 +364,7 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
         self.assertEqual(target_creature.marked_damage, 3)
 
         # Effective P/T should be (3+5)/4 = 8/4 until end of turn.
-        eff_before = engine._public_object_query_result(target_creature)
+        eff_before = engine._public_object_query_result(target_creature, _maximum_layer=None)
         self.assertEqual(eff_before.effective_power, 8)
         self.assertEqual(eff_before.effective_toughness, 4)
 
@@ -374,7 +374,7 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
 
         # Expire end-of-turn effects -> back to 3/4.
         expire_end_of_turn_continuous_effects(engine.state)
-        eff_after = engine._public_object_query_result(target_creature)
+        eff_after = engine._public_object_query_result(target_creature, _maximum_layer=None)
         self.assertEqual(eff_after.effective_power, 3)
         self.assertEqual(eff_after.effective_toughness, 4)
 
@@ -441,7 +441,7 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
         self.assertEqual(result["damage_dealt"], 0)
         self.assertEqual(result["boosted"], ())
         self.assertEqual(target_creature.marked_damage, 0)
-        eff = engine._public_object_query_result(target_creature)
+        eff = engine._public_object_query_result(target_creature, _maximum_layer=None)
         self.assertEqual(eff.effective_power, 3)
         self.assertEqual(eff.effective_toughness, 4)
 
