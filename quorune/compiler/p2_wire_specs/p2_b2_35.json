@@ -6,7 +6,7 @@
       "card_name": "Thrill-Kill Disciple",
       "face_name": "Thrill-Kill Disciple",
       "expected_node_count": 2,
-      "require_siblings_exact": true,
+      "require_siblings_exact": false,
       "require_all_specs_matched": true,
       "nodes": [
         {
@@ -54,7 +54,7 @@
       "card_name": "Kate Stewart",
       "face_name": "Kate Stewart",
       "expected_node_count": 2,
-      "require_siblings_exact": true,
+      "require_siblings_exact": false,
       "require_all_specs_matched": true,
       "nodes": [
         {

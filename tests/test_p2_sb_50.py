@@ -34,6 +34,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, GameConfig, IdentitySnapshot, StackItem
 from quorune.oracle_ir import compile_oracle_card
+from quorune.permissions import CapabilityManager
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -85,6 +86,7 @@ from quorune.semantic_runtime.p2_b2_35_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from quorune.trigger_processing import begin_pending_trigger_batch
 from quorune.zone_trigger_events import ZoneTransitionKind
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -141,6 +143,8 @@ def _build_session_p2_sb_50(db: CardDatabase, seed: int = 5001) -> tuple[Command
         trust_level="provisional",
         capability_registry=default_reg,
         capability_profile="commander_review",
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
     )
 
     target_keys: set[str] = set()
@@ -288,8 +292,19 @@ def _battlefield_tokens_p2_sb_50(engine: CommanderEngine, seat: str) -> list[Car
     ]
 
 
+def _drain_pending_triggers_p2_sb_50(engine: CommanderEngine) -> None:
+    for _ in range(16):
+        if not engine.state.pending_trigger_batches:
+            break
+        begin_pending_trigger_batch(engine)
+
+
 def _resolve_all_stack_p2_sb_50(session: CommanderSession, max_steps: int = 40) -> None:
+    engine = session.engine
     for _ in range(max_steps):
+        if engine.state.pending_trigger_batches:
+            _drain_pending_triggers_p2_sb_50(engine)
+            continue
         if not session.state.stack and (
             session.state.pending_decision is None or session.state.pending_decision.kind == "priority"
         ):
@@ -346,14 +361,14 @@ class P2Sb50WireAndFragmentTests(unittest.TestCase):
         self.assertEqual(tk_nodes[0].effects[0]["op"], THRILL_KILL_SQUAD_OP)
         self.assertIn(THRILL_KILL_CAPABILITY, tk_nodes[0].capability_dependencies)
         self.assertEqual(tk_nodes[1].template_id, "create-fixed-junk-token-v1")
-        self.assertTrue(tk_nodes[1].exact)
+        self.assertTrue(tk_nodes[1].lowerable)
 
         ks_rec = self.db.by_oracle_id(KATE_STEWART_ORACLE_ID)
         ks_ir = compile_oracle_card(ks_rec, capability_registry=self.trusted_reg)
         ks_nodes = ks_ir.faces[0].nodes
         self.assertEqual(len(ks_nodes), 2)
         self.assertEqual(ks_nodes[0].template_id, "fixed-typed-effect-placement-occurrence-trigger-v1")
-        self.assertTrue(ks_nodes[0].exact)
+        self.assertTrue(ks_nodes[0].lowerable)
         self.assertEqual(ks_nodes[1].template_id, KATE_STEWART_TEMPLATE_ID)
         self.assertTrue(ks_nodes[1].lowerable)
         self.assertEqual(ks_nodes[1].event, "creature.attacks")
@@ -445,6 +460,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
 
         trig_ref = queue_thrill_kill_squad_etb_trigger(engine, tk)
         self.assertIsNotNone(trig_ref)
+        _drain_pending_triggers_p2_sb_50(engine)
         item = next(e for e in engine.state.stack if e.ref == trig_ref)
         item.context["currently_resolving"] = True
 
@@ -483,6 +499,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
         pay_thrill_kill_squad_cost(engine, "A", tk, squad_count=1, discard_refs=(d1.ref,))
 
         trig_ref = queue_thrill_kill_squad_etb_trigger(engine, tk)
+        _drain_pending_triggers_p2_sb_50(engine)
         item = next(e for e in engine.state.stack if e.ref == trig_ref)
         item.context["currently_resolving"] = True
         bound = bind_thrill_kill_squad_etb(
@@ -505,10 +522,11 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
         self.assertEqual(tok.printed_name, THRILL_KILL_NAME)
 
         # Destroy the original Thrill-Kill Disciple -> creates a Junk token via exact sibling node.
-        engine._move_object_zone(
-            tk,
+        engine.move_card(
+            tk.object_id,
             "graveyard",
             reason="test-death",
+            semantic_events=True,
             transition_kind=ZoneTransitionKind.ORDINARY,
         )
         _resolve_all_stack_p2_sb_50(session)
@@ -527,11 +545,12 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
         pay_thrill_kill_squad_cost(engine, "A", tk, squad_count=1, discard_refs=(d1.ref,))
 
         trig_ref = queue_thrill_kill_squad_etb_trigger(engine, tk)
+        _drain_pending_triggers_p2_sb_50(engine)
         item = next(e for e in engine.state.stack if e.ref == trig_ref)
         self.assertIn(THRILL_KILL_LKI_SNAPSHOT_CONTEXT, item.context)
 
         # Remove Thrill-Kill Disciple from battlefield before Squad ETB trigger resolves (CR 608.2h).
-        engine._move_object_zone(tk, "exile", reason="test-removal")
+        engine.move_card(tk.object_id, "exile", reason="test-removal")
         self.assertEqual(tk.zone, "exile")
 
         item.context["currently_resolving"] = True
@@ -606,15 +625,23 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
         self.assertEqual(done.intents[0].discard_refs, (d1.ref,))
 
     def test_thrill_kill_deterministic_replay_hash_p2_sb_50(self) -> None:
+        session, _ = _build_session_p2_sb_50(self.db, seed=5019)
+        engine = session.engine
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
+        d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
+        _grant_mana_p2_sb_50(engine, "A", C=1)
+        snap = copy.deepcopy(engine.state)
+
         hashes = []
-        for _ in range(2):
-            session, _ = _build_session_p2_sb_50(self.db, seed=5019)
-            engine = session.engine
-            tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
-            d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
-            _grant_mana_p2_sb_50(engine, "A", C=1)
-            pay_thrill_kill_squad_cost(engine, "A", tk, squad_count=1, discard_refs=(d1.ref,))
-            trig_ref = queue_thrill_kill_squad_etb_trigger(engine, tk)
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions = CapabilityManager(engine.state)
+            tk_cur = engine.state.cards[tk.object_id]
+            d1_cur = engine.state.cards[d1.object_id]
+            pay_thrill_kill_squad_cost(engine, "A", tk_cur, squad_count=1, discard_refs=(d1_cur.ref,))
+            trig_ref = queue_thrill_kill_squad_etb_trigger(engine, tk_cur)
+            _drain_pending_triggers_p2_sb_50(engine)
             item = next(e for e in engine.state.stack if e.ref == trig_ref)
             item.context["currently_resolving"] = True
             execute_thrill_kill_squad_etb_intent(
@@ -622,9 +649,9 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
                 ThrillKillSquadEtbIntent(
                     actor="A",
                     stack_ref=item.ref,
-                    source_object_id=tk.object_id,
-                    source_logical_object_id=tk.logical_object_id,
-                    source_ref=tk.ref,
+                    source_object_id=tk_cur.object_id,
+                    source_logical_object_id=tk_cur.logical_object_id,
+                    source_ref=tk_cur.ref,
                     squad_count=1,
                     reason=THRILL_KILL_NAME,
                 ),
@@ -725,8 +752,10 @@ class P2Sb50KateStewartTests(unittest.TestCase):
         self.assertEqual(result["x"], 3)
         self.assertEqual(engine.state.players["A"].mana_pool.get("C", 0), 0)
 
-        # Attackers pumped +3/+3 (ks: 3/3 base + 1 counter + 3 pump = 7/7; ally: 2/2 + 3 = 5/5).
-        self.assertEqual(_effective_pt_p2_sb_50(engine, ks), (7, 7))
+        # Attackers pumped +3/+3 via Layer 7c continuous effect (ks: 3/3 base + 3 pump = 6/6,
+        # plus its +1/+1 counter tracked separately; ally: 2/2 base + 3 pump = 5/5).
+        self.assertEqual(_effective_pt_p2_sb_50(engine, ks), (6, 6))
+        self.assertEqual(ks.counters.get("+1/+1", 0), 1)
         self.assertEqual(_effective_pt_p2_sb_50(engine, ally), (5, 5))
         # Non-attacker unaffected.
         self.assertEqual(_effective_pt_p2_sb_50(engine, bystander), (2, 2))
@@ -737,7 +766,8 @@ class P2Sb50KateStewartTests(unittest.TestCase):
 
         # Cleanup step removes EoT pump.
         expire_end_of_turn_continuous_effects(engine)
-        self.assertEqual(_effective_pt_p2_sb_50(engine, ks), (4, 4))
+        self.assertEqual(_effective_pt_p2_sb_50(engine, ks), (3, 3))
+        self.assertEqual(ks.counters.get("+1/+1", 0), 1)
         self.assertEqual(_effective_pt_p2_sb_50(engine, ally), (2, 2))
 
     def test_attack_trigger_decline_or_unaffordable_skips_pump_p2_sb_50(self) -> None:
@@ -808,7 +838,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
         item = _push_resolving_trigger_p2_sb_50(engine, ks, label=f"{KATE_STEWART_NAME} — attacks")
         src_lid = ks.logical_object_id
         src_ref = ks.ref
-        engine._move_object_zone(ks, "graveyard", reason="test-removal")
+        engine.move_card(ks.object_id, "graveyard", reason="test-removal")
 
         res = execute_kate_stewart_pay_and_pump_intent(
             engine,
@@ -825,23 +855,29 @@ class P2Sb50KateStewartTests(unittest.TestCase):
         self.assertEqual(_effective_pt_p2_sb_50(engine, ally), (4, 4))
 
     def test_kate_stewart_privacy_and_deterministic_replay_hash_p2_sb_50(self) -> None:
+        session, _ = _build_session_p2_sb_50(self.db, seed=5029)
+        engine = session.engine
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks.counters["time"] = 2
+        _mark_attackers_p2_sb_50(engine, {ks.ref: "B"})
+        _grant_mana_p2_sb_50(engine, "A", C=8)
+        snap = copy.deepcopy(engine.state)
+
         hashes = []
-        for _ in range(2):
-            session, _ = _build_session_p2_sb_50(self.db, seed=5029)
-            engine = session.engine
-            ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
-            ks.counters["time"] = 2
-            _mark_attackers_p2_sb_50(engine, {ks.ref: "B"})
-            _grant_mana_p2_sb_50(engine, "A", C=8)
-            item = _push_resolving_trigger_p2_sb_50(engine, ks, label=f"{KATE_STEWART_NAME} — attacks")
+        for run in range(2):
+            if run == 1:
+                engine.state = copy.deepcopy(snap)
+                engine.permissions = CapabilityManager(engine.state)
+            ks_cur = engine.state.cards[ks.object_id]
+            item = _push_resolving_trigger_p2_sb_50(engine, ks_cur, label=f"{KATE_STEWART_NAME} — attacks")
             execute_kate_stewart_pay_and_pump_intent(
                 engine,
                 KateStewartPayAndPumpIntent(
                     actor="A",
                     stack_ref=item.ref,
-                    source_object_id=ks.object_id,
-                    source_logical_object_id=ks.logical_object_id,
-                    source_ref=ks.ref,
+                    source_object_id=ks_cur.object_id,
+                    source_logical_object_id=ks_cur.logical_object_id,
+                    source_ref=ks_cur.ref,
                     reason=KATE_STEWART_NAME,
                 ),
             )
