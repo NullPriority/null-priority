@@ -212,6 +212,101 @@ _SPLIT_MECHANICS = frozenset(
 )
 
 
+def _gate_fields(gate: DependencyGate, *, active: bool = True) -> dict[str, Any]:
+    if not active:
+        return {
+            "capability_dependencies": (),
+            "capability_closure": (),
+            "capability_profile": None,
+            "capability_fingerprint": None,
+        }
+    closure = gate.closure
+    return {
+        "capability_dependencies": gate.capabilities,
+        "capability_closure": closure.reachable if closure is not None else (),
+        "capability_profile": closure.profile if closure is not None else None,
+        "capability_fingerprint": closure.fingerprint if closure is not None else None,
+    }
+
+
+def _blocker_residuals(
+    residuals: list[OracleResidual],
+    *,
+    kind: str,
+    text: str,
+    span: SourceSpan,
+    reason: str,
+    blockers: tuple[str, ...],
+) -> tuple[str, ...]:
+    if not blockers:
+        return ()
+    return (
+        append_residual(
+            residuals,
+            kind=kind,
+            text=text,
+            span=span,
+            reason=reason,
+            blockers=blockers,
+        ),
+    )
+
+
+def _ordinary_single_keyword_node(
+    *,
+    mechanic: str,
+    capability_id: str,
+    unsupported_blocker: str,
+    dependency_reason: str,
+    grammar_reason: str,
+    kind: str,
+    active_zone: str,
+    event: str,
+    template_id: str,
+    handlers: tuple[Mapping[str, Any], ...],
+    runtime_coverage: tuple[str, ...],
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    mechanics: tuple[str, ...],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+) -> OracleNode:
+    ordinary = material_line.strip().rstrip(".").casefold() == mechanic
+    gate = explicit_capability_gate(
+        capability_id,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    blockers = gate.blockers if ordinary else (unsupported_blocker,)
+    residual_ids = _blocker_residuals(
+        residuals,
+        kind="dependency_contract" if ordinary else "keyword_grammar",
+        text=line,
+        span=span,
+        reason=dependency_reason if ordinary else grammar_reason,
+        blockers=blockers,
+    )
+    return OracleNode(
+        node_id=node_id,
+        kind=kind,
+        text=line,
+        span=span,
+        active_zone=active_zone,
+        event=event,
+        lowerable=ordinary,
+        exact=ordinary and not blockers,
+        template_id=template_id if ordinary else None,
+        handlers=handlers if ordinary else (),
+        runtime_coverage=runtime_coverage if ordinary else (),
+        mechanics=mechanics,
+        residual_ids=residual_ids,
+        **_gate_fields(gate),
+    )
+
+
 @dataclass(frozen=True, slots=True)
 class KeywordNodePlan:
     """One source-spanned keyword fragment compiled as an independent node."""
@@ -374,10 +469,10 @@ def _fortify_node(*, record, node_id, line, material_line, span, mechanics,
          "target.revalidate_resolution", *activated_ability_cost_capabilities(ability)),
         capability_registry=capability_registry, capability_profile=capability_profile,
     )
-    ids = (append_residual(
+    ids = _blocker_residuals(
         residuals, kind="dependency_contract", text=line, span=span,
         reason="Fortify requires its own activation and attachment closure", blockers=gate.blockers,
-    ),) if gate.blockers else ()
+    )
     resolution = builtin_activation_resolution(spec.semantic_key, "$controller")
     return OracleNode(
         node_id=node_id, kind="activated_ability", text=line, span=span,
@@ -385,10 +480,7 @@ def _fortify_node(*, record, node_id, line, material_line, span, mechanics,
         template_id="fixed-fortify-activation-v1", cost=activated_ability_cost(ability),
         effects=tuple(resolution.effect_dicts()), target_schema=spec.target_schema,
         handlers=(activated_ability_catalog_descriptor(ability, requires_complete_card_program=True),),
-        mechanics=mechanics, residual_ids=ids, capability_dependencies=gate.capabilities,
-        capability_closure=gate.closure.reachable if gate.closure is not None else (),
-        capability_profile=gate.closure.profile if gate.closure is not None else None,
-        capability_fingerprint=gate.closure.fingerprint if gate.closure is not None else None,
+        mechanics=mechanics, residual_ids=ids, **_gate_fields(gate),
     )
 
 
@@ -575,19 +667,13 @@ def fixed_mana_morph_keyword_node(
         blockers = gate.blockers
     else:
         reason, blockers = _unsupported_face_down_cost_residual(method, material_line)
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract" if ordinary else "keyword_grammar",
-                text=line,
-                span=span,
-                reason=reason,
-                blockers=blockers,
-            ),
-        )
-        if blockers
-        else ()
+    residual_ids = _blocker_residuals(
+        residuals,
+        kind="dependency_contract" if ordinary else "keyword_grammar",
+        text=line,
+        span=span,
+        reason=reason,
+        blockers=blockers,
     )
     return OracleNode(
         node_id=node_id,
@@ -628,22 +714,7 @@ def fixed_mana_morph_keyword_node(
         else (),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities if ordinary else (),
-        capability_closure=(
-            gate.closure.reachable
-            if ordinary and gate.closure is not None
-            else ()
-        ),
-        capability_profile=(
-            gate.closure.profile
-            if ordinary and gate.closure is not None
-            else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint
-            if ordinary and gate.closure is not None
-            else None
-        ),
+        **_gate_fields(gate, active=ordinary),
     )
 
 
@@ -660,55 +731,26 @@ def ordinary_convoke_keyword_node(
 ) -> OracleNode | None:
     if mechanics != (_CONVOKE_MECHANIC,):
         return None
-    ordinary = material_line.strip().rstrip(".").casefold() == _CONVOKE_MECHANIC
-    gate = explicit_capability_gate(
-        "casting.payment.convoke",
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    blockers = gate.blockers if ordinary else ("mechanic:convoke-unsupported-wording",)
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract" if ordinary else "keyword_grammar",
-                text=line,
-                span=span,
-                reason=(
-                    "Convoke depends on a blocked typed casting-cost capability"
-                    if ordinary
-                    else "Convoke wording is outside the ordinary keyword grammar"
-                ),
-                blockers=blockers,
-            ),
-        )
-        if blockers
-        else ()
-    )
-    return OracleNode(
-        node_id=node_id,
+    return _ordinary_single_keyword_node(
+        mechanic=_CONVOKE_MECHANIC,
+        capability_id="casting.payment.convoke",
+        unsupported_blocker="mechanic:convoke-unsupported-wording",
+        dependency_reason="Convoke depends on a blocked typed casting-cost capability",
+        grammar_reason="Convoke wording is outside the ordinary keyword grammar",
         kind="keyword_ability",
-        text=line,
-        span=span,
         active_zone="stack",
         event="cast.cost",
-        lowerable=ordinary,
-        exact=ordinary and not blockers,
-        template_id="ordinary-convoke-payment-v1" if ordinary else None,
-        handlers=(convoke_handler_descriptor(),) if ordinary else (),
-        runtime_coverage=("typed_convoke_payment",) if ordinary else (),
+        template_id="ordinary-convoke-payment-v1",
+        handlers=(convoke_handler_descriptor(),),
+        runtime_coverage=("typed_convoke_payment",),
+        node_id=node_id,
+        line=line,
+        material_line=material_line,
+        span=span,
         mechanics=(_CONVOKE_MECHANIC,),
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
     )
 
 
@@ -783,16 +825,7 @@ def bloodthirst_keyword_node(
         runtime_coverage=("conditional_self_entry_counter",),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -812,63 +845,27 @@ def sunburst_keyword_node(
 
     if mechanics != (_SUNBURST_MECHANIC,):
         return None
-    ordinary = (
-        material_line.strip().rstrip(".").casefold()
-        == _SUNBURST_MECHANIC
-    )
-    gate = explicit_capability_gate(
-        "counter.producer.sunburst",
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    blockers = (
-        gate.blockers
-        if ordinary
-        else ("mechanic:sunburst-unsupported-wording",)
-    )
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract" if ordinary else "keyword_grammar",
-                text=line,
-                span=span,
-                reason=(
-                    "Sunburst depends on a blocked typed capability"
-                    if ordinary
-                    else "Sunburst wording is outside the ordinary keyword grammar"
-                ),
-                blockers=blockers,
-            ),
-        )
-        if blockers
-        else ()
-    )
     spec = SunburstSpec.for_printed_types(printed_card_types)
-    return OracleNode(
-        node_id=node_id,
+    return _ordinary_single_keyword_node(
+        mechanic=_SUNBURST_MECHANIC,
+        capability_id="counter.producer.sunburst",
+        unsupported_blocker="mechanic:sunburst-unsupported-wording",
+        dependency_reason="Sunburst depends on a blocked typed capability",
+        grammar_reason="Sunburst wording is outside the ordinary keyword grammar",
         kind="static_ability",
-        text=line,
-        span=span,
         active_zone="all",
         event="zone.change",
-        lowerable=ordinary,
-        exact=ordinary and not blockers,
-        template_id="sunburst-cast-entry-counter-v1" if ordinary else None,
-        handlers=(spec.handler_descriptor(),) if ordinary else (),
-        runtime_coverage=("cast_mana_color_entry_counter",) if ordinary else (),
+        template_id="sunburst-cast-entry-counter-v1",
+        handlers=(spec.handler_descriptor(),),
+        runtime_coverage=("cast_mana_color_entry_counter",),
+        node_id=node_id,
+        line=line,
+        material_line=material_line,
+        span=span,
         mechanics=mechanics,
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
     )
 
 
@@ -915,16 +912,7 @@ def evolve_keyword_node(
         runtime_coverage=("intervening_condition",),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -982,16 +970,7 @@ def prowess_keyword_node(
         runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -1070,16 +1049,7 @@ def renown_keyword_node(
         ),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -1114,16 +1084,7 @@ def death_return_keyword_node(
         runtime_coverage=("departure_intervening_condition",),
         mechanics=mechanics,
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -1181,19 +1142,13 @@ def modular_keyword_nodes(
         capability_registry=capability_registry,
         capability_profile=capability_profile,
     )
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=line,
-                span=span,
-                reason="Modular depends on a blocked typed lifecycle capability",
-                blockers=gate.blockers,
-            ),
-        )
-        if gate.blockers
-        else ()
+    residual_ids = _blocker_residuals(
+        residuals,
+        kind="dependency_contract",
+        text=line,
+        span=span,
+        reason="Modular depends on a blocked typed lifecycle capability",
+        blockers=gate.blockers,
     )
     if sunburst:
         from ..semantic_runtime.sunburst import SunburstValue
@@ -1209,16 +1164,7 @@ def modular_keyword_nodes(
         "exact": not residual_ids,
         "mechanics": mechanics,
         "residual_ids": residual_ids,
-        "capability_dependencies": gate.capabilities,
-        "capability_closure": (
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        "capability_profile": (
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        "capability_fingerprint": (
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     }
     return (
         OracleNode(
@@ -1322,19 +1268,13 @@ def unleash_keyword_nodes(
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )
-        residual_ids = (
-            (
-                append_residual(
-                    residuals,
-                    kind="dependency_contract",
-                    text=line,
-                    span=span,
-                    reason="Unleash depends on a blocked typed capability",
-                    blockers=gate.blockers,
-                ),
-            )
-            if gate.blockers
-            else ()
+        residual_ids = _blocker_residuals(
+            residuals,
+            kind="dependency_contract",
+            text=line,
+            span=span,
+            reason="Unleash depends on a blocked typed capability",
+            blockers=gate.blockers,
         )
         result.append(
             OracleNode(
@@ -1351,18 +1291,7 @@ def unleash_keyword_nodes(
                 runtime_coverage=(runtime_coverage,),
                 mechanics=(UNLEASH_MECHANIC,),
                 residual_ids=residual_ids,
-                capability_dependencies=gate.capabilities,
-                capability_closure=(
-                    gate.closure.reachable if gate.closure is not None else ()
-                ),
-                capability_profile=(
-                    gate.closure.profile if gate.closure is not None else None
-                ),
-                capability_fingerprint=(
-                    gate.closure.fingerprint
-                    if gate.closure is not None
-                    else None
-                ),
+                **_gate_fields(gate),
             )
         )
     return tuple(result)
@@ -1380,61 +1309,26 @@ def riot_keyword_node(
 ) -> OracleNode:
     """Lower ordinary Riot as one linked entry-result choice."""
 
-    ordinary = material_line.strip().rstrip(".").casefold() == RIOT_MECHANIC
-    gate = explicit_capability_gate(
-        "counter.producer.riot",
-        capability_registry=capability_registry,
-        capability_profile=capability_profile,
-    )
-    blockers = (
-        gate.blockers
-        if ordinary
-        else ("mechanic:riot-unsupported-wording",)
-    )
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind=(
-                    "dependency_contract" if ordinary else "keyword_grammar"
-                ),
-                text=line,
-                span=span,
-                reason=(
-                    "Riot depends on a blocked typed capability"
-                    if ordinary
-                    else "Riot wording is outside the ordinary keyword grammar"
-                ),
-                blockers=blockers,
-            ),
-        )
-        if blockers
-        else ()
-    )
-    return OracleNode(
-        node_id=node_id,
+    return _ordinary_single_keyword_node(
+        mechanic=RIOT_MECHANIC,
+        capability_id="counter.producer.riot",
+        unsupported_blocker="mechanic:riot-unsupported-wording",
+        dependency_reason="Riot depends on a blocked typed capability",
+        grammar_reason="Riot wording is outside the ordinary keyword grammar",
         kind="static_ability",
-        text=line,
-        span=span,
         active_zone="all",
         event="zone.change",
-        lowerable=ordinary,
-        exact=ordinary and not blockers,
-        template_id="riot-linked-entry-choice-v1" if ordinary else None,
-        handlers=(riot_entry_handler_descriptor(),) if ordinary else (),
-        runtime_coverage=("linked_entry_counter_or_haste",) if ordinary else (),
+        template_id="riot-linked-entry-choice-v1",
+        handlers=(riot_entry_handler_descriptor(),),
+        runtime_coverage=("linked_entry_counter_or_haste",),
+        node_id=node_id,
+        line=line,
+        material_line=material_line,
+        span=span,
         mechanics=(RIOT_MECHANIC,),
-        residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+        residuals=residuals,
     )
 
 
@@ -1475,28 +1369,18 @@ def read_ahead_keyword_node(
         if not condition
     )
     blockers = (*grammar_blockers, *gate.blockers)
-    residual_ids = (
-        (
-            append_residual(
-                residuals,
-                kind=(
-                    "keyword_grammar"
-                    if grammar_blockers
-                    else "dependency_contract"
-                ),
-                text=line,
-                span=span,
-                reason=(
-                    "Read Ahead requires ordinary wording on a printed Saga "
-                    "with contiguous chapter symbols"
-                    if grammar_blockers
-                    else "Read Ahead depends on a blocked typed capability"
-                ),
-                blockers=blockers,
-            ),
-        )
-        if blockers
-        else ()
+    residual_ids = _blocker_residuals(
+        residuals,
+        kind="keyword_grammar" if grammar_blockers else "dependency_contract",
+        text=line,
+        span=span,
+        reason=(
+            "Read Ahead requires ordinary wording on a printed Saga "
+            "with contiguous chapter symbols"
+            if grammar_blockers
+            else "Read Ahead depends on a blocked typed capability"
+        ),
+        blockers=blockers,
     )
     grammar_closed = ordinary and printed_saga and chapters_closed
     return OracleNode(
@@ -1525,16 +1409,7 @@ def read_ahead_keyword_node(
         ),
         mechanics=(READ_AHEAD_MECHANIC_ID,),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -1580,16 +1455,7 @@ def fabricate_keyword_node(
             },
         ),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
@@ -1630,16 +1496,7 @@ def dredge_keyword_node(
             },
         ),
         residual_ids=residual_ids,
-        capability_dependencies=gate.capabilities,
-        capability_closure=(
-            gate.closure.reachable if gate.closure is not None else ()
-        ),
-        capability_profile=(
-            gate.closure.profile if gate.closure is not None else None
-        ),
-        capability_fingerprint=(
-            gate.closure.fingerprint if gate.closure is not None else None
-        ),
+        **_gate_fields(gate),
     )
 
 
