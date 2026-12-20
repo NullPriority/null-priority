@@ -103,6 +103,7 @@ class NoWitnessesChoiceHandler:
         "CR 701.7",
         "CR 701.35",
     )
+    capability_dependencies: tuple[str, ...] = (NO_WITNESSES_CAPABILITY,)
 
     def prepare(
         self, host: Any, actor: str, effect: Mapping[str, Any]
@@ -167,6 +168,7 @@ class ProjektorInspectorChoiceHandler:
         "CR 701.9",
         "CR 708.8",
     )
+    capability_dependencies: tuple[str, ...] = (PROJEKTOR_INSPECTOR_CAPABILITY,)
 
     def prepare(
         self, host: Any, actor: str, effect: Mapping[str, Any]
@@ -281,6 +283,7 @@ class ProjektorInspectorDiscardChoiceHandler:
         "CR 603.12",
         "CR 701.9",
     )
+    capability_dependencies: tuple[str, ...] = (PROJEKTOR_INSPECTOR_CAPABILITY,)
 
     def prepare(
         self, host: Any, actor: str, effect: Mapping[str, Any]
