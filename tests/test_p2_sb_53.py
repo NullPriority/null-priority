@@ -118,7 +118,7 @@ def _build_session(db: CardDatabase, seed: int = 5301) -> tuple[CommanderSession
         sem,
         records,
         trust_level="provisional",
-        capability_registry=default_reg,
+        capability_registry=trusted_reg,
         capability_profile="commander_review",
     )
 
