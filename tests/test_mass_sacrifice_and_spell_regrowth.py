@@ -416,27 +416,31 @@ class MassSacrificeAndSpellRegrowthTests(unittest.TestCase):
         self.assertIsNotNone(p1.request)
         self.assertEqual(("inst-1",), p1.request.choice.legal_refs)
 
-        # Step 2: sorcery target
+        # Step 2: sorcery target via prepend_effects continuation
         c1 = handler.complete(
             sink, p1.request, p1.continuation_effect, {"instant_target_ref": "inst-1"}
         )
-        self.assertIsNotNone(c1.continuation)
-        self.assertEqual(("sorc-1",), c1.continuation.request.choice.legal_refs)
+        self.assertEqual(1, len(c1.prepend_effects))
+        p2 = handler.prepare(sink, item, c1.prepend_effects[0])
+        self.assertIsNotNone(p2.request)
+        self.assertEqual(("sorc-1",), p2.request.choice.legal_refs)
 
         # Step 3: discard (hand was empty, so must discard one of the returned cards)
         c2 = handler.complete(
             sink,
-            c1.continuation.request,
-            c1.continuation.continuation_effect,
+            p2.request,
+            p2.continuation_effect,
             {"sorcery_target_ref": "sorc-1"},
         )
-        self.assertIsNotNone(c2.continuation)
-        self.assertEqual(("inst-1", "sorc-1"), c2.continuation.request.choice.legal_refs)
+        self.assertEqual(1, len(c2.prepend_effects))
+        p3 = handler.prepare(sink, item, c2.prepend_effects[0])
+        self.assertIsNotNone(p3.request)
+        self.assertEqual(("inst-1", "sorc-1"), p3.request.choice.legal_refs)
 
         c3 = handler.complete(
             sink,
-            c2.continuation.request,
-            c2.continuation.continuation_effect,
+            p3.request,
+            p3.continuation_effect,
             {"discard_ref": "inst-1"},
         )
         self.assertEqual(1, len(c3.intents))
