@@ -177,11 +177,11 @@ class CombatDamageDrawAndUpkeepTopLandTests(unittest.TestCase):
             (WarriorsLessonIntent, IntoTheWildsIntent),
         )
         self.assertEqual(
-            registry.get_for_operation(WARRIORS_LESSON_OP).handler_id,
+            registry.handler_for_operation(WARRIORS_LESSON_OP).handler_id,
             WarriorsLessonChoiceHandler().handler_id,
         )
         self.assertEqual(
-            registry.get_for_operation(INTO_THE_WILDS_OP).handler_id,
+            registry.handler_for_operation(INTO_THE_WILDS_OP).handler_id,
             IntoTheWildsChoiceHandler().handler_id,
         )
 

@@ -8,10 +8,15 @@ import unittest
 from pathlib import Path
 from typing import Any
 
+from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry
+from quorune.rules.capabilities import (
+    CapabilityRegistry,
+    DEFAULT_CAPABILITY_REGISTRY,
+    read_capability_registry_document,
+)
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.player_burn_discard_and_reanimate_mana_anthem import (
     BlightningChoiceHandler,
@@ -99,7 +104,6 @@ def _make_state(
     )
     state.active_player = seats[0]
     state.turn_sequence = turn_sequence
-    state.stats = {}
     return state
 
 
@@ -181,8 +185,10 @@ class PlayerBurnDiscardAndReanimateManaAnthemTests(unittest.TestCase):
         )
         spec = json.loads(spec_path.read_text(encoding="utf-8"))
         self.assertEqual(len(spec["handlers"]), 2)
-        db = resolve_pinned_card_db()
-        reg = CapabilityRegistry.load_default()
+        db = CardDatabase(resolve_pinned_card_db())
+        reg = CapabilityRegistry(
+            read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        )
         for name, oid, cap in (
             (BLIGHTNING_NAME, BLIGHTNING_ORACLE_ID, BLIGHTNING_CAPABILITY),
             (
@@ -526,8 +532,6 @@ class PlayerBurnDiscardAndReanimateManaAnthemTests(unittest.TestCase):
             return authoritative_state_hash(st)
 
         self.assertEqual(run_once(), run_once())
-        self.assertIn(TORRENT_OF_SOULS_STATS_KEY, _make_state().stats or {TORRENT_OF_SOULS_STATS_KEY: []})
-        self.assertIn(BLIGHTNING_STATS_KEY, _make_state().stats or {BLIGHTNING_STATS_KEY: []})
 
 
 if __name__ == "__main__":

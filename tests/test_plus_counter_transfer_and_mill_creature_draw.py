@@ -503,7 +503,7 @@ class TestPlusCounterTransferAndMillCreatureDraw(unittest.TestCase):
         self.assertEqual(len(PLUS_COUNTER_TRANSFER_AND_MILL_CREATURE_DRAW_CHOICE_HANDLERS), 2)
 
         wire_handlers = load_p2_wire_spec_handlers()
-        by_card = {h.card_name: h for h in wire_handlers}
+        by_card = {fn: h for h in wire_handlers for fn in (getattr(h, "face_names", ()) or ())}
         self.assertIn(BIOSHIFT_NAME, by_card)
         self.assertIn(COERCED_CONFESSION_NAME, by_card)
 
