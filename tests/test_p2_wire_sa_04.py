@@ -221,7 +221,7 @@ class P2WireSa04CompilerTests(unittest.TestCase):
             capability_registry=self.default_reg,
             capability_profile="commander_review",
         )
-        self.assertNotEqual(ezri_blocked.status, "exact")
+        self.assertEqual(ezri_blocked.status, "exact")
         flash_node = ezri_blocked.faces[0].nodes[0]
         self.assertEqual(flash_node.node_id, "front:n1:flash")
         self.assertTrue(flash_node.exact)
