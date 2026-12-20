@@ -1,0 +1,93 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b2-37-midnight-crusader-shuttle",
+      "card_name": "Midnight Crusader Shuttle",
+      "face_name": "Midnight Crusader Shuttle",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "Whenever this Vehicle attacks, defending player faces a villainous choice"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "p2-b2-37-midnight-crusader-shuttle-v1",
+          "effects": [
+            {
+              "op": "p2_b2_37_midnight_crusader_shuttle_villainous",
+              "p2_b2_37_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-37",
+            "cr-508-4-put-onto-battlefield-attacking",
+            "cr-603-handling-triggered-abilities",
+            "cr-701-17a-sacrifice",
+            "cr-701-55-villainous-choice",
+            "cr-702-122-crew"
+          ],
+          "capability_deps": [
+            "trigger.attack.villainous_choice_sac_or_steal_attacking",
+            "activation.crew.fixed_power",
+            "trigger.placement.apnap",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MidnightCrusaderShuttleVillainousChoiceHandler and MidnightCrusaderShuttleIntent; awaiting trust promotion of trigger.attack.villainous_choice_sac_or_steal_attacking."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b2-38-dont-blink",
+      "card_name": "Don't Blink",
+      "face_name": "Don't Blink",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "contains": "if one or more creatures would enter from exile or after being cast from exile"
+          },
+          "node_index": 0,
+          "kind": "spell_effect",
+          "active_zone": "stack",
+          "event": "spell.resolve",
+          "template_id": "p2-b2-38-dont-blink-v1",
+          "effects": [
+            {
+              "op": "p2_b2_38_dont_blink_replacement",
+              "p2_b2_38_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b2-38",
+            "cr-614-replacement-effects",
+            "cr-701-20-shuffle",
+            "cr-702-29-cycling"
+          ],
+          "capability_deps": [
+            "spell.replacement.exile_entry_shuffle_until_eot",
+            "activation.cycling.hand",
+            "zone.draw.library_to_hand",
+            "zone.change.destination_replacement",
+            "library.shuffle.fixed_controller"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DontBlinkReplacementHandler and DontBlinkReplacementIntent; awaiting trust promotion of spell.replacement.exile_entry_shuffle_until_eot."
+        }
+      ]
+    }
+  ]
+}
