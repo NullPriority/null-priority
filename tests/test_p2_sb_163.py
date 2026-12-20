@@ -137,9 +137,9 @@ class TestP2Sb163WireAndRegistration_p2_sb_163(unittest.TestCase):
                 self.assertNotIn("(", exact_mat)
                 self.assertNotIn(")", exact_mat)
         loaded = load_p2_wire_spec_handlers()
-        handler_ids = {h.handler_id for h in loaded}
-        self.assertIn("p2-b4-43-reverse-the-sands", handler_ids)
-        self.assertIn("p2-b4-43-whims-of-the-fates", handler_ids)
+        face_names = {face for h in loaded for face in h.face_names}
+        self.assertIn(REVERSE_THE_SANDS_NAME, face_names)
+        self.assertIn(WHIMS_OF_THE_FATES_NAME, face_names)
 
     def test_pinned_db_oracle_ids_match_p2_sb_163(self) -> None:
         db = CardDatabase(resolve_pinned_card_db())
@@ -150,14 +150,14 @@ class TestP2Sb163WireAndRegistration_p2_sb_163(unittest.TestCase):
 
     def test_registry_and_creation_execution_wiring_p2_sb_163(self) -> None:
         registry = default_semantic_choice_registry()
-        self.assertIsNotNone(registry.handler_for(REVERSE_THE_SANDS_OP))
-        self.assertIsNotNone(registry.handler_for(WHIMS_OF_THE_FATES_OP))
+        self.assertIsNotNone(registry.handler_for_operation(REVERSE_THE_SANDS_OP))
+        self.assertIsNotNone(registry.handler_for_operation(WHIMS_OF_THE_FATES_OP))
         self.assertEqual(
-            registry.handler_for(REVERSE_THE_SANDS_OP).handler_id,
+            registry.handler_for_operation(REVERSE_THE_SANDS_OP).handler_id,
             REVERSE_THE_SANDS_HANDLER_ID,
         )
         self.assertEqual(
-            registry.handler_for(WHIMS_OF_THE_FATES_OP).handler_id,
+            registry.handler_for_operation(WHIMS_OF_THE_FATES_OP).handler_id,
             WHIMS_OF_THE_FATES_HANDLER_ID,
         )
         for cls in P2_B4_43_INTENT_TYPES:
@@ -171,11 +171,12 @@ class TestP2Sb163WireAndRegistration_p2_sb_163(unittest.TestCase):
         engine = _create_engine()
         item = StackItem(
             stack_id="1",
+            ref="stack:1",
             kind="spell",
             controller="p1",
+            label=REVERSE_THE_SANDS_NAME,
             card_object_id="card_1",
             source_object_id="card_1",
-            name=REVERSE_THE_SANDS_NAME,
             context={
                 "effects": [
                     {
