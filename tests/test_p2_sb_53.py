@@ -422,9 +422,8 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
         )
         hash1 = authoritative_state_hash(engine.state)
 
-        projector = StateProjector(engine)
-        proj = projector.project("A", ProjectionCursor())
-        opp_b_view = next(p for p in proj["players"] if p["seat"] == "B")
+        proj = StateProjector(engine.card_db, engine.state).packet("pilot:A", ProjectionCursor())
+        opp_b_view = proj["state"]["players"]["B"]
         self.assertIn("hand_n", opp_b_view)
         self.assertNotIn("zones", opp_b_view)
 
@@ -480,7 +479,7 @@ class P2Sb53StraxSontaranNurseTests(unittest.TestCase):
             targets=[target.ref],
             context={"chosen_player": chosen_seat},
         )
-        self.assertEqual(engine.state.cards[strax.object_id].damage_marked, 2)
+        self.assertEqual(engine.state.cards[strax.object_id].marked_damage, 2)
         self.assertEqual(engine.state.cards[target.object_id].zone, "graveyard")
 
     def test_grenades_cannot_fight_self_p2_sb_53(self) -> None:
@@ -500,7 +499,7 @@ class P2Sb53StraxSontaranNurseTests(unittest.TestCase):
             targets=[strax.ref],
             context={"chosen_player": "A"},
         )
-        self.assertEqual(engine.state.cards[strax.object_id].damage_marked, 0)
+        self.assertEqual(engine.state.cards[strax.object_id].marked_damage, 0)
 
     def test_strax_lethal_fight_dies_before_counter_saves_it_p2_sb_53(self) -> None:
         session, _ = _build_session(self.db, seed=5312)
@@ -543,9 +542,8 @@ class P2Sb53StraxSontaranNurseTests(unittest.TestCase):
         )
         hash1 = authoritative_state_hash(engine.state)
 
-        projector = StateProjector(engine)
-        proj = projector.project("A", ProjectionCursor())
-        opp_b_view = next(p for p in proj["players"] if p["seat"] == "B")
+        proj = StateProjector(engine.card_db, engine.state).packet("pilot:A", ProjectionCursor())
+        opp_b_view = proj["state"]["players"]["B"]
         self.assertIn("hand_n", opp_b_view)
         self.assertNotIn("zones", opp_b_view)
 

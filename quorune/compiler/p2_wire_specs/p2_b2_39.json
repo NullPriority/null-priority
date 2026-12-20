@@ -17,9 +17,6 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "permanent.enter.self",
-          "preserve_fields": [
-            "target_schema"
-          ],
           "template_id": "p2-b2-39-bronzebeak-foragers-etb-v1",
           "effects": [
             {
