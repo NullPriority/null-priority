@@ -36,7 +36,7 @@ from quorune.semantic_runtime.p2_b5_32_runtime import (
     StrategicInterventionIntent,
     bind_p2_b5_32_effect,
 )
-from quorune.semantic_runtime.stack_effect_binding import bind_stack_item_effect
+from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
 
 def _make_state() -> GameState:
@@ -304,6 +304,10 @@ class TestP2Sb212(unittest.TestCase):
             is_creature=True,
         )
 
+        raw_effect = {
+            "op": STRATEGIC_INTERVENTION_OP,
+            "p2_b5_32_version": 1,
+        }
         item = StackItem(
             ref="stack:si_1",
             stack_id="1",
@@ -313,17 +317,12 @@ class TestP2Sb212(unittest.TestCase):
             source_object_id=si.object_id,
             card_object_id=None,
             context={
-                "effects": [
-                    {
-                        "op": STRATEGIC_INTERVENTION_OP,
-                        "p2_b5_32_version": 1,
-                    }
-                ],
+                "effects": [raw_effect],
                 "attacker_ref": attacker.ref,
                 "defending_player": "P2",
             },
         )
-        _, bound = bind_stack_item_effect(sink, item)
+        _, bound = _bind_original_occurrence_result(sink, item, raw_effect)
         self.assertEqual(bound["attacker_ref"], attacker.ref)
         self.assertEqual(bound["defending_player"], "P2")
         self.assertEqual(bound["_source_ref"], si.ref)
