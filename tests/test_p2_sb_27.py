@@ -73,6 +73,8 @@ from quorune.semantic_runtime.p2_b2_12_runtime import (
     canonicalize_confluence_modes,
     copy_confluence_modes,
     ensure_death_in_heaven_chapter_programs,
+    ensure_displaced_dinosaurs_program,
+    ensure_doomsday_confluence_program,
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
@@ -130,6 +132,8 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_profile="commander_review",
     )
     ensure_death_in_heaven_chapter_programs(sem)
+    ensure_displaced_dinosaurs_program(sem)
+    ensure_doomsday_confluence_program(sem)
 
     target_keys: set[str] = set()
     for oid in _TARGET_ORACLE_IDS:
@@ -679,10 +683,11 @@ class P2Sb27DoomsdayConfluenceEngineTests(unittest.TestCase):
         self.assertEqual(copy_confluence_modes(src_item), (MODE_SACRIFICE, MODE_DISCARD, MODE_DISCARD))
 
         # X = 0 resolves cleanly doing nothing.
+        spell2 = _attach_card(eng, self.db.by_oracle_id(DOOMSDAY_CONFLUENCE_ORACLE_ID), "A", "stack")
         _push_and_resolve_item(
             session,
             semantic_key=self._resolve_key(eng),
-            source_card=spell,
+            source_card=spell2,
             controller="A",
             label="Doomsday Confluence",
             kind="spell",

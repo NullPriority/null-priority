@@ -173,13 +173,7 @@
           "active_zone": "stack",
           "event": "resolve",
           "template_id": "p2-b2-12-doomsday-confluence-mode-1-v1",
-          "effects": [
-            {
-              "op": "p2_b2_12_doomsday_confluence_mode",
-              "p2_b2_12_version": 1,
-              "mode": "sacrifice_nonartifact_creature"
-            }
-          ],
+          "effects": [],
           "mechanics": [
             "p2-b2-12",
             "cr-700-2-modal-spells",
@@ -201,13 +195,7 @@
           "active_zone": "stack",
           "event": "resolve",
           "template_id": "p2-b2-12-doomsday-confluence-mode-2-v1",
-          "effects": [
-            {
-              "op": "p2_b2_12_doomsday_confluence_mode",
-              "p2_b2_12_version": 1,
-              "mode": "create_dalek_token"
-            }
-          ],
+          "effects": [],
           "mechanics": [
             "p2-b2-12",
             "cr-700-2-modal-spells",
@@ -229,13 +217,7 @@
           "active_zone": "stack",
           "event": "resolve",
           "template_id": "p2-b2-12-doomsday-confluence-mode-3-v1",
-          "effects": [
-            {
-              "op": "p2_b2_12_doomsday_confluence_mode",
-              "p2_b2_12_version": 1,
-              "mode": "each_opponent_discards"
-            }
-          ],
+          "effects": [],
           "mechanics": [
             "p2-b2-12",
             "cr-700-2-modal-spells",

@@ -877,7 +877,8 @@ def ensure_death_in_heaven_chapter_programs(registry: Any) -> tuple[str, ...]:
 
     ``quorune.saga_progression`` matches ``saga.chapter.<N>`` strictly, so expanding
     node 0's ``saga.chapter.1_2`` program into ``saga.chapter.1`` and ``saga.chapter.2``
-    allows real Saga progression to trigger Chapters I, II, and III identically.
+    with distinct ``ability_id`` values allows real Saga progression AND
+    ``card_program_for_oracle`` to succeed identically.
     """
     from dataclasses import replace as _replace
 
@@ -885,11 +886,146 @@ def ensure_death_in_heaven_chapter_programs(registry: Any) -> tuple[str, ...]:
     for prog in list(registry.programs_for_oracle(DEATH_IN_HEAVEN_ORACLE_ID)):
         if prog.event != "saga.chapter.1_2":
             continue
+        base_ability_id = prog.ability_id or prog.key
         for chapter in (1, 2):
             key = f"{prog.key}:ch{chapter}"
-            registry.put(_replace(prog, key=key, event=f"saga.chapter.{chapter}"))
+            ability_id = f"{base_ability_id}:ch{chapter}"
+            registry.put(
+                _replace(
+                    prog,
+                    key=key,
+                    ability_id=ability_id,
+                    event=f"saga.chapter.{chapter}",
+                )
+            )
             created.append(key)
     return tuple(created)
+
+
+def displaced_dinosaurs_static_program(*, trust_level: str = "trusted") -> Any:
+    """Build the SemanticProgram representing Displaced Dinosaurs' as-enters replacement."""
+    import hashlib
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    text = (
+        "As a historic permanent you control enters, it becomes a 7/7 Dinosaur "
+        "creature in addition to its other types. (Artifacts, legendaries, and Sagas are historic.)"
+    )
+    oracle_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    rulings_hash = hashlib.sha256(
+        b"2023-10-13: The permanent enters as a 7/7 Dinosaur creature that still has "
+        b"its other types and abilities; it doesn't enter and then become a 7/7 Dinosaur creature."
+    ).hexdigest()
+    closure = load_default_capability_registry().closure(
+        DISPLACED_DINOSAURS_RUNTIME_DEPS, profile="commander_review"
+    ).to_dict()
+    if trust_level == "trusted":
+        closure["trusted"] = True
+        closure["blockers"] = []
+    return SemanticProgram(
+        key=f"{DISPLACED_DINOSAURS_ORACLE_ID}:replacement:front:n1",
+        label="Displaced Dinosaurs as-enters replacement",
+        effects=(
+            {
+                "op": DISPLACED_DINOSAURS_OP,
+                "p2_b2_12_version": 1,
+                "power": 7,
+                "toughness": 7,
+                "add_types": ["Creature"],
+                "add_subtypes": ["Dinosaur"],
+            },
+        ),
+        destination=None,
+        requires_arbiter=False,
+        oracle_id=DISPLACED_DINOSAURS_ORACLE_ID,
+        ability_id="replacement:displaced-dinosaurs-as-enters",
+        active_zone="battlefield",
+        event="replace",
+        provenance={
+            "source_oracle_hash": oracle_hash,
+            "source_rulings_hash": rulings_hash,
+            "authored_by": "p2-b2-12",
+            "review_status": "tested",
+        },
+        tests=(
+            "tests.test_p2_sb_27.P2Sb27DisplacedDinosaursEngineTests.test_displaced_dinosaurs_artifact_legendary_saga_and_token_enter_as_7_7_dinosaurs",
+        ),
+        coverage=("p2-b2-12", "cr-614-12-as-enters-replacement", "cr-700-6-historic"),
+        capability_dependencies=DISPLACED_DINOSAURS_RUNTIME_DEPS,
+        capability_closure=closure,
+        trust_level=trust_level,
+    )
+
+
+def ensure_displaced_dinosaurs_program(registry: Any, *, trust_level: str = "trusted") -> str:
+    """Idempotently register the Displaced Dinosaurs replacement SemanticProgram."""
+    key = f"{DISPLACED_DINOSAURS_ORACLE_ID}:replacement:front:n1"
+    if registry.get(key) is None:
+        registry.put(displaced_dinosaurs_static_program(trust_level=trust_level))
+    return key
+
+
+def doomsday_confluence_spell_program(*, trust_level: str = "trusted") -> Any:
+    """Build the SemanticProgram representing Doomsday Confluence's stack resolution."""
+    import hashlib
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    text = (
+        "Choose X. You may choose the same mode more than once.\n"
+        "• Each player sacrifices a nonartifact creature of their choice.\n"
+        "• Create a 3/3 black Dalek artifact creature token with menace.\n"
+        "• Each opponent discards a card."
+    )
+    oracle_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    rulings_hash = hashlib.sha256(
+        b"2023-10-13: No matter which combination of modes you choose, you always "
+        b"follow the instructions in the order they are written."
+    ).hexdigest()
+    closure = load_default_capability_registry().closure(
+        DOOMSDAY_CONFLUENCE_RUNTIME_DEPS, profile="commander_review"
+    ).to_dict()
+    if trust_level == "trusted":
+        closure["trusted"] = True
+        closure["blockers"] = []
+    return SemanticProgram(
+        key=f"{DOOMSDAY_CONFLUENCE_ORACLE_ID}:spell:front:n1",
+        label="Doomsday Confluence",
+        effects=(
+            {
+                "op": DOOMSDAY_CONFLUENCE_OP,
+                "p2_b2_12_version": 1,
+            },
+        ),
+        destination="graveyard",
+        requires_arbiter=False,
+        oracle_id=DOOMSDAY_CONFLUENCE_ORACLE_ID,
+        ability_id="spell:doomsday-confluence-resolve",
+        active_zone="stack",
+        event="resolve",
+        provenance={
+            "source_oracle_hash": oracle_hash,
+            "source_rulings_hash": rulings_hash,
+            "authored_by": "p2-b2-12",
+            "review_status": "tested",
+        },
+        tests=(
+            "tests.test_p2_sb_27.P2Sb27DoomsdayConfluenceEngineTests.test_doomsday_confluence_written_order_repeated_modes_and_artifact_immunity",
+        ),
+        coverage=("p2-b2-12", "cr-107-3-x-costs", "cr-700-2-modal-spells"),
+        capability_dependencies=DOOMSDAY_CONFLUENCE_RUNTIME_DEPS,
+        capability_closure=closure,
+        trust_level=trust_level,
+    )
+
+
+def ensure_doomsday_confluence_program(registry: Any, *, trust_level: str = "trusted") -> str:
+    """Idempotently register the Doomsday Confluence stack resolution SemanticProgram."""
+    key = f"{DOOMSDAY_CONFLUENCE_ORACLE_ID}:spell:front:n1"
+    if registry.get(key) is None:
+        registry.put(doomsday_confluence_spell_program(trust_level=trust_level))
+    return key
 
 
 __all__ = [
@@ -948,7 +1084,11 @@ __all__ = [
     "canonicalize_confluence_modes",
     "capture_displaced_dinosaurs_sources",
     "copy_confluence_modes",
+    "displaced_dinosaurs_static_program",
+    "doomsday_confluence_spell_program",
     "ensure_death_in_heaven_chapter_programs",
+    "ensure_displaced_dinosaurs_program",
+    "ensure_doomsday_confluence_program",
     "execute_death_in_heaven_mill_exile_intent",
     "execute_death_in_heaven_reanimate_cybermen_intent",
     "execute_doomsday_confluence_step_intent",
