@@ -18,7 +18,9 @@ from typing import Any
 from ..cast_lifecycles import FixedCastLifecycleKind, FixedCastLifecycleSpec
 from ..mana import parsed_cost
 from ..replacement.immutable import FrozenMap
+from .p2_common import primary_types
 from .plot_cost_reduction import discounted_plot_requirements
+from .rdup_1_common import GatedNodeSpec, compile_gated_faces, iter_active_battlefield_cards
 from .staged_cast_lifecycles import PlotOrigin
 
 
@@ -50,42 +52,17 @@ class FblthpSource:
     controller: str
 
 
-def _is_fblthp_card(host: Any, card: Any) -> bool:
-    if getattr(card, "oracle_id", None) == FBLTHP_ORACLE_ID:
-        return True
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        if record is not None and getattr(record, "oracle_id", None) == FBLTHP_ORACLE_ID:
-            return True
-    return False
-
-
 def find_active_fblthp_sources(host: Any, seat: str) -> tuple[FblthpSource, ...]:
     """Return every live, non-phased-out battlefield Fblthp controlled by ``seat``."""
-    player = host.state.players.get(seat)
-    if player is None or not player.in_game:
-        return ()
-    sources: list[FblthpSource] = []
-    for object_id in player.zones.get("battlefield", ()):
-        card = host.state.cards.get(object_id)
-        if (
-            card is None
-            or card.zone != "battlefield"
-            or card.phased_out
-            or card.controller != seat
-            or not _is_fblthp_card(host, card)
-        ):
-            continue
-        sources.append(
-            FblthpSource(
-                source_object_id=card.object_id,
-                source_ref=card.ref,
-                source_logical_object_id=card.logical_object_id,
-                controller=card.controller,
-            )
+    return tuple(
+        FblthpSource(
+            source_object_id=card.object_id,
+            source_ref=card.ref,
+            source_logical_object_id=card.logical_object_id,
+            controller=card.controller,
         )
-    return tuple(sources)
+        for card in iter_active_battlefield_cards(host, FBLTHP_ORACLE_ID, seat=seat)
+    )
 
 
 def can_look_at_top_of_library(host: Any, seat: str) -> bool:
@@ -93,32 +70,30 @@ def can_look_at_top_of_library(host: Any, seat: str) -> bool:
     return bool(find_active_fblthp_sources(host, seat))
 
 
-def _card_type_line(host: Any, card: Any) -> str:
+def _effective_card_text(host: Any, card: Any, field: str, *, require_truthy: bool) -> str:
     effective_fn = getattr(host, "_effective_card_data", None)
     if callable(effective_fn):
         data = effective_fn(card)
-        if isinstance(data, dict) and data.get("type_line"):
-            return str(data["type_line"])
+        if isinstance(data, dict):
+            value = data.get(field)
+            if value if require_truthy else value is not None:
+                return str(value)
     record_fn = getattr(host, "card_record", None)
     if callable(record_fn):
         record = record_fn(card)
-        if record is not None and getattr(record, "type_line", None):
-            return str(record.type_line)
-    return str(getattr(card, "type_line", "") or "")
+        if record is not None:
+            value = getattr(record, field, None)
+            if value if require_truthy else value is not None:
+                return str(value)
+    return str(getattr(card, field, "") or "")
+
+
+def _card_type_line(host: Any, card: Any) -> str:
+    return _effective_card_text(host, card, "type_line", require_truthy=True)
 
 
 def _card_mana_cost(host: Any, card: Any) -> str:
-    effective_fn = getattr(host, "_effective_card_data", None)
-    if callable(effective_fn):
-        data = effective_fn(card)
-        if isinstance(data, dict) and data.get("mana_cost") is not None:
-            return str(data["mana_cost"])
-    record_fn = getattr(host, "card_record", None)
-    if callable(record_fn):
-        record = record_fn(card)
-        if record is not None and getattr(record, "mana_cost", None) is not None:
-            return str(record.mana_cost)
-    return str(getattr(card, "mana_cost", "") or "")
+    return _effective_card_text(host, card, "mana_cost", require_truthy=False)
 
 
 def is_top_nonland_library_card(host: Any, seat: str, card: Any) -> bool:
@@ -142,8 +117,7 @@ def is_top_nonland_library_card(host: Any, seat: str, card: Any) -> bool:
     if callable(type_parts_fn):
         types, _, _ = type_parts_fn(type_line)
         return "land" not in types
-    primary = type_line.split("—", 1)[0].split("-", 1)[0].casefold()
-    return "land" not in primary.split()
+    return "land" not in primary_types(type_line)
 
 
 def fblthp_top_plot_origin(host: Any, seat: str, card: Any) -> PlotOrigin | None:
@@ -225,104 +199,42 @@ def compile_fblthp_faces(
     capability_profile: str,
 ) -> tuple[Any, ...]:
     """Lower Fblthp, Lost on the Range top-plot static nodes under strict capability gating."""
-    from ..compiler.dependency_gate import explicit_capabilities_gate
-    from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
-
-    updated = []
-    for face in faces:
-        nodes = list(face.nodes)
-        if face.face_name != FBLTHP_NAME or len(nodes) != 4:
-            updated.append(face)
-            continue
-        line2 = " ".join(material_line_for(nodes[2].text).split())
-        line3 = " ".join(material_line_for(nodes[3].text).split())
-        if (
-            line2.casefold() != FBLTHP_GRANT_PLOT_TEXT.casefold()
-            or line3.casefold() != FBLTHP_ALLOW_PLOT_TEXT.casefold()
-        ):
-            updated.append(face)
-            continue
-        if nodes[0].residual_ids or nodes[1].residual_ids:
-            updated.append(face)
-            continue
-
-        residuals: list[Any] = []
-        gate = explicit_capabilities_gate(
-            DEPENDENCIES,
-            capability_registry=capability_registry,
-            capability_profile=capability_profile,
-        )
-        closure = gate.closure
-        span2 = SourceSpan(nodes[2].span.start, nodes[2].span.end, nodes[2].span.line)
-        text2 = face.oracle_text[span2.start:span2.end]
-        blocked2 = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text2,
-                span=span2,
-                reason="Fblthp requires top-of-library plot grant equal to mana cost.",
-                blockers=gate.blockers,
+    return compile_gated_faces(
+        faces,
+        face_name=FBLTHP_NAME,
+        expected_node_count=4,
+        require_clean_node_indices=(0, 1),
+        dependencies=DEPENDENCIES,
+        node_specs=(
+            GatedNodeSpec(
+                index=2,
+                match_text=FBLTHP_GRANT_PLOT_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event="characteristics.evaluate",
+                lowerable=True,
+                template_id=f"{FBLTHP_TEMPLATE_ID}-grant",
+                effects=({"op": "grant_library_top_plot_mana_cost", "schema_version": 1},),
+                mechanics=("fblthp-top-plot", "cr-702-170-plot"),
+                blocked_reason="Fblthp requires top-of-library plot grant equal to mana cost.",
             ),
-        ) if gate.blockers else ()
-        span3 = SourceSpan(nodes[3].span.start, nodes[3].span.end, nodes[3].span.line)
-        text3 = face.oracle_text[span3.start:span3.end]
-        blocked3 = (
-            append_residual(
-                residuals,
-                kind="dependency_contract",
-                text=text3,
-                span=span3,
-                reason="Fblthp requires plotting nonland cards from the top of the library.",
-                blockers=gate.blockers,
+            GatedNodeSpec(
+                index=3,
+                match_text=FBLTHP_ALLOW_PLOT_TEXT,
+                kind="static_ability",
+                active_zone="battlefield",
+                event="action.permission",
+                lowerable=True,
+                template_id=FBLTHP_TEMPLATE_ID,
+                effects=({"op": "allow_library_top_plot_nonland", "schema_version": 1},),
+                mechanics=("fblthp-top-plot", "cr-702-170-plot"),
+                blocked_reason="Fblthp requires plotting nonland cards from the top of the library.",
             ),
-        ) if gate.blockers else ()
-        node2 = OracleNode(
-            node_id=nodes[2].node_id,
-            kind="static_ability",
-            text=text2,
-            span=span2,
-            active_zone="battlefield",
-            event="characteristics.evaluate",
-            lowerable=True,
-            exact=not blocked2,
-            template_id=f"{FBLTHP_TEMPLATE_ID}-grant",
-            effects=({"op": "grant_library_top_plot_mana_cost", "schema_version": 1},),
-            mechanics=("fblthp-top-plot", "cr-702-170-plot"),
-            residual_ids=blocked2,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        node3 = OracleNode(
-            node_id=nodes[3].node_id,
-            kind="static_ability",
-            text=text3,
-            span=span3,
-            active_zone="battlefield",
-            event="action.permission",
-            lowerable=True,
-            exact=not blocked3,
-            template_id=FBLTHP_TEMPLATE_ID,
-            effects=({"op": "allow_library_top_plot_nonland", "schema_version": 1},),
-            mechanics=("fblthp-top-plot", "cr-702-170-plot"),
-            residual_ids=blocked3,
-            capability_dependencies=gate.capabilities,
-            capability_closure=closure.reachable if closure else (),
-            capability_profile=closure.profile if closure else None,
-            capability_fingerprint=closure.fingerprint if closure else None,
-        )
-        updated.append(
-            OracleFaceIR(
-                face_id=face.face_id,
-                face_name=face.face_name,
-                oracle_text=face.oracle_text,
-                nodes=(nodes[0], nodes[1], node2, node3),
-                residuals=tuple(residuals),
-            )
-        )
-    return tuple(updated)
+        ),
+        material_line_for=material_line_for,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
 
 
 __all__ = [
