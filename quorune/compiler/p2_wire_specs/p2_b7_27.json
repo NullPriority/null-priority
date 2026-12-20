@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b7-27-keral-keep-disciples",
+      "card_name": "Keral Keep Disciples",
+      "face_name": "Keral Keep Disciples",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever you activate a loyalty ability of a Chandra planeswalker, this creature deals 1 damage to each opponent."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "ability.activated.loyalty",
+          "template_id": "p2-b7-27-keral-keep-disciples-v1",
+          "effects": [
+            {
+              "op": "p2_b7_27_keral_keep_disciples",
+              "p2_b7_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-27",
+            "cr-120-3",
+            "cr-603-2",
+            "cr-606-2"
+          ],
+          "capability_deps": [
+            "trigger.keral_keep_disciples.chandra_loyalty_damage_each_opponent"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KeralKeepDisciplesChoiceHandler: whenever the controller activates a loyalty ability of a Chandra planeswalker, Keral Keep Disciples deals 1 damage to each opponent."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b7-27-lilianas-scrounger",
+      "card_name": "Liliana's Scrounger",
+      "face_name": "Liliana's Scrounger",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "At the beginning of each end step, if a creature died this turn, you may put a loyalty counter on a Liliana planeswalker you control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "phase.end_step",
+          "template_id": "p2-b7-27-lilianas-scrounger-v1",
+          "effects": [
+            {
+              "op": "p2_b7_27_lilianas_scrounger",
+              "p2_b7_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b7-27",
+            "cr-122-1",
+            "cr-306-5b",
+            "cr-603-4",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "trigger.lilianas_scrounger.end_step_morbid_liliana_loyalty_counter"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via LilianasScroungerChoiceHandler: at the beginning of each end step, checks the CR 603.4 intervening-if (a creature died this turn) and optionally lets the controller put a loyalty counter on a Liliana planeswalker they control."
+        }
+      ]
+    }
+  ]
+}
