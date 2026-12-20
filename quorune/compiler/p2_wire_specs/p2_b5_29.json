@@ -1,0 +1,116 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-29-hyperions-atomic-vision",
+      "card_name": "Hyperion's Atomic Vision",
+      "face_name": "Hyperion's Atomic Vision",
+      "expected_node_count": 2,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, you may behold a Hero."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "stack",
+          "event": "cast",
+          "template_id": "p2-b5-29-hyperions-atomic-vision-behold-v1",
+          "effects": [
+            {
+              "op": "p2_b5_29_hyperions_atomic_vision_behold",
+              "p2_b5_29_version": 1,
+              "player": "$controller",
+              "behold_subtype": "Hero"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-29",
+            "cr-701-4"
+          ],
+          "capability_deps": [
+            "casting.additional_cost.fixed_behold"
+          ],
+          "lowerable": true,
+          "reason": "Stage B optional behold Hero additional cost wired via lazy-imported FixedBeholdAdditionalCost and HyperionsAtomicVisionBeholdChoiceHandler."
+        },
+        {
+          "match": {
+            "exact_material": "Destroy target tapped creature. If a Hero was beheld, scry 2."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-29-hyperions-atomic-vision-v1",
+          "effects": [
+            {
+              "op": "p2_b5_29_hyperions_atomic_vision",
+              "p2_b5_29_version": 1,
+              "player": "$controller",
+              "behold_subtype": "Hero",
+              "scry_amount": 2
+            }
+          ],
+          "mechanics": [
+            "p2-b5-29",
+            "cr-608-2b",
+            "cr-701-4",
+            "cr-701-7",
+            "cr-701-18"
+          ],
+          "capability_deps": [
+            "spell.hyperions_atomic_vision.destroy_tapped_conditional_scry"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via HyperionsAtomicVisionChoiceHandler and HyperionsAtomicVisionIntent: destroys target tapped creature and, if a Hero was beheld as an additional cost, scries 2."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-29-mister-immortal",
+      "card_name": "Mister Immortal",
+      "face_name": "Mister Immortal",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "{2}{G}: Return this card from your graveyard or from exile to the battlefield tapped."
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "graveyard",
+          "event": "activate",
+          "template_id": "p2-b5-29-mister-immortal-return-v1",
+          "effects": [
+            {
+              "op": "p2_b5_29_mister_immortal_return",
+              "p2_b5_29_version": 1,
+              "player": "$controller",
+              "mana_cost": "{2}{G}",
+              "source_zones": [
+                "graveyard",
+                "exile"
+              ],
+              "enter_tapped": true
+            }
+          ],
+          "mechanics": [
+            "p2-b5-29",
+            "cr-400-7",
+            "cr-602-2"
+          ],
+          "capability_deps": [
+            "activated.mister_immortal.return_from_graveyard_or_exile_tapped"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via MisterImmortalReturnChoiceHandler and MisterImmortalReturnIntent: returns this card from its owner's graveyard or from exile to the battlefield tapped."
+        }
+      ]
+    }
+  ]
+}
