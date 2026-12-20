@@ -242,6 +242,8 @@ def _resolve_stack_with_choices(
 ) -> list[str]:
     """Drive the top stack item to resolution, returning seen semantic choice ops."""
     seen_ops: list[str] = []
+    if session.state.pending_decision is not None and session.state.pending_decision.kind == "priority":
+        engine.permissions.close_decision()
     if engine.state.stack:
         engine._prepare_stack_resolution()
     for _ in range(20):
@@ -382,6 +384,17 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
     def _cast_elven_farsight_stack_item(self, engine: CommanderEngine) -> StackItem:
         rec = self.db.by_oracle_id(ELVEN_FARSIGHT_ORACLE_ID)
         card = _attach_card(engine, rec, "A", "stack")
+        semantic_key = next(
+            (
+                prog.key
+                for prog in engine.semantics.programs_for_oracle(ELVEN_FARSIGHT_ORACLE_ID)
+                if any(hasattr(e, "get") and e.get("op") == ELVEN_FARSIGHT_RESOLVE_OP for e in (prog.effects or ()))
+            ),
+            None,
+        )
+        self.assertIsNotNone(semantic_key, "Elven Farsight semantic program not registered")
+        if engine.state.pending_decision is not None and engine.state.pending_decision.kind == "priority":
+            engine.permissions.close_decision()
         item = StackItem(
             stack_id="stack_elven_farsight_1",
             ref="stack_elven_farsight_1",
@@ -389,6 +402,8 @@ class TestElvenFarsightLiveE2E(unittest.TestCase):
             controller="A",
             card_object_id=card.object_id,
             source_object_id=card.object_id,
+            semantic_key=semantic_key,
+            visibility=list(engine.seats),
             label=ELVEN_FARSIGHT_NAME,
             context={"semantic_node_id": "front:n1"},
         )

@@ -249,9 +249,21 @@ def detect_erestor_voting_finished_triggers(
         return []
     candidates.sort(key=lambda c: (seat_rank.get(c.controller, 999), c.object_id))
 
+    semantics = getattr(host, "semantics", None)
+    erestor_semantic_key: str | None = None
+    if semantics is not None and hasattr(semantics, "programs_for_oracle"):
+        for prog in semantics.programs_for_oracle(ERESTOR_ORACLE_ID):
+            if any(
+                isinstance(e, Mapping) and e.get("op") == ERESTOR_OP
+                for e in (getattr(prog, "effects", ()) or ())
+            ):
+                erestor_semantic_key = prog.key
+                break
+
     normalized = normalize_vote_ballots(ballots)
     items: list[StackItem] = []
     event_seq = len(host.state.events)
+    seats = list(getattr(host, "seats", ordered_seats))
     for idx, card in enumerate(candidates):
         matching, scry_count, non_matching = compute_erestor_vote_outcome(
             card.controller,
@@ -266,6 +278,8 @@ def detect_erestor_voting_finished_triggers(
             controller=card.controller,
             card_object_id=None,
             source_object_id=card.object_id,
+            semantic_key=erestor_semantic_key,
+            visibility=seats,
             label=f"{ERESTOR_NAME}: Whenever players finish voting",
             context={
                 "source_logical_object_id": card.logical_object_id,
