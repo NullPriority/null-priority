@@ -287,7 +287,9 @@ def war_doctor_exile_triggers(
     """
     non_token_cards = [
         c for c in exiled_cards
-        if c is not None and not getattr(c, "token", False) and getattr(c, "is_card_object", True)
+        if c is not None
+        and not (getattr(c, "is_token", False) or getattr(c, "token", False))
+        and getattr(c, "is_card_object", True)
     ]
     if not non_token_cards:
         return []

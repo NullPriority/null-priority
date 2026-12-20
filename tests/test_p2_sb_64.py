@@ -170,7 +170,7 @@ def _place_permanent(
     token: bool = False,
 ) -> CardInstance:
     ctrl = controller or owner
-    rec = db.by_oracle_id(oracle_id) if oracle_id else db.get(name)
+    rec = db.by_oracle_id(oracle_id) if oracle_id else db.lookup(name)
     assert rec is not None, f"Card not found in DB: {name!r} / {oracle_id!r}"
     oid = engine._next_ref("OBJ")
     known_to = list(engine.seats)
@@ -186,7 +186,7 @@ def _place_permanent(
         zone_timestamp=engine._next_zone_timestamp(),
         known_to=known_to,
         revealed_to=list(known_to),
-        token=token,
+        is_token=token,
     )
     engine.state.cards[oid] = card
     engine.state.players[ctrl].zones["battlefield"].append(oid)
