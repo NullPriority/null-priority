@@ -15,7 +15,10 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from .p2_common import split_type_line as _split_type_line
+from .p2_sa_col_4_common import (
+    STANDARD_CARD_TYPES as CARD_TYPES,
+    extract_standard_card_types as extract_card_types,
+)
 
 # Canonical card / face names
 KIANNE_NAME = "Kianne, Corrupted Memory"
@@ -90,21 +93,6 @@ STAR_ATHLETE_DEPS = (
     "trigger.placement.apnap",
 )
 
-# Official Magic card types (CR 300.1; supertypes like legendary/basic/snow and subtypes excluded)
-CARD_TYPES: frozenset[str] = frozenset(
-    {
-        "artifact",
-        "battle",
-        "creature",
-        "enchantment",
-        "instant",
-        "kindred",
-        "land",
-        "planeswalker",
-        "sorcery",
-    }
-)
-
 BIRD_TOKEN_SPEC: dict[str, Any] = {
     "name": "Bird",
     "power": 2,
@@ -120,14 +108,6 @@ BIRD_TOKEN_SPEC: dict[str, Any] = {
 
 class P2SA57Error(ValueError):
     """Raised when a Stage A ``sa-57`` rule invariant is violated."""
-
-
-
-
-def extract_card_types(type_line: str) -> frozenset[str]:
-    """Return the official MTG card types present on ``type_line`` (ignores supertypes/subtypes)."""
-    left, _ = _split_type_line(type_line)
-    return frozenset(tok for tok in left if tok in CARD_TYPES)
 
 
 # ---------------------------------------------------------------------------

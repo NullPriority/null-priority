@@ -45,6 +45,9 @@ from .p2_common import (
     normalize_tokens as _normalize_tokens,
     primary_types as _primary_types,
 )
+from .p2_sa_col_4_common import (
+    is_artifact_or_enchantment_type_line as _is_artifact_or_enchantment,
+)
 
 FAMILY_ID = "p2-sa-56"
 SCHEMA_VERSION = 1
@@ -99,11 +102,6 @@ CARD_TYPES: frozenset[str] = frozenset(
 )
 
 
-
-
-def _is_artifact_or_enchantment(type_line: str) -> bool:
-    primary = _primary_types(type_line)
-    return bool(primary & {"artifact", "enchantment"})
 
 
 def _card_id(card: Mapping[str, Any]) -> str:

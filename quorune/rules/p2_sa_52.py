@@ -16,10 +16,10 @@ from dataclasses import dataclass
 from typing import Any
 
 from .p2_common import (
-    PERMANENT_TYPES,
     primary_types,
     split_type_line,
 )
+from .p2_sa_col_4_common import is_permanent_type_line as _is_permanent_type_line
 
 GATE_TO_THE_AFTERLIFE_NAME = "Gate to the Afterlife"
 GOD_PHARAOHS_GIFT_NAME = "God-Pharaoh's Gift"
@@ -37,10 +37,6 @@ PEEMA_BLOCK_ENERGY_COST = 3
 
 def _is_creature_card(card: Mapping[str, Any]) -> bool:
     return "creature" in primary_types(card.get("type_line"))
-
-
-def _is_permanent_type_line(type_line: str) -> bool:
-    return bool(primary_types(type_line) & PERMANENT_TYPES)
 
 
 # ---------------------------------------------------------------------------
