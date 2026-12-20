@@ -53,17 +53,25 @@ from tests.common import resolve_pinned_card_db
 class _FakeSink:
     def __init__(self, cards: list[CardInstance], *, db: CardDatabase | None = None) -> None:
         self.db = db
+        self._ref_seq = 0
         self.state = SimpleNamespace(
             cards={c.object_id: c for c in cards},
             annotations=[],
             events=[],
             continuous_effects=[],
-            next_continuous_effect_id=1,
-            next_timestamp=1,
+            timestamp_sequence=1,
             turn_sequence=1,
             active_player="p1",
             turn_order=["p1", "p2"],
         )
+
+    def _next_ref(self, prefix: str) -> str:
+        self._ref_seq += 1
+        return f"{prefix}-{self._ref_seq}"
+
+    def _next_zone_timestamp(self) -> int:
+        self.state.timestamp_sequence += 1
+        return self.state.timestamp_sequence
 
     def _effective_card_data(self, card: CardInstance) -> dict:
         tl = ""
