@@ -1,0 +1,80 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "bounce-discard-compelling-deterrence",
+      "card_name": "Compelling Deterrence",
+      "face_name": "Compelling Deterrence",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Return target nonland permanent to its owner's hand. Then that player discards a card if you control a Zombie."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "bounce-discard-compelling-deterrence-v1",
+          "effects": [
+            {
+              "op": "bounce_nonland_then_owner_discards_if_zombie",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cr-115-1a",
+            "cr-608-2",
+            "cr-608-2b",
+            "cr-701-8"
+          ],
+          "capability_deps": [
+            "spell.bounce_nonland.then_owner_discards_if_zombie"
+          ],
+          "lowerable": true,
+          "reason": "Wired via CompellingDeterrenceChoiceHandler: return target nonland permanent to its owner's hand, then check Zombie control after the bounce and have that owner discard a card if you control a Zombie."
+        }
+      ]
+    },
+    {
+      "handler_id": "mill-drain-lilianas-indignation",
+      "card_name": "Liliana's Indignation",
+      "face_name": "Liliana's Indignation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Mill X cards. Target player loses 2 life for each creature card put into your graveyard this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "mill-drain-lilianas-indignation-v1",
+          "effects": [
+            {
+              "op": "mill_x_target_player_loses_2_per_creature",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "cr-115-1a",
+            "cr-608-2",
+            "cr-608-2b",
+            "cr-701-13",
+            "cr-704-5b"
+          ],
+          "capability_deps": [
+            "spell.mill_x.target_player_loses_2_per_creature"
+          ],
+          "lowerable": true,
+          "reason": "Wired via LilianasIndignationChoiceHandler: mill up to X cards from your library without causing empty-library loss, then target player loses 2 life for each creature card put into your graveyard this way."
+        }
+      ]
+    }
+  ]
+}
