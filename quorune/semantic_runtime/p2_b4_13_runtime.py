@@ -21,7 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping
 
-from ..characteristic_evaluation import effective_toughness, type_parts
+from ..characteristic_evaluation import type_parts
 from ..rules.p2_common import apnap_order
 from ..rules.random_selection import log_numeric_result, roll_fixed_die
 from .context import SemanticNodeError
@@ -119,15 +119,16 @@ def _is_token(card: Any) -> bool:
 
 def _creature_toughness_lki(host_or_query: Any, card: Any) -> int:
     """Measure effective toughness (Layer 7c) as LKI before sacrifice."""
-    state = _resolve_state(host_or_query)
-    try:
-        val = effective_toughness(state, card, _maximum_layer=None)
-        if type(val) is int:
-            return val
-        if isinstance(val, (int, float)):
-            return int(val)
-    except Exception:
-        pass
+    query_fn = getattr(host_or_query, "_public_object_query_result", None)
+    if callable(query_fn):
+        try:
+            val = query_fn(card, _maximum_layer=None).effective_toughness
+            if type(val) is int:
+                return val
+            if isinstance(val, (int, float)):
+                return int(val)
+        except Exception:
+            pass
     eff = getattr(host_or_query, "_effective_card_data", None)
     if callable(eff):
         data = eff(card)
@@ -138,6 +139,12 @@ def _creature_toughness_lki(host_or_query: Any, card: Any) -> int:
                     return int(raw)
                 except (TypeError, ValueError):
                     pass
+    ann = getattr(card, "annotations", None)
+    if isinstance(ann, Mapping) and ann.get("toughness") is not None:
+        try:
+            return int(ann["toughness"])
+        except (TypeError, ValueError):
+            pass
     printing = getattr(card, "printing", None)
     if printing is not None:
         raw = getattr(printing, "toughness", None)
