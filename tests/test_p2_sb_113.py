@@ -70,6 +70,7 @@ def _build_engine(db: CardDatabase, *, seed: int = 113) -> CommanderEngine:
     decks = {}
     for seat in ("A", "B", "C"):
         decks[seat] = DeckDefinition(
+            name=f"p2-sb-113-{seat}",
             commanders=(commander_card.name,),
             entries=(
                 DeckEntry(commander_card.name, 1, "commander"),
