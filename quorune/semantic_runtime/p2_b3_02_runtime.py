@@ -156,9 +156,10 @@ def strip_legendary_characteristics_p2_b3_02(characteristics: Mapping[str, Any])
 
 
 def sixth_doctor_turn_key(host: Any, source_oid: str, source_logical: str) -> str:
-    turn_num = int(getattr(host.state, "turn_number", 0) or 0)
-    active = str(getattr(host.state, "active_seat", "") or "")
-    return f"{turn_num}:{active}:{source_oid}:{source_logical}"
+    current = getattr(host.state, "current_turn", None)
+    turn_id = str(getattr(current, "turn_id", "") or "")
+    active = str(getattr(current, "player", "") or "")
+    return f"{turn_id}:{active}:{source_oid}:{source_logical}"
 
 
 def sixth_doctor_has_triggered_this_turn(host: Any, source: Any) -> bool:
@@ -660,9 +661,8 @@ def _execute_toymakers_trap_resolve_guess(sink: Any, intent: ToymakersTrapResolv
         sacrificed = False
         if same_object_on_bf and source_card.controller == intent.controller:
             sink.move_card(
-                source_card,
+                source_card.object_id,
                 "graveyard",
-                actor=intent.controller,
                 reason="sacrifice",
             )
             sacrificed = True

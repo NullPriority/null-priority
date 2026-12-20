@@ -315,25 +315,24 @@ class P2Sb62TheSixthDoctorTests(unittest.TestCase):
         self.assertEqual(copy_item.kind, "spell_copy")
 
     def test_once_per_turn_tracking_and_reset_p2_sb_62(self) -> None:
+        from quorune.model import TurnEntry
+
         engine = _make_engine(("A", "B"))
         doctor = _place_permanent(engine, "A", THE_SIXTH_DOCTOR_NAME, oracle_id=THE_SIXTH_DOCTOR_ORACLE_ID)
-        engine.state.turn_number = 1
-        engine.state.active_seat = "A"
+        engine.state.current_turn = TurnEntry(turn_id="T1", player="A")
         self.assertFalse(sixth_doctor_has_triggered_this_turn(engine, doctor))
         record_sixth_doctor_triggered_this_turn(engine, doctor)
         self.assertTrue(sixth_doctor_has_triggered_this_turn(engine, doctor))
 
         # Opponent's turn resets once-per-turn window.
-        engine.state.active_seat = "B"
+        engine.state.current_turn = TurnEntry(turn_id="T2", player="B")
         self.assertFalse(sixth_doctor_has_triggered_this_turn(engine, doctor))
         # Next turn resets too.
-        engine.state.turn_number = 2
-        engine.state.active_seat = "A"
+        engine.state.current_turn = TurnEntry(turn_id="T3", player="A")
         self.assertFalse(sixth_doctor_has_triggered_this_turn(engine, doctor))
 
         # A new object (flickered) can trigger again on the same turn.
-        engine.state.turn_number = 1
-        engine.state.active_seat = "A"
+        engine.state.current_turn = TurnEntry(turn_id="T1", player="A")
         doctor2 = _place_permanent(engine, "A", THE_SIXTH_DOCTOR_NAME, oracle_id=THE_SIXTH_DOCTOR_ORACLE_ID)
         self.assertFalse(sixth_doctor_has_triggered_this_turn(engine, doctor2))
 
