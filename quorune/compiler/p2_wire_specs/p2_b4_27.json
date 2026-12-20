@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-27-curious-herd",
+      "card_name": "Curious Herd",
+      "face_name": "Curious Herd",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target opponent. You create X 3/3 green Beast creature tokens, where X is the number of artifacts that player controls."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-27-curious-herd-v1",
+          "effects": [
+            {
+              "op": "p2_b4_27_curious_herd",
+              "p2_b4_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-27",
+            "cr-111-1",
+            "cr-115-1a",
+            "cr-608-2h"
+          ],
+          "capability_deps": [
+            "spell.curious_herd.target_opponent_artifact_count_beast_tokens"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via CuriousHerdChoiceHandler and CuriousHerdIntent: chooses target opponent and creates X 3/3 green Beast creature tokens where X is the number of artifacts that opponent controls."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-27-decoy-gambit",
+      "card_name": "Decoy Gambit",
+      "face_name": "Decoy Gambit",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "For each opponent, choose up to one target creature that player controls, then return that creature to its owner's hand unless its controller has you draw a card."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-27-decoy-gambit-v1",
+          "effects": [
+            {
+              "op": "p2_b4_27_decoy_gambit",
+              "p2_b4_27_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-27",
+            "cr-101-4",
+            "cr-115-1a",
+            "cr-118-12",
+            "cr-121-1",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.decoy_gambit.per_opponent_bounce_unless_draw"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via DecoyGambitChoiceHandler and DecoyGambitIntent: for each opponent chooses up to one target creature that player controls, then in APNAP order returns it to its owner's hand unless its controller has the spell's controller draw a card."
+        }
+      ]
+    }
+  ]
+}
