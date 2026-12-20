@@ -95,8 +95,8 @@ def _cloned_registry_with_sb133_trusted() -> CapabilityRegistry:
 
 def _make_engine(seed: int = 13301) -> tuple[CardDatabase, CommanderEngine]:
     db = CardDatabase(resolve_pinned_card_db())
-    decks = [
-        DeckDefinition(
+    decks = {
+        seat: DeckDefinition(
             f"Deck {seat}",
             tuple(
                 [
@@ -110,7 +110,7 @@ def _make_engine(seed: int = 13301) -> tuple[CardDatabase, CommanderEngine]:
             ("Grizzly Bears",),
         )
         for seat in ("P1", "P2", "P3")
-    ]
+    }
     engine = CommanderEngine.create(db, decks, first_player="P1", config=GameConfig(seed=seed))
     return db, engine
 
