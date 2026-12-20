@@ -331,11 +331,11 @@ class P2Sb91SanwellTests(unittest.TestCase):
             SimpleNamespace(query=_FakeQuery(host), stack_ref="stack:10"),
         )
         self.assertIsNotNone(prep.request)
-        field = prep.request.fields[0]
+        field = prep.request.choice
         self.assertEqual(field.visibility, "actor_private")
         self.assertEqual(field.minimum, 0)
         self.assertEqual(field.maximum, 1)
-        self.assertEqual(set(field.candidates), {c3.ref, c6.ref})
+        self.assertEqual(set(field.legal_refs), {c3.ref, c6.ref})
 
         completion = handler.complete(
             SimpleNamespace(effect=prep.continuation_effect),

@@ -93,16 +93,15 @@ class SanwellTapExileChoiceHandler:
 
         if candidates:
             request = SemanticChoiceRequest(
-                actor=actor,
                 prompt=f"{SANWELL_NAME}: You may cast a Vehicle or artifact creature spell from among the exiled cards.",
-                fields=(
-                    ObjectChoice(
-                        name="spell",
-                        candidates=candidates,
-                        minimum=0,
-                        maximum=1,
-                        visibility="actor_private",
-                    ),
+                choice=ObjectChoice(
+                    field_name="spell",
+                    legal_refs=candidates,
+                    zones=("library",),
+                    minimum=0,
+                    maximum=1,
+                    optional=True,
+                    visibility="actor_private",
                 ),
             )
             return SemanticChoicePreparation(
