@@ -86,7 +86,7 @@ def _make_state(cards: dict[str, CardInstance], *, turn_sequence: int = 3) -> Ga
     state.active_player = "p1"
     state.phase = "main"
     state.step = "main1"
-    state.turn_number = turn_sequence
+    state.turn_sequence = turn_sequence
     for card in cards.values():
         seat = card.controller if card.zone == "battlefield" else card.owner
         state.players[seat].zones.setdefault(card.zone, []).append(card.object_id)
