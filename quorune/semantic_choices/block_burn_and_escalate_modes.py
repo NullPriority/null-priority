@@ -1,0 +1,177 @@
+"""Semantic choice handlers for Blessed Alliance (Escalate modal choices)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any
+
+from ..semantic_runtime.block_burn_and_escalate_modes import (
+    BLESSED_ALLIANCE_HANDLER_ID,
+    BLESSED_ALLIANCE_MAX_UNTAP_TARGETS,
+    BLESSED_ALLIANCE_MODES,
+    BLESSED_ALLIANCE_MODE_GAIN_LIFE,
+    BLESSED_ALLIANCE_MODE_SACRIFICE_ATTACKER,
+    BLESSED_ALLIANCE_MODE_UNTAP_CREATURES,
+    BLESSED_ALLIANCE_NAME,
+    BLESSED_ALLIANCE_OP,
+    BLESSED_ALLIANCE_SACRIFICE_HANDLER_ID,
+    BLESSED_ALLIANCE_SACRIFICE_OP,
+    attacking_creatures_controlled_by,
+    validate_blessed_alliance_modes,
+)
+from .model import (
+    AutoContinue,
+    ObjectChoice,
+    ScalarChoice,
+    SemanticChoiceError,
+    SemanticChoicePreparation,
+    SemanticChoiceRequest,
+)
+from .semantic_choice_helpers_01 import (
+    shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
+    shared_extract_str_01e289f5 as _extract_str,
+)
+
+
+class BlessedAllianceModesChoiceHandler:
+    """Choose 1-3 distinct modes for Blessed Alliance at cast time (CR 702.120)."""
+
+    handler_id = BLESSED_ALLIANCE_HANDLER_ID
+    operation = BLESSED_ALLIANCE_OP
+
+    def prepare(self, context: Any, payload: Mapping[str, Any]) -> SemanticChoicePreparation:
+        del context
+        controller = str(payload.get("controller") or "")
+        if not controller:
+            raise SemanticChoiceError(f"{BLESSED_ALLIANCE_NAME} modes choice requires controller")
+        raw_modes = payload.get("modes")
+        if raw_modes:
+            selected = validate_blessed_alliance_modes(raw_modes)
+            return SemanticChoicePreparation(
+                request=None,
+                auto_continue=AutoContinue(
+                    value={"modes": list(selected)},
+                    reason="modes_already_selected",
+                ),
+            )
+        return SemanticChoicePreparation(
+            request=SemanticChoiceRequest(
+                handler_id=self.handler_id,
+                actor=controller,
+                operation=self.operation,
+                prompt=f"{BLESSED_ALLIANCE_NAME}: choose one or more modes (Escalate {{2}} per extra mode).",
+                choice=ScalarChoice(
+                    field="modes",
+                    options=list(BLESSED_ALLIANCE_MODES),
+                    min_select=1,
+                    max_select=len(BLESSED_ALLIANCE_MODES),
+                ),
+                context={
+                    "source_ref": str(payload.get("source_ref") or ""),
+                    "max_untap_targets": BLESSED_ALLIANCE_MAX_UNTAP_TARGETS,
+                    "modes": list(BLESSED_ALLIANCE_MODES),
+                },
+            )
+        )
+
+    def normalize_response(
+        self,
+        request: SemanticChoiceRequest,
+        response: Any,
+    ) -> dict[str, Any]:
+        del request
+        if isinstance(response, Mapping) and "modes" in response:
+            raw_modes = response["modes"]
+        else:
+            raw_modes = _extract_selected_refs(response, "modes")
+        selected = validate_blessed_alliance_modes(raw_modes)
+        out: dict[str, Any] = {"modes": list(selected)}
+        if isinstance(response, Mapping):
+            if BLESSED_ALLIANCE_MODE_GAIN_LIFE in selected and "target_player" in response:
+                out["target_player"] = _extract_str(response, "target_player")
+            if BLESSED_ALLIANCE_MODE_UNTAP_CREATURES in selected and "untap_target_refs" in response:
+                untap = _extract_selected_refs(response, "untap_target_refs")
+                if len(untap) > BLESSED_ALLIANCE_MAX_UNTAP_TARGETS:
+                    raise SemanticChoiceError(
+                        f"At most {BLESSED_ALLIANCE_MAX_UNTAP_TARGETS} creatures may be targeted to untap"
+                    )
+                if len(set(untap)) != len(untap):
+                    raise SemanticChoiceError("Untap target creatures must be distinct")
+                out["untap_target_refs"] = list(untap)
+            if BLESSED_ALLIANCE_MODE_SACRIFICE_ATTACKER in selected and "target_opponent" in response:
+                out["target_opponent"] = _extract_str(response, "target_opponent")
+        return out
+
+
+class BlessedAllianceSacrificeChoiceHandler:
+    """Targeted opponent chooses which of their attacking creatures to sacrifice."""
+
+    handler_id = BLESSED_ALLIANCE_SACRIFICE_HANDLER_ID
+    operation = BLESSED_ALLIANCE_SACRIFICE_OP
+
+    def prepare(self, context: Any, payload: Mapping[str, Any]) -> SemanticChoicePreparation:
+        target_opponent = str(payload.get("target_opponent") or "")
+        if not target_opponent:
+            raise SemanticChoiceError(
+                f"{BLESSED_ALLIANCE_NAME} sacrifice choice requires target_opponent"
+            )
+        legal_refs = attacking_creatures_controlled_by(context, target_opponent)
+        if not legal_refs:
+            return SemanticChoicePreparation(
+                request=None,
+                auto_continue=AutoContinue(
+                    value={"sacrifice_ref": ""},
+                    reason="no_attacking_creatures",
+                ),
+            )
+        if len(legal_refs) == 1:
+            return SemanticChoicePreparation(
+                request=None,
+                auto_continue=AutoContinue(
+                    value={"sacrifice_ref": legal_refs[0]},
+                    reason="single_attacking_creature",
+                ),
+            )
+        return SemanticChoicePreparation(
+            request=SemanticChoiceRequest(
+                handler_id=self.handler_id,
+                actor=target_opponent,
+                operation=self.operation,
+                prompt=f"{BLESSED_ALLIANCE_NAME}: choose an attacking creature you control to sacrifice.",
+                choice=ObjectChoice(
+                    field="sacrifice_ref",
+                    legal_refs=tuple(legal_refs),
+                    min_select=1,
+                    max_select=1,
+                ),
+                context={
+                    "source_ref": str(payload.get("source_ref") or ""),
+                    "target_opponent": target_opponent,
+                },
+            )
+        )
+
+    def normalize_response(
+        self,
+        request: SemanticChoiceRequest,
+        response: Any,
+    ) -> dict[str, Any]:
+        selected = _extract_str(response, "sacrifice_ref", "selected_ref", "ref")
+        legal = set(request.choice.legal_refs)
+        if selected not in legal:
+            raise SemanticChoiceError(
+                f"Selected creature {selected!r} is not a legal attacking creature to sacrifice"
+            )
+        return {"sacrifice_ref": selected}
+
+
+BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS: tuple[Any, ...] = (
+    BlessedAllianceModesChoiceHandler(),
+    BlessedAllianceSacrificeChoiceHandler(),
+)
+
+__all__ = [
+    "BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS",
+    "BlessedAllianceModesChoiceHandler",
+    "BlessedAllianceSacrificeChoiceHandler",
+]
