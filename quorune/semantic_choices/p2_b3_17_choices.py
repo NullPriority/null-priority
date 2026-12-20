@@ -92,7 +92,6 @@ class SummonsOfSarumanCastChoiceHandler:
             )
 
         request = SemanticChoiceRequest(
-            actor=controller,
             prompt=(
                 f"{SUMMONS_NAME}: You may cast an instant or sorcery spell with mana value "
                 f"{x_value} or less from among the milled cards without paying its mana cost."
@@ -107,7 +106,11 @@ class SummonsOfSarumanCastChoiceHandler:
                 distinct=True,
                 visibility="actor_private",
             ),
-            continuation=cont,
+            public_context=FrozenMap({
+                "source": SUMMONS_NAME,
+                "stack_ref": stack_ref,
+                "x_value": x_value,
+            }),
         )
         return SemanticChoicePreparation(
             request=request,

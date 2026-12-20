@@ -231,7 +231,7 @@ class TestSubjugateTheHobbitsP2Sb77(unittest.TestCase):
 
         # Cleanup at end of turn must NOT revert ZONE_OBJECT control change
         expire_end_of_turn_continuous_effects(engine.state)
-        synchronize_control_effects(engine)
+        synchronize_control_effects(engine, reason="end of turn cleanup")
         self.assertEqual(engine.state.cards[b_bears.object_id].controller, "A")
         self.assertEqual(engine.state.cards[c_elf.object_id].controller, "A")
 
@@ -319,6 +319,7 @@ class TestSummonsOfSarumanP2Sb77(unittest.TestCase):
             quantity=1,
             tapped=False,
             characteristics={
+                "type_line": "Creature — Zombie Army",
                 "types": ["Creature"],
                 "subtypes": ["Zombie", "Army"],
                 "colors": ["B"],

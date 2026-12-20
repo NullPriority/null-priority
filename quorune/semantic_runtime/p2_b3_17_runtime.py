@@ -57,6 +57,7 @@ SUMMONS_FLASHBACK_DEPS: tuple[str, ...] = (
 )
 
 SUMMONS_ORC_ARMY_TOKEN_CHARACTERISTICS: dict[str, Any] = {
+    "type_line": "Creature — Orc Army",
     "types": ["Creature"],
     "subtypes": ["Orc", "Army"],
     "colors": ["B"],
