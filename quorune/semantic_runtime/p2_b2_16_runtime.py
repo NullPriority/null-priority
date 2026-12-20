@@ -380,10 +380,15 @@ def execute_reverse_the_polarity_intent(sink: Any, intent: ReverseThePolarityInt
         }
 
     if intent.mode == "switch_power_toughness":
-        source_payload: dict[str, Any] = {"stack_ref": intent.stack_ref}
-        if intent.source_object_id and intent.source_logical_object_id:
-            source_payload["object_id"] = intent.source_object_id
-            source_payload["logical_object_id"] = intent.source_logical_object_id
+        source_obj = intent.source_object_id if (intent.source_object_id and intent.source_logical_object_id) else None
+        source_log = intent.source_logical_object_id if source_obj is not None else None
+        source_card = sink.state.cards.get(source_obj) if source_obj is not None else None
+        source_payload = ResolutionEffectSource(
+            stack_ref=intent.stack_ref,
+            object_id=source_obj,
+            logical_object_id=source_log,
+            card_ref=source_card.ref if source_card is not None else None,
+        ).to_dict()
         # CR 611.2c / 613.4d: locks battlefield creatures at resolution; Layer 7d
         # applies after all other P/T modifications regardless of timestamp.
         switched_refs = apply_power_toughness_switch(

@@ -658,6 +658,9 @@ class P2Sb31RiverSongsDiaryTests(unittest.TestCase):
 
     def test_upkeep_triggers_at_four_exiled_and_offers_random_free_cast(self) -> None:
         db, engine, _ = _build_engine()
+        engine.state.active_player = "A"
+        engine.state.phase = "beginning"
+        engine.state.step = "upkeep"
         diary = _spawn_card(engine, db, DIARY_NAME, owner="A", zone="battlefield")
         exiled = self._exile_four_for_diary(engine, db, diary)
         self.assertEqual(len(linked_exile_cards_for_diary(engine, diary)), 4)
