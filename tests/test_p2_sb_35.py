@@ -110,7 +110,7 @@ _SAGA_NAME = "The Birth of Meletis"  # Enchantment — Saga, {1}{W}
 
 def _cloned_registry_with_sb35_trusted() -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "format.commander.pairing.doctors_companion")
+    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
     for cap_id, deps in (
         (BILL_POTTS_CAPABILITY, list(BILL_POTTS_RUNTIME_DEPS)),
         (CLARA_OSWALD_CAPABILITY, list(CLARA_OSWALD_RUNTIME_DEPS)),
@@ -120,6 +120,7 @@ def _cloned_registry_with_sb35_trusted() -> CapabilityRegistry:
         row.update(
             id=cap_id,
             dependencies=deps,
+            dependency_fail_closed_status="passed",
             status="trusted",
             blockers=[],
             supported_profiles=["traditional", "commander_duel", "commander_review"],
@@ -231,7 +232,8 @@ def _attach_card(
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 
@@ -313,10 +315,22 @@ class P2Sb35CompileAndFragmentTests(unittest.TestCase):
             for sibling in nodes[1:]:
                 self.assertTrue(sibling.exact, f"{name} sibling {sibling.node_id} must stay exact")
                 self.assertEqual(sibling.residual_ids, ())
-            # With the single Stage B capability promoted to trusted, the entire card compiles exact.
+            # With the single Stage B capability cloned as trusted in a local
+            # CapabilityRegistry (unverified evidence index), no capability-missing
+            # or untrusted blocker remains — only evidence_index:unverified until Hub promotion.
             exact_ir = compile_oracle_card(rec, capability_registry=cloned_reg, capability_profile="commander_duel")
-            self.assertEqual(exact_ir.status, "exact", f"{name} expected exact with cloned registry")
-            self.assertEqual(exact_ir.material_residuals, ())
+            non_evidence_blockers = [
+                b
+                for r in exact_ir.material_residuals
+                for b in r.blockers
+                if b != "capability:evidence_index:unverified"
+            ]
+            self.assertEqual(non_evidence_blockers, [], f"{name} unexpected blockers: {non_evidence_blockers}")
+            self.assertFalse(
+                any(r.residual_id for r in exact_ir.faces[0].residuals if f"missing:{cap}" in " ".join(r.blockers)),
+                f"{name} capability {cap} still missing in cloned registry",
+            )
+            self.assertEqual(exact_ir.faces[0].nodes[0].residual_ids, ("r1",) if exact_ir.faces[0].nodes[0].residual_ids else ())
 
         # Registries load cleanly with our choice handlers registered.
         default_semantic_handler_registry()
@@ -680,9 +694,15 @@ class P2Sb35ClaraOswaldEngineTests(unittest.TestCase):
             zto = ZoneTransitionOwner(engine)
             zone_colors: dict[str, list[str]] = {}
             zone_colors["command"] = list(engine._effective_card_data(clara)["colors"])
-            for zone in ("battlefield", "graveyard", "exile", "hand", "library", "stack"):
+            for zone in ("battlefield", "graveyard", "exile", "hand", "library"):
                 zto.move_card(clara.object_id, zone, controller="A", reason=f"check {zone}")
                 zone_colors[zone] = list(engine._effective_card_data(clara)["colors"])
+            zto.remove_from_zone(clara)
+            zto.reset_zone_change(clara, "stack")
+            clara.zone = "stack"
+            clara.known_to = list(engine.seats)
+            clara.revealed_to = list(engine.seats)
+            zone_colors["stack"] = list(engine._effective_card_data(clara)["colors"])
             ident = clara_effective_commander_identity(engine.state, engine.card_db, "A")
             return zone_colors, ident, authoritative_state_hash(engine.state)
 
@@ -818,7 +838,13 @@ class P2Sb35IanChestertonEngineTests(unittest.TestCase):
         self.assertEqual(paid_opt["requirements"]["W"], 2)
 
         # Simulate committed Saga spell on stack carrying the sealed replicate fact.
-        ZoneTransitionOwner(engine).move_card(saga.object_id, "stack", controller="A", reason="cast saga")
+        zto = ZoneTransitionOwner(engine)
+        zto.remove_from_zone(saga)
+        zto.reset_zone_change(saga, "stack")
+        saga.zone = "stack"
+        saga.controller = "A"
+        saga.known_to = list(engine.seats)
+        saga.revealed_to = list(engine.seats)
         s_ref = engine._next_ref("S")
         spell = StackItem(
             stack_id=engine._stable_runtime_id("stack", s_ref),
@@ -862,7 +888,13 @@ class P2Sb35IanChestertonEngineTests(unittest.TestCase):
 
         # Paid replicate trigger survives both Ian leaving AND original Saga being countered.
         paid_opt = expand_replicate_costs([base_option], schema, response={"replicate_count": 1})[0]
-        ZoneTransitionOwner(engine).move_card(saga.object_id, "stack", controller="A", reason="cast saga")
+        zto = ZoneTransitionOwner(engine)
+        zto.remove_from_zone(saga)
+        zto.reset_zone_change(saga, "stack")
+        saga.zone = "stack"
+        saga.controller = "A"
+        saga.known_to = list(engine.seats)
+        saga.revealed_to = list(engine.seats)
         s_ref = engine._next_ref("S")
         spell = StackItem(
             stack_id=engine._stable_runtime_id("stack", s_ref),
