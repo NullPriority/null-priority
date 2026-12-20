@@ -180,7 +180,7 @@ class ArcaneInvestigatorChoiceHandler:
             source_ref=source_ref,
             stack_ref=stack_ref,
         )
-        return int(occ.result)
+        return int(occ.results[0])
 
     def prepare(
         self,

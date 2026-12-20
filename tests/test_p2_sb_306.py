@@ -174,8 +174,8 @@ class TestP2SB306(unittest.TestCase):
             self.assertEqual(node["match"]["exact_material"], rec.oracle_text)
             self.assertTrue(node["lowerable"])
 
-        self.assertIsNotNone(self.registry.handler_for(AEGAR_OP))
-        self.assertIsNotNone(self.registry.handler_for(ARCANE_INVESTIGATOR_OP))
+        self.assertIsNotNone(self.registry.handler_for_operation(AEGAR_OP))
+        self.assertIsNotNone(self.registry.handler_for_operation(ARCANE_INVESTIGATOR_OP))
 
     def test_aegar_triggers_on_giant_wizard_or_spell_excess_damage_p2_sb_306(self) -> None:
         state = _make_state()
@@ -265,7 +265,7 @@ class TestP2SB306(unittest.TestCase):
             },
         )
         _, bound = _bind_original_occurrence_result(sink, item, item.context["effects"][0])
-        handler = self.registry.handler_for(AEGAR_OP)
+        handler = self.registry.handler_for_operation(AEGAR_OP)
         prep = handler.prepare(sink, item, bound)
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
@@ -376,8 +376,8 @@ class TestP2SB306(unittest.TestCase):
         occ2 = arcane_investigator_roll(
             sink, actor="p1", source_ref="obj:ai", stack_ref="stack:1"
         )
-        self.assertEqual(occ1.result, occ2.result)
-        self.assertTrue(1 <= occ1.result <= 20)
+        self.assertEqual(occ1.results[0], occ2.results[0])
+        self.assertTrue(1 <= occ1.results[0] <= 20)
         self.assertEqual(arcane_investigator_branch(1), ARCANE_INVESTIGATOR_BRANCH_DRAW)
         self.assertEqual(arcane_investigator_branch(9), ARCANE_INVESTIGATOR_BRANCH_DRAW)
         self.assertEqual(arcane_investigator_branch(10), ARCANE_INVESTIGATOR_BRANCH_LOOK)
@@ -419,7 +419,7 @@ class TestP2SB306(unittest.TestCase):
             extra_context={"d20_roll_override": 5},
         )
         _, bound = _bind_original_occurrence_result(sink, item, item.context["effects"][0])
-        handler = self.registry.handler_for(ARCANE_INVESTIGATOR_OP)
+        handler = self.registry.handler_for_operation(ARCANE_INVESTIGATOR_OP)
         prep = handler.prepare(sink, item, bound)
         self.assertIsNone(prep.request)
         self.assertIsNotNone(prep.auto_continue)
@@ -491,7 +491,7 @@ class TestP2SB306(unittest.TestCase):
             extra_context={"d20_roll_override": 17},
         )
         _, bound = _bind_original_occurrence_result(sink, item, item.context["effects"][0])
-        handler = self.registry.handler_for(ARCANE_INVESTIGATOR_OP)
+        handler = self.registry.handler_for_operation(ARCANE_INVESTIGATOR_OP)
         prep = handler.prepare(sink, item, bound)
         self.assertIsNotNone(prep.request)
         # Legal refs are top-to-bottom: (c1, c2, c3).
