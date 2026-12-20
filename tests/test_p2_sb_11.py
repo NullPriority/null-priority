@@ -59,6 +59,7 @@ from quorune.semantic_runtime.p2_b1_16_runtime import (
     BIGGER_ON_THE_INSIDE_OP,
     BIGGER_ON_THE_INSIDE_ORACLE_ID,
     BIGGER_ON_THE_INSIDE_RUNTIME_DEPS,
+    BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY,
     BIGGER_ON_THE_INSIDE_TEMPLATE_ID,
     BiggerOnTheInsideResolveIntent,
     NERD_RAGE_ATTACK_OP,
@@ -67,6 +68,7 @@ from quorune.semantic_runtime.p2_b1_16_runtime import (
     NERD_RAGE_NAME,
     NERD_RAGE_ORACLE_ID,
     NERD_RAGE_RUNTIME_DEPS,
+    NERD_RAGE_STATIC_SEMANTIC_KEY,
     NERD_RAGE_TEMPLATE_ID,
     NerdRageAttackBuffIntent,
     OVERENCUMBERED_COMBAT_CAPABILITY,
@@ -155,11 +157,13 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         capability_registry=default_reg,
         capability_profile="commander_review",
     )
-    ensure_p2_b1_16_programs(sem)
+    ensure_p2_b1_16_programs(sem, capability_registry=trusted_reg)
 
     target_keys: set[str] = {
         NERD_RAGE_ATTACK_SEMANTIC_KEY,
+        NERD_RAGE_STATIC_SEMANTIC_KEY,
         BIGGER_ON_THE_INSIDE_ACTIVATED_KEY,
+        BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY,
     }
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
@@ -227,10 +231,11 @@ def _attach_card(
         known_to=list(engine.seats) if is_public else [seat],
         revealed_to=list(engine.seats) if is_public else [],
         entered_battlefield_turn_sequence=max(0, engine.state.turn_sequence - 1) if zone == "battlefield" else None,
-        zone_timestamp=engine._next_timestamp(),
+        zone_timestamp=engine._next_zone_timestamp(),
     )
     engine.state.cards[object_id] = card
-    engine.state.players[seat].zones[zone].append(object_id)
+    if zone != "stack":
+        engine.state.players[seat].zones[zone].append(object_id)
     return card
 
 

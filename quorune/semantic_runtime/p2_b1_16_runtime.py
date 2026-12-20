@@ -37,6 +37,7 @@ NERD_RAGE_CAPABILITY = "aura.nerd_rage.grant_no_max_hand_and_attack_buff"
 NERD_RAGE_ATTACK_OP = "p2_b1_16_nerd_rage_attack_buff"
 NERD_RAGE_ATTACK_HANDLER_ID = "p2.b1_16.nerd-rage-attack-buff.v1"
 NERD_RAGE_ATTACK_SEMANTIC_KEY = "p2_b1_16:nerd_rage_attack_buff:v1"
+NERD_RAGE_STATIC_SEMANTIC_KEY = f"{NERD_RAGE_ORACLE_ID}:static:front:n3"
 NERD_RAGE_RUNTIME_DEPS: tuple[str, ...] = (
     "attachment.aura.simple_object",
     "hand.cleanup.no_maximum",
@@ -76,6 +77,7 @@ BIGGER_ON_THE_INSIDE_CAPABILITY = "aura.bigger_on_the_inside.grant_tap_target_pl
 BIGGER_ON_THE_INSIDE_OP = "p2_b1_16_bigger_on_the_inside_mana_cascade"
 BIGGER_ON_THE_INSIDE_HANDLER_ID = "choice.p2_b1_16.bigger-on-the-inside-color.v1"
 BIGGER_ON_THE_INSIDE_ACTIVATED_KEY = "p2_b1_16:bigger_on_the_inside_mana_cascade:v1"
+BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY = f"{BIGGER_ON_THE_INSIDE_ORACLE_ID}:static:front:n2"
 BIGGER_ON_THE_INSIDE_ABILITY_PREFIX = "p2_b1_16:bigger_on_the_inside:"
 BIGGER_ON_THE_INSIDE_RUNTIME_DEPS: tuple[str, ...] = (
     "attachment.aura.typed_restriction",
@@ -239,12 +241,104 @@ def bigger_on_the_inside_activated_program() -> Any:
     )
 
 
-def ensure_p2_b1_16_programs(semantics: Any) -> None:
-    """Idempotently register granted-ability SemanticPrograms for Nerd Rage & Bigger on the Inside."""
+def nerd_rage_static_program(*, capability_registry: Any | None = None) -> Any:
+    """Build the battlefield static SemanticProgram for Nerd Rage (node front:n3)."""
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    reg = capability_registry if capability_registry is not None else load_default_capability_registry()
+    text = (
+        'Enchanted creature has "You have no maximum hand size" and '
+        '"Whenever this creature attacks, if you have ten or more cards in hand, '
+        'it gets +10/+10 until end of turn."'
+    )
+    caps = (NERD_RAGE_CAPABILITY, *NERD_RAGE_RUNTIME_DEPS)
+    available = {row["id"] for row in reg.capabilities()}
+    closure_caps = caps if all(c in available for c in caps) else NERD_RAGE_RUNTIME_DEPS
+    closure = reg.closure(closure_caps, profile="commander_review").to_dict()
+    return SemanticProgram(
+        key=NERD_RAGE_STATIC_SEMANTIC_KEY,
+        label="Nerd Rage — granted no max hand size & intervening-if attack buff",
+        effects=(),
+        destination=None,
+        requires_arbiter=False,
+        oracle_id=NERD_RAGE_ORACLE_ID,
+        ability_id="front:n3",
+        active_zone="battlefield",
+        event="continuous",
+        handlers=(),
+        provenance={
+            "source_oracle_hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "source_rulings_hash": hashlib.sha256(b"CR 303.4, 109.5, 402.2, 603.4, 613.4c").hexdigest(),
+            "authored_by": "p2-b1-16",
+            "review_status": "tested",
+        },
+        tests=(
+            "tests.test_p2_sb_11.P2Sb11NerdRageEngineTests.test_nerd_rage_grants_no_max_hand_size_to_creature_controller",
+            "tests.test_p2_sb_11.P2Sb11NerdRageEngineTests.test_nerd_rage_attack_trigger_intervening_if_and_buff",
+        ),
+        coverage=("p2-b1-16", "cr-303-4-auras", "cr-402-2-maximum-hand-size", "cr-603-4-intervening-if"),
+        capability_dependencies=closure_caps,
+        capability_closure=closure,
+        trust_level="trusted" if closure.get("trusted") else "provisional",
+    )
+
+
+def bigger_on_the_inside_static_program(*, capability_registry: Any | None = None) -> Any:
+    """Build the battlefield static SemanticProgram for Bigger on the Inside (node front:n2)."""
+    from ..rules.capabilities import load_default_capability_registry
+    from ..semantics import SemanticProgram
+
+    reg = capability_registry if capability_registry is not None else load_default_capability_registry()
+    text = (
+        'Enchanted permanent has "{T}: Target player adds two mana of any one color. '
+        'The next spell they cast this turn has cascade."'
+    )
+    caps = (BIGGER_ON_THE_INSIDE_CAPABILITY, *BIGGER_ON_THE_INSIDE_RUNTIME_DEPS)
+    available = {row["id"] for row in reg.capabilities()}
+    closure_caps = caps if all(c in available for c in caps) else BIGGER_ON_THE_INSIDE_RUNTIME_DEPS
+    closure = reg.closure(closure_caps, profile="commander_review").to_dict()
+    return SemanticProgram(
+        key=BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY,
+        label="Bigger on the Inside — granted {T} mana & next-spell cascade",
+        effects=(),
+        destination=None,
+        requires_arbiter=False,
+        oracle_id=BIGGER_ON_THE_INSIDE_ORACLE_ID,
+        ability_id="front:n2",
+        active_zone="battlefield",
+        event="continuous",
+        handlers=(),
+        provenance={
+            "source_oracle_hash": hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            "source_rulings_hash": hashlib.sha256(
+                b"2023-10-13: As the activated ability resolves, it creates a continuous effect "
+                b"that applies to the targeted player's next spell this turn."
+            ).hexdigest(),
+            "authored_by": "p2-b1-16",
+            "review_status": "tested",
+        },
+        tests=(
+            "tests.test_p2_sb_11.P2Sb11BiggerOnTheInsideEngineTests.test_bigger_on_the_inside_mana_and_cascade_resolution",
+        ),
+        coverage=("p2-b1-16", "cr-303-4-auras", "cr-605-1a-not-mana-ability", "cr-702-85-cascade"),
+        capability_dependencies=closure_caps,
+        capability_closure=closure,
+        trust_level="trusted" if closure.get("trusted") else "provisional",
+    )
+
+
+def ensure_p2_b1_16_programs(semantics: Any, *, capability_registry: Any | None = None) -> None:
+    """Idempotently register granted-ability and static Aura SemanticPrograms for p2-b1-16."""
     if semantics.get(NERD_RAGE_ATTACK_SEMANTIC_KEY) is None:
         semantics.put(nerd_rage_attack_program())
     if semantics.get(BIGGER_ON_THE_INSIDE_ACTIVATED_KEY) is None:
         semantics.put(bigger_on_the_inside_activated_program())
+    if capability_registry is not None:
+        if semantics.get(NERD_RAGE_STATIC_SEMANTIC_KEY) is None:
+            semantics.put(nerd_rage_static_program(capability_registry=capability_registry))
+        if semantics.get(BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY) is None:
+            semantics.put(bigger_on_the_inside_static_program(capability_registry=capability_registry))
 
 
 # ---------------------------------------------------------------------------
@@ -921,6 +1015,7 @@ __all__ = [
     "BIGGER_ON_THE_INSIDE_OP",
     "BIGGER_ON_THE_INSIDE_ORACLE_ID",
     "BIGGER_ON_THE_INSIDE_RUNTIME_DEPS",
+    "BIGGER_ON_THE_INSIDE_STATIC_SEMANTIC_KEY",
     "BIGGER_ON_THE_INSIDE_TEMPLATE_ID",
     "BiggerOnTheInsideResolveIntent",
     "NERD_RAGE_ATTACK_HANDLER_ID",
@@ -930,6 +1025,7 @@ __all__ = [
     "NERD_RAGE_NAME",
     "NERD_RAGE_ORACLE_ID",
     "NERD_RAGE_RUNTIME_DEPS",
+    "NERD_RAGE_STATIC_SEMANTIC_KEY",
     "NERD_RAGE_TEMPLATE_ID",
     "NerdRageAttackBuffHandler",
     "NerdRageAttackBuffIntent",
@@ -959,6 +1055,7 @@ __all__ = [
     "P2_B1_16_ORACLE_IDS",
     "bigger_on_the_inside_activated_program",
     "bigger_on_the_inside_granted_abilities",
+    "bigger_on_the_inside_static_program",
     "bind_bigger_on_the_inside_activated",
     "bind_nerd_rage_attack_buff",
     "bind_overencumbered_begin_combat_tax",
@@ -977,6 +1074,7 @@ __all__ = [
     "expire_bigger_on_the_inside_cascade_grants",
     "nerd_rage_attack_program",
     "nerd_rage_no_max_hand_size_rules",
+    "nerd_rage_static_program",
     "overencumbered_blocks_combat_attacks",
     "pending_bigger_on_the_inside_cascade_count",
 ]
