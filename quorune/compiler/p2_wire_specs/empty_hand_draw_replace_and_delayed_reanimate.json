@@ -1,0 +1,90 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "empty-hand-draw-replace-blood-scrivener",
+      "card_name": "Blood Scrivener",
+      "face_name": "Blood Scrivener",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "If you would draw a card while you have no cards in hand, instead you draw two cards and you lose 1 life."
+          },
+          "node_index": 0,
+          "kind": "replacement_effect",
+          "active_zone": "battlefield",
+          "event": "replace",
+          "expected_event": "replace",
+          "template_id": "blood-scrivener-empty-hand-draw-replace-v1",
+          "effects": [
+            {
+              "op": "blood_scrivener_empty_hand_draw_replace",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "empty-hand-draw-replace-and-delayed-reanimate",
+            "cr-119-3",
+            "cr-121-1",
+            "cr-121-2",
+            "cr-614-1a",
+            "cr-614-5",
+            "cr-616-1"
+          ],
+          "capability_deps": [
+            "replacement.draw.empty_hand_draw_two_lose_one"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via BloodScrivenerChoiceHandler: replaces each single card draw while the controller has no cards in hand with drawing two cards and losing 1 life, handling sequential multi-draws and multiple Blood Scriveners per CR 614.5 and CR 616.1."
+        }
+      ]
+    },
+    {
+      "handler_id": "delayed-reanimate-rescue-from-the-underworld",
+      "card_name": "Rescue from the Underworld",
+      "face_name": "Rescue from the Underworld",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As an additional cost to cast this spell, sacrifice a creature.\nChoose target creature card in your graveyard. Return that card and the sacrificed card to the battlefield under your control at the beginning of your next upkeep. Exile Rescue from the Underworld."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "expected_event": "resolve",
+          "template_id": "rescue-from-the-underworld-delayed-reanimate-v1",
+          "effects": [
+            {
+              "op": "rescue_from_the_underworld_delayed_reanimate",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "empty-hand-draw-replace-and-delayed-reanimate",
+            "cr-118-8",
+            "cr-400-7",
+            "cr-503-1",
+            "cr-601-2h",
+            "cr-603-7",
+            "cr-603-7c",
+            "cr-608-2b",
+            "cr-608-2c",
+            "cr-701-17a"
+          ],
+          "capability_deps": [
+            "spell.sacrifice_cost_delayed_next_upkeep_reanimate_exile_self"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via RescueFromTheUnderworldChoiceHandler: schedules a delayed upkeep trigger returning the targeted creature card and non-token sacrificed creature card from their respective public zones, and exiles Rescue from the Underworld immediately on resolution."
+        }
+      ]
+    }
+  ]
+}
