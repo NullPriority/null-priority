@@ -426,7 +426,7 @@ class P2Sb25CompilationAndBindingTests(unittest.TestCase):
         cls.default_reg = load_default_capability_registry()
         cls.trusted_reg = _cloned_registry_with_sb25_trusted()
 
-    def test_native_extension_loaded_and_registries_wired(self) -> None:
+    def test_native_extension_loaded_and_registries_wired_p2_sb_25(self) -> None:
         self.assertIsNotNone(_quorune_rules_native)
         hreg = default_semantic_handler_registry()
         creg = default_semantic_choice_registry()
@@ -459,7 +459,7 @@ class P2Sb25CompilationAndBindingTests(unittest.TestCase):
                 self.assertEqual(nodes[idx].template_id, tmpl, f"{rec.name} node {idx}")
                 self.assertTrue(nodes[idx].lowerable, f"{rec.name} node {idx} lowerable")
 
-    def test_cap_fragment_references_real_tests(self) -> None:
+    def test_cap_fragment_references_real_tests_p2_sb_25(self) -> None:
         self.assertTrue(_FRAGMENT_PATH.exists())
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         cap_ids = {c["id"] for c in doc["capabilities"]}

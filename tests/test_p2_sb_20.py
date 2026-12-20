@@ -340,7 +340,7 @@ class P2Sb20CompilerBindingTests(unittest.TestCase):
             ):
                 self.assertTrue(row[bucket], msg=f"{cap_id}.{bucket}")
 
-    def test_compile_register_bind_all_three_cards(self) -> None:
+    def test_compile_register_bind_all_three_cards_p2_sb_20(self) -> None:
         sreg = SemanticRegistry()
         cr = default_semantic_choice_registry()
         records = [self.db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]

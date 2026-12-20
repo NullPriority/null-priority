@@ -281,7 +281,7 @@ class P2Sb13ContractAndWiringTests(unittest.TestCase):
         self.assertIs(native_rules.native, _quorune_rules_native)
         self.assertFalse(hasattr(executor, "p2_b1_19_case_visage_solve"))
 
-    def test_compile_register_and_bind_all_three_cards(self) -> None:
+    def test_compile_register_and_bind_all_three_cards_p2_sb_13(self) -> None:
         cap_reg = _cloned_registry_with_sb13_trusted()
         hreg = default_semantic_handler_registry()
         creg = default_semantic_choice_registry()
@@ -440,6 +440,7 @@ class P2Sb13CaseOfTheShiftingVisageTests(unittest.TestCase):
 
         bear_prog = SemanticProgram(
             key=f"test:permanent:{bear_rec.oracle_id}",
+            ability_id="test:permanent:grizzly-bears",
             label=bear_rec.name,
             destination="battlefield",
             trust_level="provisional",

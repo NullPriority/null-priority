@@ -8058,6 +8058,71 @@
     {
       "applicability": {
         "exclusions": [
+          "noncreature cards, opponents' graveyards, creatures entering graveyard after resolution, or grants from previous turns"
+        ],
+        "inputs": [
+          "resolving activated ability of The Grim Captain's Locker"
+        ],
+        "outputs": [
+          "turn-scoped Escape cast options on snapshotted graveyard creature incarnations via escape_grants"
+        ],
+        "summary": "The Grim Captain's Locker tap ability snapshotting current creature card incarnations in controller's graveyard and granting Escape—{3}{B}, Exile four other cards from your graveyard until cleanup."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_13.P2Sb13GrimCaptainsLockerTests.test_locker_grant_escape_snapshots_gy_creatures_and_expires_next_turn.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.locker.grant_graveyard_creatures_escape_eot",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b1_19",
+        "quorune.semantic_runtime.p2_b1_19_runtime.LockerGrantEscapeHandler",
+        "quorune.semantic_runtime.p2_b1_19_runtime.execute_locker_grant_escape_intent",
+        "quorune.semantic_runtime.p2_b1_19_runtime.locker_escape_base_options",
+        "quorune.semantic_runtime.p2_b1_19_runtime.validate_locker_escape_option"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_13.P2Sb13GrimCaptainsLockerTests.test_locker_grant_escape_snapshots_gy_creatures_and_expires_next_turn.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_locker_surveil_one_activated_ability"
+      ],
+      "multiplayer_tests": [
+        "test_locker_grant_escape_snapshots_gy_creatures_and_expires_next_turn"
+      ],
+      "negative_tests": [
+        "test_locker_grant_escape_snapshots_gy_creatures_and_expires_next_turn"
+      ],
+      "official_rules": [
+        "611.2c",
+        "702.138"
+      ],
+      "positive_tests": [
+        "test_locker_grant_escape_snapshots_gy_creatures_and_expires_next_turn"
+      ],
+      "privacy_tests": [
+        "test_locker_surveil_one_activated_ability"
+      ],
+      "replay_tests": [
+        "test_compile_register_and_bind_all_three_cards_p2_sb_13"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -13819,6 +13884,72 @@
         "test_p2_wire_sa_01_handlers_discovered",
         "test_p2_wire_sa_01_all_cards_exact_with_caps",
         "test_p2_wire_sa_01_alexander_x_mana_value_and_draw_ruling"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Treasure mana does not grant extra dice"
+        ],
+        "inputs": [
+          "consumed Treasure mana count recorded on activation"
+        ],
+        "outputs": [
+          "1 + treasure_mana d6 rolls via deterministic die-roll owner"
+        ],
+        "summary": "Mr. House, President and CEO activated ability rolling a six-sided die plus an additional d6 for each mana from Treasures spent to activate it."
+      },
+      "blockers": [],
+      "dependencies": [
+        "random.die.controller_extra_ignore_lowest"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_16.TestMrHousePresidentAndCEO.test_activated_ability_rolls_one_plus_treasure_mana_deterministically.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.roll_d6_plus_treasure_mana",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_01",
+        "quorune.semantic_runtime.p2_b2_01_runtime"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_16.TestMrHousePresidentAndCEO.test_count_consumed_treasure_mana_helper.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_mr_house_and_taggerdy_fail_closed_and_lowerable",
+        "test_count_consumed_treasure_mana_helper",
+        "test_activated_ability_rolls_one_plus_treasure_mana_deterministically"
+      ],
+      "multiplayer_tests": [
+        "test_count_consumed_treasure_mana_helper"
+      ],
+      "negative_tests": [
+        "test_activated_ability_rolls_one_plus_treasure_mana_deterministically"
+      ],
+      "official_rules": [
+        "602.2",
+        "706.2"
+      ],
+      "positive_tests": [
+        "test_count_consumed_treasure_mana_helper"
+      ],
+      "privacy_tests": [
+        "test_count_consumed_treasure_mana_helper"
+      ],
+      "replay_tests": [
+        "test_count_consumed_treasure_mana_helper"
       ],
       "required_evidence": [
         "positive",
@@ -42578,6 +42709,84 @@
     {
       "applicability": {
         "exclusions": [
+          "cards without a matching subtype",
+          "cards in opponents' graveyards",
+          "land cards",
+          "cards when source has left the battlefield"
+        ],
+        "inputs": [
+          "current battlefield source with TurnCastGrantScope.RETRACE_SUBTYPES_ANY_TURN handler",
+          "nonland card in controller's graveyard matching subtypes_any",
+          "land card in controller's hand to discard"
+        ],
+        "outputs": [
+          "retrace cast permission and land-discard additional cost option on any turn"
+        ],
+        "summary": "A current battlefield source grants retrace to nonland cards in its controller's graveyard matching any declared subtype (e.g. Merfolk or Druid) on any turn, reusing the canonical retrace land-discard casting pipeline."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.permission.source_graveyard_retrace",
+        "casting.additional_cost.zone_change.fixed_discard",
+        "casting.additional_cost.fixed_discard_sacrifice"
+      ],
+      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_23.P2Sb23DeeprootHistorianEngineTests.test_deeproot_historian_excludes_other_subtypes_opponent_gy_no_land_and_ltb.",
+      "dependency_fail_closed_status": "passed",
+      "id": "casting.permission.source_graveyard_subtype_retrace",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_08",
+        "quorune.rules.turn_cast_grant_model.subtype_graveyard_retrace_grant",
+        "quorune.rules.casting.turn_cast_grants._battlefield_turn_cast_sources",
+        "quorune.semantic_runtime.turn_cast_grants.qualified_turn_grant_handlers"
+      ],
+      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_23.P2Sb23DeeprootHistorianEngineTests.test_deeproot_historian_grants_retrace_to_merfolk_and_druid_in_graveyard.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_deeproot_historian_allows_retry_after_counter_and_opponent_turn"
+      ],
+      "multiplayer_tests": [
+        "test_deeproot_historian_grants_retrace_to_merfolk_and_druid_in_graveyard"
+      ],
+      "negative_tests": [
+        "test_deeproot_historian_excludes_other_subtypes_opponent_gy_no_land_and_ltb"
+      ],
+      "official_rules": [
+        "113.6",
+        "118.8",
+        "400.7",
+        "601.2b",
+        "601.2f",
+        "601.2h",
+        "702.81a"
+      ],
+      "positive_tests": [
+        "test_deeproot_historian_grants_retrace_to_merfolk_and_druid_in_graveyard"
+      ],
+      "privacy_tests": [
+        "test_deeproot_historian_grants_retrace_to_merfolk_and_druid_in_graveyard"
+      ],
+      "replay_tests": [
+        "test_deeproot_historian_grants_retrace_to_merfolk_and_druid_in_graveyard"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "invented historical provenance",
           "generic arrivals substituted for word Mill",
           "extra numeric land plays",
@@ -67130,6 +67339,407 @@
       "replay_tests": [
         "test_p2_wire_sa_05_all_cards_exact_with_caps",
         "test_p2_wire_sa_05_ruling_hugh_replicate_individual_counter"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncreature or noncard donors",
+          "any donor zone beyond graveyard",
+          "nonactivated abilities",
+          "activation timing or zones unavailable to the recipient",
+          "donor ability programs outside the supported profiles"
+        ],
+        "inputs": [
+          "the current battlefield recipient's Layer 6 grant",
+          "all current graveyards and their represented creature activation catalogs"
+        ],
+        "outputs": [
+          "incarnation-bound activation options and ordinary accepted activations using the recipient as source"
+        ],
+        "summary": "Give the current battlefield recipient the represented activated abilities of every creature card in every current graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.fixed_query_grant",
+        "activation.tap_untap_cost.haste"
+      ],
+      "dependency_fail_closed_rationale": "Runtime bindings reject an omitted grant owner, malformed donor domain or untrusted donor ability.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_creature_activation_grant",
+      "implementation_components": [
+        "quorune.compiler.battlefield_activation_grant_nodes.battlefield_activation_grant_node",
+        "quorune.rules.activation.battlefield_grants.GraveyardCreatureActivationGrantHandler",
+        "quorune.rules.activation.battlefield_grants.graveyard_creature_activated_abilities",
+        "quorune.rules.activation.query.bind_creature_donor_activations",
+        "quorune.rules.activation.query.current_activation_catalog"
+      ],
+      "implementation_mutation_rationale": "Omitting the source-spanned static grant leaves the original printed card inexact.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "multiplayer_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "negative_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_original_graveyard_static_binds_and_malformed_domain_fails_closed",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "official_rules": [
+        "113.6",
+        "113.7a",
+        "201.5b",
+        "400.7",
+        "404.2",
+        "602.1",
+        "602.2",
+        "604.1",
+        "605.1a",
+        "611.3b",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers"
+      ],
+      "privacy_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "replay_tests": [
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_uses_all_graveyards_without_inheriting_state_triggers",
+        "tests.test_battlefield_activation_grants.GraveyardCreatureActivationGrantTests.test_actual_ooze_stale_offer_disappears_and_paid_occurrence_survives_donor_exile"
+      ],
+      "required_evidence": [
+        "interaction",
+        "multiplayer",
+        "negative",
+        "positive",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other active zones",
+          "hidden information conditions",
+          "quoted or transferred triggered procedures",
+          "dynamic and unsupported sibling bodies"
+        ],
+        "inputs": [
+          "actual graveyard source zone",
+          "current owner-relative public condition",
+          "live battlefield recipients",
+          "source graveyard timestamp"
+        ],
+        "outputs": [
+          "source-bound layer-six grant",
+          "current legal combat or targeting behavior"
+        ],
+        "summary": "Explicit graveyard-active static grant of represented ordinary keywords to a live battlefield query under the source owner and one closed public condition."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.characteristics.fixed_public_state",
+        "continuous.ability.fixed_query_keyword_grant"
+      ],
+      "dependency_fail_closed_rationale": "Blocked zone-active or keyword/query capabilities reject the source-spanned node before admission.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_static_grant",
+      "implementation_components": [
+        "quorune.compiler.conditional_granted_ability_templates.graveyard_static_characteristics_handler",
+        "quorune.semantic_runtime.conditional_continuous.GraveyardStaticCharacteristicsHandler",
+        "quorune.card_programs.runtime.collect_card_program_continuous_effects"
+      ],
+      "implementation_mutation_rationale": "Omitting the graveyard compiler production violates exact source-zone admission in the distinguishing compiler witness.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "multiplayer_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "negative_tests": [
+        "test_graveyard_grant_rejects_unrepresented_zone_condition_and_malformed_descriptor"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6b",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "613.7"
+      ],
+      "positive_tests": [
+        "test_graveyard_static_grant_keeps_explicit_active_zone_and_owner_relative_query"
+      ],
+      "privacy_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "replay_tests": [
+        "test_actual_graveyard_wonder_tracks_owner_land_source_departure_and_replay"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Other source zones",
+          "Unknown conditions and inner bodies",
+          "Unsupported nested static characteristic grants"
+        ],
+        "inputs": [
+          "Explicit graveyard source program",
+          "Closed live battlefield recipient query",
+          "Independent typed ability child",
+          "Optional public-state condition"
+        ],
+        "outputs": [
+          "Owner-relative current recipient abilities",
+          "Existing activation and mana ownership",
+          "Independent source-zone trust minima, rollback and replay"
+        ],
+        "summary": "An explicitly graveyard-active source grants independently compiled abilities to its current owner-relative battlefield query. An optional independently closed public condition uses the same owner snapshot. Source movement stops future grants; produced mana and resolved abilities retain canonical lifetime."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Verified registry/evidence withdrawals remove source-zone, typed-grant or inner mana authority with unrelated Monarch positive control. Runtime binding requires the registered source-zone handlers.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_typed_grant",
+      "implementation_components": [
+        "quorune.semantic_runtime.graveyard_grants.GraveyardQueryAbilityGrantHandler",
+        "quorune.semantic_runtime.graveyard_grants.GraveyardConditionalAbilityGrantHandler",
+        "quorune.compiler.conditional_granted_ability_templates.graveyard_quoted_source_parts",
+        "quorune.card_programs.runtime._continuous_programs_for_source"
+      ],
+      "implementation_mutation_rationale": "Substituting a stale controller for the graveyard owner is killed by actual Portal recipient membership.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce"
+      ],
+      "multiplayer_tests": [
+        "test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce"
+      ],
+      "negative_tests": [
+        "test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce",
+        "test_runtime_parent_and_renowned_condition_minima_cannot_be_omitted",
+        "test_source_zone_and_renowned_fact_are_closed_and_independently_lowered",
+        "test_verified_outer_inner_and_designation_owners_withdraw_independently"
+      ],
+      "official_rules": [
+        "109.5",
+        "113.6b",
+        "400.7",
+        "611.3a",
+        "611.3b",
+        "613.1f"
+      ],
+      "positive_tests": [
+        "test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce",
+        "test_source_zone_and_renowned_fact_are_closed_and_independently_lowered"
+      ],
+      "privacy_tests": [
+        "test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim"
+      ],
+      "replay_tests": [
+        "test_actual_portal_uses_graveyard_owner_and_loses_future_grants_after_reclaim",
+        "test_conditional_graveyard_grant_rechecks_owner_state_after_a_real_land_bounce"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched owners and types, unsupported costs, copied or unbound activation descriptors"
+        ],
+        "inputs": [
+          "A current battlefield ability, a typed graveyard recipient query and a compiled Unearth child"
+        ],
+        "outputs": [
+          "One sorcery-speed activation per live grant source for matching owned cards"
+        ],
+        "summary": "Current battlefield effects grant separate fixed Unearth activations to matching cards in the controller's graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.unearth.fixed_mana"
+      ],
+      "dependency_fail_closed_rationale": "Offers require the current grant fragment, fixed price and exact compiled child.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_unearth_grant",
+      "implementation_components": [
+        "quorune.compiler.graveyard_unearth_grants.compile_graveyard_unearth_nodes",
+        "quorune.semantic_runtime.graveyard_unearth_grants.GraveyardUnearthGrantHandler",
+        "quorune.rules.activation.query._is_current_granted_unearth_program",
+        "quorune.granted_activation_model.GrantedActivatedAbilitySpec"
+      ],
+      "implementation_mutation_rationale": "Withholding the child removes the granted activation while the source remains live.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_paid_grant_survives_source_departure_with_distinct_printed_and_granted_choices",
+        "test_party_and_artifact_queries_exclude_other_owners_and_wrong_types"
+      ],
+      "multiplayer_tests": [
+        "test_paid_grant_survives_source_departure_with_distinct_printed_and_granted_choices",
+        "test_party_and_artifact_queries_exclude_other_owners_and_wrong_types"
+      ],
+      "negative_tests": [
+        "test_graveyard_fragment_rejects_forged_timing_cost_and_child",
+        "test_party_and_artifact_queries_exclude_other_owners_and_wrong_types"
+      ],
+      "official_rules": [
+        "602.2",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "702.84a"
+      ],
+      "positive_tests": [
+        "test_paid_grant_survives_source_departure_with_distinct_printed_and_granted_choices",
+        "test_party_and_artifact_queries_exclude_other_owners_and_wrong_types"
+      ],
+      "privacy_tests": [
+        "test_paid_grant_survives_source_departure_with_distinct_printed_and_granted_choices"
+      ],
+      "replay_tests": [
+        "test_paid_grant_survives_source_departure_with_distinct_printed_and_granted_choices",
+        "test_party_and_artifact_queries_exclude_other_owners_and_wrong_types"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Foreign hands, noncreatures, nonhand targets, unsupported costs and detached program descriptors"
+        ],
+        "inputs": [
+          "One current battlefield grant, its controller's creature hand card and an exact ordinary ninjutsu activation"
+        ],
+        "outputs": [
+          "A distinct available activation per source incarnation, with paid abilities surviving the grant's departure"
+        ],
+        "summary": "Current battlefield abilities grant independent fixed ninjutsu activations to the controller's creature cards in hand."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.entry.lifecycle.fixed_public"
+      ],
+      "dependency_fail_closed_rationale": "The live ability fragment must match its trusted activation child and ordinary mana price.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.hand_ninjutsu_grant",
+      "implementation_components": [
+        "quorune.compiler.hand_ninjutsu_grants.compile_hand_ninjutsu_nodes",
+        "quorune.semantic_runtime.hand_ninjutsu_grants.HandNinjutsuGrantHandler",
+        "quorune.semantic_runtime.hand_ninjutsu_grants.granted_ninjutsu_activation"
+      ],
+      "implementation_mutation_rationale": "Withholding the current activation child removes the hand offer.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_private_selection_and_once_per_turn_follow_successful_activation",
+        "test_returning_grantor_leaves_paid_activation_and_expires_unannounced_grant",
+        "test_silver_fur_reduces_grant_even_when_returned_as_payment"
+      ],
+      "multiplayer_tests": [
+        "test_private_selection_and_once_per_turn_follow_successful_activation"
+      ],
+      "negative_tests": [
+        "test_hand_grant_refuses_forged_shape_or_missing_child",
+        "test_returning_grantor_leaves_paid_activation_and_expires_unannounced_grant"
+      ],
+      "official_rules": [
+        "113.7a",
+        "602.2",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "702.49a",
+        "702.49b",
+        "702.49c"
+      ],
+      "positive_tests": [
+        "test_private_selection_and_once_per_turn_follow_successful_activation",
+        "test_returning_grantor_leaves_paid_activation_and_expires_unannounced_grant",
+        "test_silver_fur_reduces_grant_even_when_returned_as_payment"
+      ],
+      "privacy_tests": [
+        "test_private_selection_and_once_per_turn_follow_successful_activation"
+      ],
+      "replay_tests": [
+        "test_private_selection_and_once_per_turn_follow_successful_activation",
+        "test_returning_grantor_leaves_paid_activation_and_expires_unannounced_grant",
+        "test_silver_fur_reduces_grant_even_when_returned_as_payment"
       ],
       "required_evidence": [
         "positive",
