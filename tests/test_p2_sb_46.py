@@ -253,40 +253,6 @@ def _add_card_p2_sb_46(
     return _attach_card_p2_sb_46(engine, rec, seat, zone, **kwargs)
 
 
-def _custom_record_p2_sb_46(
-    name: str,
-    type_line: str,
-    *,
-    oracle_id: str,
-    power: str | None = "2",
-    toughness: str | None = "2",
-    oracle_text: str = "",
-    keywords: list[str] | None = None,
-    mana_cost: str = "{2}",
-) -> CardRecord:
-    return CardRecord(
-        oracle_id=oracle_id,
-        name=name,
-        mana_cost=mana_cost,
-        mana_value=2.0,
-        type_line=type_line,
-        oracle_text=oracle_text,
-        power=power,
-        toughness=toughness,
-        loyalty=None,
-        defense=None,
-        colors=(),
-        color_identity=(),
-        keywords=tuple(keywords or ()),
-        produced_mana=(),
-        layout="normal",
-        released_at="2023-10-13",
-        legalities={},
-        faces=(),
-        raw={},
-    )
-
-
 def _effective_pt_p2_sb_46(engine: CommanderEngine, card: CardInstance) -> tuple[int, int]:
     eff = engine._effective_card_data(card)
     return int(eff["power"]), int(eff["toughness"])
@@ -326,9 +292,11 @@ def _push_and_resolve_p2_sb_46(
             "source_object_id": source_card.object_id,
         },
     )
+    if engine.state.pending_decision is not None:
+        engine.permissions.close_decision()
+        engine.state.pending_decision = None
     engine.state.stack.append(item)
-    engine.state.pending_decision = None
-    engine._resolve_top_of_stack()
+    engine._prepare_stack_resolution()
 
     choices_seen: list[dict] = []
     for _ in range(12):
@@ -463,24 +431,9 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
         self.assertIsNone(canonical_creature_subtype("artifact"))
         self.assertIsNone(canonical_creature_subtype("legendary"))
 
-        own_human = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Town Guard", "Creature — Human", oracle_id="custom:sb46:human-a", power="2", toughness="2"),
-            seat="A",
-            zone="battlefield",
-        )
-        own_goblin = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Goblin Scout", "Creature — Goblin", oracle_id="custom:sb46:goblin-a", power="1", toughness="1"),
-            seat="A",
-            zone="battlefield",
-        )
-        opp_human = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Rival Human", "Creature — Human", oracle_id="custom:sb46:human-b", power="2", toughness="2"),
-            seat="B",
-            zone="battlefield",
-        )
+        own_human = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="A", zone="battlefield")
+        own_goblin = _add_card_p2_sb_46(engine, "Goblin Piker", seat="A", zone="battlefield")
+        opp_human = _add_card_p2_sb_46(engine, "Thraben Inspector", seat="B", zone="battlefield")
 
         # Static anthem: only own Human creatures get +1/+1 (from Etchings node 1).
         self.assertEqual(
@@ -501,35 +454,11 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
             zone="battlefield",
             annotations={"chosen_creature_type": "human"},
         )
-        human_1 = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Human One", "Creature — Human", oracle_id="custom:sb46:h1", power="1", toughness="1"),
-            seat="A",
-            zone="battlefield",
-            ref="A-human-one",
-        )
-        human_2 = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Human Two", "Creature — Human", oracle_id="custom:sb46:h2", power="1", toughness="1"),
-            seat="A",
-            zone="battlefield",
-            ref="A-human-two",
-        )
+        human_1 = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="A", zone="battlefield", ref="A-human-one")
+        human_2 = _add_card_p2_sb_46(engine, "Thraben Inspector", seat="A", zone="battlefield", ref="A-human-two")
         # WotC ruling 2019-06-14: target can be ANY creature you control, even NOT of chosen type.
-        non_human_target = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Stone Golem", "Artifact Creature — Golem", oracle_id="custom:sb46:golem", power="3", toughness="3"),
-            seat="A",
-            zone="battlefield",
-            ref="A-golem",
-        )
-        opp_human = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Opp Human", "Creature — Human", oracle_id="custom:sb46:oh", power="2", toughness="2"),
-            seat="B",
-            zone="battlefield",
-            ref="B-human",
-        )
+        non_human_target = _add_card_p2_sb_46(engine, "Stone Golem", seat="A", zone="battlefield", ref="A-golem")
+        opp_human = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="B", zone="battlefield", ref="B-human")
 
         seen_choices: list[list[str]] = []
 
@@ -579,13 +508,7 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
             zone="battlefield",
             annotations={"chosen_creature_type": "human"},
         )
-        lone_human = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Lone Human", "Creature — Human", oracle_id="custom:sb46:lone", power="1", toughness="1"),
-            seat="A",
-            zone="battlefield",
-            ref="A-lone-human",
-        )
+        lone_human = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="A", zone="battlefield", ref="A-lone-human")
         # Sacrifice the targeted creature itself -> sacrificed, target grant fizzles (CR 608.2b).
         _push_and_resolve_p2_sb_46(
             session,
@@ -601,13 +524,7 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
         self.assertNotIn("indestructible", _effective_keywords_p2_sb_46(engine, lone_human))
 
         # Now no Human left -> AutoContinue, fail-closed (no Indestructible granted).
-        other_creature = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Bear", "Creature — Bear", oracle_id="custom:sb46:bear", power="2", toughness="2"),
-            seat="A",
-            zone="battlefield",
-            ref="A-bear",
-        )
+        other_creature = _add_card_p2_sb_46(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="A-bear")
         choices = _push_and_resolve_p2_sb_46(
             session,
             seat="A",
@@ -639,33 +556,18 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
             counters={"time": 2},  # Own time counters must NOT be counted by Bad Wolf.
         )
         # 1) Printed Suspend card owned by A in exile with 2 time counters -> COUNTS.
-        printed_suspend = _attach_card_p2_sb_46(
+        printed_suspend = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Chrono Rift",
-                "Sorcery",
-                oracle_id="custom:sb46:suspend-1",
-                power=None,
-                toughness=None,
-                oracle_text="Suspend 2—{W}\nDraw a card.",
-                keywords=["Suspend"],
-            ),
+            "Rift Bolt",
             seat="A",
             zone="exile",
             ref="A-printed-suspend",
             counters={"time": 2},
         )
         # 2) Granted Suspend card owned by A in exile with 1 time counter -> COUNTS.
-        granted_suspend = _attach_card_p2_sb_46(
+        granted_suspend = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Delayed Spell",
-                "Sorcery",
-                oracle_id="custom:sb46:suspend-granted",
-                power=None,
-                toughness=None,
-                oracle_text="Draw a card.",
-            ),
+            "Divination",
             seat="A",
             zone="exile",
             ref="A-granted-suspend",
@@ -676,15 +578,9 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
             grants_suspend=True,
         ).to_dict()
         # 3) Other permanent controlled by A with time counter -> COUNTS.
-        other_time_perm = _attach_card_p2_sb_46(
+        other_time_perm = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Clockwork Wall",
-                "Artifact Creature — Wall",
-                oracle_id="custom:sb46:wall",
-                power="0",
-                toughness="4",
-            ),
+            "Wall of Omens",
             seat="A",
             zone="battlefield",
             ref="A-clockwork-wall",
@@ -692,75 +588,38 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
         )
 
         # Exclusions (must NOT count):
-        _zero_time_suspend = _attach_card_p2_sb_46(
+        _zero_time_suspend = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Empty Suspend",
-                "Sorcery",
-                oracle_id="custom:sb46:suspend-0",
-                power=None,
-                toughness=None,
-                oracle_text="Suspend 2—{W}\nDraw a card.",
-                keywords=["Suspend"],
-            ),
+            "Ancestral Vision",
             seat="A",
             zone="exile",
             counters={"time": 0},
         )
-        _face_down_exile = _attach_card_p2_sb_46(
+        _face_down_exile = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Hidden Suspend",
-                "Sorcery",
-                oracle_id="custom:sb46:suspend-fd",
-                power=None,
-                toughness=None,
-                oracle_text="Suspend 2—{W}\nDraw a card.",
-                keywords=["Suspend"],
-            ),
+            "Inspiring Refrain",
             seat="A",
             zone="exile",
             face_down=True,
             counters={"time": 2},
         )
-        _non_suspend_exile = _attach_card_p2_sb_46(
+        _non_suspend_exile = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Regular Exile",
-                "Sorcery",
-                oracle_id="custom:sb46:exile-plain",
-                power=None,
-                toughness=None,
-                oracle_text="Draw a card.",
-            ),
+            "Divination",
             seat="A",
             zone="exile",
             counters={"time": 4},
         )
-        _opp_time_perm = _attach_card_p2_sb_46(
+        _opp_time_perm = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Opp Chrono",
-                "Artifact",
-                oracle_id="custom:sb46:opp-perm",
-                power=None,
-                toughness=None,
-            ),
+            "Sol Ring",
             seat="B",
             zone="battlefield",
             counters={"time": 2},
         )
-        _opp_suspend = _attach_card_p2_sb_46(
+        _opp_suspend = _add_card_p2_sb_46(
             engine,
-            _custom_record_p2_sb_46(
-                "Opp Suspend",
-                "Sorcery",
-                oracle_id="custom:sb46:opp-suspend",
-                power=None,
-                toughness=None,
-                oracle_text="Suspend 2—{U}\nDraw a card.",
-                keywords=["Suspend"],
-            ),
+            "Rousing Refrain",
             seat="B",
             zone="exile",
             counters={"time": 2},
@@ -793,13 +652,7 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
         engine = session.engine
 
         rose = _add_card_p2_sb_46(engine, ROSE_TYLER_ORACLE_ID, seat="A", zone="battlefield", ref="A-rose-gone")
-        _other = _attach_card_p2_sb_46(
-            engine,
-            _custom_record_p2_sb_46("Time Artifact", "Artifact", oracle_id="custom:sb46:ta", power=None, toughness=None),
-            seat="A",
-            zone="battlefield",
-            counters={"time": 2},
-        )
+        _other = _add_card_p2_sb_46(engine, "Sol Ring", seat="A", zone="battlefield", counters={"time": 2})
         # Move Rose Tyler to graveyard before trigger resolves.
         engine.state.players["A"].zones["battlefield"].remove(rose.object_id)
         rose.zone = "graveyard"
@@ -818,7 +671,7 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
     def test_rose_tyler_doctors_companion_capability_trusted_p2_sb_46(self) -> None:
         reg = load_default_capability_registry()
         cap = reg.capability("format.commander.pairing.doctors_companion")
-        self.assertEqual(cap.status, "trusted")
+        self.assertEqual(cap["status"], "trusted")
 
 
 if __name__ == "__main__":
