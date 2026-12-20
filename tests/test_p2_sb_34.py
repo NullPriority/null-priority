@@ -316,30 +316,10 @@ class P2Sb34MesmeristEngineTests(unittest.TestCase):
             power_override="3",
             toughness_override="3",
         )
-        small_opp_rec = _dummy_card_record(
-            "Small Raider",
-            oracle_id="test-small-raider",
-            power="2",
-            toughness="2",
-        )
-        equal_opp_rec = _dummy_card_record(
-            "Equal Raider",
-            oracle_id="test-equal-raider",
-            power="3",
-            toughness="3",
-        )
-        big_opp_rec = _dummy_card_record(
-            "Big Brute",
-            oracle_id="test-big-brute",
-            power="5",
-            toughness="5",
-        )
-        own_rec = _dummy_card_record(
-            "Own Bear",
-            oracle_id="test-own-bear",
-            power="2",
-            toughness="2",
-        )
+        small_opp_rec = self.db.by_oracle_id("008290c2-499d-425b-9a6c-c4aeb47c33ff")  # Dakmor Scorpion (2/1)
+        equal_opp_rec = self.db.by_oracle_id("0056e07b-416b-487e-9e6c-3697db402dd4")  # Leopard-Spotted Jiao (3/1)
+        big_opp_rec = self.db.by_oracle_id("028fa430-722d-45aa-b415-3f84076091a9")    # Dross Crocodile (5/1)
+        own_rec = small_opp_rec
         small_opp = _spawn_permanent(engine, record=small_opp_rec, controller="B", ref="opp-small")
         equal_opp = _spawn_permanent(engine, record=equal_opp_rec, controller="C", ref="opp-equal")
         big_opp = _spawn_permanent(engine, record=big_opp_rec, controller="B", ref="opp-big")
