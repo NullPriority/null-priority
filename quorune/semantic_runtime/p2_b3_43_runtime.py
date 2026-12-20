@@ -195,15 +195,12 @@ def was_item_cast_during_own_main_phase(host: Any, item: Any, actor: str) -> boo
 
 
 def _append_event(sink: Any, code: str, summary: str, details: Mapping[str, Any]) -> None:
-    from ..model import Event
-
-    sink.state.events.append(
-        Event(
-            code=code,
-            summary=summary,
-            details=dict(details),
-            turn_sequence=_turn_sequence(sink.state),
-        )
+    actor = details.get("actor")
+    sink._log(
+        str(actor) if actor else None,
+        code,
+        summary,
+        dict(details),
     )
 
 
@@ -465,7 +462,6 @@ def execute_p2_b3_43_intent(sink: Any, intent: Any) -> tuple[str, Any]:
             "exile",
             controller=owner,
             reason="Cryptic Pursuit exile",
-            putting_player=intent.actor,
         )
         perm = _record_cryptic_pursuit_permission(
             sink.state,
