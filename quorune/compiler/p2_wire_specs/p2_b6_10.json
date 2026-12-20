@@ -1,0 +1,82 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-10-insatiable-appetite",
+      "card_name": "Insatiable Appetite",
+      "face_name": "Insatiable Appetite",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "You may sacrifice a Food. If you do, target creature gets +5/+5 until end of turn. Otherwise, that creature gets +3/+3 until end of turn."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-10-insatiable-appetite-v1",
+          "effects": [
+            {
+              "op": "p2_b6_10_insatiable_appetite",
+              "p2_b6_10_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-10",
+            "cr-111-10b",
+            "cr-608-2",
+            "cr-613-4c",
+            "cr-701-17"
+          ],
+          "capability_deps": [
+            "spell.insatiable_appetite.optional_sacrifice_food_pump"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via InsatiableAppetiteTargetChoiceHandler, InsatiableAppetiteFoodChoiceHandler, and InsatiableAppetiteIntent: optionally sacrifices a Food you control; if you do, target creature gets +5/+5 until end of turn, otherwise +3/+3 until end of turn."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-10-killing-glare",
+      "card_name": "Killing Glare",
+      "face_name": "Killing Glare",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Destroy target creature with power X or less."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-10-killing-glare-v1",
+          "effects": [
+            {
+              "op": "p2_b6_10_killing_glare",
+              "p2_b6_10_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-10",
+            "cr-107-3",
+            "cr-608-2b",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.killing_glare.destroy_creature_power_le_x"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KillingGlareChoiceHandler and KillingGlareIntent: destroys target creature on the battlefield with effective power X or less, respecting CR 608.2b recheck and indestructible."
+        }
+      ]
+    }
+  ]
+}
