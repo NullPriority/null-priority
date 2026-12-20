@@ -670,6 +670,7 @@ class OtherworldlyEscortDiesReturnHandler:
     operation: str = ESCORT_DIES_RETURN_OP
     handler_id: str = ESCORT_DIES_RETURN_HANDLER_ID
     schema_version: int = 1
+    family: str = "trigger.death.not_spirit_return_charge_spirit_detective"
     rule_references: tuple[str, ...] = ("122.1", "205.1a", "205.3m", "603.4", "700.4")
     capability_dependencies: tuple[str, ...] = ESCORT_DIES_RETURN_DEPS
     mutation_path: tuple[str, ...] = ("OtherworldlyEscortDiesReturnIntent",)
@@ -705,6 +706,7 @@ class OtherworldlyEscortDestroyHandler:
     operation: str = ESCORT_DESTROY_OP
     handler_id: str = ESCORT_DESTROY_HANDLER_ID
     schema_version: int = 1
+    family: str = "activation.source_counter_removal.destroy_damaged_you"
     rule_references: tuple[str, ...] = ("122.1", "602.2b", "608.2b", "701.7a")
     capability_dependencies: tuple[str, ...] = ESCORT_DESTROY_DEPS
     mutation_path: tuple[str, ...] = ("OtherworldlyEscortDestroyIntent",)
