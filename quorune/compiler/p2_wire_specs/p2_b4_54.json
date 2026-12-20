@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b4-54-reincarnation",
+      "card_name": "Reincarnation",
+      "face_name": "Reincarnation",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose target creature. When that creature dies this turn, return a creature card from its owner's graveyard to the battlefield under the control of that creature's owner."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-54-reincarnation-v1",
+          "effects": [
+            {
+              "op": "p2_b4_54_reincarnation",
+              "p2_b4_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-54",
+            "cr-400-7",
+            "cr-603-7",
+            "cr-603-7c",
+            "cr-608-2b",
+            "cr-700-4"
+          ],
+          "capability_deps": [
+            "spell.reincarnation.delayed_death_reanimate_owner_graveyard"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ReincarnationChoiceHandler, ReincarnationIntent, ReincarnationReturnChoiceHandler, and ReincarnationReturnIntent: registers a CR 400.7-aware delayed death trigger on PlayerState.stats for the target creature this turn; when that creature dies this turn, Reincarnation's controller chooses a creature card from that creature's owner's graveyard and returns it to the battlefield under that owner's control."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b4-54-serene-master",
+      "card_name": "Serene Master",
+      "face_name": "Serene Master",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature blocks, exchange its power and the power of target creature it's blocking until end of combat."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.blocks",
+          "template_id": "p2-b4-54-serene-master-v1",
+          "effects": [
+            {
+              "op": "p2_b4_54_serene_master",
+              "p2_b4_54_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b4-54",
+            "cr-400-7",
+            "cr-509-1",
+            "cr-603-2",
+            "cr-613-4b",
+            "cr-701-10",
+            "cr-701-10a"
+          ],
+          "capability_deps": [
+            "trigger.blocks.serene_master_exchange_power"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via SereneMasterChoiceHandler and SereneMasterIntent: when Serene Master blocks, exchanges its effective power with target creature it is blocking until end of combat via CR 400.7-aware riders on PlayerState.stats (no-op if either creature has left the battlefield per CR 701.10a)."
+        }
+      ]
+    }
+  ]
+}
