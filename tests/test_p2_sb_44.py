@@ -163,10 +163,27 @@ def _build_session(db: CardDatabase, seed: int = 4401) -> tuple[CommanderSession
     for oid in _TARGET_ORACLE_IDS:
         for prog in list(sem.programs_for_oracle(oid)):
             if _is_sb44_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
+                prov = dict(prog.provenance or {})
+                prov.setdefault("source_oracle_hash", "p2-b2-29-oracle")
+                prov.setdefault("source_rulings_hash", "p2-b2-29-rulings")
+                prov.setdefault("authored_by", "p2-sb-44")
+                prov["review_status"] = "trusted"
+                if prog.capability_dependencies and prog.capability_closure is not None:
+                    closure = dict(prog.capability_closure)
+                    closure["trusted"] = True
+                    closure["blockers"] = []
+                else:
+                    closure = None
+                sem.put(
+                    replace(
+                        prog,
+                        trust_level="trusted",
+                        requires_arbiter=False,
+                        provenance=prov,
+                        tests=list(prog.tests) if prog.tests else ["tests.test_p2_sb_44"],
+                        capability_closure=closure,
+                    )
+                )
                 target_keys.add(prog.key)
 
     config = GameConfig(seed=seed)
