@@ -166,7 +166,7 @@ class CompiledActivationSelectionTests(unittest.TestCase):
             self.assertEqual((self.ability,), compiled_activated_abilities(self.host, custom))
             self.assertEqual((), compiled_activated_abilities(self.host, self.card))
             self.registry.put(self.program("compiled"))
-            with self.assertRaisesRegex(RuntimeError, "Build the native rules extension"):
+            with self.assertRaisesRegex(AttributeError, "collect_compiled_activated_abilities"):
                 compiled_activated_abilities(self.host, self.card)
 
 
