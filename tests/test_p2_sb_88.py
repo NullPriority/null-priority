@@ -207,9 +207,9 @@ class P2Sb88WireAndRegistryTests(unittest.TestCase):
         self.assertIn(PROVOKE_THE_TROLLS_OP, P2_B3_28_OPS)
 
         handlers = discover_p2_face_handlers()
-        handler_ids = {h.handler_id for h in handlers}
-        self.assertIn("p2-b3-28-laboratory-drudge", handler_ids)
-        self.assertIn("p2-b3-28-provoke-the-trolls", handler_ids)
+        registered_faces = {name.casefold() for h in handlers for name in h.face_names}
+        self.assertIn(LABORATORY_DRUDGE_NAME.casefold(), registered_faces)
+        self.assertIn(PROVOKE_THE_TROLLS_NAME.casefold(), registered_faces)
 
         drudge_compiled = compile_oracle_card(drudge_rec)
         provoke_compiled = compile_oracle_card(provoke_rec)
@@ -312,13 +312,14 @@ class P2Sb88LaboratoryDrudgeTests(unittest.TestCase):
 
     def test_ignores_prior_turn_and_opponent_graveyard_events_p2_sb_88(self) -> None:
         engine = _make_3p_engine(self.card_db)
+        engine.state.turn_sequence = 2
         _append_event(
             engine,
             actor="A",
             code="stack.cast",
             summary="A cast from graveyard on a prior turn.",
             details={"controller": "A", "origin": "graveyard"},
-            turn_sequence=max(0, engine.state.turn_sequence - 1),
+            turn_sequence=1,
         )
         _append_event(
             engine,
@@ -356,7 +357,7 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
         result = execute_creation_intent(engine, intent)
         self.assertEqual(result["damage_dealt"], 3)
         self.assertEqual(result["boosted"], (target_creature.ref,))
-        self.assertEqual(target_creature.damage, 3)
+        self.assertEqual(target_creature.marked_damage, 3)
 
         # Effective P/T should be (3+5)/4 = 8/4 until end of turn.
         eff_before = engine._public_object_query_result(target_creature)
@@ -412,6 +413,7 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
                     controller=target_creature.controller,
                     object_id=target_creature.object_id,
                     logical_object_id=target_creature.logical_object_id,
+                    owner=target_creature.owner,
                 ),
                 mode=PreventionMode.AMOUNT,
                 remaining=3,
@@ -434,7 +436,7 @@ class P2Sb88ProvokeTheTrollsTests(unittest.TestCase):
         result = execute_p2_b3_28_intent(engine, intent)
         self.assertEqual(result["damage_dealt"], 0)
         self.assertEqual(result["boosted"], ())
-        self.assertEqual(target_creature.damage, 0)
+        self.assertEqual(target_creature.marked_damage, 0)
         eff = engine._public_object_query_result(target_creature)
         self.assertEqual(eff.power, 3)
         self.assertEqual(eff.toughness, 4)
