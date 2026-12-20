@@ -89,7 +89,7 @@ def _effective_subtypes(host: Any, card: Any) -> frozenset[str]:
     effective = getattr(host, "_effective_card_data", None)
     data = effective(card) if callable(effective) else {}
     type_line = str((data or {}).get("type_line") or "")
-    _, _, subtypes = type_parts(type_line)
+    _, subtypes, _ = type_parts(type_line)
     normalized = {str(s).casefold() for s in subtypes}
     if "changeling" in {str(k).casefold() for k in ((data or {}).get("keywords") or ())}:
         normalized.add("pirate")
@@ -290,7 +290,7 @@ def ramirez_can_cast_exiled(
     owner_state = host.state.players.get(card.owner)
     if owner_state is None or not owner_state.in_game:
         return False
-    return bool(temporary_play_permission_is_current(host.state, card, seat))
+    return bool(temporary_play_permission_is_current(host.state, seat, card, perm))
 
 
 def collect_ramirez_combat_damage_triggers(host: Any, events: Sequence[Any]) -> tuple[Any, ...]:
@@ -726,7 +726,7 @@ def execute_exterminate_replicate_copies_intent(
             visibility=list(sink.seats),
             context={
                 "source_spell_ref": template.get("source_spell_ref"),
-                "target_groups": {"0": [target_ref]},
+                "target_groups": {"target_0": [target_ref]},
                 "target_snapshots": target_snapshots,
                 "targets_revalidated": False,
                 "replicate_copy_index": idx,

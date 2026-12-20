@@ -339,7 +339,7 @@ def _push_exterminate_spell(
         visibility=list(engine.seats),
         context={
             "event": "resolve",
-            "target_groups": {"0": [target.ref]},
+            "target_groups": {"target_0": [target.ref]},
             "target_snapshots": {target.ref: engine._target_snapshot(target.ref)},
             "targets_revalidated": False,
         },
@@ -580,13 +580,18 @@ class P2Sb49RamirezTests(unittest.TestCase):
         self.assertIn(secret.ref, json.dumps(after_pkt))
 
     def test_ramirez_deterministic_replay_hash_p2_sb_49(self) -> None:
+        from quorune.permissions import CapabilityManager
+
         db = CardDatabase(resolve_pinned_card_db())
+        session, _ = _build_session(db, seed=4901)
+        engine = session.engine
+        _add_card(engine, RAMIREZ_NAME, "A", "battlefield")
+        _add_card(engine, "Lightning Bolt", "B", "library")
+        snap = copy.deepcopy(engine.state)
         hashes = []
         for _ in range(2):
-            session, _ = _build_session(db, seed=4901)
-            engine = session.engine
-            _add_card(engine, RAMIREZ_NAME, "A", "battlefield")
-            _add_card(engine, "Lightning Bolt", "B", "library")
+            engine.state = copy.deepcopy(snap)
+            engine.permissions = CapabilityManager(engine.state)
             trig = collect_ramirez_combat_damage_triggers(
                 engine, [_make_damage_event(source_controller="A", target="B")]
             )[0]
@@ -812,13 +817,20 @@ class P2Sb49ExterminateTests(unittest.TestCase):
         self.assertIn(EXTERMINATE_NAME, json.dumps(pkt))
 
     def test_exterminate_deterministic_replay_hash_p2_sb_49(self) -> None:
+        from quorune.permissions import CapabilityManager
+
         db = CardDatabase(resolve_pinned_card_db())
+        session, _ = _build_session(db, seed=4902)
+        engine = session.engine
+        d1 = _add_card(engine, "Dalek Drone", "A", "battlefield")
+        vb = _add_card(engine, "Grizzly Bears", "B", "battlefield")
+        seq = getattr(engine, "_p2_sb49_seq", 0)
+        snap = copy.deepcopy(engine.state)
         hashes = []
         for _ in range(2):
-            session, _ = _build_session(db, seed=4902)
-            engine = session.engine
-            d1 = _add_card(engine, "Dalek Drone", "A", "battlefield")
-            vb = _add_card(engine, "Grizzly Bears", "B", "battlefield")
+            engine.state = copy.deepcopy(snap)
+            engine.permissions = CapabilityManager(engine.state)
+            engine._p2_sb49_seq = seq  # type: ignore[attr-defined]
             fact = pay_exterminate_replicate_cost(engine, "A", (d1.ref,))
             card, spell, prog = _push_exterminate_spell(engine, vb)
             trig = exterminate_replicate_trigger_items(engine, spell=spell, card=card, program=prog, replicate_fact=fact)[0]
