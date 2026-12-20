@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b3-18-too-greedily-too-deep",
+      "card_name": "Too Greedily, Too Deep",
+      "face_name": "Too Greedily, Too Deep",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Put target creature card from a graveyard onto the battlefield under your control. That creature deals damage equal to its power to each other creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "card"
+            ],
+            "types_all": [
+              "creature"
+            ],
+            "owner_relation": "any",
+            "count": 1
+          },
+          "template_id": "p2-b3-18-too-greedily-too-deep-v1",
+          "effects": [
+            {
+              "op": "p2_b3_18_too_greedily_too_deep",
+              "p2_b3_18_version": 1,
+              "player": "$controller",
+              "target": "$target.0"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-18",
+            "cr-608-2-resolution",
+            "cr-400-7-new-object",
+            "cr-120-damage",
+            "reanimate-creature-from-any-graveyard"
+          ],
+          "capability_deps": [
+            "spell.reanimate.too_greedily_too_deep",
+            "damage.batch.fixed_set"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TooGreedilyReanimateAndDamageIntent binding and simultaneous damage_proposal/resolve_damage_batch execution; awaiting trust promotion of spell.reanimate.too_greedily_too_deep."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b3-18-trap-the-trespassers",
+      "card_name": "Trap the Trespassers",
+      "face_name": "Trap the Trespassers",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Secret council — Each player secretly votes for a creature you don't control, then those votes are revealed. For each creature with one or more votes, put that many stun counters on it, then tap it."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b3-18-trap-the-trespassers-v1",
+          "effects": [
+            {
+              "op": "p2_b3_18_trap_the_trespassers",
+              "p2_b3_18_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b3-18",
+            "cr-608-2-resolution",
+            "cr-701-38-voting",
+            "cr-122-1d-stun-counter",
+            "secret-council-hidden-ballot"
+          ],
+          "capability_deps": [
+            "spell.secret_council.trap_the_trespassers"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via TrapTheTrespassersVoteChoiceHandler (APNAP actor_private secret ballot collection with hidden-state annotation storage until simultaneous reveal) and TrapTrespassersRevealAndApplyIntent; awaiting trust promotion of spell.secret_council.trap_the_trespassers."
+        }
+      ]
+    }
+  ]
+}
