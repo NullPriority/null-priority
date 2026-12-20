@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "attack-bounce-cost-floodtide-serpent",
+      "card_name": "Floodtide Serpent",
+      "face_name": "Floodtide Serpent",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "This creature can't attack unless you return an enchantment you control to its owner's hand."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "floodtide-serpent-attack-bounce-enchantment-v1",
+          "effects": [
+            {
+              "op": "floodtide_serpent_attack_cost",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "attack-declaration-cost",
+            "return-controlled-enchantment-to-owners-hand",
+            "cr-118-12",
+            "cr-400-7",
+            "cr-508-1d",
+            "cr-508-1h"
+          ],
+          "capability_deps": [
+            "static.attack_cost.return_controlled_enchantment_to_hand"
+          ],
+          "lowerable": true,
+          "reason": "Wired via FloodtideSerpentAttackCostChoiceHandler: each combat in which Floodtide Serpent attacks, its controller must return an enchantment they control on the battlefield to its owner's hand as attackers are declared."
+        }
+      ]
+    },
+    {
+      "handler_id": "heroic-land-animation-anthousa-setessan-hero",
+      "card_name": "Anthousa, Setessan Hero",
+      "face_name": "Anthousa, Setessan Hero",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "startswith": "Heroic — Whenever you cast a spell that targets Anthousa,"
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "spell.cast",
+          "template_id": "anthousa-heroic-animate-lands-v1",
+          "effects": [
+            {
+              "op": "anthousa_heroic_animate_lands",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "heroic",
+            "spell-cast-targets-source",
+            "once-per-spell",
+            "animate-up-to-three-lands-2-2-warrior",
+            "cr-302-6",
+            "cr-514-2",
+            "cr-603-2",
+            "cr-603-3",
+            "cr-608-2b",
+            "cr-611-2c",
+            "cr-613-1d",
+            "cr-613-4b",
+            "cr-707-10a"
+          ],
+          "capability_deps": [
+            "trigger.heroic_animate_up_to_three_controlled_lands"
+          ],
+          "lowerable": true,
+          "reason": "Wired via AnthousaHeroicChoiceHandler: whenever you cast a spell that targets Anthousa (once per spell, ignoring stack copies and retargeting), up to three target lands you control each become 2/2 Warrior creatures until end of turn while remaining lands and honoring summoning sickness."
+        }
+      ]
+    }
+  ]
+}
