@@ -61,26 +61,20 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_72.json"
 
 def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:
     return DeckDefinition(
-        name=name,
-        commanders=(DeckEntry(name=commander_name, count=1),),
-        entries=(DeckEntry(name=fill_name, count=99),),
+        name,
+        [DeckEntry(commander_name, 1, "commander"), DeckEntry(fill_name, 40)],
+        [commander_name],
     )
 
 
 def _make_3p_engine(card_db: CardDatabase) -> CommanderEngine:
     decks = {
         "A": _make_deck("A", BUTTERBUR_NAME, "Plains"),
-        "B": _make_deck("B", "Grizzly Bears", "Forest"),
-        "C": _make_deck("C", "Mountain", "Mountain"),
+        "B": _make_deck("B", "Isamaru, Hound of Konda", "Forest"),
+        "C": _make_deck("C", "Isamaru, Hound of Konda", "Mountain"),
     }
-    config = GameConfig(
-        seats=("A", "B", "C"),
-        starting_life=40,
-        seed=72,
-    )
-    engine = CommanderEngine(card_db=card_db, decks=decks, config=config)
-    engine.setup()
-    return engine
+    config = GameConfig(seed=72)
+    return CommanderEngine.create(card_db, decks, first_player="A", config=config)
 
 
 def _put_permanent(
@@ -139,7 +133,7 @@ def _make_stack_item(
 
 class P2Sb72WireSpecTests(unittest.TestCase):
     def test_wire_spec_discovery_and_compilation_p2_sb_72(self) -> None:
-        db = resolve_pinned_card_db()
+        db = CardDatabase(resolve_pinned_card_db())
         sources = [h.source for h in discover_p2_face_handlers()]
         self.assertTrue(any("p2-b3-12-butterbur-bree-innkeeper" in s for s in sources))
         self.assertTrue(any("p2-b3-12-call-for-aid" in s for s in sources))
@@ -175,7 +169,7 @@ class P2Sb72WireSpecTests(unittest.TestCase):
 
 class P2Sb72ButterburTests(unittest.TestCase):
     def test_butterbur_creates_food_when_none_controlled_p2_sb_72(self) -> None:
-        db = resolve_pinned_card_db()
+        db = CardDatabase(resolve_pinned_card_db())
         engine = _make_3p_engine(db)
         butterbur = _put_permanent(engine, "A", BUTTERBUR_NAME)
         self.assertFalse(controller_controls_food(engine, "A"))
@@ -203,7 +197,7 @@ class P2Sb72ButterburTests(unittest.TestCase):
         self.assertIn("gy", pkt["state"]["players"]["A"])
 
     def test_butterbur_skips_when_food_already_controlled_p2_sb_72(self) -> None:
-        db = resolve_pinned_card_db()
+        db = CardDatabase(resolve_pinned_card_db())
         engine = _make_3p_engine(db)
         butterbur = _put_permanent(engine, "A", BUTTERBUR_NAME)
         create_tokens(
@@ -245,7 +239,7 @@ class P2Sb72ButterburTests(unittest.TestCase):
 
 class P2Sb72CallForAidTests(unittest.TestCase):
     def test_call_for_aid_steals_untaps_grants_haste_and_restricts_p2_sb_72(self) -> None:
-        db = resolve_pinned_card_db()
+        db = CardDatabase(resolve_pinned_card_db())
         engine = _make_3p_engine(db)
         engine.state.active_player = "A"
 
@@ -305,7 +299,7 @@ class P2Sb72CallForAidTests(unittest.TestCase):
         self.assertIn("gy", pkt["state"]["players"]["A"])
 
     def test_call_for_aid_restricts_attack_even_with_zero_creatures_p2_sb_72(self) -> None:
-        db = resolve_pinned_card_db()
+        db = CardDatabase(resolve_pinned_card_db())
         engine = _make_3p_engine(db)
         engine.state.active_player = "A"
 
