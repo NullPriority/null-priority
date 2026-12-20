@@ -176,8 +176,16 @@ class TestP2Sb162(unittest.TestCase):
 
         mimic_ir = compile_oracle_card(mimic_rec)
         runes_ir = compile_oracle_card(runes_rec)
-        self.assertTrue(len(mimic_ir.nodes) >= 1)
-        self.assertTrue(len(runes_ir.nodes) >= 1)
+        mimic_nodes = mimic_ir.faces[0].nodes
+        runes_nodes = runes_ir.faces[0].nodes
+        self.assertEqual(len(mimic_nodes), 1)
+        self.assertTrue(mimic_nodes[0].lowerable)
+        self.assertEqual(mimic_nodes[0].template_id, PROGENITOR_MIMIC_TEMPLATE_ID)
+        self.assertIn(PROGENITOR_MIMIC_CAPABILITY, mimic_nodes[0].capability_dependencies)
+        self.assertEqual(len(runes_nodes), 1)
+        self.assertTrue(runes_nodes[0].lowerable)
+        self.assertEqual(runes_nodes[0].template_id, READ_THE_RUNES_TEMPLATE_ID)
+        self.assertIn(READ_THE_RUNES_CAPABILITY, runes_nodes[0].capability_dependencies)
 
         # Verify wire spec JSON has no oracle_id / oracle_text_hash in handler dicts
         spec_path = (
@@ -193,19 +201,18 @@ class TestP2Sb162(unittest.TestCase):
             self.assertNotIn("oracle_text_hash", handler)
 
         registry = default_semantic_choice_registry()
-        self.assertIn(PROGENITOR_MIMIC_OP, registry.handlers)
-        self.assertIn(PROGENITOR_MIMIC_UPKEEP_OP, registry.handlers)
-        self.assertIn(READ_THE_RUNES_OP, registry.handlers)
+        for op in P2_B4_42_OPS:
+            self.assertIsNotNone(registry.handler_for_operation(op))
         self.assertEqual(
-            registry.handlers[PROGENITOR_MIMIC_OP].handler_id,
+            registry.handler_for_operation(PROGENITOR_MIMIC_OP).handler_id,
             PROGENITOR_MIMIC_HANDLER_ID,
         )
         self.assertEqual(
-            registry.handlers[PROGENITOR_MIMIC_UPKEEP_OP].handler_id,
+            registry.handler_for_operation(PROGENITOR_MIMIC_UPKEEP_OP).handler_id,
             PROGENITOR_MIMIC_UPKEEP_HANDLER_ID,
         )
         self.assertEqual(
-            registry.handlers[READ_THE_RUNES_OP].handler_id,
+            registry.handler_for_operation(READ_THE_RUNES_OP).handler_id,
             READ_THE_RUNES_HANDLER_ID,
         )
 
