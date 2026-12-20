@@ -14,7 +14,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from quorune.rules.p2_common import state_replay_hash
+from quorune.record import authoritative_state_hash
 from quorune.semantic_choices.block_burn_and_escalate_modes import (
     BlessedAllianceModesChoiceHandler,
     BlessedAllianceSacrificeChoiceHandler,
@@ -283,14 +283,14 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
         # 1 mode: {1}{W}
         self.assertEqual(
             blessed_alliance_total_cost([BLESSED_ALLIANCE_MODE_GAIN_LIFE]),
-            {"generic": 1, "W": 1},
+            {"GENERIC": 1, "W": 1},
         )
         # 2 modes: {3}{W}
         self.assertEqual(
             blessed_alliance_total_cost(
                 [BLESSED_ALLIANCE_MODE_GAIN_LIFE, BLESSED_ALLIANCE_MODE_UNTAP_CREATURES]
             ),
-            {"generic": 3, "W": 1},
+            {"GENERIC": 3, "W": 1},
         )
         # 3 modes: {5}{W}
         self.assertEqual(
@@ -301,7 +301,7 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
                     BLESSED_ALLIANCE_MODE_SACRIFICE_ATTACKER,
                 ]
             ),
-            {"generic": 5, "W": 1},
+            {"GENERIC": 5, "W": 1},
         )
         # Ruling: cost reduction reduces total cost including escalate
         self.assertEqual(
@@ -309,7 +309,7 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
                 [BLESSED_ALLIANCE_MODE_GAIN_LIFE, BLESSED_ALLIANCE_MODE_UNTAP_CREATURES],
                 generic_reduction=2,
             ),
-            {"generic": 1, "W": 1},
+            {"GENERIC": 1, "W": 1},
         )
         # Ruling: free-cast (without paying mana cost) still pays escalate cost for extra modes
         self.assertEqual(
@@ -324,7 +324,7 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
                 [BLESSED_ALLIANCE_MODE_GAIN_LIFE, BLESSED_ALLIANCE_MODE_SACRIFICE_ATTACKER],
                 without_paying_mana_cost=True,
             ),
-            {"generic": 2},
+            {"GENERIC": 2},
         )
 
     def test_blessed_alliance_all_three_modes_resolve(self) -> None:
@@ -488,7 +488,7 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
         # No attacking creatures -> auto_continue with request=None
         prep_empty = sac_handler.prepare(sink, {"target_opponent": "p3", "source_ref": "ba"})
         self.assertIsNone(prep_empty.request)
-        self.assertEqual(prep_empty.auto_continue.value, {"sacrifice_ref": ""})
+        self.assertEqual(dict(prep_empty.auto_continue.prepend_effects[0]), {"sacrifice_ref": ""})
 
         # Mode handler validation
         modes_handler = BlessedAllianceModesChoiceHandler()
@@ -554,7 +554,7 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
                     untap_target_refs=("c1",),
                 ),
             )
-            return state_replay_hash(state)
+            return authoritative_state_hash(state)
 
         self.assertEqual(_run(), _run())
 

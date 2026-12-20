@@ -68,8 +68,8 @@ class BlessedAllianceModesChoiceHandler:
             return SemanticChoicePreparation(
                 request=None,
                 auto_continue=AutoContinue(
-                    value={"modes": list(selected)},
                     reason="modes_already_selected",
+                    prepend_effects=({"modes": list(selected)},),
                 ),
             )
         return SemanticChoicePreparation(
@@ -151,16 +151,16 @@ class BlessedAllianceSacrificeChoiceHandler:
             return SemanticChoicePreparation(
                 request=None,
                 auto_continue=AutoContinue(
-                    value={"sacrifice_ref": ""},
                     reason="no_attacking_creatures",
+                    prepend_effects=({"sacrifice_ref": ""},),
                 ),
             )
         if len(legal_refs) == 1:
             return SemanticChoicePreparation(
                 request=None,
                 auto_continue=AutoContinue(
-                    value={"sacrifice_ref": legal_refs[0]},
                     reason="single_attacking_creature",
+                    prepend_effects=({"sacrifice_ref": legal_refs[0]},),
                 ),
             )
         return SemanticChoicePreparation(
