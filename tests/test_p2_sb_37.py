@@ -286,10 +286,35 @@ def _refresh_priority_p2_sb_37(session: CommanderSession, seat: str) -> None:
     eng._issue_priority(seat)
 
 
-def _pass_all_priority_p2_sb_37(session: CommanderSession, max_steps: int = 24) -> None:
+def _actor_payload_p2_sb_37(dec, principal: str) -> dict:
+    if principal in dec.payload_by_actor:
+        return dec.payload_by_actor[principal]
+    bare = principal.removeprefix("pilot:")
+    if bare in dec.payload_by_actor:
+        return dec.payload_by_actor[bare]
+    raise KeyError(f"Actor {principal!r} (bare {bare!r}) not in {sorted(dec.payload_by_actor)}")
+
+
+def _pass_all_priority_p2_sb_37(session: CommanderSession, max_steps: int = 40) -> None:
+    eng = session.engine
     for _ in range(max_steps):
         dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
+        if dec is None:
+            if eng.state.pending_trigger_batches:
+                begin_pending_trigger_batch(eng)
+                continue
+            if eng.state.stack:
+                _refresh_priority_p2_sb_37(session, eng.state.active_player)
+                continue
+            break
+        if dec.kind == "trigger.order":
+            principal = session.pending_principals()[0]
+            payload = _actor_payload_p2_sb_37(dec, principal)
+            refs = [row["id"] for row in payload["triggers"]]
+            res = session.act(principal, {"action_id": "order", "triggers": refs})
+            assert res.ok, f"Failed ordering triggers: {res.summary}"
+            continue
+        if dec.kind != "priority":
             break
         if not session.state.stack and not session.state.pending_trigger_batches:
             break
@@ -304,7 +329,7 @@ def _decision_legal_refs_p2_sb_37(session: CommanderSession) -> tuple[str, list[
     dec = session.state.pending_decision
     assert dec is not None, "Expected a pending decision"
     seat = session.pending_principals()[0]
-    payload = dec.payload_by_actor[seat]
+    payload = _actor_payload_p2_sb_37(dec, seat)
     for action in payload.get("legal_actions", ()):
         cs = action.get("choice_schema") or {}
         if "legal_refs" in cs:
@@ -508,8 +533,9 @@ class P2Sb37LeelaEngineTests(unittest.TestCase):
         self.assertEqual(leela.counters.get("+1/+1", 0), 2)
 
         pkt = StateProjector(eng.card_db, eng.state).packet("pilot:B", ProjectionCursor())
-        a_hand = pkt["state"]["players"]["A"]["zones"]["hand"]
-        self.assertTrue(all(card.get("name") in (None, "Hidden Card") or card.get("hidden") for card in a_hand if isinstance(card, dict)))
+        a_pkt = pkt["state"]["players"]["A"]
+        self.assertNotIn("hand", a_pkt)
+        self.assertEqual(a_pkt["hand_n"], len(eng.state.players["A"].zones["hand"]))
 
     def test_leela_replay_round_trip_hash_p2_sb_37(self) -> None:
         session, _ = _build_session_p2_sb_37(self.db, seed=3705)
@@ -696,7 +722,7 @@ class P2Sb37NyssaEngineTests(unittest.TestCase):
         self.assertEqual(leela.counters.get("+1/+1", 0), 2)
 
         pkt = StateProjector(eng.card_db, eng.state).packet("pilot:B", ProjectionCursor())
-        self.assertEqual(pkt["state"]["players"]["A"]["zones"]["graveyard"].__len__(), 2)
+        self.assertEqual(len(pkt["state"]["players"]["A"]["gy"]), 2)
 
     def test_nyssa_replay_round_trip_hash_p2_sb_37(self) -> None:
         session, _ = _build_session_p2_sb_37(self.db, seed=3715)
@@ -728,20 +754,21 @@ class P2Sb37PeriBrownEngineTests(unittest.TestCase):
         self.assertFalse(is_historic_type_line(self.db.lookup(_NONHISTORIC_SPELL_NAME).type_line))
 
         # Put a freshly entered (summoning-sick) white creature on A's battlefield (Scryfall ruling 15137).
+        # Cast Isamaru, Hound of Konda ({W}, Legendary Creature — Dog) purely via convoke (no mana pool).
+        leg_rec = self.db.lookup(_LEGENDARY_CREATURE_NAME)
         helper = _attach_card_p2_sb_37(eng, self.db.lookup(_WHITE_CREATURE_NAME), "A", "battlefield", suffix="helper")
         helper.entered_battlefield_turn_sequence = eng.state.turn_sequence
-        saga_card = _attach_card_p2_sb_37(eng, saga_rec, "A", "hand", suffix="saga1")
-        _add_mana_p2_sb_37(eng, "A", C=1)
+        leg_card = _attach_card_p2_sb_37(eng, leg_rec, "A", "hand", suffix="leg1")
         _refresh_priority_p2_sb_37(session, "A")
 
-        self.assertTrue(peri_brown_grants_convoke(eng, "A", saga_rec))
-        mechanics = _compiled_payment_mechanics(eng, "A", saga_rec, {"type_line": saga_rec.type_line}, None)
+        self.assertTrue(peri_brown_grants_convoke(eng, "A", leg_rec))
+        mechanics = _compiled_payment_mechanics(eng, "A", leg_rec, {"type_line": leg_rec.type_line}, None)
         self.assertIsNotNone(mechanics)
         self.assertTrue(any(m.get("kind") == "convoke" for m in mechanics))
 
         res = session.act(
             "pilot:A",
-            {"action_id": f"cast:{saga_card.ref}", "convoke_cards": [helper.ref], "pay": "auto"},
+            {"action_id": f"cast:{leg_card.ref}", "convoke_cards": [helper.ref], "pay": "auto"},
         )
         self.assertTrue(res.ok, res.summary)
         self.assertTrue(helper.tapped)
