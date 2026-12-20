@@ -15,8 +15,9 @@ from pathlib import Path
 from types import SimpleNamespace
 
 from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import ProjectionCursor, StateProjector
 from quorune.rules.capabilities import CapabilityRegistry
@@ -71,29 +72,20 @@ def _db_path() -> str:
     raise unittest.SkipTest("MTG_CARD_DB not available")
 
 
-def _make_engine(seats: tuple[str, ...] = ("A", "B"), *, game_id: str = "p2-sb-62-game") -> CommanderEngine:
+def _make_engine(seats: tuple[str, ...] = ("A", "B"), *, game_id: str = "p2-sb-62-game", seed: int = 6201) -> CommanderEngine:
     db = CardDatabase(_db_path())
-    engine = CommanderEngine(db, list(seats), game_id=game_id)
+    deck = DeckDefinition(
+        "P2 SB62 Test",
+        [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Swamp", 40)],
+        ["Isamaru, Hound of Konda"],
+    )
+    decks = {seat: deck for seat in seats}
+    engine = CommanderEngine.create(db, decks, first_player=seats[0], config=GameConfig(seed=seed))
+    engine.state.game_id = game_id
     for seat in seats:
         player = engine.state.players[seat]
         player.life = 40
-        for i in range(5):
-            ref = engine._next_ref("O")
-            oid = engine._stable_runtime_id("card", f"{seat}-lib-{i}")
-            card = CardInstance(
-                object_id=oid,
-                ref=ref,
-                oracle_id="00000000-0000-0000-0000-000000000000",
-                printed_name="Swamp",
-                owner=seat,
-                controller=seat,
-                zone="library",
-                zone_timestamp=engine._next_zone_timestamp(),
-                known_to=[],
-                revealed_to=[],
-            )
-            engine.state.cards[oid] = card
-            player.zones["library"].append(oid)
+        player.zones["hand"].clear()
     return engine
 
 
@@ -488,7 +480,7 @@ class P2Sb62TheToymakersTrapTests(unittest.TestCase):
         self.assertEqual(out1["hand_a"], 1)
         self.assertEqual(out1["chosen"], (5,))
 
-        replay_engine = CommanderEngine(engine.card_db, ["A", "B", "C"], game_id="p2-sb-62-mp")
+        replay_engine = _make_engine(("A", "B", "C"), game_id="p2-sb-62-mp")
         replay_engine.state = copy.deepcopy(snap)
         out2 = _run(replay_engine, trigger_item.ref)
         self.assertEqual(out1, out2)
