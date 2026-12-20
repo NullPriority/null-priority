@@ -291,8 +291,11 @@ class P2Sb59GhostOfRamirezTests(unittest.TestCase):
 
         # Privacy check: B's hand count incremented without leaking opp hand contents to A.
         cursor = ProjectionCursor()
-        proj_a = StateProjector(engine).project(viewer="A", cursor=cursor)
-        self.assertEqual(proj_a["players"]["B"]["hand_n"], len(engine.state.players["B"].zones["hand"]))
+        proj_a = StateProjector(engine.card_db, engine.state).packet("pilot:A", cursor)
+        self.assertEqual(
+            proj_a["state"]["players"]["B"]["hand_n"],
+            len(engine.state.players["B"].zones["hand"]),
+        )
 
     def test_ramirez_rejects_previous_turn_and_nonqualifying_graveyard_cards_p2_sb_59(self) -> None:
         engine, db = _make_engine(("A", "B"))
@@ -462,8 +465,8 @@ class P2Sb59TheCyberControllerTests(unittest.TestCase):
 
         # Privacy check: owner B does not see face-down identity details in public projection.
         cursor = ProjectionCursor()
-        proj_b = StateProjector(engine).project(viewer="B", cursor=cursor)
-        self.assertIn("B", proj_b["players"])
+        proj_b = StateProjector(engine.card_db, engine.state).packet("pilot:B", cursor)
+        self.assertIn("B", proj_b["state"]["players"])
 
     def test_cyber_controller_zero_x_is_noop_p2_sb_59(self) -> None:
         engine, db = _make_engine(("A", "B"))

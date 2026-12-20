@@ -216,7 +216,7 @@ def execute_ghost_of_ramirez_return_intent(
 
 def _card_is_creature(sink: Any, card: Any) -> bool:
     """Determine whether a milled card's front face is a creature (CR 712.8a / Scryfall #2041)."""
-    db = getattr(sink, "db", None)
+    db = getattr(sink, "card_db", None) or getattr(sink, "db", None)
     record = None
     if db is not None and getattr(card, "oracle_id", None):
         try:
@@ -231,7 +231,7 @@ def _card_is_creature(sink: Any, card: Any) -> bool:
             else getattr(record, "type_line", "")
         )
         if type_line:
-            _, card_types, _ = type_parts(type_line)
+            card_types, _, _ = type_parts(type_line)
             return "creature" in {t.casefold() for t in card_types}
     raw_types = getattr(card, "card_types", ()) or ()
     return "creature" in {str(t).casefold() for t in raw_types}
