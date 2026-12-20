@@ -108,6 +108,7 @@ class _FakeSink:
     def _dispatch_semantic_event(self, *_args, **_kwargs) -> None:
         return None
 
+    @property
     def active_seats(self) -> list[str]:
         return [seat for seat, p in self.players.items() if p.in_game]
 
@@ -167,6 +168,8 @@ class _FakeSink:
             ann["keywords"] = list(keywords)
         if power_mod:
             ann["power_mod"] = power_mod
+        if summoning_sick:
+            ann["summoning_sick"] = True
         card = CardInstance(
             object_id=object_id,
             ref=f"ref:{object_id}",
@@ -179,8 +182,6 @@ class _FakeSink:
             controller=ctrl,
             tapped=tapped,
         )
-        if summoning_sick:
-            card.summoning_sick = True  # type: ignore[attr-defined]
         self.state.cards[object_id] = card
         zone_list = self.players[owner].zones.setdefault(zone, [])
         if object_id not in zone_list:
@@ -454,7 +455,7 @@ class TestP2Sb201(unittest.TestCase):
             activate_jessica_jones_ability(sink, "p1", jj)
 
         # Clear summoning sickness and pump power to 3 (Layer 7c)
-        jj.summoning_sick = False  # type: ignore[attr-defined]
+        jj.annotations["summoning_sick"] = False
         jj.annotations["power_mod"] = 1
         intent = activate_jessica_jones_ability(sink, "p1", jj)
         self.assertTrue(jj.tapped)

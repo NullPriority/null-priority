@@ -886,7 +886,11 @@ def activate_jessica_jones_ability(
     if bool(getattr(source_card, "tapped", False)):
         raise SemanticNodeError(f"{JESSICA_JONES_NAME} is already tapped")
     if not ignore_summoning_sickness:
-        sick = bool(getattr(source_card, "summoning_sick", False))
+        ann = getattr(source_card, "annotations", None)
+        sick = bool(
+            getattr(source_card, "summoning_sick", False)
+            or (isinstance(ann, Mapping) and ann.get("summoning_sick") is True)
+        )
         if sick and "haste" not in _card_keywords(host, source_card):
             raise SemanticNodeError(f"{JESSICA_JONES_NAME} has summoning sickness")
 
@@ -948,7 +952,11 @@ def _execute_jessica_jones_impulse(
         if bool(getattr(source, "tapped", False)):
             raise SemanticNodeError(f"{JESSICA_JONES_NAME} is already tapped")
         if not intent.ignore_summoning_sickness:
-            sick = bool(getattr(source, "summoning_sick", False))
+            ann = getattr(source, "annotations", None)
+            sick = bool(
+                getattr(source, "summoning_sick", False)
+                or (isinstance(ann, Mapping) and ann.get("summoning_sick") is True)
+            )
             if sick and "haste" not in _card_keywords(sink, source):
                 raise SemanticNodeError(f"{JESSICA_JONES_NAME} has summoning sickness")
         source.tapped = True
