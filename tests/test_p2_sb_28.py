@@ -202,7 +202,7 @@ def _attach_card(
     engine._p2_sb28_seq += 1  # type: ignore[attr-defined]
     object_id = f"sb28obj{engine._p2_sb28_seq:08d}"  # type: ignore[attr-defined]
     safe_name = re.sub(r"[^a-z0-9]+", "-", record.name.lower()).strip("-")
-    card_ref = ref or f"{seat}-{safe_name}-{object_id[:6]}"
+    card_ref = ref or f"{seat}-{safe_name}-{object_id[-6:]}"
     is_public = zone in {"battlefield", "graveyard", "exile", "command", "stack"}
     card = CardInstance(
         initial_identity=IdentitySnapshot.capture(record),
@@ -320,6 +320,14 @@ def _submit_choice(session: CommanderSession, seat: str, payload: dict) -> None:
     assert res.ok, f"Choice submission failed for {principal} ({body}): {res.summary}"
 
 
+def _refresh_priority(session: CommanderSession, seat: str) -> None:
+    eng = session.engine
+    if eng.state.pending_decision is not None and eng.state.pending_decision.kind == "priority":
+        eng.permissions.close_decision()
+        eng.state.pending_decision = None
+    eng._grant_priority(seat)
+
+
 def _cast_spell(
     session: CommanderSession,
     seat: str,
@@ -327,6 +335,7 @@ def _cast_spell(
     *,
     targets: list[str] | None = None,
 ) -> None:
+    _refresh_priority(session, seat)
     principal = seat if seat.startswith("pilot:") else f"pilot:{seat}"
     payload: dict = {"action_id": f"cast:{card.ref}", "pay": "auto"}
     if targets is not None:
@@ -627,6 +636,7 @@ class P2Sb28HuntedByTheFamilyTests(unittest.TestCase):
         _grant_mana(eng, "A", {"C": 5, "U": 2})
 
         # Own creature must be rejected
+        _refresh_priority(session, "A")
         bad = session.act("pilot:A", {"action_id": f"cast:{hunted.ref}", "pay": "auto", "targets": [a_bear.ref]})
         self.assertFalse(bad.ok)
 
