@@ -147,7 +147,6 @@ def _make_stack_item(
         kind="spell",
         controller=controller,
         source_object_id=stack_id,
-        source_ref=ref,
         context=dict(context or {"op": op}),
     )
 
