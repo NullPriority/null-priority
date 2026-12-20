@@ -1,0 +1,83 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b6-59-kamis-flare",
+      "card_name": "Kami's Flare",
+      "face_name": "Kami's Flare",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Kami's Flare deals 3 damage to target creature or planeswalker. Kami's Flare also deals 2 damage to that permanent's controller if you control a modified creature."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b6-59-kamis-flare-v1",
+          "effects": [
+            {
+              "op": "p2_b6_59_kamis_flare",
+              "p2_b6_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-59",
+            "cr-115-1",
+            "cr-120-3",
+            "cr-608-2",
+            "cr-700-9"
+          ],
+          "capability_deps": [
+            "spell.kamis_flare.damage_plus_modified_bonus"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via KamisFlareChoiceHandler: deals 3 damage to target creature or planeswalker on the battlefield, and on resolution checks CR 700.9 modified creature control to also deal 2 damage to that permanent's controller."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b6-59-old-rutstein",
+      "card_name": "Old Rutstein",
+      "face_name": "Old Rutstein",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When Old Rutstein enters and at the beginning of your upkeep, mill a card. If a land card is milled this way, create a Treasure token. If a creature card is milled this way, create a 1/1 green Insect creature token. If a noncreature, nonland card is milled this way, create a Blood token."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "self.enters_or_upkeep",
+          "template_id": "p2-b6-59-old-rutstein-v1",
+          "effects": [
+            {
+              "op": "p2_b6_59_old_rutstein",
+              "p2_b6_59_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b6-59",
+            "cr-111-10",
+            "cr-503-1",
+            "cr-603-1",
+            "cr-701-13"
+          ],
+          "capability_deps": [
+            "trigger.old_rutstein.etb_upkeep_mill_create_token"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via OldRutsteinChoiceHandler: on ETB or beginning of controller's upkeep, mills a card and creates a Treasure token if land, a 1/1 green Insect creature token if creature, and a Blood token if noncreature nonland."
+        }
+      ]
+    }
+  ]
+}
