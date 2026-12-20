@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "p2-b5-44-razor-rings",
+      "card_name": "Razor Rings",
+      "face_name": "Razor Rings",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Razor Rings deals 4 damage to target attacking or blocking creature. You gain life equal to the excess damage dealt this way."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-44-razor-rings-v1",
+          "effects": [
+            {
+              "op": "p2_b5_44_razor_rings",
+              "p2_b5_44_version": 1,
+              "player": "$controller",
+              "damage": 4
+            }
+          ],
+          "mechanics": [
+            "p2-b5-44",
+            "cr-115-1",
+            "cr-119-3",
+            "cr-120-3e",
+            "cr-120-4a",
+            "cr-608-2"
+          ],
+          "capability_deps": [
+            "spell.razor_rings.damage_attacker_or_blocker_gain_excess_life"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via RazorRingsChoiceHandler and RazorRingsIntent: deals 4 damage to target attacking or blocking creature and its controller gains life equal to the excess damage dealt this way."
+        }
+      ]
+    },
+    {
+      "handler_id": "p2-b5-44-bumi-bash",
+      "card_name": "Bumi Bash",
+      "face_name": "Bumi Bash",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose one \u2014\n\u2022 Bumi Bash deals damage equal to the number of lands you control to target creature.\n\u2022 Destroy target land creature or nonbasic land."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b5-44-bumi-bash-v1",
+          "effects": [
+            {
+              "op": "p2_b5_44_bumi_bash",
+              "p2_b5_44_version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "p2-b5-44",
+            "cr-115-1",
+            "cr-120-3e",
+            "cr-205-4a",
+            "cr-608-2",
+            "cr-700-2",
+            "cr-701-7"
+          ],
+          "capability_deps": [
+            "spell.bumi_bash.modal_land_count_damage_or_destroy_land_creature_nonbasic"
+          ],
+          "lowerable": true,
+          "reason": "Stage B runtime wired via BumiBashChoiceHandler, BumiBashTargetChoiceHandler, and BumiBashIntent: choose one to either deal damage equal to the number of lands you control to target creature, or destroy target land creature or nonbasic land."
+        }
+      ]
+    }
+  ]
+}
