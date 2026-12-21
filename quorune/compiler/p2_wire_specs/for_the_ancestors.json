@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "for-the-ancestors-choose-type-look-six",
+      "card_name": "For the Ancestors",
+      "face_name": "For the Ancestors",
+      "expected_node_count": 2,
+      "require_all_specs_matched": true,
+      "require_siblings_exact": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Choose a creature type. Look at the top six cards of your library. You may reveal any number of cards of the chosen type from among them and put the revealed cards into your hand. Put the rest on the bottom of your library in a random order."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "for-the-ancestors-choose-type-look-six-v1",
+          "effects": [
+            {
+              "op": "for_the_ancestors_choose_and_look",
+              "player": "$controller",
+              "look_count": 6
+            }
+          ],
+          "mechanics": [
+            "for-the-ancestors-choose-type-look-six",
+            "cr-205-3m",
+            "cr-701-20",
+            "cr-702-34a",
+            "cr-702-73a"
+          ],
+          "capability_deps": [
+            "spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via ForTheAncestorsChoiceHandler and ForTheAncestorsIntent: chooses a creature type on resolution, privately looks at the top six cards of controller's library, allows revealing any subset matching the chosen creature type (including tribal/kindred/changeling) into hand, and puts the rest on the bottom of the library in a deterministic seeded random order while preserving Flashback sibling exactness."
+        }
+      ]
+    }
+  ]
+}
