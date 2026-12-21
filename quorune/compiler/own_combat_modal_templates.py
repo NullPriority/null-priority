@@ -47,6 +47,14 @@ def split_own_combat_modal(
 
 def conditional_own_combat_untap_template(text):
     normalized = " ".join(text.split()).casefold().replace("’", "'")
+    if normalized == "untap all creatures you control. if it's a combat phase, you may end the combat phase.":
+        from ..rules.p2_b38 import COMBAT_ENDING_MECHANICS, COMBAT_ENDING_TEMPLATE, optional_combat_ending
+        from .public_tap_state_set_templates import fixed_public_tap_state_set_effect_template
+
+        untap = fixed_public_tap_state_set_effect_template("Untap all creatures you control.")
+        if untap is None:
+            return None
+        return COMBAT_ENDING_TEMPLATE, (*untap.effects, optional_combat_ending()), None, COMBAT_ENDING_MECHANICS
     if normalized != ("untap all creatures you control. if it's your combat phase, "
                       "there is an additional combat phase after this phase."):
         return None

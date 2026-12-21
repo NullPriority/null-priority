@@ -572,23 +572,19 @@ class SemanticChoiceCoordinationMixin:
         stack_item: StackItem | None = None,
     ) -> tuple[str, ...]:
         from ..rules.attachment_actions import ATTACH_CREATED_TOKEN, CHOOSE_ENTRY_AURA_RECIPIENT, OFFER_ENTRY_AURA_ATTACHMENT
-        from ..rules.controlled_attachment_batch import OPERATION as CONTROLLED_ATTACHMENT_SET
         from ..untargeted_untap_model import is_scheduled_land_untap
         from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
         from ..library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION
 
-        from ..rules.vehicle_dwarf_equipment import OPERATION as CHOOSE_DWARF_EQUIPMENT, equipment_candidates
+        from ..effect_runtime.controlled_attachment_batch import equipment_choice_candidates
         from .sacrificed_source_inheritance import SELECT as SACRIFICED_SOURCE_EQUIPMENT
 
-        if effect.get('op') == SACRIFICED_SOURCE_EQUIPMENT:
+        if effect.get("op") == SACRIFICED_SOURCE_EQUIPMENT:
             from ..rules.sacrificed_source_inheritance import candidates
             return candidates(self, stack_item, effect)
-        if effect.get("op") == CHOOSE_DWARF_EQUIPMENT and "recipient" in effect:
-            return equipment_candidates(self, stack_item, actor, effect)
-        if effect.get("op") == CONTROLLED_ATTACHMENT_SET:
-            from ..effect_runtime.controlled_attachment_batch import attachment_set_candidate_refs
-
-            return attachment_set_candidate_refs(self, stack_item, actor=actor)
+        selected = equipment_choice_candidates(self, stack_item, actor, effect)
+        if selected is not None:
+            return selected
         if (effect.get("op") == "fixed_library_selection"
                 and effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION):
             from ..rules.library_battlefield_entry import random_revealed_creature_refs

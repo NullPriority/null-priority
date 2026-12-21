@@ -19,6 +19,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from ..replacement.immutable import FrozenMap
+from ..errors import GameRuleError
 from ..characteristic_evaluation import type_parts
 from ..entity_models import CardInstance, Event, StackItem
 from .context import SemanticNodeError
@@ -441,6 +443,188 @@ class GoldwardensGambitChoiceHandler:
                 attachments=attachments,
             ),
         )
+
+
+DISTINCT_EQUIPMENT_COMMIT = "distinct_token_equipment_version"
+
+
+def _creation_shape(effect, player):
+    return (type(effect.get("version")) is int and type(effect.get("token_count")) is int
+            and effect.get("haste_until_eot") is True and effect.get("attach_distinct_equipment") is True
+            and FrozenMap(effect) == FrozenMap({
+                "op": GOLDWARDENS_GAMBIT_OP, "player": player, "version": 1,
+                "token_count": REBEL_TOKEN_COUNT, "token_name": REBEL_TOKEN_NAME,
+                "token_type_line": REBEL_TOKEN_TYPE_LINE, "token_colors": ["R"],
+                "token_power": "2", "token_toughness": "2",
+                "haste_until_eot": True, "attach_distinct_equipment": True,
+            }))
+
+
+def is_closed_distinct_equipment_program(program):
+    return (len(program.effects) == 1 and program.effects[0].get("op") == GOLDWARDENS_GAMBIT_OP
+            and (program.event, program.active_zone) == ("resolve", "stack")
+            and not program.handlers and program.target_schema is None and program.cost_schema is None
+            and program.event_condition is None and program.ability_id.startswith("spell:")
+            and set(GOLDWARDENS_GAMBIT_CAPABILITY_DEPS) <= set(program.capability_dependencies)
+            and _creation_shape(program.effects[0], "$controller"))
+
+
+def _require_resolving_spell(host, item, actor):
+    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
+            or item.targets or not item.context.get("currently_resolving")):
+        raise GameRuleError("Equipment choices require the original resolving spell")
+    program = host.semantics.get(item.semantic_key)
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or not is_closed_distinct_equipment_program(program)):
+        raise GameRuleError("The spell lost its authorized token and Equipment instruction")
+
+
+def distinct_equipment_candidates(host, item, actor, effect):
+    from ..effect_runtime.controlled_attachment_batch import eligible_equipment_for_creature
+
+    _require_resolving_spell(host, item, actor)
+    if "cards" not in effect:
+        return ()
+    cards, index = effect["cards"], effect.get("index")
+    if (not isinstance(cards, (tuple, list)) or type(index) is not int or index < 0
+            or index > len(cards) or len(set(cards)) != len(cards)):
+        raise GameRuleError("The created token sequence changed")
+    if index == len(cards):
+        return ()
+    token, equipment = eligible_equipment_for_creature(host, actor, cards[index])
+    if token is None or not token.is_token:
+        return ()
+    used = {row[2] for row in effect["selected"]}
+    return tuple(sorted(set(equipment) - used))
+
+
+def commit_distinct_equipment(host, effect, *, actor, reason):
+    from ..attachments import validate_attachment_sources
+    from ..effect_runtime.controlled_attachment_batch import (
+        commit_legal_object_attachment, eligible_equipment_for_creature,
+    )
+    from ..rules.reconfigure import source_has_reconfigure
+    from ..unattachment_triggers import dispatch_unattachment, prepare_equipment_unattachment
+
+    item = host.state.stack[-1] if host.state.stack else None
+    _require_resolving_spell(host, item, actor)
+    if (set(effect) - {"_runtime_source", "reason"} != {"op", DISTINCT_EQUIPMENT_COMMIT, "stack", "selected"}
+            or effect["op"] != "attach" or effect["stack"] != item.ref
+            or type(effect[DISTINCT_EQUIPMENT_COMMIT]) is not int or effect[DISTINCT_EQUIPMENT_COMMIT] != 1
+            or not isinstance(effect["selected"], (tuple, list)) or not effect["selected"]):
+        raise GameRuleError("The distinct attachment result lost its original instruction")
+    moves, recipients, sources = [], set(), set()
+    for pair in effect["selected"]:
+        if (not isinstance(pair, (tuple, list)) or len(pair) != 4
+                or any(type(value) is not str or not value for value in pair)):
+            raise GameRuleError("Each attachment needs two exact object identities")
+        ref, identity, equipment, incarnation = pair
+        token, legal = eligible_equipment_for_creature(host, actor, ref)
+        card = legal.get(equipment)
+        if (token is None or not token.is_token or token.logical_object_id != identity
+                or card is None or card.logical_object_id != incarnation
+                or ref in recipients or equipment in sources):
+            raise GameRuleError("The selected Equipment or token is no longer eligible")
+        recipients.add(ref)
+        sources.add(equipment)
+        moves.append((card, token, source_has_reconfigure(host, card)))
+    validate_attachment_sources(host.state.cards, host.state.players, tuple(card for card, _, _ in moves))
+    former = [prepare_equipment_unattachment(host, card) for card, _, _ in moves]
+    for card, token, reconfigure in moves:
+        commit_legal_object_attachment(host, actor, card, token, "equipment", reason, known_reconfigure=reconfigure)
+    for occurrence in former:
+        dispatch_unattachment(host, occurrence)
+
+
+def _advance_equipment(effect, stack, selected):
+    index = effect["index"] + 1
+    if index < len(effect["cards"]):
+        return (FrozenMap({"op": GOLDWARDENS_GAMBIT_OP, "player": effect["player"], "cards": effect["cards"],
+                           "index": index, "selected": selected}),)
+    if not selected:
+        return ()
+    return (FrozenMap({"op": "attach", DISTINCT_EQUIPMENT_COMMIT: 1, "stack": stack, "selected": selected}),)
+
+
+@dataclass(frozen=True, slots=True)
+class DistinctEquipmentChoiceHandler:
+    operation: str = GOLDWARDENS_GAMBIT_OP
+    handler_id: str = GOLDWARDENS_GAMBIT_HANDLER_ID
+    schema_version: int = 1
+    rule_references: tuple[str, ...] = GOLDWARDENS_GAMBIT_RULE_REFS
+    capability_dependencies: tuple[str, ...] = GOLDWARDENS_GAMBIT_CAPABILITY_DEPS
+    continuation_fields: tuple[str, ...] = (
+        "player", "version", "token_count", "token_name", "token_type_line", "token_colors", "token_power",
+        "token_toughness", "haste_until_eot", "attach_distinct_equipment", "cards", "index", "selected",
+        "recipient_identity", "candidates",
+    )
+    private_data: tuple[str, ...] = ()
+    projected_fields: tuple[str, ...] = ("recipient", "legal_actions.choice_schema", "prompt")
+    mutation_path: tuple[str, ...] = ("CreateTokenIntent", "commit_distinct_equipment")
+    replay_fixture: str = "distinct-token-equipment"
+    test_modules: tuple[str, ...] = ("tests.test_goldwardens_gambit",)
+
+    def prepare(self, effect, context):
+        from ..semantic_choices.model import (
+            AutoContinue, IntentResultObjects, ObjectChoice, SemanticChoiceError,
+            SemanticChoicePreparation, SemanticChoiceRequest,
+        )
+        from .token_creation_intent import CreateTokenIntent
+
+        actor = context.actor
+        if actor != context.stack_controller or actor != effect.get("player"):
+            raise SemanticChoiceError("The resolving controller changed")
+        if "cards" not in effect:
+            if not _creation_shape(effect, actor):
+                raise SemanticChoiceError("Token creation requires its complete printed instruction")
+            creation = CreateTokenIntent(
+                actor=actor, controller=actor, name=REBEL_TOKEN_NAME, quantity=REBEL_TOKEN_COUNT,
+                characteristics=FrozenMap(REBEL_TOKEN_CHARACTERISTICS), temporary_keywords=("Haste",),
+                reason=context.stack_label,
+            )
+            follow = FrozenMap({"op": self.operation, "player": actor, "cards": [], "index": 0, "selected": []})
+            return SemanticChoicePreparation(None, FrozenMap(effect), preparation_intents=(creation,),
+                auto_continue=AutoContinue("Choose Equipment for the created tokens.",
+                                           prepend_effects=(follow,), objects_from_result=IntentResultObjects(0, 0)))
+        if set(effect) != {"op", "player", "cards", "index", "selected"}:
+            raise SemanticChoiceError("Unexpected attachment choice fields")
+        if not effect["cards"] or not context.query.choice_candidate_refs():
+            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
+                "No legal Equipment for this token.",
+                prepend_effects=_advance_equipment(effect, context.stack_ref, effect["selected"]),
+            ))
+        ref = effect["cards"][effect["index"]]
+        token = context.query.object(ref, zones=("battlefield",))
+        candidates = {key: context.query.object(key, zones=("battlefield",)).logical_object_id
+                      for key in context.query.choice_candidate_refs()}
+        return SemanticChoicePreparation(
+            request=SemanticChoiceRequest(
+                prompt="Choose up to one Equipment to attach to this token.",
+                choice=ObjectChoice("cards", tuple(candidates), ("battlefield",), minimum=0, maximum=1, optional=True),
+                public_context=FrozenMap({"recipient": ref, "stack": context.stack_ref, "operation": self.operation}),
+            ),
+            continuation_effect=FrozenMap({**effect, "recipient_identity": token.logical_object_id,
+                                           "candidates": candidates}),
+        )
+
+    def complete(self, continuation, response, query):
+        from ..semantic_choices.model import SemanticChoiceCompletion, SemanticChoiceError
+
+        effect = continuation.effect
+        selected = tuple(effect["selected"])
+        refs = response.get("cards", ())
+        if not isinstance(refs, (tuple, list)) or len(refs) > 1:
+            raise SemanticChoiceError("Choose at most one Equipment per token")
+        if refs:
+            ref, = refs
+            token_ref = effect["cards"][effect["index"]]
+            token = query.object(token_ref, zones=("battlefield",))
+            if (type(ref) is not str or ref not in effect["candidates"] or ref not in query.choice_candidate_refs()
+                    or token is None or token.logical_object_id != effect["recipient_identity"]
+                    or query.object(ref, zones=("battlefield",)).logical_object_id != effect["candidates"][ref]):
+                raise SemanticChoiceError("Choose a current unused Equipment for the original token")
+            selected += ((token_ref, token.logical_object_id, ref, effect["candidates"][ref]),)
+        return SemanticChoiceCompletion(prepend_effects=_advance_equipment(effect, continuation.stack_ref, selected))
 
 
 def describe_resolution_event(details: Mapping[str, Any]) -> Event:

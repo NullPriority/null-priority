@@ -171,6 +171,11 @@ def modal_event_runtime_dependencies(program):
             if not {CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"} <= set(program.coverage):
                 raise ValueError("Graveyard departure modes require a current source and one committed batch")
         occurrence = "trigger.event.normalized_zone_change"
+        from .p2_b39 import dragon_mode_dependencies, uses_dragon_combat_modes
+
+        if uses_dragon_combat_modes(schema):
+            required.update(dragon_mode_dependencies(program))
+            occurrence = "trigger.event.normalized_damage"
         if uses_distinct_turn_pirate_attack_modes(schema):
             from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
             from ..qualified_attack_model import QUALIFIED_ATTACK_CAPABILITY
@@ -223,6 +228,12 @@ def fixed_modal_capability_dependencies(
     mechanics: Iterable[str],
     allow_pawprint_draw: bool = False,
 ) -> tuple[str, ...]:
+    from .p2_b39 import DRAGON_MODES_DEPENDENCIES, uses_dragon_combat_modes
+
+    if uses_dragon_combat_modes(target_schema):
+        if effects or not valid_distinct_turn_trigger_modes(target_schema):
+            return ()
+        return DRAGON_MODES_DEPENDENCIES
     from .bound_effect_program_shapes import has_target_controller_recipient, has_target_controller_search_role
     from .capabilities import capability_dependencies_for_node, capability_covered_mechanics, MECHANIC_CAPABILITY_DEPENDENCIES
 

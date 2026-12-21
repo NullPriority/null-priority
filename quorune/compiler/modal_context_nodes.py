@@ -331,6 +331,33 @@ def _attack_or_opponent_spell_target_modal_node(*, node_id, rows, oracle_text, c
     return (node,), tuple(residuals)
 
 
+def _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+    if len(rows) != 4 or tuple(" ".join(row[1].split()).replace("’", "'") for row in rows) != (
+        "Whenever one or more Dragons you control deal combat damage to an opponent, "
+        "choose one that hasn't been chosen this turn —",
+        "• Destroy target artifact that opponent controls.",
+        "• This creature deals 4 damage to each other opponent.",
+        "• Exile the top card of your library. You may play it this turn.",
+    ):
+        return None
+    from ..rules.controlled_subtype_damage_batch import COMBAT_EVENT, opposing_subtype_combat_condition
+    from ..rules.p2_b39 import DRAGON_MODES_DEPENDENCIES, DRAGON_MODES_MECHANIC, dragon_combat_modes
+    from .gated_node import build_gated_triggered_node
+
+    span = SourceSpan(rows[0][2].start, rows[-1][2].end, rows[0][2].line)
+    residuals = []
+    node = build_gated_triggered_node(
+        node_id=node_id, line=oracle_text[span.start:span.end], span=span, dependencies=DRAGON_MODES_DEPENDENCIES,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        event=COMBAT_EVENT, event_condition=opposing_subtype_combat_condition("dragon"),
+        reason="Grouped Dragon hits require three distinct modes and the original damaged opponent.",
+        template_id="controlled-dragon-combat-damage-modes-v1", effects=(), target_schema=dragon_combat_modes(),
+        mechanics=("fixed-nonrepeating-modal", DRAGON_MODES_MECHANIC, "cr-115-targets",
+                   "destroy-permanent", "cr-120-damage", "fixed-impulse-access"),
+    )
+    return (node,), tuple(residuals)
+
+
 def _context_node(
     *,
     node_id: str,
@@ -348,6 +375,8 @@ def _context_node(
     activated_or_event_node: NodeCompiler,
     trigger_node: NodeCompiler,
 ) -> tuple[tuple[OracleNode, ...], tuple[OracleResidual, ...]] | None:
+    if dragon := _dragon_damage_modes(node_id, rows, oracle_text, capability_registry, capability_profile):
+        return dragon
     if reflexive_attack := _reflexive_modal_attack_node(
         node_id=node_id, rows=rows, oracle_text=oracle_text, card_name=card_name,
         effect_template=effect_template,

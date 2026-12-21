@@ -91,6 +91,11 @@ def controlled_subtype_combat_damage_condition(subtype):
     ]}
 
 
+def opposing_subtype_combat_condition(subtype):
+    base = controlled_subtype_combat_damage_condition(subtype)
+    return {"all": [*base["all"], {"field": "target_is_opponent", "op": "eq", "value": True}]}
+
+
 def _condition_subtype(condition, *, combat=False):
     condition = thaw_value(condition)
     try:
@@ -98,6 +103,8 @@ def _condition_subtype(condition, *, combat=False):
     except (TypeError, ValueError, KeyError, IndexError) as exc:
         raise ValueError("Grouped damage requires its exact controller and subtype") from exc
     expected = controlled_subtype_combat_damage_condition if combat else controlled_subtype_damage_condition
+    if combat and condition == opposing_subtype_combat_condition(subtype):
+        expected = opposing_subtype_combat_condition
     if (type(subtype) is not str or canonical_creature_subtype(subtype) != subtype
             or condition != expected(subtype)):
         raise ValueError("Grouped damage requires its exact controller and subtype")
@@ -205,6 +212,11 @@ def controlled_subtype_damage_runtime_dependencies(program):
 
 
 def damaged_player_destroy_program_dependencies(program):
+    from .p2_b39 import DRAGON_MODES_CAPABILITY, dragon_mode_dependencies, uses_dragon_combat_modes
+
+    if (DRAGON_MODES_CAPABILITY in getattr(program, "capability_dependencies", ())
+            or uses_dragon_combat_modes(getattr(program, "target_schema", None))):
+        return dragon_mode_dependencies(program)
     if (DAMAGED_PLAYER_DESTROY_CAPABILITY not in getattr(program, "capability_dependencies", ())
             and DAMAGED_PLAYER_DESTROY_MECHANIC not in program.coverage
             and not (program.event == COMBAT_EVENT and program.target_schema is not None)):
@@ -470,6 +482,7 @@ def _current_grouped_damage_contexts(host, result, registry, event):
             result.events, event_id=result.event_batch_id, active_seats=frozenset(host.active_seats),
             keyword="flying" if event == FLYING_EVENT else "trample",
         )
+    programs = tuple(programs)
     wanted = frozenset(
         _condition_subtype(program.event_condition, combat=event == COMBAT_EVENT) for program in programs
     )
@@ -478,7 +491,20 @@ def _current_grouped_damage_contexts(host, result, registry, event):
     options = {"event_id": result.event_batch_id, "active_seats": frozenset(host.active_seats),
                "wanted_subtypes": wanted}
     if event == COMBAT_EVENT:
-        return controlled_subtype_combat_occurrences(result.events, **options)
+        contexts = controlled_subtype_combat_occurrences(result.events, **options)
+        opposing = {
+            subtype for program in programs
+            if thaw_value(program.event_condition) == opposing_subtype_combat_condition(
+                subtype := _condition_subtype(program.event_condition, combat=True))
+        }
+        if opposing:
+            from ..team import TeamLedger
+
+            teams = TeamLedger.read(host.state)
+            for context in contexts:
+                if context["source_subtypes"][0] in opposing:
+                    context["target_is_opponent"] = teams.are_opponents(context["source_controller"], context["target"])
+        return contexts
     return tuple(occurrence.semantic_context() for occurrence in controlled_subtype_damage_occurrences(
         result.events, **options,
     ))

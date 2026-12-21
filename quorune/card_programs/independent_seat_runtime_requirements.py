@@ -11,6 +11,7 @@ from ..rules.enduring_story import runtime_dependencies as enduring_story_depend
 from ..rules.owned_subtype_turn_death import runtime_dependencies as owned_subtype_turn_death_dependencies
 from ..rules.first_cast_reveal import runtime_dependencies as first_cast_reveal_dependencies
 from ..rules.level_up_granted_attack import runtime_dependencies as level_up_granted_attack_dependencies
+from ..rules.p2_b38 import combat_ending_dependencies
 from ..rules.master_warcraft import runtime_dependencies as combat_override_dependencies
 from ..rules.opponent_block_control import runtime_dependencies as opponent_block_control_dependencies
 from ..rules.mythos_keep_types import runtime_dependencies as mythos_keep_types_dependencies
@@ -37,6 +38,7 @@ from ..rules.dack_fayden_helping_hand import runtime_dependencies as dack_fayden
 from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakener_vivid_dependencies
 
 _DECODERS = (
+    (combat_ending_dependencies, "optional_combat_ending"),
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
     (first_main_named_copy_dependencies, "first_main_named_copy"),
     (opponent_total_free_cast_dependencies, "opponent_total_free_cast"),

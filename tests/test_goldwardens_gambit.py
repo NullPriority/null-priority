@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardRecord
 from quorune.entity_models import CardInstance, Event, StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -211,6 +212,92 @@ def _fake_create_tokens(created_calls: list[dict]):
     return _impl
 
 
+class DistinctEquipmentCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from tempfile import TemporaryDirectory
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from scripts.build_test_database import build_fixture_database
+
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "distinct-equipment.sqlite3"
+        build_fixture_database([ROOT / "tests" / "fixtures" / name for name in (
+            "bound-effect-program-cards.json", "controlled-attachment-batch-cards.json",
+            "goldwardens-equipment.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Equipment choices", [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_production_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        deck = DeckDefinition("Equipment choices", [DeckEntry(GOLDWARDENS_GAMBIT_NAME)], [])
+        row, = semantic_preflight(self.db, deck)["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+
+    def test_affinity_creates_rebels_then_attaches_distinct_equipment_together(self):
+        from quorune.attachments import attach_objects
+        from quorune.haste import has_effective_haste
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(70302001)
+        spell = self.add(game.engine, GOLDWARDENS_GAMBIT_NAME, zone="hand")
+        former = self.add(game.engine, "Generic Bound Body")
+        first, second = [self.add(game.engine, "Bonesplitter", ref=ref) for ref in ("blade-a", "blade-b")]
+        foreign = self.add(game.engine, "Bonesplitter", ref="blade-c", seat="B")
+        attach_objects(game.state.cards, first, former, source_timestamp=game.engine._next_zone_timestamp(),
+                       players=game.state.players)
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 4, "R": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        recipients = []
+        for index, selected in enumerate((first, None, second)):
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            self.assertEqual(["pilot:A"], list(game.pending_principals()))
+            packet = game.packet("pilot:A", full=True)["decision"]
+            recipients.append(packet["ctx"]["recipient"])
+            choice, = (action for action in packet["legal_actions"] if action["id"] == "choose")
+            self.assertEqual({second.ref} if index else {first.ref, second.ref},
+                             set(choice["choice_schema"]["legal_refs"]))
+            self.assertEqual(former.object_id, game.state.cards[first.object_id].attached_to)
+            self.assertIsNone(game.state.cards[second.object_id].attached_to)
+            before = authoritative_state_hash(game.state)
+            for seat, cards in (("D", []), ("A", [foreign.ref]), ("A", [first.ref, second.ref]),
+                                ("A", [first.ref] if index else [former.ref])):
+                result = game.act("pilot:" + seat, {"action_id": "choose", "cards": cards})
+                self.assertFalse(result.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            if index == 1:
+                game = self.replay(game, load=True)
+            result = game.act("pilot:A", {"action_id": "choose", "cards": [selected.ref] if selected else []})
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        tokens = {card.ref: card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"}
+        self.assertEqual(5, len(tokens))
+        self.assertEqual(3, len(set(recipients)))
+        self.assertFalse(game.state.cards[former.object_id].attachments)
+        for equipment, recipient in ((first, recipients[0]), (second, recipients[2])):
+            self.assertEqual(tokens[recipient].object_id, game.state.cards[equipment.object_id].attached_to)
+            self.assertEqual([equipment.object_id], tokens[recipient].attachments)
+        for card in tokens.values():
+            self.assertTrue(has_effective_haste(game.engine, card))
+            data = game.engine._effective_card_data(card)
+            self.assertIn("Rebel", data["type_line"])
+            self.assertEqual(["R"], list(data["colors"]))
+            self.assertEqual((4 if card.attachments else 2, 2),
+                             tuple(game.engine._numeric_stat(card.object_id, k) for k in ("power", "toughness")))
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
+        self.assertFalse(any(has_effective_haste(game.engine, game.state.cards[c.object_id]) for c in tokens.values()))
+        self.replay(game, load=True)
+
+
 class GoldwardensGambitTests(unittest.TestCase):
     def test_compiler_fail_closed_without_fragment_cap(self) -> None:
         from tests.common import registry_without_capability
@@ -254,7 +341,9 @@ class GoldwardensGambitTests(unittest.TestCase):
         self.assertEqual(spell_node.kind, "spell_ability")
         self.assertEqual(spell_node.active_zone, "stack")
         self.assertEqual(spell_node.template_id, GOLDWARDENS_GAMBIT_TEMPLATE_ID)
-        self.assertEqual(spell_node.handlers[0]["handler_id"], GOLDWARDENS_GAMBIT_HANDLER_ID)
+        self.assertTrue(spell_node.lowerable)
+        self.assertFalse(spell_node.handlers)
+        self.assertEqual("resolve", spell_node.event)
         self.assertEqual(spell_node.effects[0]["op"], GOLDWARDENS_GAMBIT_OP)
         self.assertEqual(spell_node.effects[0]["token_count"], REBEL_TOKEN_COUNT)
         self.assertTrue(spell_node.effects[0]["haste_until_eot"])

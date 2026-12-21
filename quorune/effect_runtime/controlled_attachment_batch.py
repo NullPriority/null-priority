@@ -206,3 +206,32 @@ def commit_object_attachment_moves(host, actor, target, moves, reason):
                                        known_reconfigure=reconfigure)
     for occurrence in former:
         dispatch_unattachment(host, occurrence)
+
+
+def commit_attachment_selection(host, effect, *, actor, reason):
+    """Route each batch by its own completion marker, leaving ordinary attach untouched."""
+    from ..rules.attachment_reassignment import COMMIT_FIELD as reassign, commit_attachment_reassignment
+    from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as dwarf, apply_equipment_result
+    from ..semantic_runtime.goldwardens_gambit_runtime import DISTINCT_EQUIPMENT_COMMIT, commit_distinct_equipment
+
+    for marker, commit in ((DISTINCT_EQUIPMENT_COMMIT, commit_distinct_equipment),
+                           (reassign, commit_attachment_reassignment),
+                           (dwarf, apply_equipment_result), (COMMIT_FIELD, apply_attachment_set)):
+        if marker in effect:
+            return True, commit(host, effect, actor=actor, reason=reason)
+    return False, None
+
+
+def equipment_choice_candidates(host, item, actor, effect):
+    from ..rules.vehicle_dwarf_equipment import OPERATION as dwarf, equipment_candidates
+    from ..semantic_runtime.goldwardens_gambit_runtime import GOLDWARDENS_GAMBIT_OP, distinct_equipment_candidates
+    from ..rules.controlled_attachment_batch import OPERATION as controlled_set
+
+    operation = effect.get("op")
+    if operation == GOLDWARDENS_GAMBIT_OP:
+        return distinct_equipment_candidates(host, item, actor, effect)
+    if operation == dwarf and "recipient" in effect:
+        return equipment_candidates(host, item, actor, effect)
+    if operation == controlled_set:
+        return attachment_set_candidate_refs(host, item, actor=actor)
+    return None

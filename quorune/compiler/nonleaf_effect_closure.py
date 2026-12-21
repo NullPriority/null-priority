@@ -664,6 +664,7 @@ def _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrif
 
 
 def source_and_selection_recognizers():
+    from ..semantic_runtime.goldwardens_gambit_runtime import is_closed_distinct_equipment_program
     from ..rules.slaughter_the_strong import is_closed_keep_total_power_program
     from ..rules.nonhand_cast_draw import is_closed_nonhand_cast_draw_program
     from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
@@ -710,6 +711,7 @@ def source_and_selection_recognizers():
     from ..rules.any_number_target_shapes import is_closed_any_number_target_program
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
+        is_closed_distinct_equipment_program,
         is_closed_keep_total_power_program,
         is_closed_nonhand_cast_draw_program,
         creature_draw_wipe_dependencies,

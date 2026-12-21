@@ -20,6 +20,8 @@
           "preserve_fields": [
             "event_condition"
           ],
+          "target_schema": {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["land"], "count": 1},
+          "runtime_coverage": ["current_ability_fragment_required", "fixed_multi_event_subscription"],
           "template_id": "p2-b2-10-xolatoyac-flood-land-v1",
           "effects": [
             {
@@ -37,6 +39,8 @@
           ],
           "capability_deps": [
             "trigger.etb_or_attack.flood_counter_add_island",
+            "trigger.subscription.fixed_multi_event",
+            "target.revalidate_resolution",
             "counter.producer.fixed_effect",
             "continuous.resolution.fixed_target_basic_land_type",
             "trigger.event.normalized_zone_change",

@@ -580,6 +580,13 @@ def fixed_optional_mana_payment_node_capabilities(
 
 
 def is_closed_optional_composed_effect_program(program):
+    from .p2_b38 import combat_ending_dependencies
+
+    try:
+        if required := combat_ending_dependencies(program):
+            return set(required) <= set(program.capability_dependencies)
+    except (TypeError, ValueError, KeyError):
+        return False
     from .other_attacker_power import dependencies as bonus_dependencies
 
     try:
@@ -637,8 +644,18 @@ def fixed_optional_effect_node_capabilities(
     """Recognize one optional wrapper around one closed atomic effect."""
 
     mechanics = {str(value).casefold() for value in mechanic_ids}
-    if FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics or len(effects) != 1:
+    if FIXED_OPTIONAL_EFFECT_MECHANIC not in mechanics:
         return ()
+    if len(effects) == 2:
+        from .p2_b38 import combat_ending_node_capabilities
+
+        return combat_ending_node_capabilities(effects, target_schema, mechanics)
+    if len(effects) != 1:
+        return ()
+    return _optional_single_result_capabilities(effects, target_schema, mechanics, mechanic_ids)
+
+
+def _optional_single_result_capabilities(effects, target_schema, mechanics, mechanic_ids):
     from .attack_batches import attacker_offer_closed
     if attacker_offer_closed(effects):
         from .token_creation_capability_shapes import fixed_token_creation_node_capabilities

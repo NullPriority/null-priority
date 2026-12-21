@@ -419,7 +419,20 @@ def build_cast_cost_options(
             return (*ordinary, *linked)
     minimum = 0 if resolving_library_authority else _static_library_top_minimum_x(host, seat, card, face_down=suppress_source_costs)
     if not (hint and minimum and submission.get('x') is None):
-        return (*build(submission, minimum_library_x=minimum), *life_price_options)
+        ordinary = build(submission, minimum_library_x=minimum)
+        if (card.zone == "library" and ordinary and not resolving_library_authority
+                and not suppress_source_costs and not minimum):
+            from ..p2_b46 import LIBRARY_POWER_HASTE, library_power_grant
+            from ..turn_cast_grant_model import TURN_CAST_GRANT_FIELD
+
+            grant = library_power_grant(host, seat, card)
+            if grant is not None:
+                ordinary = tuple(
+                    option if TURN_CAST_GRANT_FIELD in option.to_dict() else
+                    CastCostOption.from_dict({**option.to_dict(), LIBRARY_POWER_HASTE: grant})
+                    for option in ordinary
+                )
+        return (*ordinary, *life_price_options)
     preview_x = minimum + int(permissions is not None and not permissions[minimum % 2])
     static = build({**submission, 'x': preview_x}, minimum_library_x=minimum, source_grant_only=False)
     from .turn_cast_grants import current_turn_cast_grants
@@ -472,6 +485,14 @@ def validate_library_top_cast_commit(host, seat, card, option, response, *, face
     from ..turn_cast_grant_model import TURN_CAST_GRANT_FIELD
     from .library_top_life import LIBRARY_TOP_LIFE_PRICE_FIELD, validate_library_top_life_price
 
+    from ..p2_b46 import LIBRARY_POWER_HASTE, library_power_grant
+
+    if LIBRARY_POWER_HASTE in option:
+        if (face_down or card.zone != "library" or LIBRARY_TOP_LIFE_PRICE_FIELD in option
+                or TURN_CAST_GRANT_FIELD in option
+                or not option[LIBRARY_POWER_HASTE]
+                or option[LIBRARY_POWER_HASTE] != library_power_grant(host, seat, card)):
+            raise ValueError("The original library power permission is unavailable")
     if LIBRARY_TOP_LIFE_PRICE_FIELD in option:
         if TURN_CAST_GRANT_FIELD in option:
             raise ValueError("A library-top life price may only use its own source")

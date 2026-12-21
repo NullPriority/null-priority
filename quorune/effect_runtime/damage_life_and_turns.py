@@ -392,7 +392,10 @@ def _apply_damage_each_opponent(
         if (effect.get(COMMANDER_DAMAGE_EXCLUSION) is not True
                 or type(excluded_player) is not str or excluded_player not in host.state.players):
             raise GameRuleError("Damage requires its original damaged player")
-    opponents = [seat for seat in host.active_seats if seat not in (actor, excluded_player)]
+    from ..team import TeamLedger
+
+    teams = TeamLedger.read(host.state)
+    opponents = [seat for seat in host.active_seats if seat != excluded_player and teams.are_opponents(actor, seat)]
     if excluded_player is not None and not opponents:
         return 0
     try:

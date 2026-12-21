@@ -177,6 +177,62 @@ def resolve_thundercloud_shaman_etb(
 # ---------------------------------------------------------------------------
 
 
+LIBRARY_POWER_HASTE = "library_top_power_haste"
+
+
+def power_four_spell(host, player, card):
+    """Read the proposed spell face, before its physical card leaves the library."""
+    from ..target_numeric import TargetNumericCharacteristic, TargetNumericCharacteristicSpec, TargetNumericComparison
+    from .casting.source_placement import prospective_cost_spell_row
+
+    row = prospective_cost_spell_row(host, player, card, cast_type_line=None, face_down_method=None)
+    threshold = TargetNumericCharacteristicSpec(TargetNumericCharacteristic.POWER, TargetNumericComparison.AT_LEAST, 4)
+    return ("creature" in row.types and "land" not in row.types
+            and threshold.permits(power=row.effective_power, toughness=row.effective_toughness))
+
+
+def library_power_grant(host, player, card):
+    from ..semantic_runtime.action_permissions import LibraryTopQualifier, _matching_library_top_permissions
+
+    for permission in _matching_library_top_permissions(host, player, card, spell=True):
+        if permission.library_top_qualifier is LibraryTopQualifier.POWER_FOUR_HASTE:
+            return {
+                "source": permission.source_ref,
+                "incarnation": permission.source_logical_object_id,
+                "program": permission.source_semantic_key,
+                "card": card.logical_object_id,
+            }
+    return None
+
+
+def commit_library_power_haste(host, item, card, selected_option):
+    """Keep the paid spell's grant through its immediate stack-to-battlefield move."""
+    if LIBRARY_POWER_HASTE not in selected_option:
+        return
+    from ..continuous_effect_state import ResolutionEffectSource, create_resolution_continuous_effect
+    from ..continuous_effects import ContinuousOperation, Layer
+    from ..errors import GameRuleError
+
+    grant = selected_option[LIBRARY_POWER_HASTE]
+    if (item.kind != "spell" or item.card_object_id != card.object_id or card.zone != "stack"
+            or card.controller != item.controller or item.context.get("cast_origin") != "library"
+            or not isinstance(grant, Mapping) or set(grant) != {"source", "incarnation", "program", "card"}
+            or any(type(v) is not str or not v for v in grant.values())):
+        raise GameRuleError("Library haste requires its announced spell and permission")
+    program = host.semantics.get(grant["program"])
+    if (program is None or not host.semantic_program_is_current_trusted(program)
+            or "static.library_top.cast_power4_creature_haste_eot" not in program.capability_dependencies
+            or grant["card"] != f"{card.object_id}@{card.zone_change_counter - 1}"):
+        raise GameRuleError("Library haste lost its casting authority or source incarnation")
+    source = ResolutionEffectSource(item.ref, card.object_id, card.logical_object_id, card.ref)
+    effect = create_resolution_continuous_effect(
+        host, source=source, targets=(card,), layer=Layer.ABILITY, sublayer="6",
+        operations=(ContinuousOperation("add_ability", "Haste"),), zones=("battlefield", "stack"),
+    )
+    if effect is None:
+        raise GameRuleError("Library haste requires the continuous-effect journal")
+
+
 def thundermane_top_library_view(
     *,
     controller: str,

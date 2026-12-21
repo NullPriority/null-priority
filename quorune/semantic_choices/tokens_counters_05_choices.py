@@ -106,13 +106,10 @@ class XolatoyacFloodChoiceHandler:
         "p2_b2_10_version",
         "player",
         "counter",
-        "_candidates",
+        "card",
     )
     private_data: tuple[str, ...] = ()
-    projected_fields: tuple[str, ...] = (
-        "prompt",
-        "legal_actions.choice_schema.legal_refs",
-    )
+    projected_fields: tuple[str, ...] = ()
     mutation_path: tuple[str, ...] = ("CounterPlacementRequest(flood) + Layer 4 ContinuousEffect(Island)",)
     replay_fixture: str = "xolatoyac-the-smiling-flood"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_25",)
@@ -127,72 +124,21 @@ class XolatoyacFloodChoiceHandler:
             or counter != "flood"
         ):
             raise SemanticChoiceError("Xolatoyac flood land effect is malformed")
-        candidates = _eligible_battlefield_targets(context.query, player, "land")
-        if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason="No legal land target for flood counter."),
-            )
-        legal_refs = tuple(sorted(candidates))
+        ref = effect.get("card")
+        row = context.query.object(ref, zones=("battlefield",)) if type(ref) is str else None
+        if row is None or row.phased_out or not _has_type_row(row, "land"):
+            raise SemanticChoiceError("The original flood target must still be a land")
+        intent = XolatoyacFloodLandIntent(
+            actor=player, stack_ref=context.stack_ref, target_ref=ref,
+            expected_logical_object_id=row.logical_object_id, counter=counter, reason=context.stack_label,
+        )
         return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt="Put a flood counter on target land. That land is an Island in addition to its other types while it has a flood counter on it.",
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"counter": counter}),
-            ),
-            continuation_effect=FrozenMap({**dict(effect), "_candidates": candidates}),
+            request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
+            auto_continue=AutoContinue(reason="Apply the flood counter to the announced land."),
         )
 
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        counter = str(effect.get("counter") or "flood")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or counter != "flood"
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError("Xolatoyac flood land continuation is invalid")
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one target land")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal target land")
-        expected_logical = candidates[ref]
-        row = query.object(ref, zones=("battlefield",))
-        if (
-            row is None
-            or row.phased_out
-            or row.logical_object_id != expected_logical
-            or not _has_type_row(row, "land")
-            or not _is_targetable_by(row, player)
-        ):
-            return SemanticChoiceCompletion()
-        intent = XolatoyacFloodLandIntent(
-            actor=player,
-            stack_ref=continuation.stack_ref,
-            target_ref=ref,
-            expected_logical_object_id=expected_logical,
-            counter=counter,
-            reason=_reason(continuation, "Xolatoyac, the Smiling Flood"),
-        )
-        return SemanticChoiceCompletion(intents=(intent,))
+    def complete(self, continuation, response, query):
+        raise SemanticChoiceError("Flood targets are announced when the trigger is placed")
 
 
 @dataclass(frozen=True, slots=True)

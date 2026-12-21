@@ -213,6 +213,80 @@ def resolve_oros_trigger(
 # Parapet Thrasher ({2}{R}{R}, 4/3 Creature — Dragon)
 # ---------------------------------------------------------------------------
 
+DRAGON_MODES_CAPABILITY = "trigger.combat_damage.dragon_modal_once_per_turn_three_modes"
+DRAGON_MODES_VERSION = 4
+DRAGON_MODES_MECHANIC = "controlled-dragon-combat-damage-modes"
+DRAGON_MODES_DEPENDENCIES = (
+    DRAGON_MODES_CAPABILITY, "choice.modal.fixed_nonrepeating", "choice.modal.distinct_trigger_modes_this_turn",
+    "trigger.event.normalized_damage", "trigger.event.normalized_public_action", "trigger.effect.fixed_event",
+    "trigger.placement.apnap", "target.revalidate_resolution", "permanent.destroy.effect",
+    "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+    "zone.impulse_access.fixed", "zone.change.destination_replacement",
+)
+
+
+def dragon_combat_modes():
+    from .modal_selection import DISTINCT_TURN_TRIGGER_MODES_FIELD
+
+    return {
+        "mode_count": 1, "min_modes": 1, "max_modes": 1,
+        DISTINCT_TURN_TRIGGER_MODES_FIELD: DRAGON_MODES_VERSION,
+        "modes": {
+            "mode_1": {
+                "groups": [{"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                            "types_any": ["artifact"], "id": "mode_1_target_1",
+                            "controller_seat": "$context.target"}],
+                "effects": [{"op": "destroy", "card": "$target.0"}],
+                "mechanics": ["cr-115-targets", "destroy-permanent"],
+            },
+            "mode_2": {
+                "groups": [],
+                "effects": [{"op": "damage_each_opponent", "source": "$source", "amount": 4,
+                             "exclude_original_damaged_player": True, "_original_damaged_player": "$context.target"}],
+                "mechanics": ["cr-120-damage"],
+            },
+            "mode_3": {
+                "groups": [],
+                "effects": [{"op": "fixed_impulse_access", "player": "$controller", "count": 1,
+                             "duration": "until_end_of_turn"}],
+                "mechanics": ["fixed-impulse-access"],
+            },
+        },
+    }
+
+
+def uses_dragon_combat_modes(schema):
+    from .modal_selection import DISTINCT_TURN_TRIGGER_MODES_FIELD
+
+    return isinstance(schema, Mapping) and schema.get(DISTINCT_TURN_TRIGGER_MODES_FIELD) == DRAGON_MODES_VERSION
+
+
+def exact_dragon_combat_modes(schema):
+    from ..replacement.immutable import FrozenMap
+
+    if not uses_dragon_combat_modes(schema) or FrozenMap(schema) != FrozenMap(dragon_combat_modes()):
+        return False
+    modes = schema["modes"]
+    damage = modes["mode_2"]["effects"][0]
+    return (type(modes["mode_1"]["groups"][0]["count"]) is int
+            and type(damage["amount"]) is int and damage["exclude_original_damaged_player"] is True
+            and type(modes["mode_3"]["effects"][0]["count"]) is int)
+
+
+def dragon_mode_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..replacement.immutable import FrozenMap
+    from .controlled_subtype_damage_batch import COMBAT_EVENT, opposing_subtype_combat_condition
+
+    if ((program.event, program.active_zone) != (COMBAT_EVENT, "battlefield")
+            or FrozenMap(program.event_condition or {}) != FrozenMap(opposing_subtype_combat_condition("dragon"))
+            or not exact_dragon_combat_modes(program.target_schema)
+            or not {DRAGON_MODES_MECHANIC, CURRENT_ABILITY_FRAGMENT_COVERAGE} <= set(program.coverage)
+            or program.effects or program.handlers or program.cost_schema is not None or program.trigger_limit is not None):
+        raise ValueError("The three modes require the original controlled Dragon combat damage occurrence")
+    return DRAGON_MODES_DEPENDENCIES
+
+
 PARAPET_THRASHER_MODES = (
     "destroy_artifact",
     "damage_other_opponents",

@@ -228,7 +228,9 @@ class P2WireB46CompilerTests(unittest.TestCase):
         self.assertTrue(d0.lowerable)
         self.assertEqual(d1.template_id, "look-at-own-library-top-v1")
         self.assertTrue(d1.lowerable)
-        self.assertFalse(d2.lowerable)
+        self.assertTrue(d2.lowerable)
+        self.assertEqual("action.permission", d2.event)
+        self.assertEqual("power_four_haste", d2.handlers[0]["qualifier"])
         self.assertIn(THUNDERMANE_DRAGON_CAPABILITY, d2.capability_dependencies)
 
         timothar_ir = compile_oracle_card(
@@ -278,6 +280,115 @@ class P2WireB46CompilerTests(unittest.TestCase):
                 self.assertNotEqual(ir_none.status, "exact")
                 blockers_none = {b for r in ir_none.material_residuals for b in r.blockers}
                 self.assertIn(f"capability:{cap_id}", blockers_none)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+import test_static_action_permissions as library_controls
+
+
+class LibraryPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
+    add_top = library_controls.QualifiedLibraryTopNativeTests.add_top
+    actions = library_controls.QualifiedLibraryTopNativeTests.actions
+    offer = library_controls.QualifiedLibraryTopNativeTests.offer
+    take = library_controls.QualifiedLibraryTopNativeTests.take
+    known_top = library_controls.QualifiedLibraryTopNativeTests.known_top
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Power threshold", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_current_top_cast_grants_only_the_spell_haste_and_expires(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(12214601)
+        source = self.add(game.engine, "Thundermane Dragon")
+        lower = self.add_top(game, "Hill Giant", "unseen-three")
+        top = self.add_top(game, "Rumbling Baloth", "current-four")
+        self.assert_closed(game, source)
+        self.assert_closed(game, top)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"C": 5, "G": 2, "R": 1})
+        self.checkpoint(game)
+        self.assertEqual([top.ref], self.known_top(game))
+        for seat in "BCD":
+            self.assertEqual([], self.known_top(game, seat))
+        self.assertNotIn(lower.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.assertNotIn(top.ref, json.dumps(game.packet("spectator", full=True)))
+        offer = self.offer(game, top, "cast")
+        self.assertIsNotNone(offer)
+        before = authoritative_state_hash(game.state)
+        for seat, ref in (("C", top.ref), ("A", lower.ref)):
+            self.assertFalse(game.act("pilot:" + seat, {"action_id": "cast:" + ref, "pay": "auto"}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        self.take(game, offer, pay="manual", payment={"G": 2, "C": 2})
+        self.assertEqual([lower.ref], self.known_top(game))
+        self.assertEqual([], self.known_top(game, "B"))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNone(self.offer(game, lower, "cast"))
+        body = game.state.cards[top.object_id]
+        self.assertEqual("battlefield", body.zone)
+        self.assertIn("haste", game.engine._combat_keywords(body))
+        self.assertNotIn("haste", game.engine._combat_keywords(game.state.cards[source.object_id]))
+        self.attack(game, [(body, "B")])
+        self.assertIn(body.object_id, game.state.combat.attackers)
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
+        self.assertNotIn("haste", game.engine._combat_keywords(game.state.cards[top.object_id]))
+        self.replay(game)
+
+    def test_library_grant_obeys_other_turn_flash_and_does_not_follow_hand_cast(self):
+        for mode in ("ordinary", "flash", "hand"):
+            with self.subTest(mode=mode):
+                game = self.session(12214602)
+                source = self.add(game.engine, "Thundermane Dragon")
+                top = self.add_top(game, "Dawn's Light Archer" if mode == "flash" else "Rumbling Baloth")
+                self.assert_closed(game, source)
+                self.assert_closed(game, top)
+                game.state.players["A"].mana_pool.update({"C": 2, "G": 2})
+                if mode == "hand":
+                    game.engine.move_card(top.object_id, "hand", reason="Ordinary hand cast control")
+                self.prepare(game, active="A" if mode == "hand" else "B")
+                self.checkpoint(game)
+                if mode != "hand":
+                    self.assertEqual([top.ref], self.known_top(game))
+                    self.assertEqual([], self.known_top(game, "B"))
+                    self.priority(game, "A")
+                offer = self.offer(game, top, "cast")
+                if mode == "ordinary":
+                    self.assertIsNone(offer)
+                else:
+                    self.take(game, offer, pay="auto")
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(mode == "flash", "haste" in game.engine._combat_keywords(
+                        game.state.cards[top.object_id]))
+                self.replay(game)
+
+    def test_permission_expires_on_departure_and_next_top_waits_for_payment_boundary(self):
+        from quorune.semantic_runtime.action_permissions import hold_library_tops, library_top_visibility
+
+        game = self.session(12214603)
+        source = self.add(game.engine, "Thundermane Dragon")
+        lower = self.add_top(game, "Colossal Dreadmaw", "later-six")
+        top = self.add_top(game, "Rumbling Baloth", "first-four")
+        self.prepare(game, mana={"C": 4, "G": 2})
+        self.assertIsNotNone(self.offer(game, top, "cast"))
+        with hold_library_tops(game.state):
+            game.engine.move_card(top.object_id, "hand", reason="Changed top during announcement")
+            self.assertIsNone(library_top_visibility(game.engine, "A", "A"))
+        self.assertEqual([lower.ref], self.known_top(game))
+        game.engine.move_card(source.object_id, "graveyard", reason="Top permission withdrawn")
+        self.assertIsNone(library_top_visibility(game.engine, "A", "A"))
+        self.assertFalse(any(row.get("card") == lower.ref for row in game.engine._priority_action_hints("A")["actions"]))
 
 
 class P2WireB46RulingsTests(unittest.TestCase):

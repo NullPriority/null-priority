@@ -27,6 +27,8 @@ XOLATOYAC_FLOOD_OP = "p2_b2_10_xolatoyac_flood_land"
 XOLATOYAC_FLOOD_HANDLER_ID = "choice.p2_b2_10.xolatoyac-flood-land.v1"
 XOLATOYAC_FLOOD_EFFECT_PREFIX = "xolatoyac-flood:"
 XOLATOYAC_FLOOD_RUNTIME_DEPS: tuple[str, ...] = (
+    "trigger.subscription.fixed_multi_event",
+    "target.revalidate_resolution",
     "counter.producer.fixed_effect",
     "continuous.resolution.fixed_target_basic_land_type",
     "trigger.event.normalized_zone_change",
@@ -176,7 +178,10 @@ def bind_p2_b2_10_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     if item.kind not in {"triggered_ability", "triggered_ability_copy"}:
         raise ValueError(f"{op} requires a resolving triggered ability")
     if op == XOLATOYAC_FLOOD_OP:
+        if len(item.targets) != 1 or raw_effect.get("counter") != "flood":
+            raise ValueError("Flood placement requires the announced land")
         return {
+            "card": item.targets[0],
             "op": XOLATOYAC_FLOOD_OP,
             "p2_b2_10_version": 1,
             "player": item.controller,

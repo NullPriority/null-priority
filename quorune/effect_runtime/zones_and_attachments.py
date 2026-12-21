@@ -590,20 +590,11 @@ def _resolution_attachment_is_legal(host, effect, attachment, target, *, kinds: 
 
 def _apply_attach_instruction(host, effect, *, actor, operation, reason):
     from ..manifest import MANIFEST_ATTACHMENT_RESULT
-    from ..rules.attachment_reassignment import COMMIT_FIELD as REASSIGN_COMMIT, commit_attachment_reassignment
+    from .controlled_attachment_batch import commit_attachment_selection
 
-    if REASSIGN_COMMIT in effect:
-        return commit_attachment_reassignment(host, effect, actor=actor, reason=reason)
-    from ..rules.controlled_attachment_batch import COMMIT_FIELD
-
-    from ..rules.vehicle_dwarf_equipment import COMMIT_FIELD as DWARF_EQUIPMENT_RESULT, apply_equipment_result
-
-    if DWARF_EQUIPMENT_RESULT in effect:
-        return apply_equipment_result(host, effect, actor=actor, reason=reason)
-    if COMMIT_FIELD in effect:
-        from .controlled_attachment_batch import apply_attachment_set
-
-        return apply_attachment_set(host, effect, actor=actor, reason=reason)
+    handled, result = commit_attachment_selection(host, effect, actor=actor, reason=reason)
+    if handled:
+        return result
 
     from ..manifest import MANIFEST_AURA_RESULT, commit_manifest_aura
     if MANIFEST_ATTACHMENT_RESULT in effect or MANIFEST_AURA_RESULT in effect:

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import unittest
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Constants migrated from retired quorune.compiler.p2_wire_b39 handlers to p2_wire_specs/sb_2.json.
@@ -151,6 +152,139 @@ def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
     return registry
 
 
+class DragonCombatModesTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Combat modes", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_parapet_thrasher_production_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        row, = semantic_preflight(self.db, DeckDefinition("Dragons", [DeckEntry("Parapet Thrasher")], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+
+    def test_parapet_thrasher_uses_only_opposing_damage_occurrences(self):
+        from types import SimpleNamespace
+        from quorune.rules.controlled_subtype_damage_batch import COMBAT_EVENT, _current_grouped_damage_contexts
+
+        game = self.session(70302051)
+        self.add(game.engine, "Parapet Thrasher")
+        game.state.config.format_name = "two_headed_giant"
+        game.state.config.giant_teams = dict(zip("ABCD", "xxyy"))
+        hits = [SimpleNamespace(
+            target=seat, combat=True, was_dealt=True, target_kind="player", source_zone="battlefield",
+            source_controller="A", source_subtypes=("dragon",), dealt_amount=3,
+        ) for seat in "BCD"]
+        contexts = _current_grouped_damage_contexts(
+            game.engine, SimpleNamespace(events=hits, event_batch_id="combat"), game.engine.semantics, COMBAT_EVENT,
+        )
+        self.assertEqual({"B": False, "C": True, "D": True},
+                         {row["target"]: row["target_is_opponent"] for row in contexts})
+
+    def test_parapet_thrasher_double_strike_removes_fourth_trigger(self):
+        game = self.session(70302052)
+        source = self.add(game.engine, "Parapet Thrasher")
+        artifacts, attackers = {}, []
+        for seat in "BCD":
+            artifacts[seat] = self.add(game.engine, "Sol Ring", seat=seat, ref="ring-" + seat)
+            dragon = self.add(game.engine, "Shivan Dragon", ref="dragon-" + seat)
+            dragon.acquired_control_turn_count = -1
+            if seat == "B":
+                dragon.temporary_keywords.append("Double strike")
+            attackers.append((dragon, seat))
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, attackers)
+        self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+        # First strike produces one trigger. Regular damage produces three more.
+        result = game.act("pilot:A", {"action_id": "choose", "modes": ["mode_3"], "targets": []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+        for mode in ("mode_1", "mode_2"):
+            ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
+            self.assertNotIn("mode_3", ctx["target_schema"]["legal_modes"])
+            trigger = next(item for item in game.state.stack if item.ref == ctx["stack"])
+            targets = [artifacts[trigger.context["target"]].ref] if mode == "mode_1" else []
+            result = game.act("pilot:A", {"action_id": "choose", "modes": [mode], "targets": targets})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, self.trigger_count(game, source))
+        removed, = (event for event in game.state.events if event.code == "stack.trigger.removed")
+        self.assertIn("no_unused_modes", removed.details.values())
+        self.assertIsNone(self.resolve(game))
+        self.replay(game, load=True)
+
+    def test_parapet_thrasher_three_opponents_grouped_hits_and_public_modes(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(70302050)
+        source = self.add(game.engine, "Parapet Thrasher")
+        self.assert_closed(game, source)
+        artifacts = {seat: self.add(game.engine, "Sol Ring", seat=seat, ref="ring-" + seat) for seat in "ABCD"}
+        private = self.add(game.engine, "Island", seat="C", zone="hand", ref="private-island")
+        attackers = []
+        for index, seat in enumerate("BBCD"):
+            card = self.add(game.engine, "Shivan Dragon", ref=f"dragon-{index}")
+            card.acquired_control_turn_count = -1
+            attackers.append((card, seat))
+        self.prepare(game)
+        self.checkpoint(game)
+        exile_id = game.state.players["A"].zones["library"][-1]
+        self.attack(game, attackers)
+        self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
+        chosen = {}
+        for index, mode in enumerate(("mode_1", "mode_2", "mode_3")):
+            packet = game.packet("pilot:A", full=True)
+            self.assertNotIn(private.ref, json.dumps(packet))
+            ctx = packet["decision"]["ctx"]
+            item = next(row for row in game.state.stack if row.ref == ctx["stack"])
+            opponent = item.context["target"]
+            self.assertNotIn(opponent, chosen.values())
+            self.assertEqual(10 if opponent == "B" else 5, item.context["amount"])
+            self.assertEqual(["mode_1", "mode_2", "mode_3"][index:], ctx["target_schema"]["legal_modes"])
+            targets = [artifacts[opponent].ref] if mode == "mode_1" else []
+            command = {"action_id": "choose", "modes": [mode], "targets": targets}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:B", command).ok)
+            self.assertFalse(game.act("pilot:A", {**command, "modes": ["mode_1"], "targets": [artifacts["A"].ref]}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            game = self.replay(game, load=True)
+            result = game.act("pilot:A", command)
+            self.assertTrue(result.ok, result.summary)
+            chosen[mode] = opponent
+        self.assertEqual(3, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        for seat in "BCD":
+            self.assertEqual("graveyard" if seat == chosen["mode_1"] else "battlefield",
+                             game.state.cards[artifacts[seat].object_id].zone)
+            self.assertEqual(40 - (10 if seat == "B" else 5) - (0 if seat == chosen["mode_2"] else 4),
+                             game.state.players[seat].life)
+        land = game.state.cards[exile_id]
+        self.assertEqual("exile", land.zone)
+        self.priority(game, "A")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "play-land:" + land.ref}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.until(game, lambda current: current.state.phase == "postcombat_main")
+        self.priority(game, "A")
+        result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("battlefield", game.state.cards[exile_id].zone)
+        self.replay(game, load=True)
+
+
 class P2WireB39CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -245,7 +379,7 @@ class P2WireB39CompilerTests(unittest.TestCase):
                 self.assertTrue(wired_nodes)
                 for node in wired_nodes:
                     self.assertTrue(node.exact)
-                    self.assertFalse(node.lowerable)
+                    self.assertEqual(cap_id == PARAPET_THRASHER_CAPABILITY, node.lowerable)
 
     def test_p2_wire_b39_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _ in _WIRED_CAP_SPECS:
