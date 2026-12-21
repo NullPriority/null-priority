@@ -1,0 +1,54 @@
+{
+  "wave": "card-noble-quarry",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-noble-quarry",
+  "branch": "card-noble-quarry",
+  "status": "ready-to-wire",
+  "scope": "Noble Quarry (C15 Swell the Host) reuses existing Bestow, attached fixed characteristics, and bound static all-blocker requirement owners with scope self_or_attached.",
+  "cards": [
+    {
+      "name": "Noble Quarry",
+      "oracle_id": "d549abd0-fea5-417f-93f9-255cb87ec989",
+      "set": "C15",
+      "status": "exact",
+      "capability_dependencies": [
+        "casting.bestow.fixed_mana",
+        "combat.declaration.typed_components",
+        "combat.requirement.bound_static_all_blockers",
+        "continuous.attached.fixed_characteristics"
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "combat.requirement.bound_static_all_blockers",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "509.1c",
+        "604.1",
+        "702.103"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "combat.declaration.typed_components"
+      ],
+      "implementation_components": [
+        "quorune.compiler.all_blocker_requirements.static_all_blocker_requirement_handler",
+        "quorune.declaration_fragments.DeclarationRequirementTemplate",
+        "quorune.rules.all_blocker_requirements.current_attacker_block_requirements"
+      ],
+      "tests": [
+        "tests.test_noble_quarry.NobleQuarryTests.test_noble_quarry_compiles_exact_and_model_round_trips",
+        "tests.test_noble_quarry.NobleQuarryTests.test_unbestowed_noble_quarry_requires_all_able_blockers_and_exempts_unable",
+        "tests.test_noble_quarry.NobleQuarryTests.test_bestowed_noble_quarry_grants_bonus_and_requires_all_able_blockers"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [],
+  "note": "Fragment-only declaration; no central registries, evidence files, shards, or module classifications modified."
+}

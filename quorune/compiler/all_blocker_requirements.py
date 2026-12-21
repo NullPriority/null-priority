@@ -36,15 +36,18 @@ def static_all_blocker_requirement_handler(text, *, source_name):
     if parts is not None:condition,material=parts
     if condition is not None and not bound_block_requirement_condition_is_closed(condition):
         return None
-    pure=re.fullmatch(r'All creatures able to block (?P<subject>enchanted creature|equipped creature|this creature|.+?) do so\.?',material,re.I)
+    pure=re.fullmatch(r'All creatures able to block (?P<subject>this creature or (?:enchanted|equipped) creature|enchanted creature|equipped creature|this creature|.+?) do so\.?',material,re.I)
     if pure is not None:
         subject=pure['subject']
-        attached=subject.casefold() in {'enchanted creature','equipped creature'}
-        if not attached and not (subject.casefold()=='this creature' or SourceReferenceSpec(source_name).matches(subject)):
+        lowered=subject.casefold()
+        self_or_attached=lowered in {'this creature or enchanted creature','this creature or equipped creature'}
+        attached=lowered in {'enchanted creature','equipped creature'}
+        if not self_or_attached and not attached and not (lowered=='this creature' or SourceReferenceSpec(source_name).matches(subject)):
             return None
-        if not attached and condition is None:
+        if not self_or_attached and not attached and condition is None:
             return None
-        requirement=_requirement('attached' if attached else 'self',condition)
+        scope='self_or_attached' if self_or_attached else 'attached' if attached else 'self'
+        requirement=_requirement(scope,condition)
         return 'static-bound-all-blocker-requirement-v2',_component(requirement),tuple(sorted({
             CAPABILITY,DECLARATION_COMPONENT_CAPABILITY_ID,
             *(('continuous.characteristics.fixed_public_state',) if condition is not None else ())}))
