@@ -1,0 +1,73 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "strata-scythe",
+      "card_name": "Strata Scythe",
+      "face_name": "Strata Scythe",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Imprint — When this Equipment enters, search your library for a land card, exile it, then shuffle."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "template_id": "strata-scythe-imprint-etb-v1",
+          "effects": [
+            {
+              "op": "strata_scythe_imprint_etb",
+              "strata_scythe_version": 1
+            }
+          ],
+          "mechanics": [
+            "strata-scythe",
+            "cr-406-exile",
+            "cr-603-handling-triggered-abilities",
+            "cr-607-linked-abilities",
+            "cr-701-23-search",
+            "cr-701-24-shuffle"
+          ],
+          "capability_deps": [
+            "trigger.etb.strata_scythe_imprint_land",
+            "trigger.event.normalized_zone_change",
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "library.shuffle.fixed_controller"
+          ],
+          "lowerable": true,
+          "reason": "Strata Scythe Imprint ETB wired via StrataScytheImprintChoiceHandler and StrataScytheImprintIntent (library land search with fail-to-find, exile under replacement effects, linked identity, unconditional shuffle)."
+        },
+        {
+          "match": {
+            "exact_material": "Equipped creature gets +1/+1 for each land on the battlefield with the same name as the exiled card."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "strata-scythe-imprint-pump-v1",
+          "effects": [],
+          "mechanics": [
+            "strata-scythe",
+            "cr-201-2a-name",
+            "cr-301-5-equipment",
+            "cr-607-linked-abilities",
+            "cr-611-3-static-continuous",
+            "cr-613-4c-pt-modify"
+          ],
+          "capability_deps": [
+            "continuous.attached.strata_scythe_imprint_land_count",
+            "attachment.equip.fixed_mana"
+          ],
+          "lowerable": true,
+          "reason": "Strata Scythe static linked ability counts all lands across all players on the battlefield with the same name as the exiled card and grants +1/+1 per matching land to the equipped creature."
+        }
+      ]
+    }
+  ]
+}
