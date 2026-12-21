@@ -325,6 +325,17 @@ def _direct_attachment_or_cascade_is_closed(program):
     return is_closed_hideaway_play_program(program)
 
 
+def _closed_terminal_price(program, *, recognizers):
+    """Validate the outer casting price before checking the terminal move and body."""
+    from .declared_effect_amounts import closed_additional_cost_x_result
+    from .fixed_sacrifice_result_promotion import closed_fixed_sacrifice_spell_result
+
+    return (
+        closed_additional_cost_x_result(program, recognizers=recognizers)
+        or closed_fixed_sacrifice_spell_result(program, recognizers=recognizers)
+    )
+
+
 def effect_program_is_closed(program, *, recognizers, recursive_is_closed, composed_is_closed):
     """Apply the shared promotion policy to a complete effect program."""
     from ..rules.controller_damage_redirection import is_closed_redirection_program
@@ -458,10 +469,10 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if closed_ultimatum_search(program):return True
     from ..rules.spell_self_exile import TERMINAL_SPELL_MOVE_MECHANICS
     from .spell_self_exile import closed_terminal_spell_move_program
-    from .declared_effect_amounts import closed_additional_cost_x_result
     if TERMINAL_SPELL_MOVE_MECHANICS.intersection(program.coverage):
-        return closed_terminal_spell_move_program(program,body_is_closed=recursive_is_closed,
-            price_is_closed=closed_additional_cost_x_result)
+        return closed_terminal_spell_move_program(
+            program, body_is_closed=recursive_is_closed, price_is_closed=_closed_terminal_price,
+        )
     from .permanent_additional_cost_nodes import is_closed_permanent_additional_cost_program
     if is_closed_permanent_additional_cost_program(program):
         return True
