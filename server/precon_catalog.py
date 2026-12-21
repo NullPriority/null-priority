@@ -23,6 +23,7 @@ from quorune.mtgjson_precons import (
 )
 from .deck_discovery import add_commander_art
 from .deck_readiness import assess_deck, compact_deck_preflight, has_integrity_blocker, programs_ready
+from .precon_commanders import alternate_commanders, select_precon_commander
 from .store_errors import StoreNotFound
 
 _WUBRG = ("W", "U", "B", "R", "G")
@@ -385,12 +386,19 @@ class PreconCatalog:
         return entry
 
     def precon_detail(self, precon_id: str) -> dict[str, Any]:
-        return self.get_entry(precon_id).detail()
+        entry = self.get_entry(precon_id)
+        detail = entry.detail()
+        detail["alternate_commanders"] = (
+            [] if entry.resolved.unresolved_cards else alternate_commanders(self._card_db, entry.resolved.deck)
+        )
+        return detail
 
-    def deck_for_play(self, precon_id: str) -> DeckDefinition:
+    def deck_for_play(self, precon_id: str, commander: str | None = None) -> DeckDefinition:
         """Return an isolated deep copy for room submission; canonical precon stays immutable."""
         entry = self.get_entry(precon_id)
-        return deepcopy(entry.resolved.deck)
+        if commander and entry.resolved.unresolved_cards:
+            raise ValueError("Resolve missing cards before changing commanders")
+        return select_precon_commander(self._card_db, entry.resolved.deck, commander)
 
     def clone_for_player(self, precon_id: str, *, name: str | None = None) -> DeckDefinition:
         """Fork a canonical precon into an editable personal deck with source provenance."""

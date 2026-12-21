@@ -353,6 +353,7 @@ export type PreconListResponse = {
   facets?: PreconFacets;
 };
 export type PreconDetail = PreconSummary & {
+  alternate_commanders?: string[];
   entries: PublicDeckEntry[];
   unresolved_cards: { name: string; board: string; quantity: number; scryfall_oracle_id?: string; scryfall_id?: string }[];
   resolution_methods: Record<string, number>;
@@ -632,6 +633,7 @@ export interface CodexSeatConfiguration {
 }
 
 export interface RoomDeckSource {
+  precon_commander?: string;
   saved_deck_id?: string;
   followed_deck_id?: string;
   liked_deck_id?: string;

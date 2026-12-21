@@ -30,6 +30,7 @@ class RoomDeckChoice(StrictModel):
     followed_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     liked_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
     public_deck_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$")
+    precon_commander: str | None = Field(default=None, min_length=1, max_length=200)
     precon_id: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{1,120}$")
 
     @property
@@ -41,6 +42,8 @@ class RoomDeckChoice(StrictModel):
         return bool(self.followed_deck_id or self.liked_deck_id or self.public_deck_id)
 
     def validate_deck_choice(self, decklist: str | None, source_url: str | None, *, edited: bool = False) -> None:
+        if self.precon_commander is not None and not self.precon_id:
+            raise ValueError("A precon commander requires a precon")
         sources = (*self.deck_ids, (decklist or "").strip(), (source_url or "").strip(), edited)
         if sum(map(bool, sources)) != 1:
             raise ValueError("Choose a single deck source.")

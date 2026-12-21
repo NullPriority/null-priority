@@ -111,7 +111,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
             shared_source = None
             precon_deck = None
             if body.precon_id:
-                precon_deck = await asyncio.to_thread(runtime.precons.deck_for_play, body.precon_id)
+                precon_deck = await asyncio.to_thread(runtime.precons.deck_for_play, body.precon_id, body.precon_commander)
             elif body.is_shared:
                 shared_source = await asyncio.to_thread(body.shared_source, runtime.store, guest["guest_id"])
             review = body.review_import and not body.legality_confirmation

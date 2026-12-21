@@ -427,7 +427,7 @@ class CodexLobbyTests(TestCase):
         with patch.object(self.app.state.runtime.precons, "deck_for_play", side_effect=[invalid, valid]) as resolve:
             self.assertEqual(409, self.client.put(endpoint, headers=self.host, json=payload).status_code)
             placed = self.client.put(endpoint, headers=self.host, json=payload)
-            resolve.assert_called_with("commander_test")
+            resolve.assert_called_with("commander_test", None)
         self.assertEqual(200, placed.status_code, placed.text)
         seat = placed.json()["room"]["seats"][1]
         self.assertTrue(seat["codex"] and seat["ready"])

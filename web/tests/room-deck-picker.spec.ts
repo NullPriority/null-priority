@@ -164,3 +164,35 @@ test("room collections search hundreds of lists and submit exactly one selected 
   await picker.getByRole("button", {name: "Saved 302"}).click();
   await expect(saved.locator("option")).toHaveCount(25);
 });
+
+test("precons scroll newest first and submit only the last commander swap", async ({ page }) => {
+  const precons = Array.from({ length: 35 }, (_, index) => ({
+    id: "deck_" + index, name: "Precon " + index, commanders: ["Original"],
+    release_date: (1990 + index) + "-01-01", code: "SET",
+    readiness: { status: index ? "ready" : "partial", affected_card_count: index ? 0 : 2, format_valid: true },
+  }));
+  await page.route("**/api/v1/precons", route => route.fulfill({ json: { precons } }));
+  await page.route("**/api/v1/precons/deck_0", route => route.fulfill({
+    json: { ...precons[0], alternate_commanders: ["Second", "Third"] },
+  }));
+  const picker = await openRoom(page, "Precon picker");
+  await picker.getByRole("button", { name: /Precons/ }).click();
+  const gallery = picker.getByRole("group", { name: "Commander precons" });
+  const tiles = gallery.getByRole("button");
+  await expect(tiles).toHaveCount(35);
+  await expect(tiles.first()).toContainText("Precon 34");
+  await expect(tiles.first()).toContainText("Fully covered");
+  await expect(tiles.last()).toContainText("2 need review");
+  await expect(picker.getByLabel("Public deck URL")).toBeHidden();
+  await tiles.last().press("Enter");
+  const swap = picker.getByLabel("Swap commander");
+  for (const value of ["Second", "Third", "", "Second"]) {
+    await swap.selectOption(value);
+    await expect(picker.getByText("Command zone \u00b7 " + (value || "Original"), { exact: false })).toBeVisible();
+  }
+  await page.route("**/api/v1/rooms/*/deck", route => route.fulfill({ status: 422, json: { detail: "Test rejection" } }));
+  const submitted = page.waitForRequest(r => r.method() === "PUT" && r.url().endsWith("/deck"));
+  await page.getByTestId("submit-deck").click();
+  expect((await submitted).postDataJSON()).toMatchObject({ precon_id: "deck_0", precon_commander: "Second" });
+  await expect(swap).toHaveValue("Second");
+});

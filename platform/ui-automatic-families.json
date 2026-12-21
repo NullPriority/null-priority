@@ -1333,6 +1333,46 @@
       "operations": [
         "throne_of_empires_soldier_token_swarm"
       ]
+    },
+    {
+      "families": [
+        "F19",
+        "F42"
+      ],
+      "evidence": "Automatic preparation grants a subtype-specific graveyard casting permission for the turn. Future casts require new offers. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "grant_turn_subtype_graveyard_cast_permission"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F28",
+        "F34"
+      ],
+      "evidence": "The entry trigger queues token copies with goad through automatic preparation. It does not request attack destinations. Verify live issuance and recovery separately.",
+      "operations": [
+        "life_of_the_party_etb_goad_copies"
+      ]
+    },
+    {
+      "families": [
+        "F33"
+      ],
+      "evidence": "Automatic preparation mills and applies a subtype-dependent drain. It does not request an amount from the browser. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "mill_cards_conditional_subtype_drain"
+      ]
+    },
+    {
+      "families": [
+        "F33",
+        "F40"
+      ],
+      "evidence": "The Stoneforged Blade token is created by an automatic loyalty result. No equipment selector is present in this step. Verify live issuance and recovery separately.",
+      "operations": [
+        "nahiri_create_stoneforged_blade_token"
+      ]
     }
   ]
 }

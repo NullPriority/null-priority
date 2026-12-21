@@ -23,7 +23,7 @@ import { CodexSeatForm } from "./CodexSeatForm";
 import { CodexSpeedControls } from "./CodexSpeedControls";
 import { RoomPlayerInvites } from "./RoomSocialViews";
 import { RoomRules } from "./RoomRuleZero";
-import { collectionOf, deckSourceFor, RoomDeckPicker } from "./RoomDeckPicker";
+import { collectionOf, deckSourceFor, PreconSwap, RoomDeckPicker } from "./RoomDeckPicker";
 import "./room-deck-picker.css";
 import "./room-setup.css";
 import nullMark from "../../docs/design/tabletop-ui-v2/null-mark.svg";
@@ -109,6 +109,8 @@ export function RoomView({
     if (initialSavedDeck?.followed) return "followed:" + initialSavedDeck.id;
     return initialSavedDeck?.id ?? (initialShared ? "" : initialDeck?.deck_id) ?? "";
   });
+  const [browsingPrecons, setBrowsingPrecons] = useState(false);
+  const [alternate, setAlternate] = useState("");
   const collection = collectionOf(savedDeckId);
   const sharedDeck = collection !== "saved";
   const automaticSubmission = useRef<Promise<void> | null>(null);
@@ -243,6 +245,7 @@ export function RoomView({
     setSourceUrl("");
     setDecklist("");
     setCommander("");
+    setAlternate("");
     setSavedDeckId(id);
     setName(selectedName ?? DEFAULT_DECK_NAME);
   }
@@ -453,6 +456,7 @@ export function RoomView({
       ? (selectedRevision.precon ? "precon:" : selectedRevision.followed ? "followed:" : selectedRevision.liked ? "liked:" : "") + selectedRevision.id
       : savedDeckId;
     const source = deckSourceFor(selected);
+    if (!selectedRevision && source.precon_id && alternate) source.precon_commander = alternate;
     const savedSource = source.saved_deck_id;
     const shared = Boolean(selected && !savedSource);
     const imported = !shared && !savedSource && !(visualEditor && editor?.id);
@@ -766,8 +770,12 @@ export function RoomView({
                 </div>
                 <form id={ROOM_DECK_FORM} onSubmit={upload} className="deck-form">
                   <RoomDeckPicker library={library} selectedId={savedDeckId} compact={visualEditor || pasteOpen || hasLink}
-                    meridian={meridian} onChoose={chooseSavedDeck} busy={deckBusy} />
-                  {sharedDeck ? <p className="wide">{collection === "precon" ? "Commander precon" : collection === "discover" ? "Public" : collection === "liked" ? "Liked" : "Followed"} deck · read-only</p> : savedDeckId ?
+                    meridian={meridian} onChoose={chooseSavedDeck} onBrowsePrecons={setBrowsingPrecons} busy={deckBusy} />
+                  {collection === "precon" ? <PreconSwap key={savedDeckId} id={deckSourceFor(savedDeckId).precon_id!}
+                    busy={deckBusy} value={alternate} onChange={next => {
+                      setLegalityReview(null);
+                      setAlternate(next);
+                    }} /> : browsingPrecons ? null : sharedDeck ? <p className="wide">{collection === "discover" ? "Public" : collection === "liked" ? "Liked" : "Followed"} deck · read-only</p> : savedDeckId ?
                     <button type="button" className="secondary-button" disabled={busy}
                       onClick={() => void loadDeckForEditing(savedDeckId)}>Edit saved list</button> : visualEditor && editor ? <>
                     <label className="wide">Deck name<input data-testid="deck-name" value={name} onChange={(event) => setName(event.target.value)} required /></label>

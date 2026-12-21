@@ -468,7 +468,7 @@ def _prepare_deck(
     if shared is not None:
         deck = shared.deck
     elif body.precon_id:
-        deck = runtime.precons.deck_for_play(body.precon_id)
+        deck = runtime.precons.deck_for_play(body.precon_id, body.precon_commander)
         deck.metadata.pop("format_legality", None)
     elif body.saved_deck_id:
         deck = runtime.store.saved_deck(guest_id, body.saved_deck_id)

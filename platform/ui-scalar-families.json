@@ -1227,6 +1227,99 @@
       "operations": [
         "unexpected_results_shuffle_reveal_cast_or_land_return"
       ]
+    },
+    {
+      "families": [
+        "F01",
+        "F20"
+      ],
+      "evidence": "TargetAssignmentChoice offers optional new targets for the copied activation. Retain each original target only where the issued copy schema permits. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "battlemages_bracers_choose_copy_targets"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F12",
+        "F20"
+      ],
+      "evidence": "The copy payment step uses a boolean pay field. New copy targets belong to a separate decision. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "battlemages_bracers_copy_equipped_activation",
+        "battlemages_bracers_pay_one_to_copy"
+      ]
+    },
+    {
+      "families": [
+        "F05",
+        "F40",
+        "F42"
+      ],
+      "evidence": "The attachment triggers one chosen_color scalar from COLOR_OPTIONS. Read the lasting protection from authorized state. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "equipment_attach_choose_color"
+      ]
+    },
+    {
+      "families": [
+        "F13",
+        "F16"
+      ],
+      "evidence": "An opponent_seat scalar identifies the recipient of the alternative cost. No client-provided life change is required. Verify the context and payload call convention before admission.",
+      "operations": [
+        "invigorate_alt_cost"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F42"
+      ],
+      "evidence": "One target_ref scalar chooses an eligible creature for the turn-limited pump. The alternative-cost opponent is a separate field. Verify the context and payload call convention before admission.",
+      "operations": [
+        "invigorate_pump_eot"
+      ]
+    },
+    {
+      "families": [
+        "F28"
+      ],
+      "evidence": "The separate recipient scalar selects an issued defending recipient for the entering creature. No destination map or hidden-hand identity belongs in this answer. Verify live issuance and recovery separately.",
+      "operations": [
+        "p2_b1_w02_zara_choose_recipient"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F12",
+        "F28"
+      ],
+      "evidence": "The attack trigger accepts the strings pay and decline in pay_cost. The resulting modifier remains authoritative. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "roar_of_resistance_attack_pay_pump"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F28",
+        "F42"
+      ],
+      "evidence": "The handoff_action scalar controls a temporary change of control. Check the next authorized chooser separately. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "tahngarth_first_mate_attack_hand_off"
+      ]
+    },
+    {
+      "families": [
+        "F28"
+      ],
+      "evidence": "The attack_recipient scalar contains only current recipients. No reward or recipient answer is needed when the producer continues automatically. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "tahngarth_first_mate_choose_recipient"
+      ]
     }
   ]
 }

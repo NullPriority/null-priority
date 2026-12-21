@@ -39,7 +39,9 @@ function sharedOptions(items: FollowedDeck[], source: "followed" | "liked") {
 }
 
 export function preconOptions(items: PreconSummary[]): DeckTileData[] {
-  return items.map(precon => ({
+  return [...items].sort((a, b) =>
+    (b.release_date || "").localeCompare(a.release_date || "") || a.name.localeCompare(b.name)
+  ).map(precon => ({
     id: "precon:" + precon.id, name: precon.name, commanders: precon.commanders,
     commander_art: precon.commander_art, format: "commander",
     creator: [precon.code, precon.year].filter(Boolean).join(" "),
@@ -48,9 +50,9 @@ export function preconOptions(items: PreconSummary[]): DeckTileData[] {
 }
 
 function compactReadinessBadge(readiness: PreconReadiness): string {
-  if (readiness.status === "ready") return "Ready";
+  if (readiness.status === "ready") return "Fully covered";
   if (readiness.status === "unresolved") return "Unresolved";
-  if (readiness.affected_card_count > 0) return readiness.affected_card_count + " missing";
+  if (readiness.affected_card_count > 0) return readiness.affected_card_count + " need review";
   return readiness.status === "partial" ? "Partial" : "Needs rules";
 }
 
@@ -86,10 +88,10 @@ function useDiscovery(active: boolean, query: string, page: number) {
 function DeckChoice({ deck, selected, busy, choose }: {
   deck: DeckTileData; selected: boolean; busy: boolean; choose: (id: string) => void;
 }) {
-  const meta = [deck.creator, deck.bracket && "Bracket " + deck.bracket].filter(Boolean).join(" · ");
+  const meta = deck.id.startsWith("precon:") ? "" : [deck.creator, deck.bracket && "Bracket " + deck.bracket].filter(Boolean).join(" · ");
   const badge = deck.readiness ? compactReadinessBadge(deck.readiness) : "";
   const tooltip = deck.readiness
-    ? savedDeckOptionLabel(deck) + " — " + preconReadinessLabel(deck.readiness.status) + ": " + preconReadinessDetail(deck.readiness)
+    ? deck.name + " — " + preconReadinessLabel(deck.readiness.status) + ": " + preconReadinessDetail(deck.readiness)
     : savedDeckOptionLabel(deck);
   return <button type="button" className="room-deck-choice" aria-pressed={selected}
     disabled={busy} onClick={() => choose(deck.id)} title={tooltip}>
@@ -110,7 +112,43 @@ function DeckChoice({ deck, selected, busy, choose }: {
   </button>;
 }
 
-export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, compact = false, savedLabel }: {
+export function PreconSwap({ id, busy, value, onChange }: {
+  id: string; busy: boolean; value: string; onChange: (commander: string) => void;
+}) {
+  const [options, setOptions] = useState<{ original: string; choices: string[] }>();
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    api.precon(id, signal).then(detail => {
+      if (!signal.aborted) setOptions({
+        original: detail.commanders.join(" + "), choices: detail.alternate_commanders ?? [],
+      });
+    }).catch(() => { if (!signal.aborted) setFailed(true); });
+    return () => controller.abort();
+  }, [id, attempt]);
+  if (failed) return <div className="wide">Couldn’t check alternate commanders.{" "}
+    <button type="button" disabled={busy} onClick={() => {
+      setFailed(false);
+      setAttempt(n => n + 1);
+    }}>Retry</button></div>;
+  if (!options) return <small className="wide" role="status">Checking legal commanders…</small>;
+  if (!options.choices.length) return <small className="wide">Command zone · {options.original}</small>;
+  return <div className="wide room-precon-swap">
+    <label>Swap commander
+      <select value={value} disabled={busy} onChange={event => onChange(event.target.value)}>
+        <option value="">{options.original} (original)</option>
+        {options.choices.map(name => <option key={name} value={name}>{name}</option>)}
+      </select>
+    </label>
+    <small aria-live="polite">Command zone · {value || options.original}
+      {value && <> · In the 99 · {options.original}</>}
+    </small>
+  </div>;
+}
+
+export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, compact = false, savedLabel, onBrowsePrecons }: {
   library: RoomLibrary;
   selectedId: string;
   onChoose: (id: string, name?: string) => void;
@@ -118,6 +156,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
   meridian: boolean;
   compact?: boolean;
   savedLabel?: string;
+  onBrowsePrecons?: (active: boolean) => void;
 }) {
   const [source, setSource] = useState(() => collectionOf(selectedId));
   const [query, setQuery] = useState("");
@@ -130,6 +169,8 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
     liked: sharedOptions(liked, "liked"), precon: preconOptions(precons),
   }), [saved, followed, liked, precons]);
   const active = selectedId ? collectionOf(selectedId) : source;
+  const gallery = active === "precon";
+  useEffect(() => { onBrowsePrecons?.(gallery); }, [gallery, onBrowsePrecons]);
   const discover = active === "discover";
   const { data, retry } = useDiscovery(discover, query, page);
   const decks = discover ? data?.decks ?? [] : local[active];
@@ -142,13 +183,13 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
     return terms.every(term => text.includes(term));
   }) : decks;
   const index = selectedId ? matches.findIndex(deck => deck.id === selectedId) : -1;
-  const current = discover ? page : index >= 0 ? Math.floor(index / pageSize)
+  const current = gallery ? 0 : discover ? page : index >= 0 ? Math.floor(index / pageSize)
     : Math.min(page, Math.max(0, Math.ceil(matches.length / pageSize) - 1));
   const start = current * pageSize;
-  const visible = discover ? matches : matches.slice(start, start + pageSize);
+  const visible = gallery || discover ? matches : matches.slice(start, start + pageSize);
   const selected = matches[index];
   const more = discover ? data?.more : start + pageSize < matches.length;
-  const paged = current > 0 || more;
+  const paged = !gallery && (current > 0 || more);
   const collectionName = discover ? "public" : active;
 
   function changePage(next: number) {
@@ -158,6 +199,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
 
   function changeSource(next: Collection) {
     if (next === active) return;
+    if (next === "precon" && !selectedId && compact) onChoose("");
     setSource(next);
     setQuery("");
     setReadinessFilter("");
@@ -179,7 +221,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
     </div>
     <div className="room-collection-tools">
       {(discover || decks.length > 7 || query) && <input type="search" disabled={busy} value={query} maxLength={200}
-        placeholder={discover ? "Find a deck or commander" : "Find a deck, commander or creator"}
+        placeholder={gallery ? "Find a precon, commander or set" : discover ? "Find a deck or commander" : "Find a deck, commander or creator"}
         aria-label={"Search " + active + " decks"}
         onKeyDown={event => {
           if (event.key === "Enter") {
@@ -188,14 +230,14 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
           }
         }}
         onChange={event => { setQuery(event.target.value); changePage(0); }} />}
-      <select disabled={busy || !matches.length} value={selectedId} aria-describedby={status}
+      {!gallery && <select disabled={busy || !matches.length} value={selectedId} aria-describedby={status}
         aria-label={active === "saved" && savedLabel || "Select " + collectionName + " deck"} onChange={event => choose(event.target.value)}>
         <option value="">{fetching ? "Loading decks…" : matches.length ? "Choose a " + collectionName + " deck"
           : query ? "No matches" : "No " + collectionName + " decks"}</option>
         {visible.map(deck => <option key={deck.id} value={deck.id}>
           {meridian ? savedDeckOptionLabel(deck) : deck.name}{deck.creator ? " · " + deck.creator : ""}{deck.readiness ? " [" + compactReadinessBadge(deck.readiness) + "]" : ""}
         </option>)}
-      </select>
+      </select>}
     </div>
     {active === "precon" && local.precon.length > 0 && <div className="room-collection-sources" role="group" aria-label="Precon readiness filter">
       {readinessFilters.map(item => <button key={item.value || "all"} type="button" className="secondary-button"
@@ -208,6 +250,8 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
       <small id={status} aria-live="polite">
         {discover && data?.failed ? <>Couldn’t load public decks. <button type="button" className="quiet-button" onClick={retry}>Retry</button></>
           : active === "precon" && library.preconsUnavailable ? "The precon catalog is unavailable. Try another collection."
+          : gallery && fetching ? "Checking precon card coverage…"
+          : gallery && matches.length ? matches.length + " precons · Newest first"
           : selected ? [...(selected.commanders ?? []), selected.bracket && "Bracket " + selected.bracket].filter(Boolean).join(" · ")
           : fetching ? "" : paged && matches.length ? discover ? "Page " + (page + 1) : (start + 1) + "–" + (start + visible.length) + " of " + matches.length
           : query ? matches.length ? matches.length + " matching " + (matches.length === 1 ? "deck" : "decks")
@@ -221,8 +265,8 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
           onClick={() => changePage(current + 1)}>›</button>
       </div>}
     </div>
-    {!compact && (meridian || active === "precon" || discover) && visible.length > 0 &&
-      <div className="room-deck-choices" key={active + current + query} role="group"
+    {(gallery || (!compact && (meridian || discover))) && visible.length > 0 &&
+      <div className="room-deck-choices" key={active + current + query + readinessFilter} role="group"
         aria-label={active === "precon" ? "Commander precons" : names[active] + " decks"}>
         {visible.map(deck => <DeckChoice key={deck.id} deck={deck} selected={deck.id === selectedId} busy={busy} choose={choose} />)}
       </div>}

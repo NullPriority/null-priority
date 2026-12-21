@@ -2417,6 +2417,109 @@
       "operations": [
         "write_into_being_look_manifest_order"
       ]
+    },
+    {
+      "families": [
+        "F01",
+        "F02",
+        "F23"
+      ],
+      "evidence": "A scalar defending_player selects an opponent. A separate target_card_ref identifies one eligible graveyard card within that scope. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "attack_defender_graveyard_reanimate"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F07",
+        "F28"
+      ],
+      "evidence": "An optional target_ref selects at most one other attacking creature controlled by the chooser. Reveal and exile are server results. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "fireflux_squad_attack_exile_reveal"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F05",
+        "F14",
+        "F18"
+      ],
+      "evidence": "A creature_type vocabulary choice precedes reveal_refs, a distinct subset of eligible looked-at references. Keep private candidates separate from the revealed subset. Verify live issuance and recovery separately.",
+      "operations": [
+        "for_the_ancestors_choose_and_look"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F04",
+        "F42"
+      ],
+      "evidence": "The target_ref field requests one battlefield creature. The subtype-dependent modifier is computed by the rules owner. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "loyalty_subtype_shrink_eot"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F40"
+      ],
+      "evidence": "A public equipment_ref selection permits zero or one controlled battlefield Equipment for the new token. Retain the empty attachment option. Verify live issuance and recovery separately.",
+      "operations": [
+        "nahiri_create_kor_soldier_optional_attach"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F14",
+        "F40"
+      ],
+      "evidence": "An actor-private equipment_ref selector permits up to one owned Equipment in hand or graveyard. Completion accepts an empty or single-reference sequence. Verify live issuance and recovery separately.",
+      "operations": [
+        "nahiri_put_equipment_from_hand_or_graveyard"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F14",
+        "F28"
+      ],
+      "evidence": "Zara offers a private opposing-hand creature via optional card with bounds zero to one. Completion requires a single string or omission. Verify normalization before submitting the generic array form. Verify live issuance and recovery separately.",
+      "operations": [
+        "p2_b1_w02_zara_attack"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F14",
+        "F17",
+        "F40"
+      ],
+      "evidence": "The imprint search permits zero or one library reference in cards. Preserve private search scope and track the resulting link separately. Verify live issuance and recovery separately.",
+      "operations": [
+        "strata_scythe_imprint_etb"
+      ]
+    },
+    {
+      "families": [
+        "F02",
+        "F07",
+        "F17"
+      ],
+      "evidence": "selected_card_refs permits a zero-to-all subset of eligible library lands. The explicit do_search distinction between declining and finding zero requires a separate contract check. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "trench_gorger_etb_land_exile"
+      ]
     }
   ]
 }

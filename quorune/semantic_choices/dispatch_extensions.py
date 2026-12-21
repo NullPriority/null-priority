@@ -20,7 +20,8 @@ def extension_choice_handlers():
     from .strata_scythe_choices import STRATA_SCYTHE_CHOICE_HANDLERS
     from .tahngarth_first_mate import TAHNGARTH_FIRST_MATE_CHOICE_HANDLERS
     from .trench_gorger import TRENCH_GORGER_CHOICE_HANDLERS
-    from ..semantic_runtime.goldwardens_gambit_runtime import GoldwardensGambitChoiceHandler
+    # Goldwardens' Gambit owns runtime lowering only. Its binder and intent
+    # are registered in semantic_runtime.dispatch_extensions.
 
     return (
         *PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS,
@@ -31,7 +32,6 @@ def extension_choice_handlers():
         *EQUIPMENT_ATTACH_COLOR_CHOICE_HANDLERS,
         *FIREFLUX_SQUAD_CHOICE_HANDLERS,
         *FOR_THE_ANCESTORS_CHOICE_HANDLERS,
-        GoldwardensGambitChoiceHandler(),
         *INVIGORATE_CHOICE_HANDLERS,
         *LIFE_OF_THE_PARTY_CHOICE_HANDLERS,
         *LOYALTY_SUBTYPE_GRAVEYARD_CHOICE_HANDLERS,
