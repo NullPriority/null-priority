@@ -1,0 +1,88 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "loyalty-zombie-mill-drain-and-graveyard-cast",
+      "card_name": "Liliana, Untouched by Death",
+      "face_name": "Liliana, Untouched by Death",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "regex": "^\\+1:\\s*Mill\\ three\\ cards\\.\\ If\\ at\\ least\\ one\\ Zombie\\ card\\ is\\ milled\\ this\\ way,\\ each\\ opponent\\ loses\\ 2\\ life\\ and\\ you\\ gain\\ 2\\ life\\.$"
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "loyalty-mill-zombie-drain-v1",
+          "effects": [
+            {
+              "op": "mill_cards_conditional_subtype_drain",
+              "player": "$controller",
+              "mill_count": 3,
+              "subtype": "zombie",
+              "life_loss": 2,
+              "life_gain": 2,
+              "loyalty_delta": 1
+            }
+          ],
+          "mechanics": [
+            "cr-606-loyalty-abilities",
+            "cr-701-17-mill",
+            "cr-704-5b",
+            "cr-614-1a"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.positive_counter_cost",
+            "loyalty.mill_three.zombie_milled_drain"
+          ],
+          "lowerable": true,
+          "reason": "Loyalty +1 requires committed loyalty usage and mill-three conditional Zombie drain capability.",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ]
+        },
+        {
+          "match": {
+            "regex": "^[-−]3:\\s*You\\ may\\ cast\\ Zombie\\ spells\\ from\\ your\\ graveyard\\ this\\ turn\\.$"
+          },
+          "node_index": 2,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "loyalty-cast-subtype-graveyard-this-turn-v1",
+          "effects": [
+            {
+              "op": "grant_turn_subtype_graveyard_cast_permission",
+              "player": "$controller",
+              "subtype": "zombie",
+              "loyalty_delta": -3
+            }
+          ],
+          "mechanics": [
+            "cr-606-loyalty-abilities",
+            "cr-601-2",
+            "cr-601-3",
+            "cr-611-2a",
+            "cr-404-1"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "loyalty.graveyard_cast.subtype_spells_this_turn"
+          ],
+          "lowerable": true,
+          "reason": "Loyalty -3 requires committed loyalty usage and turn-duration Zombie graveyard cast permission capability.",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ]
+        }
+      ]
+    }
+  ]
+}

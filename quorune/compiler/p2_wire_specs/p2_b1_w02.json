@@ -293,8 +293,8 @@
             "trigger.event.normalized_self_attack",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
-          "reason": "Zara, Renegade Recruiter requires trusted defending-hand creature-entry attacking and delayed return capability.",
+          "lowerable": true,
+          "reason": "Stage B runtime wired via ZaraAttackChoiceHandler, ZaraAttackRecipientChoiceHandler, ZaraSneakAttackEntryIntent, and ZaraDelayedReturnHandler; awaiting trust-prom promotion of trigger.attack.zara_defending_hand_sneak_attack.",
           "event_condition": {
             "field": "card",
             "op": "eq",

@@ -201,7 +201,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             return (), ()
 
         host = SimpleNamespace(
-            state=SimpleNamespace(cards=cards), seats=seats,
+            state=SimpleNamespace(cards=cards, players={}), seats=seats,
             semantics=SimpleNamespace(programs_for_event=lambda event: ()),
             _next_ref=next_ref, _stable_runtime_id=lambda kind, ref: kind + ref,
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
@@ -629,7 +629,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
             return ()
 
         host = SimpleNamespace(
-            state=SimpleNamespace(cards=cards, active_player="A"), seats=seats,
+            state=SimpleNamespace(cards=cards, players={}, active_player="A"), seats=seats,
             semantics=SimpleNamespace(programs_for_event=lambda event: event == DIRECT_PLAYER_ATTACK_EVENT),
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
         )

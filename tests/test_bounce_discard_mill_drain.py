@@ -37,7 +37,27 @@ from quorune.semantic_runtime.bounce_discard_mill_drain import (
     execute_bounce_discard_mill_drain_intent,
     is_nonland_permanent,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+_RECOVERY_DB_CACHE: CardDatabase | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH, _RECOVERY_DB_CACHE
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional01-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    if _RECOVERY_DB_CACHE is None:
+        _RECOVERY_DB_CACHE = CardDatabase(_RECOVERY_DB_PATH)
+        atexit.register(_RECOVERY_DB_CACHE.close)
+    return _RECOVERY_DB_CACHE
 
 COMPELLING_DETERRENCE_OID = "fb0c9048-73ee-434b-a018-dbfbe32e56f5"
 LILIANAS_INDIGNATION_OID = "c724dd2e-c62d-4a20-a1b9-54264d0b811a"
@@ -218,7 +238,7 @@ def _choice_registry() -> SemanticChoiceRegistry:
 class BounceDiscardMillDrainTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.card_db = CardDatabase(resolve_pinned_card_db())
+        cls.card_db = _open_recovery_db()
         cls.choice_registry = _choice_registry()
 
     def test_wire_spec_schema_and_compile_exact(self) -> None:

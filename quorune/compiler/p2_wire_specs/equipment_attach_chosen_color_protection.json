@@ -1,0 +1,77 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "equipment-attach-chosen-color-protection-sanctuary-blade",
+      "card_name": "Sanctuary Blade",
+      "face_name": "Sanctuary Blade",
+      "expected_node_count": 3,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "As this Equipment becomes attached to a creature, choose a color."
+          },
+          "node_index": 0,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "equipment-attach-choose-color-v1",
+          "effects": [
+            {
+              "op": "equipment_attach_choose_color",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "equipment-attach-choose-color",
+            "cr-105-1",
+            "cr-301-5",
+            "cr-614-12"
+          ],
+          "capability_deps": [
+            "attachment.action.fixed_source",
+            "attachment.equip.fixed_mana",
+            "equipment.attach_chosen_color_protection.sanctuary_blade"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via SanctuaryBladeColorChoiceHandler and SanctuaryBladeAttachColorIntent: chooses a color (W/U/B/R/G) as the Equipment becomes attached to a creature; does not re-prompt when already attached to that creature (CR 614.12)."
+        },
+        {
+          "match": {
+            "exact_material": "Equipped creature gets +2/+0 and has protection from the last chosen color."
+          },
+          "node_index": 1,
+          "kind": "static_ability",
+          "active_zone": "battlefield",
+          "event": "continuous",
+          "template_id": "equipment-plus-two-zero-protection-last-chosen-color-v1",
+          "effects": [
+            {
+              "op": "equipment_grant_plus_two_zero_protection_chosen_color",
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "equipment-plus-two-zero-protection-last-chosen-color",
+            "cr-105-1",
+            "cr-301-5",
+            "cr-604-1",
+            "cr-613-1f",
+            "cr-613-4c",
+            "cr-702-16"
+          ],
+          "capability_deps": [
+            "attachment.action.fixed_source",
+            "attachment.equip.fixed_mana",
+            "equipment.attach_chosen_color_protection.sanctuary_blade",
+            "protection.typed.debt"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via SanctuaryBladeStaticIntent and evaluate_sanctuary_blade_static: grants +2/+0 and protection from the last chosen color while attached; grants no protection if no color has been chosen (CR 702.16)."
+        }
+      ]
+    }
+  ]
+}

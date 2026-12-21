@@ -306,7 +306,7 @@ class P2Sb10CompilerBindingTests(unittest.TestCase):
 
     def test_native_rules_extension_and_wire_discovery(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
-        self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
+        self.assertTrue(Path(_quorune_rules_native.__file__).name.startswith("_quorune_rules_native") and Path(_quorune_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if "p2_b1_15" in h.source]
         self.assertEqual(len(handlers), 3)

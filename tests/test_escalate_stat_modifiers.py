@@ -52,7 +52,27 @@ from quorune.semantic_runtime.escalate_stat_modifiers import (
     spell_mana_value,
     temporary_pt_delta,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+_RECOVERY_DB_CACHE: CardDatabase | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH, _RECOVERY_DB_CACHE
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional01-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    if _RECOVERY_DB_CACHE is None:
+        _RECOVERY_DB_CACHE = CardDatabase(_RECOVERY_DB_PATH)
+        atexit.register(_RECOVERY_DB_CACHE.close)
+    return _RECOVERY_DB_CACHE
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "escalate_stat_modifiers.json"
@@ -204,7 +224,7 @@ def _cloned_registry_with_fragment() -> CapabilityRegistry:
 class TestEscalateStatModifiers(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.card_db = CardDatabase(resolve_pinned_card_db())
+        cls.card_db = _open_recovery_db()
         cls.choice_registry = SemanticChoiceRegistry(
             [BorrowedGraceChoiceHandler(), BorrowedMalevolenceChoiceHandler()]
         )
@@ -217,6 +237,8 @@ class TestEscalateStatModifiers(unittest.TestCase):
         self.assertIn("Borrowed Grace", covered_faces)
         self.assertIn("Borrowed Malevolence", covered_faces)
 
+        if not FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
         cloned_reg = _cloned_registry_with_fragment()
         for oid in (BORROWED_GRACE_ORACLE_ID, BORROWED_MALEVOLENCE_ORACLE_ID):
             rec = self.card_db.by_oracle_id(oid)

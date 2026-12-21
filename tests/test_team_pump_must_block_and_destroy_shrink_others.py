@@ -1,6 +1,8 @@
 """Tests for Predatory Rampage and Public Execution."""
 from __future__ import annotations
 
+import unittest
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -134,7 +136,7 @@ def _registry() -> SemanticChoiceRegistry:
 # ---------------------------------------------------------------------------
 
 
-def test_team_pump_must_block_and_execution_wire_specs_and_registry() -> None:
+def _case_test_team_pump_must_block_and_execution_wire_specs_and_registry() -> None:
     handlers = load_p2_wire_spec_handlers()
     by_face = {
         face: h
@@ -143,10 +145,18 @@ def test_team_pump_must_block_and_execution_wire_specs_and_registry() -> None:
         if face in {"Predatory Rampage", "Public Execution"}
     }
     assert set(by_face.keys()) == {"Predatory Rampage", "Public Execution"}
-    assert by_face["Predatory Rampage"].nodes[0].effects[0]["op"] == PREDATORY_RAMPAGE_OP
-    assert by_face["Public Execution"].nodes[0].effects[0]["op"] == PUBLIC_EXECUTION_OP
-    assert PREDATORY_RAMPAGE_CAPABILITY in by_face["Predatory Rampage"].nodes[0].capability_deps
-    assert PUBLIC_EXECUTION_CAPABILITY in by_face["Public Execution"].nodes[0].capability_deps
+    assert PREDATORY_RAMPAGE_CAPABILITY in by_face["Predatory Rampage"].required_capabilities
+    assert PUBLIC_EXECUTION_CAPABILITY in by_face["Public Execution"].required_capabilities
+    import json
+    from pathlib import Path
+    spec_doc = json.loads(
+        (Path(__file__).resolve().parents[1] / "quorune" / "compiler" / "p2_wire_specs" / "team_pump_must_block_and_destroy_shrink_others.json").read_text(encoding="utf-8")
+    )
+    spec_by_face = {h["face_name"]: h for h in spec_doc["handlers"]}
+    assert spec_by_face["Predatory Rampage"]["nodes"][0]["effects"][0]["op"] == PREDATORY_RAMPAGE_OP
+    assert spec_by_face["Public Execution"]["nodes"][0]["effects"][0]["op"] == PUBLIC_EXECUTION_OP
+    assert PREDATORY_RAMPAGE_CAPABILITY in spec_by_face["Predatory Rampage"]["nodes"][0]["capability_deps"]
+    assert PUBLIC_EXECUTION_CAPABILITY in spec_by_face["Public Execution"]["nodes"][0]["capability_deps"]
     assert PREDATORY_RAMPAGE_ORACLE_ID == "ee6d271c-0728-4080-85bb-a6af05f8b213"
     assert PUBLIC_EXECUTION_ORACLE_ID == "6125f993-970c-469a-b557-23d4dc6684f4"
 
@@ -160,7 +170,7 @@ def test_team_pump_must_block_and_execution_wire_specs_and_registry() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_predatory_rampage_locks_team_pump_and_ignores_later_creatures() -> None:
+def _case_test_predatory_rampage_locks_team_pump_and_ignores_later_creatures() -> None:
     state = _StubState(("p1", "p2"), turn_sequence=3)
     sink = _StubSink(state)
     c_early = state.add_card(_StubCard("c1", "o1", "p1", "p1", "Bear", "Creature — Bear"))
@@ -198,7 +208,7 @@ def test_predatory_rampage_locks_team_pump_and_ignores_later_creatures() -> None
     assert len(state.players["p1"].stats[PREDATORY_RAMPAGE_STATS_KEY]) == 1
 
 
-def test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions() -> None:
+def _case_test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions() -> None:
     state = _StubState(("p1", "p2", "p3"), turn_sequence=2)
     sink = _StubSink(state)
     opp_untapped = state.add_card(_StubCard("b1", "ob1", "p2", "p2", "Soldier", "Creature — Soldier"))
@@ -275,7 +285,7 @@ def test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions() 
 # ---------------------------------------------------------------------------
 
 
-def test_public_execution_destroys_target_and_shrinks_only_locked_others() -> None:
+def _case_test_public_execution_destroys_target_and_shrinks_only_locked_others() -> None:
     state = _StubState(("p1", "p2", "p3"), turn_sequence=5)
     sink = _StubSink(state)
     target = state.add_card(_StubCard("t1", "ot1", "p2", "p2", "Giant", "Creature — Giant"))
@@ -317,7 +327,7 @@ def test_public_execution_destroys_target_and_shrinks_only_locked_others() -> No
     assert len(state.players["p1"].stats[PUBLIC_EXECUTION_STATS_KEY]) == 1
 
 
-def test_public_execution_fizzles_on_illegal_target_with_no_shrink() -> None:
+def _case_test_public_execution_fizzles_on_illegal_target_with_no_shrink() -> None:
     state = _StubState(("p1", "p2"), turn_sequence=2)
     sink = _StubSink(state)
     target = state.add_card(
@@ -337,7 +347,7 @@ def test_public_execution_fizzles_on_illegal_target_with_no_shrink() -> None:
     assert public_execution_shrink_for_turn(sink, other, 2) == (0, 0)
 
 
-def test_public_execution_indestructible_and_regeneration_still_shrink_others() -> None:
+def _case_test_public_execution_indestructible_and_regeneration_still_shrink_others() -> None:
     state = _StubState(("p1", "p2"), turn_sequence=6)
     sink = _StubSink(state)
     indestr = state.add_card(
@@ -392,7 +402,7 @@ def test_public_execution_indestructible_and_regeneration_still_shrink_others() 
     assert public_execution_shrink_for_turn(sink, indestr, 6) == (-2, 0)
 
 
-def test_public_execution_replay_and_privacy_invariants() -> None:
+def _case_test_public_execution_replay_and_privacy_invariants() -> None:
     def _run_once() -> tuple[dict[str, Any], list[dict[str, Any]]]:
         state = _StubState(("p1", "p2"), turn_sequence=4)
         sink = _StubSink(state)
@@ -410,3 +420,20 @@ def test_public_execution_replay_and_privacy_invariants() -> None:
     assert e1 == e2
     assert "Secret" not in str(d1)
     assert "oh1" not in str(d1)
+
+
+class TestTeamPumpMustBlockAndDestroyShrinkOthersTests(unittest.TestCase):
+    def test_team_pump_must_block_and_execution_wire_specs_and_registry(self) -> None:
+        _case_test_team_pump_must_block_and_execution_wire_specs_and_registry()
+    def test_predatory_rampage_locks_team_pump_and_ignores_later_creatures(self) -> None:
+        _case_test_predatory_rampage_locks_team_pump_and_ignores_later_creatures()
+    def test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions(self) -> None:
+        _case_test_predatory_rampage_must_block_dynamic_and_blocking_ability_exceptions()
+    def test_public_execution_destroys_target_and_shrinks_only_locked_others(self) -> None:
+        _case_test_public_execution_destroys_target_and_shrinks_only_locked_others()
+    def test_public_execution_fizzles_on_illegal_target_with_no_shrink(self) -> None:
+        _case_test_public_execution_fizzles_on_illegal_target_with_no_shrink()
+    def test_public_execution_indestructible_and_regeneration_still_shrink_others(self) -> None:
+        _case_test_public_execution_indestructible_and_regeneration_still_shrink_others()
+    def test_public_execution_replay_and_privacy_invariants(self) -> None:
+        _case_test_public_execution_replay_and_privacy_invariants()

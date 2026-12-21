@@ -1,0 +1,95 @@
+{
+  "wave": "trench-gorger",
+  "status": "ready-to-wire",
+  "scope": "Trench Gorger (CMD Mirror Mastery) ETB optional library search for any number of land cards, exile linked, shuffle, and Layer 7b base P/T override.",
+  "cards": [
+    {
+      "name": "Trench Gorger",
+      "oracle_id": "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
+    }
+  ],
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "non-land cards in library",
+          "cards in opponent libraries",
+          "modifying base P/T of a blinked or replacement object after leaving the battlefield"
+        ],
+        "inputs": [
+          "controller library card objects and effective type lines",
+          "optional do_search decision and selected land card refs",
+          "optional exile destination replacement hook",
+          "deterministic RNG seed material"
+        ],
+        "outputs": [
+          "exiled cards linked to source_ref",
+          "deterministically shuffled controller library when searched",
+          "indefinite Layer 7b base P/T override equal to actually exiled count when source remains on battlefield"
+        ],
+        "summary": "Trench Gorger ETB trigger: optionally search controller's library for any number of land cards (including 0), exile them linked to this object, shuffle, and if searched set this creature's Layer 7b base power and toughness each equal to the number of cards actually exiled this way (LKI-safe)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Compiler fails closed without this capability and choice/runtime handlers reject non-land, duplicate, and opponent-library refs atomically.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.trench_gorger_exile_any_lands_set_base_pt",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.trench_gorger",
+        "quorune.semantic_runtime.trench_gorger.execute_trench_gorger_intent",
+        "quorune.semantic_choices.trench_gorger.TrenchGorgerChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Tests distinguish declining search (stays 6/6, no shuffle) from searching and choosing 0 lands (shuffles, sets 0/0), verify exile replacement counts only exiled cards, and verify LKI safety when source left the battlefield.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_exile_replacement_counts_only_cards_actually_exiled",
+        "test_lki_source_left_battlefield_still_exiles_and_shuffles"
+      ],
+      "multiplayer_tests": [
+        "test_legal_library_land_refs_filters_to_controller_lands"
+      ],
+      "negative_tests": [
+        "test_oracle_compilation_fail_closed_without_fragment",
+        "test_rejects_nonland_duplicate_and_opponent_refs"
+      ],
+      "official_rules": [
+        "400.7",
+        "603.5",
+        "607.2a",
+        "613.4b",
+        "701.19",
+        "701.20"
+      ],
+      "positive_tests": [
+        "test_oracle_compilation_exact_with_fragment",
+        "test_decline_search_stays_base_pt_no_shuffle",
+        "test_search_zero_lands_shuffles_and_sets_base_pt_zero",
+        "test_search_multiple_basic_and_nonbasic_lands_sets_base_pt"
+      ],
+      "privacy_tests": [
+        "test_legal_library_land_refs_filters_to_controller_lands"
+      ],
+      "replay_tests": [
+        "test_explicit_prebound_do_search_auto_continues"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

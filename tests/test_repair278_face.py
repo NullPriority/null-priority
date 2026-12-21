@@ -13,7 +13,7 @@ class FaceTests(TestCase):
     def setUp(self):
         self.card = CardInstance("a", "r", "o", "Hidden", "A", "B", "battlefield",
                                  face_down=True, annotations=library_face_down_annotations(cloaked=False))
-        state = NS(cards={"a": self.card}, face_down_characteristics_version=1, timestamp_sequence=2)
+        state = NS(cards={"a": self.card}, face_down_characteristics_version=1, timestamp_sequence=2, continuous_effects=[])
         self.host = NS(state=state)
         self.owner = NS(host=self.host, state=state)
 

@@ -26,7 +26,8 @@ from random import Random
 from typing import Any
 
 from ..characteristic_evaluation import type_parts
-from .context import SemanticNodeError
+from .context import ReadOnlyHandlerContext, SemanticNodeError
+from .intents import IntentPlan
 
 # ---------------------------------------------------------------------------
 # Identifiers & capability constants
@@ -989,7 +990,60 @@ def bind_p2_b3_41_effect(
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class PsionicRitualReplicateHandler:
+    operation: str = PSIONIC_RITUAL_REPLICATE_OP
+    handler_id: str = PSIONIC_RITUAL_REPLICATE_HANDLER_ID
+    schema_version: int = 1
+    family: str = "casting.additional_cost"
+    event: str = "cast.cost"
+    rule_references: tuple[str, ...] = ("702.56a", "707.10", "115.7d")
+    capability_dependencies: tuple[str, ...] = (PSIONIC_RITUAL_REPLICATE_CAPABILITY,)
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        del effect, context
+        return IntentPlan(self.operation, self.handler_id, ())
+
+
+@dataclass(frozen=True, slots=True)
+class PsionicRitualResolveHandler:
+    operation: str = PSIONIC_RITUAL_RESOLVE_OP
+    handler_id: str = PSIONIC_RITUAL_RESOLVE_HANDLER_ID
+    schema_version: int = 1
+    family: str = "spell.effect"
+    event: str = "resolve"
+    rule_references: tuple[str, ...] = ("406.3", "608.2b", "707.12")
+    capability_dependencies: tuple[str, ...] = (PSIONIC_RITUAL_RESOLVE_CAPABILITY,)
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        del effect, context
+        return IntentPlan(self.operation, self.handler_id, ())
+
+
+@dataclass(frozen=True, slots=True)
+class PsionicRitualExileSelfHandler:
+    operation: str = PSIONIC_RITUAL_EXILE_SELF_OP
+    handler_id: str = PSIONIC_RITUAL_EXILE_SELF_HANDLER_ID
+    schema_version: int = 1
+    family: str = "spell.effect"
+    event: str = "resolve"
+    rule_references: tuple[str, ...] = ("406.3", "608.2n")
+    capability_dependencies: tuple[str, ...] = (PSIONIC_RITUAL_EXILE_SELF_CAPABILITY,)
+
+    def lower(self, effect: Mapping[str, Any], context: ReadOnlyHandlerContext) -> IntentPlan:
+        del effect, context
+        return IntentPlan(self.operation, self.handler_id, ())
+
+
+P2_B3_41_HANDLERS: tuple[Any, ...] = (
+    PsionicRitualReplicateHandler(),
+    PsionicRitualResolveHandler(),
+    PsionicRitualExileSelfHandler(),
+)
+
+
 __all__ = [
+    "P2_B3_41_HANDLERS",
     "JOURNEY_CAPABILITY",
     "JOURNEY_EXILE_LINK_KEY",
     "JOURNEY_HANDLER_ID",

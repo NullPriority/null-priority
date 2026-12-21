@@ -37,6 +37,7 @@ class PreconEntry:
     format_issues: tuple[str, ...]
     total_cards: int
     commander_art: tuple[dict[str, str], ...] = ()
+    alternate_printings: tuple[dict[str, str], ...] = ()
 
     @property
     def precon(self) -> CanonicalPrecon:
@@ -53,6 +54,7 @@ class PreconEntry:
             "deck_type": precon.deck_type,
             "commanders": list(self.resolved.deck.commanders),
             **({"commander_art": [dict(item) for item in self.commander_art]} if self.commander_art else {}),
+            **({"alternate_printings": [dict(item) for item in self.alternate_printings]} if self.alternate_printings else {}),
             "color_identity": list(self.resolved.color_identity),
             "total_cards": self.total_cards,
             "token_count": sum(1 for e in self.resolved.deck.entries if e.board == "tokens"),
@@ -177,6 +179,45 @@ def _parse_color_filter(raw_colors: str) -> tuple[bool, frozenset[str]]:
     return False, frozenset(c for c in tokens if c in _WUBRG)
 
 
+def _is_collectors_edition(precon: CanonicalPrecon) -> bool:
+    return "collector's edition" in (precon.name or "").casefold() or (precon.code or "").upper().endswith("CE")
+
+
+def _precon_cardset_fingerprint(resolved: ResolvedPrecon, card_db: CardDatabase) -> tuple[tuple[str, str, int], ...]:
+    items: list[tuple[str, str, int]] = []
+    for entry in resolved.deck.entries:
+        if entry.board not in {"commander", "mainboard", "companion"}:
+            continue
+        try:
+            oid = card_db.lookup(entry.name, fuzzy=False).oracle_id
+        except Exception:
+            oid = f"name:{entry.name.casefold()}"
+        items.append((entry.board, oid, int(entry.quantity)))
+    items.sort()
+    return tuple(items)
+
+
+def _canonical_sort_key(precon: CanonicalPrecon) -> tuple[Any, ...]:
+    is_ce = 1 if _is_collectors_edition(precon) else 0
+    rel = precon.release_date or "9999-99-99"
+    return (is_ce, rel, precon.code or "", precon.name.casefold(), precon.precon_id)
+
+
+def _capability_registry_stamp() -> tuple[Any, ...]:
+    rules_dir = Path(__file__).resolve().parents[1] / "quorune" / "rules"
+    paths = [rules_dir / "capability-registry.json"]
+    for sub in ("capability-registry-shards", "capability-evidence-shards"):
+        folder = rules_dir / sub
+        if folder.is_dir():
+            paths.extend(sorted(folder.glob("*.json")))
+    marks: list[tuple[str, int, int]] = []
+    for path in paths:
+        if path.is_file():
+            st = path.stat()
+            marks.append((path.name, st.st_mtime_ns, st.st_size))
+    return tuple(marks)
+
+
 class PreconCatalog:
     """Thread-safe, read-only catalog of canonical MTGJSON Commander precons."""
 
@@ -210,7 +251,7 @@ class PreconCatalog:
             )
         except Exception:
             db_mark = id(card_db)
-        return (catalog_mark, db_mark)
+        return (catalog_mark, db_mark, _capability_registry_stamp())
 
     def _ensure_loaded(self) -> tuple[dict[str, PreconEntry], tuple[PreconEntry, ...]]:
         with self._lock:
@@ -223,26 +264,44 @@ class PreconCatalog:
             except MtgjsonPreconError:
                 raw_precons = []
             printing_index = build_scryfall_id_index(card_db)
-            entries: dict[str, PreconEntry] = {}
-            ordered_list: list[PreconEntry] = []
+            grouped: dict[tuple[tuple[str, str, int], ...], list[ResolvedPrecon]] = {}
             for precon in raw_precons:
                 resolved = resolve_precon_cards(precon, card_db, scryfall_id_index=printing_index)
-                status, preflight, format_issues = _compute_readiness(card_db, resolved)
-                total = sum(
-                    e.quantity for e in resolved.deck.entries if e.board in {"commander", "mainboard"}
+                fp = _precon_cardset_fingerprint(resolved, card_db)
+                grouped.setdefault(fp, []).append(resolved)
+
+            entries: dict[str, PreconEntry] = {}
+            ordered_list: list[PreconEntry] = []
+            for group in grouped.values():
+                group.sort(key=lambda item: _canonical_sort_key(item.precon))
+                canonical = group[0]
+                alternates = tuple(
+                    {
+                        "id": alt.precon.precon_id,
+                        "code": alt.precon.code,
+                        "name": alt.precon.name,
+                        "release_date": alt.precon.release_date,
+                    }
+                    for alt in group[1:]
                 )
-                art_carrier: dict[str, Any] = {"commanders": list(resolved.deck.commanders)}
+                status, preflight, format_issues = _compute_readiness(card_db, canonical)
+                total = sum(
+                    e.quantity for e in canonical.deck.entries if e.board in {"commander", "mainboard"}
+                )
+                art_carrier: dict[str, Any] = {"commanders": list(canonical.deck.commanders)}
                 add_commander_art([art_carrier], card_db)
                 commander_art = tuple(art_carrier.get("commander_art") or ())
                 entry = PreconEntry(
-                    resolved=resolved,
+                    resolved=canonical,
                     readiness_status=status,
                     readiness=preflight,
                     format_issues=format_issues,
                     total_cards=total,
                     commander_art=commander_art,
+                    alternate_printings=alternates,
                 )
-                entries[precon.precon_id] = entry
+                for member in group:
+                    entries[member.precon.precon_id] = entry
                 ordered_list.append(entry)
             ordered_list.sort(
                 key=lambda item: (

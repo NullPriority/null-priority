@@ -23,7 +23,7 @@ class Attachments(unittest.TestCase):
         self.source, self.target = self.cards.values()
         self.data = {}
         self.host = SimpleNamespace(state=SimpleNamespace(cards=self.cards), _type_parts=type_parts,
-                                    _effective_card_data=lambda card: self.data[card.object_id])
+                                    _effective_card_data=lambda card: self.data.get(card.object_id, {}))
 
     @patch("quorune.target_protection_engine_adapter.protection_verdict_for_ref",
            return_value=ProtectionVerdict.ALLOWED)

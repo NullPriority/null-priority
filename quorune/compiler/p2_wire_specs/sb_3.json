@@ -3522,7 +3522,7 @@
       "nodes": [
         {
           "match": {
-            "exact_material": "Whenever this creature attacks, you get {E}{E}, then you may pay eight {E}. If you pay, untap all creatures you control, and after this phase, there is an additional combat phase."
+            "exact_material": "Whenever this creature attacks, you get {E}{E} , then you may pay eight {E}. If you pay, untap all creatures you control, and after this phase, there is an additional combat phase."
           },
           "node_index": 1,
           "kind": "triggered_ability",

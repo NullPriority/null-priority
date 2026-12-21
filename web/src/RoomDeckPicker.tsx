@@ -1,7 +1,8 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { api, type DeckTileData, type FollowedDeck, type PreconSummary, type RoomDeckSource, type SavedDeck } from "./api";
+import { api, type DeckTileData, type FollowedDeck, type PreconReadiness, type PreconReadinessStatus, type PreconSummary, type RoomDeckSource, type SavedDeck } from "./api";
 import { cardImageUrl } from "./CardSurface";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
+import { preconReadinessDetail, preconReadinessLabel } from "./preconFilters";
 
 const collections = ["saved", "followed", "liked", "discover", "precon"] as const;
 type Collection = typeof collections[number];
@@ -42,8 +43,23 @@ export function preconOptions(items: PreconSummary[]): DeckTileData[] {
     id: "precon:" + precon.id, name: precon.name, commanders: precon.commanders,
     commander_art: precon.commander_art, format: "commander",
     creator: [precon.code, precon.year].filter(Boolean).join(" "),
+    readiness: precon.readiness,
   }));
 }
+
+function compactReadinessBadge(readiness: PreconReadiness): string {
+  if (readiness.status === "ready") return "Ready";
+  if (readiness.status === "unresolved") return "Unresolved";
+  if (readiness.affected_card_count > 0) return readiness.affected_card_count + " missing";
+  return readiness.status === "partial" ? "Partial" : "Needs rules";
+}
+
+const readinessFilters: readonly { value: "" | PreconReadinessStatus; label: string }[] = [
+  { value: "", label: "All" },
+  { value: "ready", label: "Ready" },
+  { value: "partial", label: "Partial" },
+  { value: "unsupported", label: "Needs rules" },
+];
 
 // Discover is paged by the server. Never show results for an older query while typing.
 function useDiscovery(active: boolean, query: string, page: number) {
@@ -71,8 +87,12 @@ function DeckChoice({ deck, selected, busy, choose }: {
   deck: DeckTileData; selected: boolean; busy: boolean; choose: (id: string) => void;
 }) {
   const meta = [deck.creator, deck.bracket && "Bracket " + deck.bracket].filter(Boolean).join(" · ");
+  const badge = deck.readiness ? compactReadinessBadge(deck.readiness) : "";
+  const tooltip = deck.readiness
+    ? savedDeckOptionLabel(deck) + " — " + preconReadinessLabel(deck.readiness.status) + ": " + preconReadinessDetail(deck.readiness)
+    : savedDeckOptionLabel(deck);
   return <button type="button" className="room-deck-choice" aria-pressed={selected}
-    disabled={busy} onClick={() => choose(deck.id)} title={savedDeckOptionLabel(deck)}>
+    disabled={busy} onClick={() => choose(deck.id)} title={tooltip}>
     <span className="room-deck-choice-art" aria-hidden="true">
       {deck.commander_art?.map(({ cid, name }) => <img key={cid} alt="" loading="lazy"
         src={cardImageUrl({ n: name, cid }, "art_crop")} onError={event => { event.currentTarget.hidden = true; }} />)}
@@ -80,7 +100,12 @@ function DeckChoice({ deck, selected, busy, choose }: {
     <span className="room-deck-choice-copy">
       <strong>{deck.name}</strong>
       {deck.commanders?.length > 0 && <small>{deck.commanders.join(" · ")}</small>}
-      {meta && <small className="room-deck-choice-meta">{meta}</small>}
+      {(meta || badge) && <small className="room-deck-choice-meta">
+        {meta}
+        {meta && badge ? " · " : ""}
+        {badge && <span className={"precon-readiness-badge precon-readiness-" + deck.readiness!.status}
+          title={preconReadinessDetail(deck.readiness!)}>{badge}</span>}
+      </small>}
     </span>
   </button>;
 }
@@ -96,6 +121,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
 }) {
   const [source, setSource] = useState(() => collectionOf(selectedId));
   const [query, setQuery] = useState("");
+  const [readinessFilter, setReadinessFilter] = useState<"" | PreconReadinessStatus>("");
   const [page, setPage] = useState(0);
   const status = useId();
   const { saved, followed, liked, precons, loading } = library;
@@ -109,7 +135,9 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
   const decks = discover ? data?.decks ?? [] : local[active];
   const fetching = discover ? !data : loading[active];
   const terms = query.trim().toLowerCase().split(/\s+/);
-  const matches: DeckTileData[] = !discover && query.trim() ? decks.filter(deck => {
+  const matches: DeckTileData[] = !discover ? decks.filter(deck => {
+    if (active === "precon" && readinessFilter && deck.readiness?.status !== readinessFilter) return false;
+    if (!query.trim()) return true;
     const text = [deck.name, ...(deck.commanders ?? []), deck.creator].join(" ").toLowerCase();
     return terms.every(term => text.includes(term));
   }) : decks;
@@ -132,6 +160,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
     if (next === active) return;
     setSource(next);
     setQuery("");
+    setReadinessFilter("");
     changePage(0);
   }
 
@@ -164,10 +193,17 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
         <option value="">{fetching ? "Loading decks…" : matches.length ? "Choose a " + collectionName + " deck"
           : query ? "No matches" : "No " + collectionName + " decks"}</option>
         {visible.map(deck => <option key={deck.id} value={deck.id}>
-          {meridian ? savedDeckOptionLabel(deck) : deck.name}{deck.creator ? " · " + deck.creator : ""}
+          {meridian ? savedDeckOptionLabel(deck) : deck.name}{deck.creator ? " · " + deck.creator : ""}{deck.readiness ? " [" + compactReadinessBadge(deck.readiness) + "]" : ""}
         </option>)}
       </select>
     </div>
+    {active === "precon" && local.precon.length > 0 && <div className="room-collection-sources" role="group" aria-label="Precon readiness filter">
+      {readinessFilters.map(item => <button key={item.value || "all"} type="button" className="secondary-button"
+        aria-pressed={readinessFilter === item.value} disabled={busy}
+        onClick={() => { setReadinessFilter(item.value); changePage(0); }}>
+        {item.label}
+      </button>)}
+    </div>}
     <div className="room-collection-summary">
       <small id={status} aria-live="polite">
         {discover && data?.failed ? <>Couldn’t load public decks. <button type="button" className="quiet-button" onClick={retry}>Retry</button></>

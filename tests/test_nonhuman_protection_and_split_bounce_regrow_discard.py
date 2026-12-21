@@ -29,6 +29,8 @@ Covers:
 """
 from __future__ import annotations
 
+import unittest
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -231,7 +233,7 @@ def _make_item(
 # ---------------------------------------------------------------------------
 
 
-def test_registration_and_exports_match_contract() -> None:
+def _case_test_registration_and_exports_match_contract() -> None:
     reg = SemanticChoiceRegistry(())
     for handler in NONHUMAN_PROTECTION_AND_SPLIT_BOUNCE_REGROW_DISCARD_CHOICE_HANDLERS:
         reg.register(handler)
@@ -259,7 +261,7 @@ def test_registration_and_exports_match_contract() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_spare_from_evil_snapshots_current_creatures_only() -> None:
+def _case_test_spare_from_evil_snapshots_current_creatures_only() -> None:
     human = _StubCard("c1", "ref-c1", "Elite Inquisitor", "p1", "p1", "battlefield", "Creature — Human Soldier")
     wolf = _StubCard("c2", "ref-c2", "Young Wolf", "p1", "p1", "battlefield", "Creature — Wolf")
     phased = _StubCard("c3", "ref-c3", "Phased Knight", "p1", "p1", "battlefield", "Creature — Human Knight", phased_out=True)
@@ -300,7 +302,7 @@ def test_spare_from_evil_snapshots_current_creatures_only() -> None:
     assert has_spare_from_evil_protection(host, "ref-c1", turn_sequence=4) is False
 
 
-def test_spare_from_evil_nonhuman_classification_and_negative_cases() -> None:
+def _case_test_spare_from_evil_nonhuman_classification_and_negative_cases() -> None:
     protected = _StubCard("c1", "ref-c1", "Champion", "p1", "p1", "battlefield", "Creature — Human")
     zombie = _StubCard("c2", "ref-c2", "Zombie", "p2", "p2", "battlefield", "Creature — Zombie")
     human_werewolf = _StubCard("c3", "ref-c3", "Town Gossipmonger", "p2", "p2", "battlefield", "Creature — Human Werewolf")
@@ -349,7 +351,7 @@ def test_spare_from_evil_nonhuman_classification_and_negative_cases() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_rise_returns_both_targets_to_owners_hands() -> None:
+def _case_test_rise_returns_both_targets_to_owners_hands() -> None:
     # Graveyard creature belongs to p2; battlefield creature is owned by p2 but controlled by p1.
     gy_creature = _StubCard("g1", "ref-g1", "Grave Titan", "p2", "p2", "graveyard", "Creature — Giant")
     bf_stolen = _StubCard("b1", "ref-b1", "Borrowed Bear", "p2", "p1", "battlefield", "Creature — Bear", tapped=True, marked_damage=1)
@@ -386,7 +388,7 @@ def test_rise_returns_both_targets_to_owners_hands() -> None:
     assert host.logs[-1][1] == RISE_EVENT
 
 
-def test_rise_partial_and_full_fizzle_cr_608_2b() -> None:
+def _case_test_rise_partial_and_full_fizzle_cr_608_2b() -> None:
     gy_creature = _StubCard("g1", "ref-g1", "Dead Elf", "p1", "p1", "graveyard", "Creature — Elf")
     bf_creature = _StubCard("b1", "ref-b1", "Live Elf", "p2", "p2", "battlefield", "Creature — Elf")
     state = _make_state(cards=[gy_creature, bf_creature])
@@ -423,7 +425,7 @@ def test_rise_partial_and_full_fizzle_cr_608_2b() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic() -> None:
+def _case_test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic() -> None:
     def _build_host() -> _StubHost:
         cards = [
             _StubCard("h1", "ref-h1", "Swamp", "p2", "p2", "hand", "Basic Land — Swamp"),
@@ -467,7 +469,7 @@ def state_hand_count(state: _StubState, seat: str) -> int:
     return len(state.players[seat].zones["hand"])
 
 
-def test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle() -> None:
+def _case_test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle() -> None:
     land = _StubCard("h1", "ref-h1", "Mountain", "p2", "p2", "hand", "Basic Land — Mountain")
     spell = _StubCard("h2", "ref-h2", "Lightning Bolt", "p2", "p2", "hand", "Instant")
     state = _make_state(seats=("p1", "p2", "p3"), cards=[land, spell])
@@ -516,3 +518,20 @@ def test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle() 
     )
     assert rec_bad["fizzled"] is True
     assert host.logs[-1][1] == FALL_FIZZLE_EVENT
+
+
+class TestNonhumanProtectionAndSplitBounceRegrowDiscardTests(unittest.TestCase):
+    def test_registration_and_exports_match_contract(self) -> None:
+        _case_test_registration_and_exports_match_contract()
+    def test_spare_from_evil_snapshots_current_creatures_only(self) -> None:
+        _case_test_spare_from_evil_snapshots_current_creatures_only()
+    def test_spare_from_evil_nonhuman_classification_and_negative_cases(self) -> None:
+        _case_test_spare_from_evil_nonhuman_classification_and_negative_cases()
+    def test_rise_returns_both_targets_to_owners_hands(self) -> None:
+        _case_test_rise_returns_both_targets_to_owners_hands()
+    def test_rise_partial_and_full_fizzle_cr_608_2b(self) -> None:
+        _case_test_rise_partial_and_full_fizzle_cr_608_2b()
+    def test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic(self) -> None:
+        _case_test_fall_reveals_two_at_random_discards_nonland_keeps_land_replay_deterministic()
+    def test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle(self) -> None:
+        _case_test_fall_explicit_land_and_nonland_plus_small_and_empty_hands_and_fizzle()

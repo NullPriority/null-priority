@@ -6,6 +6,7 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import ENTRY_DESIGNATION_CAPABILITY, ENTRY_FACTION_CAPABILITY, KHANS_DRAGONS_FACTIONS
 from ..replacement.immutable import thaw_value
 from .faction_trigger_model import FACTION_CONDITION_FIELD
+from .frontier_siege import frontier_siege_branch
 
 
 FACTION_COVERAGE = "khans_dragons_choice_required"
@@ -64,9 +65,13 @@ def palace_siege_branch(faction):
     raise ValueError("Unknown Khans or Dragons branch")
 
 
+from .citadel_siege import citadel_siege_branch
+
 _LOWERED_SIEGE_BRANCHES = (
     (khans_dragons_branch, "count", "amount"),
     (palace_siege_branch, None, "amount"),
+    (citadel_siege_branch, "amount", None),
+    (frontier_siege_branch, "amount", None),
 )
 
 

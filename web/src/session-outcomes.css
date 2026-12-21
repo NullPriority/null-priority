@@ -11,6 +11,10 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
+.game-shell .session-outcomes {
+  inset: auto auto .5rem .75rem;
+  max-height: calc(100dvh - 6.5rem);
+}
 .game-shell .session-outcomes > button, .session-outcomes > button {
   padding: .4rem .8rem;
   color: #d1f7e9;
@@ -42,9 +46,8 @@
 }
 @media (max-width: 900px), (max-height: 520px) {
   .session-outcomes {
-    inset: auto auto .5rem 50%;
-    transform: translateX(-50%);
-    justify-items: center;
+    inset: auto auto .5rem .75rem;
+    justify-items: start;
     max-height: calc(100dvh - 6.5rem);
   }
 }

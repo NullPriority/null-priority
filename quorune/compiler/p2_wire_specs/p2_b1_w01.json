@@ -233,7 +233,7 @@
             "static.graveyard.play_cast_surveilled_this_turn_pay_life",
             "library.surveil.fixed_controller"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Eye of Duskmantle requires per-turn tracking of cards put into your graveyard while surveilling, plus alternative life-equal-to-MV casting (X=0) and normal land-play limits."
         }
       ]

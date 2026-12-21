@@ -1,0 +1,61 @@
+{
+  "wave": "roar-of-resistance",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-roar-of-resistance",
+  "branch": "card-roar-of-resistance",
+  "status": "ready-to-wire",
+  "scope": "Roar of Resistance (ONC Rebellion Rising): static token-haste sibling preserved exact, attack trigger wired via quorune/compiler/p2_wire_specs/roar_of_resistance.json auto-discovery.",
+  "cards": [
+    {
+      "name": "Roar of Resistance",
+      "oracle_id": "a0753b28-e693-4f5b-a4e4-846e933058d3"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.any_attack_optional_mana_pump_attacking_opponents",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "508.1",
+        "508.3d",
+        "514.2",
+        "603.2",
+        "603.5",
+        "608.2g",
+        "611.2c",
+        "613.4c"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.roar_of_resistance.roar_of_resistance_should_trigger",
+        "quorune.semantic_runtime.roar_of_resistance.qualifies_for_roar_of_resistance_pump",
+        "quorune.semantic_runtime.roar_of_resistance.bind_roar_of_resistance_effect",
+        "quorune.semantic_runtime.roar_of_resistance.execute_roar_of_resistance_intent",
+        "quorune.semantic_choices.roar_of_resistance.RoarOfResistanceChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_roar_of_resistance.RoarOfResistanceTests.test_compile_oracle_card_exact_under_fragment_cap",
+        "tests.test_roar_of_resistance.RoarOfResistanceTests.test_trigger_fires_for_any_player_attacking_and_once_per_step",
+        "tests.test_roar_of_resistance.RoarOfResistanceTests.test_pay_pumps_only_creatures_attacking_opponents_and_their_planeswalkers",
+        "tests.test_roar_of_resistance.RoarOfResistanceTests.test_excludes_creatures_attacking_controller_or_own_planeswalker",
+        "tests.test_roar_of_resistance.RoarOfResistanceTests.test_decline_and_insufficient_mana_spend_nothing_and_pump_nothing",
+        "tests.test_roar_of_resistance.RoarOfResistanceTests.test_stacking_eot_expiry_and_deterministic_hash"
+      ],
+      "blockers": []
+    }
+  ],
+  "wiring_hooks": [
+    "quorune/compiler/p2_wire_specs/roar_of_resistance.json",
+    "quorune/semantic_runtime/stack_effect_binding.py",
+    "quorune/semantic_runtime/creation_execution.py",
+    "quorune/semantic_choices/defaults.py"
+  ]
+}

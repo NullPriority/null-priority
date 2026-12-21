@@ -226,7 +226,7 @@ class SuddenReclamationChoiceHandler:
             request=None,
             continuation_effect=FrozenMap(cont),
             preparation_intents=(),
-            auto_continue=AutoContinue(),
+            auto_continue=AutoContinue(reason="no_graveyard_regrow_choice_needed"),
         )
 
     def complete(

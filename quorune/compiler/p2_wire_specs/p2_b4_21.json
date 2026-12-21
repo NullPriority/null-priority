@@ -44,13 +44,13 @@
       "handler_id": "p2-b4-21-reconstruct-history",
       "card_name": "Reconstruct History",
       "face_name": "Reconstruct History",
-      "expected_node_count": 1,
+      "expected_node_count": 2,
       "require_siblings_exact": false,
       "require_all_specs_matched": true,
       "nodes": [
         {
           "match": {
-            "exact_material": "Return up to one target artifact card, up to one target enchantment card, up to one target instant card, up to one target sorcery card, and up to one target planeswalker card from your graveyard to your hand.\nExile Reconstruct History."
+            "exact_material": "Return up to one target artifact card, up to one target enchantment card, up to one target instant card, up to one target sorcery card, and up to one target planeswalker card from your graveyard to your hand."
           },
           "node_index": 0,
           "kind": "spell_ability",
@@ -73,8 +73,28 @@
           "capability_deps": [
             "spell.reconstruct_history.return_typed_graveyard_cards_exile_self"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "reason": "Stage B runtime wired via ReconstructHistoryChoiceHandler and ReconstructHistoryIntent: returns up to one target artifact, enchantment, instant, sorcery, and planeswalker card from the controller's graveyard to their hand, then exiles Reconstruct History via ZoneTransitionOwner."
+        },
+        {
+          "match": {
+            "exact_material": "Exile Reconstruct History."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "p2-b4-21-reconstruct-history-exile-self-v1",
+          "effects": [],
+          "mechanics": [
+            "p2-b4-21",
+            "cr-608-2n"
+          ],
+          "capability_deps": [
+            "spell.reconstruct_history.return_typed_graveyard_cards_exile_self"
+          ],
+          "lowerable": false,
+          "reason": "Resolving self-exile step executed atomically by p2_b4_21_reconstruct_history via ZoneTransitionOwner."
         }
       ]
     }

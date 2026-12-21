@@ -285,6 +285,7 @@ export type DeckTileData = {
   id: string; name: string; commanders: string[]; bracket?: DeckBracket | null;
   format?: string;
   commander_art?: { name: string; cid: string }[]; creator?: string;
+  readiness?: PreconReadiness;
 };
 
 export interface SavedDeck extends DeckTileData {

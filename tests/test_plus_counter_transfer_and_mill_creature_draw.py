@@ -52,18 +52,25 @@ from quorune.semantic_runtime.plus_counter_transfer_and_mill_creature_draw impor
     legal_coerced_confession_targets,
     plus_one_counter_count,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
 
-_PINNED_CANDIDATE_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
 
 
 def _open_card_db() -> CardDatabase:
-    path = resolve_pinned_card_db()
-    if path.exists():
-        return CardDatabase(path)
-    return CardDatabase(_PINNED_CANDIDATE_DB)
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional08-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    db = CardDatabase(_RECOVERY_DB_PATH)
+    atexit.register(db.close)
+    return db
 
 
 class _FakeHost:

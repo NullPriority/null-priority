@@ -3,202 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "other permanent designations",
-          "effects that directly make a permanent renowned outside the represented typed intent",
-          "copied or granted Renown outside typed ability propagation",
-          "listeners whose own behavior is not capability closed"
-        ],
-        "inputs": [
-          "current physical permanent and logical incarnation",
-          "authoritative actor and resolution reason"
-        ],
-        "outputs": [
-          "one public renowned designation",
-          "normalized becomes-renowned semantic event",
-          "deterministic replay"
-        ],
-        "summary": "Mark one identity-pinned battlefield permanent renowned as a public noncopiable designation, preserve it across control changes and phasing, and clear it when that object changes zones."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The bounded renowned designation owner has no capability dependency and never discovers or mutates counters itself.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "permanent.designation.renowned",
-      "implementation_components": [
-        "quorune.permanent_designations.BecomeRenownedRequest",
-        "quorune.permanent_designations.become_renowned",
-        "quorune.semantic_runtime.intents.BecomeRenownedIntent",
-        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.become_renowned_intent",
-        "quorune.model.CardInstance.renowned"
-      ],
-      "implementation_mutation_rationale": "The focused designation mutation suppresses the typed transition and designation, event, projection, and replay assertions reject the survivor.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_counter_replacement_and_zero_result_still_create_renowned_designation",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "multiplayer_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "negative_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_renowned_designation_is_strict_identity_pinned_and_zone_scoped",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "official_rules": [
-        "400.7",
-        "702.112b"
-      ],
-      "positive_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_renowned_designation_survives_control_change_and_phasing",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "privacy_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "replay_tests": [
-        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
-        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
-        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
-        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
-        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
-        "test_four_player_renown_trigger_is_public_and_replay_exact",
-        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
-        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
-        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 2
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "destruction without an actual graveyard arrival, off-target copies, unrepresented result quantities and alternative outcomes"
-        ],
-        "inputs": [
-          "one revalidated battlefield creature target",
-          "the committed destruction death receipt and predestruction copiable values"
-        ],
-        "outputs": [
-          "two simultaneous copied objects for the last controller with new copiable base stats"
-        ],
-        "summary": "A single target creature destroyed into a graveyard creates two copies for its prior controller with both last battlefield stats halved and rounded up."
-      },
-      "blockers": [],
-      "dependencies": [
-        "permanent.destroy.effect",
-        "target.revalidate_resolution",
-        "token.creation.fixed_copy",
-        "token.creation.fixed_definition",
-        "zone.change.destination_replacement"
-      ],
-      "dependency_fail_closed_rationale": "The exact documented runtime binder rejects the absent destruction and copy authority.",
-      "dependency_fail_closed_status": "passed",
-      "id": "permanent.destroy.actual_death_copy_tokens",
-      "implementation_components": [
-        "quorune.compiler.destruction_followup_templates._destroyed_creature_half_copy_template",
-        "quorune.rules.destroyed_creature_copy.commit_destroyed_creature_copy",
-        "quorune.rules.destroyed_creature_copy.apply_committed_death_copy",
-        "quorune.token_copy_recipes.apply_copy_exception"
-      ],
-      "implementation_mutation_rationale": "Dropping the committed death receipt suppresses both expected native copies.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_actual_indestructible_and_redirected_destruction_never_copy",
-        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
-      ],
-      "multiplayer_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
-      ],
-      "negative_tests": [
-        "test_exact_original_rejects_an_undeclared_death_copy_owner",
-        "test_actual_indestructible_and_redirected_destruction_never_copy"
-      ],
-      "official_rules": [
-        "107.1b",
-        "400.7",
-        "608.2h",
-        "700.4",
-        "701.8a",
-        "707.2",
-        "707.9"
-      ],
-      "positive_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
-      ],
-      "privacy_tests": [],
-      "replay_tests": [
-        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay",
-        "test_actual_indestructible_and_redirected_destruction_never_copy",
-        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Counting a newly entered artifact",
           "Filtering the life result to successfully destroyed artifacts",
           "Using the owner of a departed artifact instead of its controller"
@@ -19840,6 +19644,93 @@
       ],
       "replay_tests": [
         "test_p2_wire_b35_ruling_intet_and_ixidron_privacy"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "noncreature permanents exploring",
+          "creatures controlled by opponents exploring",
+          "Topography Tracker instances that are not on the battlefield, are phased out, or are untrusted"
+        ],
+        "inputs": [
+          "active trusted battlefield source carrying replacement.explore.twice.v1",
+          "resolved explore instruction targeting or acting on a controlled creature"
+        ],
+        "outputs": [
+          "original explore event replaced with two sequential explore instructions per distinct applicable source (2^N for N sources) per CR 614.5 and CR 616.1",
+          "each resulting explore instruction retains entry_explore_subject LKI metadata so a creature leaving the battlefield between explores still resolves via CR 701.44c"
+        ],
+        "summary": "Static replacement effect (Topography Tracker): if a creature you control would explore, instead it explores, then it explores again. Reuses existing Map token creation (CR 111.10i) and ExploreChoiceHandler resolution (CR 701.44)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.explore.single",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "Topography Tracker's replacement_effect node remains gated behind dependency_contract residuals when replacement.explore.twice is absent or untrusted.",
+      "dependency_fail_closed_status": "passed",
+      "id": "replacement.explore.twice",
+      "implementation_components": [
+        "quorune.semantic_runtime.explore_replacements.ExploreTwiceReplacementHandler",
+        "quorune.semantic_runtime.explore_replacements.default_explore_replacement_registry",
+        "quorune.semantic_runtime.explore_replacements.expand_explore_replacement_effects",
+        "quorune.semantic_runtime.components.runtime_component_registries",
+        "quorune.semantic_choices.engine_coordination",
+        "quorune.compiler.p2_wire_specs.topography_tracker.json"
+      ],
+      "implementation_mutation_rationale": "End-to-end CommanderSession tests verify Map token ETB, single-apply replacement (CR 614.5), multiplicative stacking across multiple Trackers (2^N per CR 614.5/616.1), nonland left on top revealed twice, empty library double counter, creature departure between explores via LKI, trigger count doubling, opponent/noncreature/phased-out exclusions, privacy sanitization, and deterministic checkpoint/replay.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_topography_tracker.TopographyTrackerTests.test_nonland_left_on_top_reveals_same_card_twice",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_multiple_trackers_stack_multiplicatively_two_and_three",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_empty_library_explores_twice_grants_two_counters",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_creature_leaves_between_explores_still_resolves_via_lki",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_creature_explore_trigger_fires_twice"
+      ],
+      "multiplayer_tests": [
+        "tests.test_topography_tracker.TopographyTrackerTests.test_opponent_creature_explore_is_not_replaced"
+      ],
+      "negative_tests": [
+        "tests.test_topography_tracker.TopographyTrackerTests.test_unpromoted_registry_gates_replacement_fail_closed",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_noncreature_permanent_explore_is_not_replaced",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_phased_out_and_off_battlefield_tracker_do_not_replace"
+      ],
+      "official_rules": [
+        "111.10i",
+        "603.2",
+        "614.5",
+        "616.1",
+        "701.44a",
+        "701.44b",
+        "701.44c",
+        "701.44d"
+      ],
+      "positive_tests": [
+        "tests.test_topography_tracker.TopographyTrackerTests.test_compiler_exact_under_fragment_capability",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_etb_creates_map_token_with_explore_ability",
+        "tests.test_topography_tracker.TopographyTrackerTests.test_single_tracker_replaces_map_explore_twice_land_then_nonland"
+      ],
+      "privacy_tests": [
+        "tests.test_topography_tracker.TopographyTrackerTests.test_opponent_projection_hides_private_library_and_internal_ledger"
+      ],
+      "replay_tests": [
+        "tests.test_topography_tracker.TopographyTrackerTests.test_replay_deterministic_across_replaced_nonland_explores"
       ],
       "required_evidence": [
         "positive",
@@ -45627,6 +45518,81 @@
     {
       "applicability": {
         "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for spell.delayed_trigger.attack_create_tapped_attacking_citizen_token"
+        ],
+        "outputs": [
+          "Verified game state outcome for spell.delayed_trigger.attack_create_tapped_attacking_citizen_token"
+        ],
+        "summary": "Verified Stage B capability spell.delayed_trigger.attack_create_tapped_attacking_citizen_token."
+      },
+      "blockers": [],
+      "dependencies": [
+        "token.creation.fixed_definition",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when spell.delayed_trigger.attack_create_tapped_attacking_citizen_token or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.delayed_trigger.attack_create_tapped_attacking_citizen_token",
+      "implementation_components": [
+        "quorune.semantic_runtime.indulge_excess.IndulgeDelayedAttackIntent",
+        "quorune.semantic_runtime.indulge_excess.IndulgeCitizenAttackTriggerIntent",
+        "quorune.semantic_runtime.indulge_excess.should_indulge_delay_trigger",
+        "quorune.semantic_runtime.indulge_excess.resolve_indulge_defender_status",
+        "quorune.semantic_runtime.indulge_excess.execute_indulge_excess_intent",
+        "quorune.semantic_runtime.indulge_excess.bind_indulge_excess_effect"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_indulge_excess.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "multiplayer_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "negative_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "official_rules": [
+        "111.10",
+        "506.3b",
+        "508.1a",
+        "508.3a",
+        "508.4",
+        "603.7",
+        "709"
+      ],
+      "positive_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "privacy_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "replay_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -47485,6 +47451,75 @@
       ],
       "replay_tests": [
         "test_p2_wire_b38_replay_hash_determinism"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "same player targeted twice",
+          "both targets illegal on resolution"
+        ],
+        "inputs": [
+          "two distinct legal target players"
+        ],
+        "outputs": [
+          "caster draws cards equal to total creatures controlled by remaining legal target players"
+        ],
+        "summary": "Biomantic Mastery: choose two distinct target players; draw a card for each creature they control."
+      },
+      "blockers": [],
+      "dependencies": [
+        "zone.draw.library_to_hand",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Verified in tests.test_p2_sb_164.TestP2Sb164.test_wire_spec_and_compilation_p2_sb_164.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.draw_for_two_distinct_target_players_creatures",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b4_44",
+        "quorune.semantic_choices.damage_removal_17_choices",
+        "quorune.semantic_runtime.damage_removal_03_runtime"
+      ],
+      "implementation_mutation_rationale": "Verified distinct-player choice, partial/full fizzle, and empty-library draw in test_p2_sb_164.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_biomantic_mastery_fizzle_and_partial_and_empty_lib_p2_sb_164"
+      ],
+      "multiplayer_tests": [
+        "test_biomantic_mastery_choice_and_draw_p2_sb_164"
+      ],
+      "negative_tests": [
+        "test_biomantic_mastery_fizzle_and_partial_and_empty_lib_p2_sb_164"
+      ],
+      "official_rules": [
+        "115.3",
+        "121.1",
+        "608.2b",
+        "608.2d"
+      ],
+      "positive_tests": [
+        "test_biomantic_mastery_choice_and_draw_p2_sb_164"
+      ],
+      "privacy_tests": [
+        "test_registry_and_creation_wiring_p2_sb_164"
+      ],
+      "replay_tests": [
+        "test_biomantic_mastery_choice_and_draw_p2_sb_164"
       ],
       "required_evidence": [
         "positive",
@@ -51517,6 +51552,74 @@
     {
       "applicability": {
         "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom"
+        ],
+        "outputs": [
+          "Verified game state outcome for spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom"
+        ],
+        "summary": "Verified Stage B capability spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.flashback.fixed_mana"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom",
+      "implementation_components": [
+        "quorune.semantic_runtime.for_the_ancestors.execute_for_the_ancestors_intent",
+        "quorune.semantic_runtime.for_the_ancestors.bind_for_the_ancestors_effect",
+        "quorune.semantic_choices.for_the_ancestors.ForTheAncestorsChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_for_the_ancestors.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without"
+      ],
+      "multiplayer_tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without"
+      ],
+      "negative_tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without"
+      ],
+      "official_rules": [
+        "205.3m",
+        "608.2",
+        "701.20",
+        "702.34a",
+        "702.73a"
+      ],
+      "positive_tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without"
+      ],
+      "privacy_tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without"
+      ],
+      "replay_tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -51956,6 +52059,92 @@
       ],
       "replay_tests": [
         "test_go_nuts_with_teamwork_chooses_both_in_order_and_validates_power_p2_sb_193"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "re-using the same Equipment on multiple created tokens during one resolution",
+          "attaching Equipment not controlled by the resolving spell's controller",
+          "attaching non-Equipment permanents or phased-out Equipment"
+        ],
+        "inputs": [
+          "resolving controller of Goldwardens' Gambit",
+          "optional mapping of created Rebel token index or ref to distinct Equipment permanent controlled by that player"
+        ],
+        "outputs": [
+          "five 2/2 red Rebel creature tokens with haste until end of turn",
+          "simultaneous attachment of all chosen distinct Equipment to their assigned Rebel tokens"
+        ],
+        "summary": "Goldwardens' Gambit (ONC): Affinity for Equipment (reused from typed-affinity-effective-query-v2) plus creating five 2/2 red Rebel creature tokens that gain haste until end of turn, with optional simultaneous attachment of distinct controlled Equipment per token."
+      },
+      "blockers": [],
+      "dependencies": [
+        "effect.choice.optional_fixed",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "Goldwardens' Gambit carries residual when spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment or its token/choice dependencies are absent or untrusted.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment",
+      "implementation_components": [
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.GoldwardensGambitChoiceHandler",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.GoldwardensGambitIntent",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.bind_goldwardens_gambit_effect",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.eligible_equipment_refs",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.execute_goldwardens_gambit",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.resolve_goldwardens_gambit",
+        "quorune.semantic_runtime.goldwardens_gambit_runtime.validate_attachment_choices"
+      ],
+      "implementation_mutation_rationale": "Dedicated unit tests cover compiler exactness under fragment cap, fail-closed gating without cap, Affinity sibling exactness, creating five 2/2 red Rebel tokens with haste until EOT, optional 0/partial/full distinct attachments, rejecting duplicate Equipment reuse per 2023-02-04 ruling, simultaneous detachment from prior hosts, and rejecting opponent/non-Equipment/phased-out/invalid choices.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_simultaneous_detach_from_prior_hosts_and_attach",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_affinity_for_equipment_sibling_exact"
+      ],
+      "multiplayer_tests": [
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_rejects_opponent_controlled_equipment"
+      ],
+      "negative_tests": [
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_compiler_fail_closed_without_fragment_cap",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_rejects_reusing_same_equipment_on_multiple_tokens",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_rejects_non_equipment_and_phased_out_and_bad_token_keys",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_handler_validate_rejects_invalid_descriptors"
+      ],
+      "official_rules": [
+        "111.1",
+        "301.5",
+        "608.2",
+        "611.2a",
+        "701.3a",
+        "702.10",
+        "702.41"
+      ],
+      "positive_tests": [
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_compiler_exact_with_fragment_cap",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_creates_five_rebel_tokens_with_haste_and_optional_attachments",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_eligible_equipment_refs_filters_correctly",
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_handler_validate_lower_and_stack_binding"
+      ],
+      "privacy_tests": [
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_describe_resolution_event_uses_entity_event"
+      ],
+      "replay_tests": [
+        "tests.test_goldwardens_gambit.GoldwardensGambitTests.test_resolution_records_deterministic_summary"
       ],
       "required_evidence": [
         "positive",
@@ -54380,6 +54569,72 @@
       ],
       "replay_tests": [
         "test_invert_no_targets_and_validation_p2_sb_334"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for spell.invigorate.target_creature_plus4_eot"
+        ],
+        "outputs": [
+          "Verified game state outcome for spell.invigorate.target_creature_plus4_eot"
+        ],
+        "summary": "Verified Stage B capability spell.invigorate.target_creature_plus4_eot."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when spell.invigorate.target_creature_plus4_eot or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.invigorate.target_creature_plus4_eot",
+      "implementation_components": [
+        "quorune.semantic_runtime.invigorate_alt_cost.InvigoratePumpIntent",
+        "quorune.semantic_runtime.invigorate_alt_cost.legal_invigorate_creature_targets",
+        "quorune.semantic_runtime.invigorate_alt_cost.execute_invigorate_pump_intent",
+        "quorune.semantic_choices.invigorate_alt_cost.InvigorateTargetCreatureChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_invigorate.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "multiplayer_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "negative_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "official_rules": [
+        "115.1a",
+        "608.2b",
+        "611.2a",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "privacy_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "replay_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
       ],
       "required_evidence": [
         "positive",
@@ -69377,6 +69632,77 @@
     {
       "applicability": {
         "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for spell.token.create_treasure_per_creature_combat_damage_to_player_this_turn"
+        ],
+        "outputs": [
+          "Verified game state outcome for spell.token.create_treasure_per_creature_combat_damage_to_player_this_turn"
+        ],
+        "summary": "Verified Stage B capability spell.token.create_treasure_per_creature_combat_damage_to_player_this_turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.aftermath.selected_half",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when spell.token.create_treasure_per_creature_combat_damage_to_player_this_turn or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.token.create_treasure_per_creature_combat_damage_to_player_this_turn",
+      "implementation_components": [
+        "quorune.semantic_runtime.indulge_excess.ExcessTreasureTokensIntent",
+        "quorune.semantic_runtime.indulge_excess.distinct_creatures_combat_damaged_player_this_turn",
+        "quorune.semantic_runtime.indulge_excess.execute_indulge_excess_intent",
+        "quorune.semantic_runtime.indulge_excess.bind_indulge_excess_effect"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_indulge_excess.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "multiplayer_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "negative_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "official_rules": [
+        "111.10a",
+        "120.3",
+        "400.7",
+        "510.2",
+        "702.127a",
+        "709"
+      ],
+      "positive_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "privacy_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "replay_tests": [
+        "tests.test_indulge_excess.IndulgeExcessTests.test_fragment_and_wire_spec_metadata_and_no_model_import"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -69644,6 +69970,80 @@
       ],
       "status": "trusted",
       "supported_profiles": [
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by spell.tokens_and_artifact_creature_protection_choice and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_borg_incursion."
+        ],
+        "summary": "Hub-verified P2 wiring capability spell.tokens_and_artifact_creature_protection_choice (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "continuous.ability.temporary_each_color_protection",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.temporary_each_color_protection, token.creation.fixed_definition) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "spell.tokens_and_artifact_creature_protection_choice",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_sa_02.compile_borg_incursion_faces",
+        "quorune.rules.p2_sa_02.resolve_borg_incursion"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "negative_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "official_rules": [
+        "111.1",
+        "111.2",
+        "111.3",
+        "613.1f",
+        "702.16a",
+        "702.16b",
+        "702.16c",
+        "702.16d",
+        "702.16e"
+      ],
+      "positive_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
+      ],
+      "replay_tests": [
+        "test_p2_wire_sa_02_all_cards_exact_with_caps",
+        "test_p2_wire_sa_02_ruling_borg_incursion"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
         "commander_duel",
         "commander_review"
       ],

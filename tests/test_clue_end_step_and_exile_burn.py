@@ -173,6 +173,8 @@ class TestClueEndStepAndExileBurn(unittest.TestCase):
         cls.card_db = CardDatabase(resolve_pinned_card_db())
 
     def test_oracle_compilation_wires_both_cards_exact(self) -> None:
+        if not FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
         reg = _cloned_registry_with_fragment()
         expected = {
             BRIARBRIDGE_PATROL_ORACLE_ID: {
@@ -526,6 +528,8 @@ class TestClueEndStepAndExileBurn(unittest.TestCase):
             handler.complete(sink, prep.continuation_effect, {"target_ref": "bogus-ref"})
 
     def test_capability_fragment_ids_present(self) -> None:
+        if not FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
         frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
         ids = {entry["id"] for entry in frag["capabilities"]}
         self.assertEqual(

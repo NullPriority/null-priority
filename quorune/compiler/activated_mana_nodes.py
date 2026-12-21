@@ -8,6 +8,7 @@ from dataclasses import replace
 from . import regex_working_set as re
 from typing import Any, Callable, Mapping, Sequence
 
+from ..alternative_discard_model import ALTERNATIVE_DISCARD_MECHANIC
 from ..activation_usage import ActivationLimit
 from ..activation_condition_model import (
     PublicActivationTiming, public_activation_capabilities,
@@ -777,6 +778,7 @@ def _has_closed_activation_result_sequence(effects, mechanics) -> bool:
                 "opposing-graveyard-return-then-targeted-result",
                 "self-graveyard-entry-followup",
                 "damage-mixed-target-discard-sacrifice",
+                ALTERNATIVE_DISCARD_MECHANIC,
             }.intersection(mechanics)
         )
         or (

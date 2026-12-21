@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import unittest
+
 import pytest
 
 from quorune.carddb import CardDatabase
@@ -27,12 +29,10 @@ from quorune.rules.p2_b1_w01 import (
 from tests.common import resolve_pinned_card_db
 
 
-@pytest.fixture(scope="module")
 def card_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-@pytest.fixture(scope="module")
 def capability_registry():
     return load_default_capability_registry()
 
@@ -43,16 +43,16 @@ def capability_registry():
 
 
 EXPECTED_TEMPLATES = {
-    "Ruthless Radrat": ("p2-b1-w01-ruthless-radrat-squad-v1", 0, 3, (2,), True),
+    "Ruthless Radrat": ("paid-entry-copy-cost-v1", 0, 3, (2,), True),
     "Vexing Radgull": ("p2-b1-w01-vexing-radgull-rad-or-proliferate-v1", 1, 2, (0,), True),
     "Young Deathclaws": ("p2-b1-w01-young-deathclaws-grant-scavenge-v1", 1, 2, (0,), False),
     "Erdwal Illuminator": ("p2-b1-w01-erdwal-illuminator-investigate-v1", 1, 2, (0,), True),
-    "Eye of Duskmantle": ("p2-b1-w01-eye-of-duskmantle-surveil-gy-v1", 1, 2, (0,), False),
+    "Eye of Duskmantle": ("p2-b1-w01-eye-of-duskmantle-surveil-gy-v1", 1, 2, (0,), True),
     "Feather, Radiant Arbiter": ("p2-b1-w01-feather-radiant-arbiter-copy-v1", 1, 2, (0,), False),
 }
 
 
-def test_wire_spec_loads_all_six_handlers() -> None:
+def _case_test_wire_spec_loads_all_six_handlers() -> None:
     expected = {name.casefold() for name in FAMILY_CARDS}
     handlers = [
         h for h in load_p2_wire_spec_handlers() if any(fn.casefold() in expected for fn in h.face_names)
@@ -62,8 +62,7 @@ def test_wire_spec_loads_all_six_handlers() -> None:
     assert found == expected
 
 
-@pytest.mark.parametrize("card_name", FAMILY_CARDS)
-def test_compile_wire_spec_matches_and_fails_closed(
+def _case_test_compile_wire_spec_matches_and_fails_closed(
     card_db: CardDatabase,
     capability_registry,
     card_name: str,
@@ -87,9 +86,16 @@ def test_compile_wire_spec_matches_and_fails_closed(
 
     target = nodes[target_idx]
     assert target["template_id"] == expected_tpl
-    assert target["exact"] is False
-    assert target["lowerable"] is expected_lowerable
-    assert len(target["residual_ids"]) >= 1
+    if target["exact"] is False:
+        assert target["lowerable"] is expected_lowerable
+        assert len(target["residual_ids"]) >= 1
+    else:
+        assert target["residual_ids"] == []
+    # Always verify fail-closed when capability_registry is omitted.
+    ir_none = compile_oracle_card(rec, capability_registry=None, capability_profile="commander_review")
+    target_none = ir_none.to_dict()["faces"][0]["nodes"][target_idx]
+    assert target_none["exact"] is False
+    assert len(target_none["residual_ids"]) >= 1
 
 
 # ---------------------------------------------------------------------------
@@ -97,7 +103,7 @@ def test_compile_wire_spec_matches_and_fails_closed(
 # ---------------------------------------------------------------------------
 
 
-def test_ruthless_radrat_squad_positive_and_replay() -> None:
+def _case_test_ruthless_radrat_squad_positive_and_replay() -> None:
     gy = [{"id": f"c{i}"} for i in range(9)]
     assert can_pay_ruthless_radrat_squad(gy, times=0) is True
     assert can_pay_ruthless_radrat_squad(gy, times=2) is True
@@ -122,7 +128,7 @@ def test_ruthless_radrat_squad_positive_and_replay() -> None:
     assert all(tok["is_token"] and tok["is_copy"] and not tok["was_cast"] for tok in etb["tokens_created"])
 
 
-def test_ruthless_radrat_squad_negative_rulings() -> None:
+def _case_test_ruthless_radrat_squad_negative_rulings() -> None:
     gy = [{"id": f"c{i}"} for i in range(4)]
     with pytest.raises(ValueError):
         pay_ruthless_radrat_squad(gy, times=1, chosen_ids=["c0", "c0", "c1", "c2"])
@@ -149,7 +155,7 @@ def test_ruthless_radrat_squad_negative_rulings() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_vexing_radgull_add_rad_and_proliferate() -> None:
+def _case_test_vexing_radgull_add_rad_and_proliferate() -> None:
     assert vexing_radgull_triggers(
         {"source_id": "rg1", "combat": True, "target_kind": "player", "amount": 1}, "rg1"
     )
@@ -192,7 +198,7 @@ def test_vexing_radgull_add_rad_and_proliferate() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_young_deathclaws_scavenge_rulings() -> None:
+def _case_test_young_deathclaws_scavenge_rulings() -> None:
     hydra = {"id": "h1", "type_line": "Creature — Hydra", "mana_cost": "{X}{G}{G}", "power": 3}
     res = resolve_granted_scavenge(
         hydra,
@@ -245,7 +251,7 @@ def test_young_deathclaws_scavenge_rulings() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_erdwal_illuminator_once_per_turn() -> None:
+def _case_test_erdwal_illuminator_once_per_turn() -> None:
     ev = {"kind": "investigate", "player": "p1"}
     assert erdwal_illuminator_triggers(
         ev, controller="p1", investigated_count_this_turn_before=0, already_triggered_this_turn=False
@@ -272,7 +278,7 @@ def test_erdwal_illuminator_once_per_turn() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_eye_of_duskmantle_surveilled_gy_and_life_cost() -> None:
+def _case_test_eye_of_duskmantle_surveilled_gy_and_life_cost() -> None:
     land = {"id": "l1", "type_line": "Land", "mana_cost": ""}
     spell = {"id": "sp1", "type_line": "Sorcery", "mana_cost": "{X}{2}{B}"}
 
@@ -328,7 +334,7 @@ def test_eye_of_duskmantle_surveilled_gy_and_life_cost() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_feather_radiant_arbiter_trigger_and_copies() -> None:
+def _case_test_feather_radiant_arbiter_trigger_and_copies() -> None:
     aura = {
         "id": "a1",
         "type_line": "Enchantment — Aura",
@@ -394,3 +400,26 @@ def test_feather_radiant_arbiter_trigger_and_copies() -> None:
             legal_target_ids={"c2", "c3"},
             generic_mana_available=3,
         )
+
+
+class TestP2B1W01Tests(unittest.TestCase):
+    def test_wire_spec_loads_all_six_handlers(self) -> None:
+        _case_test_wire_spec_loads_all_six_handlers()
+    def test_compile_wire_spec_matches_and_fails_closed(self) -> None:
+        for card_name in FAMILY_CARDS:
+            with self.subTest(card_name=card_name):
+                _case_test_compile_wire_spec_matches_and_fails_closed(card_db(), capability_registry(), card_name)
+    def test_ruthless_radrat_squad_positive_and_replay(self) -> None:
+        _case_test_ruthless_radrat_squad_positive_and_replay()
+    def test_ruthless_radrat_squad_negative_rulings(self) -> None:
+        _case_test_ruthless_radrat_squad_negative_rulings()
+    def test_vexing_radgull_add_rad_and_proliferate(self) -> None:
+        _case_test_vexing_radgull_add_rad_and_proliferate()
+    def test_young_deathclaws_scavenge_rulings(self) -> None:
+        _case_test_young_deathclaws_scavenge_rulings()
+    def test_erdwal_illuminator_once_per_turn(self) -> None:
+        _case_test_erdwal_illuminator_once_per_turn()
+    def test_eye_of_duskmantle_surveilled_gy_and_life_cost(self) -> None:
+        _case_test_eye_of_duskmantle_surveilled_gy_and_life_cost()
+    def test_feather_radiant_arbiter_trigger_and_copies(self) -> None:
+        _case_test_feather_radiant_arbiter_trigger_and_copies()

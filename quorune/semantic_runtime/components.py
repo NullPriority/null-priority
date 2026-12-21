@@ -28,6 +28,7 @@ from .counter_replacements import (
 from .damage_replacements import default_damage_replacement_registry
 from .damage_results import default_damage_result_replacement_registry
 from .draw_replacements import default_draw_replacement_registry
+from .explore_replacements import default_explore_replacement_registry
 from .mill_replacements import default_mill_amount_replacement_registry
 from .draw_reveals import default_draw_reveal_registry
 from .draw_restrictions import default_draw_restriction_registry
@@ -47,7 +48,7 @@ from .mana_abilities import default_fixed_mana_ability_registry
 from .maximum_hand_size import default_no_maximum_hand_size_registry
 from .step_mana_retention import step_mana_retention_registry
 from .transform_opponent_designation import transform_opponent_designation_registry
-from .morph import default_fixed_mana_morph_registry
+from .morph import default_fixed_mana_morph_registry, default_variable_x_morph_registry
 from .bestow import default_fixed_mana_bestow_registry
 from .flashback import default_fixed_mana_flashback_registry
 from .cast_lifecycles import default_fixed_cast_lifecycle_registry
@@ -104,6 +105,7 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         default_damage_replacement_registry(),
         default_damage_result_replacement_registry(),
         default_draw_replacement_registry(),
+        default_explore_replacement_registry(),
         default_mill_amount_replacement_registry(),
         default_draw_reveal_registry(),
         default_draw_restriction_registry(),
@@ -120,6 +122,7 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         step_mana_retention_registry(),
         transform_opponent_designation_registry(),
         default_fixed_mana_morph_registry(),
+        default_variable_x_morph_registry(),
         default_fixed_mana_bestow_registry(),
         default_fixed_mana_flashback_registry(),
         default_fixed_cast_lifecycle_registry(),

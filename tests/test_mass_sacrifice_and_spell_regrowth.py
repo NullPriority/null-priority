@@ -169,6 +169,8 @@ def _clone_registry_with_fragment():
 
 class MassSacrificeAndSpellRegrowthTests(unittest.TestCase):
     def test_wire_spec_compiles_both_cards_with_pinned_db(self) -> None:
+        if not FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
         db = CardDatabase(resolve_pinned_card_db())
         load_p2_wire_spec_handlers()
         reg = _clone_registry_with_fragment()

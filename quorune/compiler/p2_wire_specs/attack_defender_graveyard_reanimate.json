@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "attack-defender-graveyard-reanimate-rakshasa-debaser",
+      "card_name": "Rakshasa Debaser",
+      "face_name": "Rakshasa Debaser",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, put target creature card from defending player's graveyard onto the battlefield under your control."
+          },
+          "node_index": 0,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "template_id": "attack-defender-graveyard-reanimate-v1",
+          "effects": [
+            {
+              "op": "attack_defender_graveyard_reanimate",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "attack-trigger",
+            "reanimate",
+            "defending-player",
+            "opponent-graveyard",
+            "target-creature-card",
+            "cr-115-1d",
+            "cr-400-7",
+            "cr-508-1",
+            "cr-508-4",
+            "cr-603-2",
+            "cr-608-2b",
+            "cr-608-2h",
+            "cr-800-4a"
+          ],
+          "capability_deps": [
+            "trigger.attack.target_defending_graveyard_creature_reanimate"
+          ],
+          "lowerable": true,
+          "reason": "Wired via AttackDefenderGraveyardReanimateChoiceHandler: when this creature attacks, choose target creature card from the defending player's graveyard and put it onto the battlefield under your control (not attacking, even with haste; owner preserved for CR 800.4a; target revalidated with zone_change_counter per CR 400.7/608.2b). Encore sibling node remains exact."
+        }
+      ]
+    }
+  ]
+}

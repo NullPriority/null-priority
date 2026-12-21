@@ -493,14 +493,17 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
     from .static_control_02_runtime import P2_B2_51_HANDLERS
     from .bounce_exile_02_runtime import P2_B2_33_HANDLERS
     from .mana_casting_hatchery_repeated_runtime import P2_B3_10_HANDLERS
+    from .bounce_exile_journey_psionic_runtime import P2_B3_41_HANDLERS
     from .draw_library_05_runtime import P2_B3_14_HANDLERS
     from .combat_triggers_17_runtime import P2_B3_11_HANDLERS
     from .mana_casting_08_runtime import P2_B3_17_HANDLERS
     from .tokens_counters_mirror_rashmi_runtime import P2_B3_22_HANDLERS
     from .tokens_counters_11_runtime import P2_B3_36_HANDLERS
+    from .defending_hand_sneak_attack import DEFENDING_HAND_SNEAK_ATTACK_HANDLERS
     registry = SemanticHandlerRegistry(
         (
             *P2_B2_04_HANDLERS,
+            *P2_B3_41_HANDLERS,
             BrimazBlockTokenHandler(),
             SereneSleuthCombatHandler(),
             *P2_B2_19_HANDLERS,
@@ -508,6 +511,7 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *P2_B2_16_HANDLERS,
             FathomFleetCaptainTokenHandler(),
             BreechesPirateImpulseHandler(),
+            *DEFENDING_HAND_SNEAK_ATTACK_HANDLERS,
             *P2_B1_18_HANDLERS,
             ShaunLtbExileSynthsHandler(),
             MotherlodeReflexiveResolveHandler(),

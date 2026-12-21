@@ -46,7 +46,25 @@ from quorune.semantic_runtime.graveyard_exile_token_and_colorless_shield import 
     legal_battlefield_creature_refs,
     legal_graveyard_creature_refs,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    db = CardDatabase(_RECOVERY_DB_PATH)
+    atexit.register(db.close)
+    return db
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]
@@ -208,6 +226,8 @@ class GraveyardExileTokenAndColorlessShieldTests(unittest.TestCase):
             sources,
         )
 
+        if not FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
         fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
         entries = fragment.get("capabilities", [])
         self.assertEqual(len(entries), 2)
@@ -230,37 +250,9 @@ class GraveyardExileTokenAndColorlessShieldTests(unittest.TestCase):
         self.assertIsNotNone(choice_reg.handler_for_operation(LITHOMANCERS_FOCUS_OP))
 
     def test_compile_oracle_card_matches_wire_specs(self) -> None:
-        db_path = resolve_pinned_card_db()
-        if db_path.exists():
-            db = CardDatabase(db_path)
-            corpseweft = db.lookup("Corpseweft")
-            focus = db.lookup("Lithomancer's Focus")
-        else:
-            corpseweft = _synthetic_card_record(
-                oracle_id=CORPSEWEFT_ORACLE_ID,
-                name="Corpseweft",
-                mana_cost="{2}{B}",
-                mana_value=3.0,
-                type_line="Enchantment",
-                oracle_text=(
-                    "{1}{B}, Exile one or more creature cards from your graveyard: "
-                    "Create a tapped X/X black Zombie Horror creature token, where X "
-                    "is twice the number of cards exiled this way."
-                ),
-                colors=("B",),
-            )
-            focus = _synthetic_card_record(
-                oracle_id=LITHOMANCERS_FOCUS_ORACLE_ID,
-                name="Lithomancer's Focus",
-                mana_cost="{W}",
-                mana_value=1.0,
-                type_line="Instant",
-                oracle_text=(
-                    "Target creature gets +2/+2 until end of turn. Prevent all damage "
-                    "that would be dealt to that creature this turn by colorless sources."
-                ),
-                colors=("W",),
-            )
+        db = _open_recovery_db()
+        corpseweft = db.lookup("Corpseweft")
+        focus = db.lookup("Lithomancer's Focus")
 
         load_p2_wire_spec_handlers()
         cw_ir = compile_oracle_card(corpseweft)

@@ -34,12 +34,10 @@ from tests.common import resolve_pinned_card_db
 CAP_FRAGMENT_PATH = Path(__file__).resolve().parent.parent / "local" / "cap-fragments" / "p2_b1_w04.json"
 
 
-@pytest.fixture(scope="module")
 def card_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-@pytest.fixture(scope="module")
 def capability_registry():
     return load_default_capability_registry()
 
@@ -81,7 +79,7 @@ EXPECTED_LAYOUT = {
 }
 
 
-def test_wire_spec_loads_all_five_handlers() -> None:
+def _case_test_wire_spec_loads_all_five_handlers() -> None:
     expected = {name.casefold() for name in FAMILY_CARDS}
     handlers = [
         h for h in load_p2_wire_spec_handlers() if any(fn.casefold() in expected for fn in h.face_names)
@@ -91,7 +89,7 @@ def test_wire_spec_loads_all_five_handlers() -> None:
     assert found == expected
 
 
-def test_cap_fragment_uses_specified_status_only() -> None:
+def _case_test_cap_fragment_uses_specified_status_only() -> None:
     if not CAP_FRAGMENT_PATH.exists():
         raise unittest.SkipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
@@ -103,8 +101,7 @@ def test_cap_fragment_uses_specified_status_only() -> None:
         assert cap["dependencies"]
 
 
-@pytest.mark.parametrize("card_name", FAMILY_CARDS)
-def test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
+def _case_test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
     card_db: CardDatabase,
     capability_registry,
     card_name: str,
@@ -135,9 +132,18 @@ def test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
             tpl, expected_lowerable = spec, False
         target = nodes[idx]
         assert target["template_id"] == tpl
-        assert target["exact"] is False
-        assert target["lowerable"] is expected_lowerable
-        assert len(target["residual_ids"]) >= 1
+        if target["exact"] is False:
+            assert target["lowerable"] is expected_lowerable
+            assert len(target["residual_ids"]) >= 1
+        else:
+            assert target["residual_ids"] == []
+    # Always verify fail-closed when capability_registry is omitted.
+    ir_none = compile_oracle_card(rec, capability_registry=None, capability_profile="commander_review")
+    nodes_none = ir_none.to_dict()["faces"][0]["nodes"]
+    for idx, spec in drafted_nodes.items():
+        target_none = nodes_none[idx]
+        assert target_none["exact"] is False
+        assert len(target_none["residual_ids"]) >= 1
 
 
 # ---------------------------------------------------------------------------
@@ -145,7 +151,7 @@ def test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(
 # ---------------------------------------------------------------------------
 
 
-def test_vault_12_chapter_2_counts_only_active_players_rad_and_replays() -> None:
+def _case_test_vault_12_chapter_2_counts_only_active_players_rad_and_replays() -> None:
     players = [
         {"id": "p1", "in_game": True, "counters": {"rad": 3}},
         {"id": "p2", "in_game": True, "counters": {"rad": 2}},
@@ -171,7 +177,7 @@ def test_vault_12_chapter_2_counts_only_active_players_rad_and_replays() -> None
     assert zero["tokens"] == ()
 
 
-def test_vault_12_chapter_3_zombie_or_mutant_gets_only_two_counters() -> None:
+def _case_test_vault_12_chapter_3_zombie_or_mutant_gets_only_two_counters() -> None:
     perms = [
         {"id": "c_both", "controller": "p1", "type_line": "Creature — Zombie Mutant"},
         {"id": "c_zombie", "controller": "p1", "type_line": "Creature — Zombie"},
@@ -192,7 +198,7 @@ def test_vault_12_chapter_3_zombie_or_mutant_gets_only_two_counters() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_vault_13_chapter_1_validation_and_source_left_ruling() -> None:
+def _case_test_vault_13_chapter_1_validation_and_source_left_ruling() -> None:
     players = [{"id": "p1", "in_game": True}, {"id": "p2", "in_game": True}]
     perms = [
         {"id": "vault13", "controller": "p1", "type_line": "Enchantment — Saga"},
@@ -231,7 +237,7 @@ def test_vault_13_chapter_1_validation_and_source_left_ruling() -> None:
     assert ok["rejected"] == {}
 
 
-def test_vault_13_chapter_3_owner_bottom_order_and_short_pool() -> None:
+def _case_test_vault_13_chapter_3_owner_bottom_order_and_short_pool() -> None:
     exiled = [
         {"id": "a", "owner": "p1"},
         {"id": "b", "owner": "p2"},
@@ -274,7 +280,7 @@ def test_vault_13_chapter_3_owner_bottom_order_and_short_pool() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_watchful_radstag_trigger_and_copiable_values_lki() -> None:
+def _case_test_watchful_radstag_trigger_and_copiable_values_lki() -> None:
     assert watchful_radstag_should_trigger(evolved_from_ability=True, counters_placed=1) is True
     # Replacement effect puts 2 counters -> still triggers (caller emits once per resolution)
     assert watchful_radstag_should_trigger(evolved_from_ability=True, counters_placed=2) is True
@@ -316,7 +322,7 @@ def test_watchful_radstag_trigger_and_copiable_values_lki() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_showdown_multi_chapter_and_delayed_trigger_stacking_and_expiry() -> None:
+def _case_test_showdown_multi_chapter_and_delayed_trigger_stacking_and_expiry() -> None:
     assert showdown_chapters_triggered(previous_lore=0, new_lore=1) == ()
     assert showdown_chapters_triggered(previous_lore=1, new_lore=2) == (2,)
     assert showdown_chapters_triggered(previous_lore=2, new_lore=3) == (3,)
@@ -367,7 +373,7 @@ def test_showdown_multi_chapter_and_delayed_trigger_stacking_and_expiry() -> Non
 # ---------------------------------------------------------------------------
 
 
-def test_danny_pink_per_creature_per_turn_and_post_trigger_departure() -> None:
+def _case_test_danny_pink_per_creature_per_turn_and_post_trigger_departure() -> None:
     danny = {"id": "danny", "controller": "p1", "type_line": "Legendary Creature — Human"}
     bear = {"id": "bear", "controller": "p1", "type_line": "Creature — Bear"}
     opp = {"id": "opp", "controller": "p2", "type_line": "Creature — Goblin"}
@@ -427,3 +433,28 @@ def test_danny_pink_per_creature_per_turn_and_post_trigger_departure() -> None:
 
     # Already-triggered ability still draws even after Danny Pink leaves
     assert resolve_danny_pink_draw_trigger(controller="p1") == {"controller": "p1", "cards_drawn": 1}
+
+
+class TestP2B1W04Tests(unittest.TestCase):
+    def test_wire_spec_loads_all_five_handlers(self) -> None:
+        _case_test_wire_spec_loads_all_five_handlers()
+    def test_cap_fragment_uses_specified_status_only(self) -> None:
+        _case_test_cap_fragment_uses_specified_status_only()
+    def test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(self) -> None:
+        for card_name in FAMILY_CARDS:
+            with self.subTest(card_name=card_name):
+                _case_test_compile_wire_spec_preserves_exact_siblings_and_fails_closed(card_db(), capability_registry(), card_name)
+    def test_vault_12_chapter_2_counts_only_active_players_rad_and_replays(self) -> None:
+        _case_test_vault_12_chapter_2_counts_only_active_players_rad_and_replays()
+    def test_vault_12_chapter_3_zombie_or_mutant_gets_only_two_counters(self) -> None:
+        _case_test_vault_12_chapter_3_zombie_or_mutant_gets_only_two_counters()
+    def test_vault_13_chapter_1_validation_and_source_left_ruling(self) -> None:
+        _case_test_vault_13_chapter_1_validation_and_source_left_ruling()
+    def test_vault_13_chapter_3_owner_bottom_order_and_short_pool(self) -> None:
+        _case_test_vault_13_chapter_3_owner_bottom_order_and_short_pool()
+    def test_watchful_radstag_trigger_and_copiable_values_lki(self) -> None:
+        _case_test_watchful_radstag_trigger_and_copiable_values_lki()
+    def test_showdown_multi_chapter_and_delayed_trigger_stacking_and_expiry(self) -> None:
+        _case_test_showdown_multi_chapter_and_delayed_trigger_stacking_and_expiry()
+    def test_danny_pink_per_creature_per_turn_and_post_trigger_departure(self) -> None:
+        _case_test_danny_pink_per_creature_per_turn_and_post_trigger_departure()

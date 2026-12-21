@@ -81,7 +81,6 @@ def default_continuous_effect_component_registry(
     from .battlefield_cascade_grants import ConditionalStackCascadeHandler
     from .counter_placement_keyword_grants import CounterPlacementKeywordGrantHandler
     from .graveyard_grants import GraveyardQueryAbilityGrantHandler, GraveyardConditionalAbilityGrantHandler
-    from .graveyard_unearth_grants import GraveyardUnearthGrantHandler
     from .hand_ninjutsu_grants import HandNinjutsuGrantHandler
     from .hand_warp_grants import HAND_WARP_GRANT_CAPABILITY, HandWarpGrantHandler
     from .composite_grants import CompositeAbilityGrantHandler, FixedTypeReplacementGrantHandler
@@ -161,7 +160,7 @@ def default_continuous_effect_component_registry(
             ConditionalDeclarationGrantHandler(),
             GraveyardStaticCharacteristicsHandler(),
             GraveyardQueryAbilityGrantHandler(),
-            GraveyardUnearthGrantHandler(),
+            *_graveyard_grant_components(),
             HandNinjutsuGrantHandler(),
             *((HandWarpGrantHandler(),)
               if load_default_capability_registry().capability(HAND_WARP_GRANT_CAPABILITY) is not None else ()),
@@ -194,6 +193,21 @@ def default_continuous_effect_component_registry(
         )
     )
     return registry.freeze_with_capabilities(load_default_capability_registry())
+
+
+def _graveyard_grant_components():
+    from .graveyard_unearth_grants import GraveyardUnearthGrantHandler
+    from .graveyard_encore_grants import (
+        GRAVEYARD_ENCORE_MV_GRANT_CAPABILITY,
+        GraveyardEncoreGrantHandler,
+    )
+
+    encore = (
+        (GraveyardEncoreGrantHandler(),)
+        if load_default_capability_registry().capability(GRAVEYARD_ENCORE_MV_GRANT_CAPABILITY) is not None
+        else ()
+    )
+    return (GraveyardUnearthGrantHandler(), *encore)
 
 
 def _attached_type_and_control_components():

@@ -1,0 +1,51 @@
+{
+  "wave": "for-the-ancestors",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-for-the-ancestors",
+  "branch": "card-for-the-ancestors",
+  "status": "ready-to-wire",
+  "scope": "For the Ancestors (CMM Sliver Swarm) wired via quorune/compiler/p2_wire_specs/for_the_ancestors.json auto-discovery, preserving Flashback sibling exactness untouched.",
+  "cards": [
+    {
+      "name": "For the Ancestors",
+      "oracle_id": "4caa3c55-41b3-48a3-b6a8-4d23aff7d00d"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "spell.for_the_ancestors.choose_type_look_six_reveal_random_bottom",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "205.3m",
+        "608.2",
+        "701.20",
+        "702.34a",
+        "702.73a"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "casting.flashback.fixed_mana"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.for_the_ancestors.execute_for_the_ancestors_intent",
+        "quorune.semantic_runtime.for_the_ancestors.bind_for_the_ancestors_effect",
+        "quorune.semantic_choices.for_the_ancestors.ForTheAncestorsChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_compile_exact_under_fragment_and_fail_closed_without",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_private_look_top_six_does_not_leak_to_opponents",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_reveal_subset_includes_kindred_tribal_and_changeling",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_short_library_zero_one_three_five_cards",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_deterministic_seeded_random_bottom_order",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_multiplayer_visibility_and_eliminated_seat",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_replay_state_hash_determinism",
+        "tests.test_for_the_ancestors.ForTheAncestorsTests.test_choice_handler_two_stage_and_validation"
+      ],
+      "blockers": []
+    }
+  ]
+}

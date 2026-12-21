@@ -11672,6 +11672,149 @@
     {
       "applicability": {
         "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for activation.loyalty.create_kor_soldier_optional_attach_equipment"
+        ],
+        "outputs": [
+          "Verified game state outcome for activation.loyalty.create_kor_soldier_optional_attach_equipment"
+        ],
+        "summary": "Verified Stage B capability activation.loyalty.create_kor_soldier_optional_attach_equipment."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "activation.loyalty.positive_counter_cost",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when activation.loyalty.create_kor_soldier_optional_attach_equipment or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.loyalty.create_kor_soldier_optional_attach_equipment",
+      "implementation_components": [
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_create_kor_soldier",
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_attach_equipment",
+        "quorune.semantic_choices.nahiri_the_lithomancer.NahiriKorSoldierAttachChoiceHandler",
+        "quorune.compiler.p2_wire_specs.nahiri_the_lithomancer"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_nahiri_the_lithomancer.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "multiplayer_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "negative_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "official_rules": [
+        "111.3",
+        "301.5",
+        "301.5c",
+        "606.4",
+        "608.2c",
+        "701.3"
+      ],
+      "positive_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "privacy_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "replay_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for activation.loyalty.create_stoneforged_blade_equipment_token"
+        ],
+        "outputs": [
+          "Verified game state outcome for activation.loyalty.create_stoneforged_blade_equipment_token"
+        ],
+        "summary": "Verified Stage B capability activation.loyalty.create_stoneforged_blade_equipment_token."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when activation.loyalty.create_stoneforged_blade_equipment_token or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.loyalty.create_stoneforged_blade_equipment_token",
+      "implementation_components": [
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_create_stoneforged_blade",
+        "quorune.semantic_runtime.nahiri_the_lithomancer.equip_stoneforged_blade_zero",
+        "quorune.semantic_choices.nahiri_the_lithomancer.NahiriStoneforgedBladeChoiceHandler",
+        "quorune.compiler.p2_wire_specs.nahiri_the_lithomancer"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_nahiri_the_lithomancer.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "multiplayer_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "negative_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "official_rules": [
+        "111.3",
+        "301.5",
+        "606.4",
+        "702.12",
+        "702.4",
+        "702.6a"
+      ],
+      "positive_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "privacy_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "replay_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -12511,6 +12654,74 @@
       "replay_tests": [
         "test_original_child_programs_and_mutations",
         "test_plus_one_uses_any_elf_and_preserves_optional_zero_target"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for activation.loyalty.optional_put_equipment_from_hand_or_graveyard"
+        ],
+        "outputs": [
+          "Verified game state outcome for activation.loyalty.optional_put_equipment_from_hand_or_graveyard"
+        ],
+        "summary": "Verified Stage B capability activation.loyalty.optional_put_equipment_from_hand_or_graveyard."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when activation.loyalty.optional_put_equipment_from_hand_or_graveyard or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "activation.loyalty.optional_put_equipment_from_hand_or_graveyard",
+      "implementation_components": [
+        "quorune.semantic_runtime.nahiri_the_lithomancer.execute_nahiri_put_equipment",
+        "quorune.semantic_choices.nahiri_the_lithomancer.NahiriPutEquipmentChoiceHandler",
+        "quorune.compiler.p2_wire_specs.nahiri_the_lithomancer"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_nahiri_the_lithomancer.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "multiplayer_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "negative_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "official_rules": [
+        "301.5b",
+        "400.7",
+        "606.4",
+        "608.2c"
+      ],
+      "positive_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "privacy_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
+      ],
+      "replay_tests": [
+        "tests.test_nahiri_the_lithomancer.NahiriTheLithomancerCompilerTests.test_fragment_metadata_and_handler_discovery"
       ],
       "required_evidence": [
         "positive",
@@ -72448,6 +72659,101 @@
     {
       "applicability": {
         "exclusions": [
+          "non-Sliver creature cards in your graveyard",
+          "non-creature Sliver cards (such as kindred/tribal instants or sorceries) in your graveyard",
+          "Sliver creature cards in opponents' graveyards",
+          "tokens and face-down cards",
+          "grant sources that are phased out, have left the battlefield, or lost their static abilities"
+        ],
+        "inputs": [
+          "live battlefield permanent controlled by the graveyard card's owner with a trusted continuous.ability.graveyard-encore-mv-grant.v1 handler",
+          "non-token Sliver creature card (including Changeling creature cards) in that player's graveyard",
+          "validated granted-only child program carrying a FixedEncoreSpec descriptor and encore_tokens effect"
+        ],
+        "outputs": [
+          "sorcery-speed graveyard Encore activation with generic mana cost equal to the card's current mana value (X = 0 in graveyard per CR 202.3e) and exile-this-card cost",
+          "one Haste token copy per living opponent with encore_attack_if_able requirement and identity-pinned delayed sacrifice at the beginning of the next end step"
+        ],
+        "summary": "Sliver Gravemother dynamic graveyard Encore grant (CR 202.3, 202.3e, 602.2, 611.3, 613.1f, 702.141a): each Sliver creature card in your graveyard gains encore {X}, where X is its mana value, reusing FixedEncoreSpec, default_fixed_encore_ability_registry, EncoreTokensIntent, resolve_encore_tokens, and encore_attack_requirement alongside the existing CR 704.5j legend-rule exemption for controlled Slivers."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.entry.lifecycle.fixed_public"
+      ],
+      "dependency_fail_closed_rationale": "compile_graveyard_encore_nodes returns None when continuous.ability.graveyard_encore_mv_grant is absent and emits a dependency_contract residual when combat.entry.lifecycle.fixed_public is absent or blocked.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_encore_mv_grant",
+      "implementation_components": [
+        "quorune.compiler.graveyard_encore_grants.compile_graveyard_encore_grant",
+        "quorune.compiler.graveyard_encore_grants.compile_graveyard_encore_nodes",
+        "quorune.semantic_runtime.graveyard_encore_grants.GraveyardEncoreGrantHandler",
+        "quorune.semantic_runtime.graveyard_encore_grants.card_graveyard_encore_mana_value",
+        "quorune.semantic_runtime.graveyard_encore_grants.granted_graveyard_encore_abilities",
+        "quorune.rules.activation.query.activated_abilities",
+        "quorune.semantic_runtime.combat_entry_activations.default_fixed_encore_ability_registry",
+        "quorune.combat_entry_activations.resolve_encore_tokens",
+        "quorune.combat_entry_activations.encore_attack_requirement"
+      ],
+      "implementation_mutation_rationale": "Dedicated tests assert GraveyardEncoreGrantHandler.validate rejects tampered handler_id, schema_version, event, predicate, cost_source, child_semantic_key, and extra fields; card_graveyard_encore_mana_value rejects negative/non-integer mana values and treats X as 0; missing capability or dependency fails closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_encore_legendary_sliver_exempt_from_legend_rule_until_gravemother_leaves",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_granted_encore_on_printed_encore_gravemother_keeps_distinct_abilities",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_granted_encore_survives_gravemother_removal_once_on_stack",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_granted_encore_recognizes_changeling_sliver_in_graveyard"
+      ],
+      "multiplayer_tests": [
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_multiplayer_granted_encore_creates_haste_copies_with_attack_requirements_and_sacrifice",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_multiplayer_delayed_sacrifice_skips_token_under_opponent_control",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_eliminated_opponent_does_not_receive_encore_token"
+      ],
+      "negative_tests": [
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_compiler_fails_closed_without_fragment_capability_or_dependency",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_legend_rule_still_applies_to_non_slivers_and_opponents_slivers",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_non_sliver_non_creature_opponent_graveyard_and_phased_source_excluded",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_granted_encore_requires_sorcery_speed_and_full_mana_value",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_handler_validation_and_mana_value_mutations_rejected"
+      ],
+      "official_rules": [
+        "202.3",
+        "202.3e",
+        "602.2",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "702.141a",
+        "704.5j"
+      ],
+      "positive_tests": [
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_compile_sliver_gravemother_exact_with_fragment_capability",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_legend_rule_exempt_for_controlled_slivers",
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_graveyard_sliver_encore_cost_equals_mana_value_including_x_as_zero"
+      ],
+      "privacy_tests": [
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_private_hand_card_not_leaked_in_encore_and_legend_rule_packets"
+      ],
+      "replay_tests": [
+        "tests.test_sliver_gravemother.SliverGravemotherTests.test_granted_encore_activation_combat_and_sacrifice_replay_deterministically"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "other active zones",
           "hidden information conditions",
           "quoted or transferred triggered procedures",
@@ -76077,6 +76383,77 @@
         "test_actual_awareness_pays_x_and_orders_base_stats_before_entry_trigger_counters",
         "test_actual_born_counts_creature_vehicle_union_once_and_current_aura_controller",
         "test_actual_channel_discards_and_creates_both_pilots_with_their_crew_bonus"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for continuous.attached.strata_scythe_imprint_land_count"
+        ],
+        "outputs": [
+          "Verified game state outcome for continuous.attached.strata_scythe_imprint_land_count"
+        ],
+        "summary": "Verified Stage B capability continuous.attached.strata_scythe_imprint_land_count."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.equip.fixed_mana",
+        "trigger.etb.strata_scythe_imprint_land"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when continuous.attached.strata_scythe_imprint_land_count or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.attached.strata_scythe_imprint_land_count",
+      "implementation_components": [
+        "quorune.semantic_runtime.strata_scythe_runtime.strata_scythe_imprinted_name",
+        "quorune.semantic_runtime.strata_scythe_runtime.strata_scythe_matching_land_count",
+        "quorune.semantic_runtime.strata_scythe_runtime.strata_scythe_equipped_bonus"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_strata_scythe.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "multiplayer_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "negative_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "201.2a",
+        "301.5",
+        "400.7",
+        "607.2a",
+        "611.3a",
+        "611.3b",
+        "613.4c"
+      ],
+      "positive_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "privacy_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
       ],
       "required_evidence": [
         "positive",
@@ -79735,6 +80112,89 @@
         "privacy",
         "replay",
         "negative"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Battlefield recipients",
+          "Other objects",
+          "Unbounded numeric terms",
+          "Unsupported concurrency or selections"
+        ],
+        "inputs": [
+          "One exact source-bound off-battlefield declaration",
+          "Current source incarnation and its active face",
+          "Existing exact single-commander setup"
+        ],
+        "outputs": [
+          "A layer-four addition preserving existing types",
+          "A layer-7b base power and toughness setting",
+          "A prospective creature spell view and single-commander eligibility"
+        ],
+        "summary": "A typed self declaration adds a fixed creature subtype and base stats strictly outside the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The standalone typed descriptor has no child capability. The canonical source withdrawal and scoped runtime controls retain the whole-source boundary.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.off_battlefield_self_creature",
+      "implementation_components": [
+        "quorune.off_battlefield_creatures.OffBattlefieldSelfCreatureSpec",
+        "quorune.semantic_runtime.off_battlefield_creatures.OffBattlefieldSelfCreatureHandler",
+        "quorune.characteristic_evaluation.off_battlefield_self_creature_effects",
+        "quorune.commander_pairing._has_off_battlefield_creature_eligibility"
+      ],
+      "implementation_mutation_rationale": "The focused setup check rejects an exact source with the classifier removed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "multiplayer_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
+      ],
+      "negative_tests": [
+        "test_off_battlefield_gate_requires_canonical_current_complete_source",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "official_rules": [
+        "113.6b",
+        "205.1b",
+        "604.3a",
+        "613.1d",
+        "613.4b",
+        "903.3"
+      ],
+      "positive_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "privacy_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "replay_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
       ],
       "status": "trusted",
       "supported_profiles": [

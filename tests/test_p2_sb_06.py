@@ -30,7 +30,29 @@ import unittest
 import uuid
 from pathlib import Path
 
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+
+
+_RECOVERY_DB_CACHE: CardDatabase | None = None
+
+
+def _open_sb06_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH, _RECOVERY_DB_CACHE
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional08-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    if _RECOVERY_DB_CACHE is None:
+        _RECOVERY_DB_CACHE = CardDatabase(_RECOVERY_DB_PATH)
+        atexit.register(_RECOVERY_DB_CACHE.close)
+    return _RECOVERY_DB_CACHE
 
 import _quorune_rules_native
 from quorune import native_rules
@@ -366,13 +388,13 @@ def _drive_attack_declaration(engine: CommanderEngine, controller: str, assignme
 class P2Sb06CompilerBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _open_sb06_db()
         cls.default_reg = load_default_capability_registry()
         cls.trusted_reg = _cloned_registry_with_sb06_trusted()
 
     def test_native_rules_extension_and_fast_path_intact_p2_sb_06(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
-        self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
+        self.assertTrue(Path(_quorune_rules_native.__file__).name.startswith("_quorune_rules_native") and Path(_quorune_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
     def test_handlers_and_choices_registered_p2_sb_06(self) -> None:
@@ -440,13 +462,12 @@ class P2Sb06CompilerBindingTests(unittest.TestCase):
                 rec = self.db.by_oracle_id(oid)
                 ir = compile_oracle_card(rec, capability_registry=self.default_reg, capability_profile="commander_review")
                 self.assertEqual([n.template_id for n in ir.faces[0].nodes], tmpls)
-                for i, node in enumerate(ir.faces[0].nodes):
+                for node in ir.faces[0].nodes:
                     self.assertTrue(node.lowerable)
-                    if oid == ADMIRAL_BRASS_ORACLE_ID and i == 0:
-                        self.assertTrue(node.exact)
-                    else:
-                        self.assertFalse(node.exact)
-                        self.assertTrue(node.residual_ids)
+                    self.assertTrue(node.exact, msg=(name, node.residual_ids))
+                    self.assertEqual(node.residual_ids, ())
+                fail_closed_ir = compile_oracle_card(rec, capability_registry=None, capability_profile="commander_review")
+                self.assertFalse(all(n.exact for n in fail_closed_ir.faces[0].nodes))
                 progs = sreg.programs_for_oracle(oid)
                 self.assertEqual(len(progs), 2)
                 for prog in progs:
@@ -468,7 +489,7 @@ class P2Sb06CompilerBindingTests(unittest.TestCase):
 class P2Sb06ShaunEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _open_sb06_db()
 
     def test_shaun_attack_creates_nonlegendary_synth_copy_with_independent_defender(self) -> None:
         session, _ = _build_session(self.db, 2026122061)
@@ -656,7 +677,7 @@ class P2Sb06ShaunEngineTests(unittest.TestCase):
 class P2Sb06MotherlodeEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _open_sb06_db()
 
     def test_motherlode_etb_counts_target_opponent_nonbasic_lands_at_resolution(self) -> None:
         from quorune.semantic_runtime.intents import ZoneMoveIntent
@@ -802,7 +823,7 @@ class P2Sb06MotherlodeEngineTests(unittest.TestCase):
 class P2Sb06AdmiralBrassEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _open_sb06_db()
 
     def test_admiral_brass_reanimates_pirate_with_finality_base_4_4_and_haste(self) -> None:
         from quorune.continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer

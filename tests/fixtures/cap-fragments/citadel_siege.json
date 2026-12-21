@@ -1,0 +1,91 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Citadel Siege Khans/Dragons enchantments (Frontier Siege, Monastery Siege, Outpost Siege, Palace Siege)",
+          "mutated oracle text, swapped entry choice, swapped/dropped/extra branches, or cross-paired Siege branches",
+          "Two-Headed Giant teammate turns where player ne $source.controller would not distinguish a teammate from an opponent"
+        ],
+        "inputs": [
+          "Citadel Siege battlefield-entry replacement choice (Khans or Dragons) stored in source_annotation.chosen_faction",
+          "step.begin event for step == beginning_combat with active player equal to controller (Khans) or not equal to controller (Dragons)",
+          "target creature controlled by you (Khans) or controlled by the active player (Dragons)"
+        ],
+        "outputs": [
+          "Khans: places two +1/+1 counters on the targeted creature you control at the beginning of combat on your turn",
+          "Dragons: taps the targeted creature controlled by the active opponent at the beginning of combat on each opponent's turn"
+        ],
+        "summary": "Citadel Siege Khans/Dragons paired beginning-of-combat triggers: Khans puts two +1/+1 counters on target creature you control at the beginning of combat on your turn; Dragons taps target creature the active opponent controls at the beginning of combat on each opponent's turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "permanent.tap.effect",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.entry.faction_designation",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Citadel Siege's Khans and Dragons triggers both require trigger.siege.citadel_khans_dragons_combat plus entry faction designation, fixed-event trigger placement, target revalidation, and counter/tap execution dependencies; absent or blocked declarations leave dependency_contract residuals.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.siege.citadel_khans_dragons_combat",
+      "implementation_components": [
+        "quorune.rules.citadel_siege.citadel_siege_branch",
+        "quorune.rules.khans_dragons_faction.khans_dragons_runtime_dependencies",
+        "quorune.compiler.khans_dragons_faction.khans_dragons_face_compiler",
+        "quorune.selection.targeting.TargetingMixin._target_row_player_relations_match",
+        "quorune.selection.target_validation.target_controller_matches_snapshot"
+      ],
+      "implementation_mutation_rationale": "Dedicated tests cover exact compilation under the fragment cap, fail-closed compilation without the fragment and under oracle mutations, runtime validator rejection of altered branches/missing deps, Khans own-combat two +1/+1 counters, Dragons each-opponent combat tap of active player's creature only, target revalidation (departure and controller change), Mirage Mirror copy non-inheritance, CR 400.7 reset, entry decision privacy, and deterministic replay.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_citadel_siege_khans_and_dragons_target_revalidation",
+        "test_citadel_siege_khans_places_two_counters_at_own_beginning_of_combat"
+      ],
+      "multiplayer_tests": [
+        "test_citadel_siege_dragons_taps_active_opponent_creature_in_four_seat_game"
+      ],
+      "negative_tests": [
+        "test_compile_exact_under_fragment_and_fail_closed_without_fragment"
+      ],
+      "official_rules": [
+        "115.1d",
+        "122.1a",
+        "400.7",
+        "507.1",
+        "603.2",
+        "607.2a",
+        "608.2b",
+        "701.26a"
+      ],
+      "positive_tests": [
+        "test_compile_exact_under_fragment_and_fail_closed_without_fragment",
+        "test_citadel_siege_khans_places_two_counters_at_own_beginning_of_combat",
+        "test_citadel_siege_dragons_taps_active_opponent_creature_in_four_seat_game"
+      ],
+      "privacy_tests": [
+        "test_citadel_siege_privacy_and_replay_deterministic"
+      ],
+      "replay_tests": [
+        "test_citadel_siege_privacy_and_replay_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

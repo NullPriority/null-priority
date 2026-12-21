@@ -371,6 +371,10 @@ def commit_surveil_arrangement(
             "first_this_turn": is_first_surveil_this_turn(host, player),
         },
     )
+    if cards:
+        from ..semantic_runtime.surveilled_graveyard_play import record_surveilled_graveyard_entries
+
+        record_surveilled_graveyard_entries(host, player=player, cards=cards)
     return SurveilResult(
         player=player,
         requested_count=requested_count,

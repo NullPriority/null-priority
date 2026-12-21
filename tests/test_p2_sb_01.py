@@ -255,7 +255,7 @@ class P2Sb01CompilerBindingTests(unittest.TestCase):
 
     def test_native_rules_extension_and_fast_path_intact_p2_sb_01(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
-        self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
+        self.assertTrue(Path(_quorune_rules_native.__file__).name.startswith("_quorune_rules_native") and Path(_quorune_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
     def test_handlers_and_choices_registered_p2_sb_01(self) -> None:

@@ -987,7 +987,7 @@ class RepeatedReverberationCopyChoiceHandler:
         actor, stack_ref, copy_count, snap, legal, chosen = _unpack_state(effect)
         orig_targets = tuple(str(t) for t in (snap.get("targets") or ()))
         if len(orig_targets) != 1 or not legal or len(chosen) >= copy_count:
-            return AutoContinue()
+            return AutoContinue(reason="no_retarget_choice_needed")
         copy_index = len(chosen) + 1
         orig_target = orig_targets[0]
         options = [orig_target] + [cand for cand in legal if cand != orig_target]
