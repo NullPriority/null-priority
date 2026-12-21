@@ -1,0 +1,98 @@
+{
+  "wave": "Stage-B-eye-of-duskmantle",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-eye-of-duskmantle",
+  "branch": "card-eye-of-duskmantle",
+  "status": "trusted",
+  "scope": "Stage B live runtime wiring for Eye of Duskmantle (MKC Revenant Recon)",
+  "cards": [
+    {
+      "name": "Eye of Duskmantle",
+      "oracle_id": "04e7f739-fe50-440d-aa3d-e547295044a8"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "static.graveyard.play_cast_surveilled_this_turn_pay_life",
+      "version": 1,
+      "official_rules": [
+        "107.3b",
+        "118.9",
+        "305.1",
+        "400.7",
+        "601.2",
+        "701.25"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "applicability": {
+        "summary": "Allows a player to play lands and cast spells from among cards in their graveyard they put there while surveilling this turn, paying life equal to mana value instead of mana cost for spells (X=0).",
+        "inputs": [
+          "active battlefield source granting static.graveyard.play_cast_surveilled_this_turn_pay_life",
+          "incarnation-pinned per-turn surveil-to-graveyard records from commit_surveil_arrangement",
+          "target card in controller's graveyard, timing state, land_plays_remaining, and life total"
+        ],
+        "outputs": [
+          "validated play_land or cast_spell action plan with alternative_cost_kind='pay_life_equal_to_mv'",
+          "atomic life payment and deterministic replay hash"
+        ],
+        "exclusions": [
+          "cards left on top of library during surveil or redirected to exile by replacement effects",
+          "cards surveilled in prior turns or changed incarnations under CR 400.7",
+          "combining with another alternative cost or setting X != 0"
+        ]
+      },
+      "dependencies": [
+        "library.surveil.fixed_controller"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.surveilled_graveyard_play.record_surveilled_graveyard_entries",
+        "quorune.semantic_runtime.surveilled_graveyard_play.current_turn_surveilled_graveyard_entries",
+        "quorune.semantic_runtime.surveilled_graveyard_play.is_card_surveilled_into_graveyard_this_turn",
+        "quorune.semantic_runtime.surveilled_graveyard_play.player_has_surveilled_graveyard_play_permission",
+        "quorune.semantic_runtime.surveilled_graveyard_play.can_play_or_cast_surveilled_graveyard_card",
+        "quorune.semantic_runtime.surveilled_graveyard_play.plan_surveilled_graveyard_action",
+        "quorune.semantic_runtime.surveilled_graveyard_play.execute_surveilled_graveyard_life_payment",
+        "quorune.rules.library_surveillance.commit_surveil_arrangement",
+        "quorune.rules.p2_b1_w01.can_cast_or_play_from_surveilled_graveyard",
+        "quorune.rules.p2_b1_w01.resolve_eye_of_duskmantle_cast_cost"
+      ],
+      "positive_tests": [
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_positive_record_play_land_and_cast_spell_life_cost",
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_compiler_exact_with_fragment_and_fail_closed_without"
+      ],
+      "negative_tests": [
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_negative_exile_replacement_turn_expiry_and_incarnation",
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_negative_limits_timing_alt_cost_life_and_phased_out"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_b1_w01.TestP2B1W01Tests.test_eye_of_duskmantle_surveilled_gy_and_life_cost"
+      ],
+      "multiplayer_tests": [
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_multiplayer_seat_isolation_and_four_player_pod"
+      ],
+      "privacy_tests": [
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_privacy_top_of_library_and_face_down_excluded"
+      ],
+      "replay_tests": [
+        "tests.test_surveilled_graveyard_play.SurveilledGraveyardPlayTests.test_replay_hash_round_trip_and_mutation_safety"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "dependency_fail_closed_status": "passed",
+      "dependency_fail_closed_rationale": "Compiler fails closed without static.graveyard.play_cast_surveilled_this_turn_pay_life or capability_registry=None; runtime rejects missing/phased-out source, stale turns, changed incarnations, timing/land-play violations, alternative cost stacking, insufficient life, and malformed stats.",
+      "implementation_mutation_status": "killed",
+      "implementation_mutation_rationale": "Returned dicts and input cost sequences are copied/normalized to immutable tuples; test suite verifies mutating external lists/dicts cannot corrupt stored entries or action plans.",
+      "blockers": [],
+      "status": "trusted"
+    }
+  ]
+}
