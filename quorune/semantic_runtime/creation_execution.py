@@ -65,6 +65,7 @@ from .combat_triggers_bronzebeak_strax_runtime import P2_B2_39_INTENT_TYPES, exe
 from .tokens_counters_12_runtime import P2_B2_53_INTENT_TYPES, execute_p2_b2_53_intent
 from .static_control_02_runtime import P2_B2_51_INTENT_TYPES, execute_p2_b2_51_intent
 from .bounce_exile_02_runtime import P2_B2_33_INTENT_TYPES, execute_p2_b2_33_intent
+from .strata_scythe_runtime import STRATA_SCYTHE_INTENT_TYPES, execute_strata_scythe_intent
 from .tokens_counters_gylwain_retether_runtime import P2_B3_07_INTENT_TYPES, execute_p2_b3_07_intent
 from .static_control_twelfth_valeyard_runtime import P2_B3_03_INTENT_TYPES, execute_p2_b3_03_intent
 from .static_control_14_runtime import P2_B3_15_INTENT_TYPES, execute_p2_b3_15_intent
@@ -1203,6 +1204,8 @@ def execute_creation_intent(sink,intent):
         return execute_p2_b4_40_intent(sink, intent)
     if isinstance(intent, P2_B4_51_INTENT_TYPES):
         return execute_p2_b4_51_intent(sink, intent)
+    if isinstance(intent, STRATA_SCYTHE_INTENT_TYPES):
+        return execute_strata_scythe_intent(sink, intent)
     if isinstance(intent,IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
         return intent.controller,execute_incubate_intent(sink,intent)

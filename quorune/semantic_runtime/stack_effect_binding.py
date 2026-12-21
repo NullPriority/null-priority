@@ -627,6 +627,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_33 = bind_p2_b2_33_effect(host, item, raw_effect)
             if bound_b2_33 is not None:
                 return item, bound_b2_33
+        from .strata_scythe_runtime import STRATA_SCYTHE_OPS, bind_strata_scythe_effect
+        if raw_effect.get("op") in STRATA_SCYTHE_OPS:
+            bound_strata = bind_strata_scythe_effect(host, item, raw_effect)
+            if bound_strata is not None:
+                return item, bound_strata
         from .static_control_twelfth_valeyard_runtime import P2_B3_03_OPS, bind_p2_b3_03_effect
         if raw_effect.get("op") in P2_B3_03_OPS:
             bound_b3_03 = bind_p2_b3_03_effect(host, item, raw_effect)

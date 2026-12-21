@@ -533,6 +533,7 @@ def _selection_and_replacement_handlers():
     from .tokens_counters_14_choices import P2_B2_53_CHOICE_HANDLERS
     from .static_control_09_choices import P2_B2_51_CHOICE_HANDLERS
     from .bounce_exile_06_choices import P2_B2_33_CHOICE_HANDLERS
+    from .strata_scythe_choices import STRATA_SCYTHE_CHOICE_HANDLERS
     from .tokens_counters_04_choices import P2_B3_07_CHOICE_HANDLERS
     from .static_control_11_choices import P2_B3_03_CHOICE_HANDLERS
     from .static_control_04_choices import P2_B3_15_CHOICE_HANDLERS
@@ -1316,4 +1317,5 @@ def _selection_and_replacement_handlers():
         *COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_CHOICE_HANDLERS,
         *EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
         *PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS,
+        *STRATA_SCYTHE_CHOICE_HANDLERS,
     )

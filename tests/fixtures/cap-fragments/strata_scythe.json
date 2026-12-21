@@ -1,0 +1,85 @@
+{
+  "wave": "strata-scythe",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-strata-scythe",
+  "branch": "card-strata-scythe",
+  "status": "ready-to-wire",
+  "scope": "Strata Scythe (C14 Forged In Stone) wired via quorune/compiler/p2_wire_specs/strata_scythe.json auto-discovery, preserving Equip {3} sibling exactness.",
+  "cards": [
+    {
+      "name": "Strata Scythe",
+      "oracle_id": "a500b724-bf28-47a3-b434-6efdebbcc04c"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.etb.strata_scythe_imprint_land",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "400.7",
+        "406.1",
+        "603.2",
+        "607.2a",
+        "701.23a",
+        "701.23b",
+        "701.24a"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement",
+        "library.shuffle.fixed_controller"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.strata_scythe_runtime.bind_strata_scythe_effect",
+        "quorune.semantic_runtime.strata_scythe_runtime.execute_strata_scythe_intent",
+        "quorune.semantic_choices.strata_scythe_choices.StrataScytheImprintChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed",
+        "tests.test_strata_scythe.StrataScytheTests.test_imprint_etb_search_exile_shuffle_and_fail_to_find",
+        "tests.test_strata_scythe.StrataScytheTests.test_imprint_etb_rejects_nonland_and_foreign_card",
+        "tests.test_strata_scythe.StrataScytheTests.test_imprint_etb_source_left_battlefield_still_shuffles"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "continuous.attached.strata_scythe_imprint_land_count",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "201.2a",
+        "301.5",
+        "400.7",
+        "607.2a",
+        "611.3a",
+        "611.3b",
+        "613.4c"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "attachment.equip.fixed_mana",
+        "trigger.etb.strata_scythe_imprint_land"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.strata_scythe_runtime.strata_scythe_imprinted_name",
+        "quorune.semantic_runtime.strata_scythe_runtime.strata_scythe_matching_land_count",
+        "quorune.semantic_runtime.strata_scythe_runtime.strata_scythe_equipped_bonus"
+      ],
+      "tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_equipped_bonus_counts_all_players_lands_multiplayer",
+        "tests.test_strata_scythe.StrataScytheTests.test_equipped_bonus_updates_on_exile_departure_and_flicker"
+      ],
+      "blockers": []
+    }
+  ]
+}
