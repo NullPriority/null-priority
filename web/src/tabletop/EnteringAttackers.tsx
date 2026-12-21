@@ -1,5 +1,7 @@
-import { useState } from "react";
-import { CardArtworkThumbnail } from "../CardSurface";
+import { useId, useState } from "react";
+import { visibleCardImageUrl } from "../CardSurface";
+import { PriorityButtonCluster } from "./PriorityButtonCluster";
+import type { SceneCard, SceneSeat } from "./scene/boardLayout";
 import type { JsonValue } from "../generated/protocol";
 import { list, record, executableChoices, validateChoices, type ChoiceValues } from "../choices";
 import type { LegalAction } from "../generated/protocol";
@@ -10,7 +12,6 @@ import { tableSeat } from "../SeatLabel";
 import { enteringAttackPlan } from "./enteringAttackPlan";
 import "./enteringAttackers.css";
 
-const perPage = 4;
 type Draft = { scope: string; active: number; values: Record<string, string> };
 export type PendingAttackers = {
   tokens: { ref: string; number: number; target?: string; face: ChoiceValues; image?: JsonValue }[];
@@ -31,9 +32,7 @@ export function useEnteringAttackers(view: ProjectedView | null, enabled: boolea
   const scope = JSON.stringify([view.principal, view.timeline, decision.id, decision.actor, decision.cap, action.id, slots]);
   const state = draft?.scope === scope ? draft : { scope, active: 0, values: {} as Record<string, string> };
   const values = state.values;
-  const start = Math.floor(state.active / perPage) * perPage;
-  const visible = slots.slice(start, start + perPage);
-  const dragged = enabled && drag?.scope === scope && visible.find(slot => slot.ref === drag.ref);
+  const dragged = enabled && drag?.scope === scope && slots.find(slot => slot.ref === drag.ref);
   const current = dragged || slots[state.active];
   const count = Object.keys(values).length;
   const ready = count === slots.length && !validateChoices(form, { attacking: values }).length;
@@ -41,7 +40,7 @@ export function useEnteringAttackers(view: ProjectedView | null, enabled: boolea
     if (enabled && slots[active]) update({ scope, active, values });
   }
   function assign(from: string, target: string) {
-    const slot = visible.find(row => row.ref === from);
+    const slot = slots.find(row => row.ref === from);
     if (!enabled || !slot?.targets.includes(target)) return;
     const next = { ...values, [slot.key]: target };
     const open = slots.findIndex(row => !Object.hasOwn(next, row.key));
@@ -50,23 +49,23 @@ export function useEnteringAttackers(view: ProjectedView | null, enabled: boolea
   function confirm() {
     if (enabled && ready) act(action, executableChoices(form, { attacking: values }));
   }
-  const links: CombatLink[] = visible.flatMap(slot => values[slot.key] && slot !== dragged
+  const links: CombatLink[] = slots.flatMap(slot => values[slot.key] && slot !== dragged
     ? [{ from: slot.ref, to: values[slot.key], kind: "attack", staged: true }] : []);
   const aim: CombatAim | undefined = dragged ? { source: dragged.ref, destinations: dragged.targets } : undefined;
   const guide: CombatGuide = {
-    kind: "attack", source: current.ref, focus: current.targets, visible: current.targets,
+    kind: "attack", source: current.ref, focus: [current.ref, ...current.targets], visible: [current.ref, ...current.targets],
     assigned: Object.values(values),
     drag: enabled ? {
-      scope, destinations: ref => visible.find(slot => slot.ref === ref)?.targets,
+      scope, destinations: ref => slots.find(slot => slot.ref === ref)?.targets,
       preview: ref => preview(ref ? { scope, ref } : undefined), drop: assign,
     } : undefined,
   };
   const previews = record(decision.ctx.attacker_previews);
   const publicCards = Object.values(record(view.state.players)).flatMap(player => list(record(player).bf)).map(record);
   const tokenArt = { ...view.tokenArt };
-  const tokens = visible.map((slot, i) => {
+  const tokens = slots.map((slot, i) => {
     const face = record(previews[slot.key]);
-    const identity = { ref: slot.ref, number: start + i + 1, target: values[slot.key] };
+    const identity = { ref: slot.ref, number: i + 1, target: values[slot.key] };
     if (typeof face.n !== "string" || face.n === "?" || face.fd || face.tok !== 1) return { ...identity, face: {} };
     if (face.copy_of) {
       // Use the same printing and match artwork as the visible original. The
@@ -87,52 +86,45 @@ export function useEnteringAttackers(view: ProjectedView | null, enabled: boolea
     selection: { refs: current.targets, selected: [] as string[], select: entering.assign } };
 }
 
-export function EnteringAttackers({ group }: { group: PendingAttackers }) {
-  const { tokens, total, count, active, choose, enabled } = group;
-  const label = (target: string) => tableSeat(target) ? "Seat " + target : group.label(target);
-  const first = tokens[0].number - 1;
-  return <section className="entering-attackers" aria-label="Entering attackers" data-fan-occluder="">
-    <div className="entering-instructions">
-      <strong>Drag to attack</strong>
-      <span role="status">{count} / {total}</span>
+// Layout-only choices share the creature lane and its pager. They have no
+// permanent reference and must never be sent through the card-action path.
+export function withEnteringCreatures(seats: readonly SceneSeat[], local: string, group: PendingAttackers) {
+  const cards = group.tokens.map(({ ref, number, target, face, image }): SceneCard => ({
+    id: ref, name: typeof face.n === "string" ? face.n : "Token",
+    stats: face.p != null && face.q != null ? String(face.p) + "/" + face.q : undefined,
+    art: visibleCardImageUrl(image, "png", group, 976),
+    fallbackArt: visibleCardImageUrl(image, "normal", group),
+    pendingAttack: {
+      number, target, active: number === group.active + 1, enabled: group.enabled,
+      copyOf: typeof face.copy_of === "string" ? face.copy_of : undefined,
+      defender: target && (tableSeat(target) ? "Seat " + target : group.label(target)),
+    },
+  }));
+  return seats.map(seat => seat.id === local ? {
+    ...seat, lanes: { ...seat.lanes, creatures: [...seat.lanes.creatures, ...cards] },
+  } : seat);
+}
+
+export function EnteringAttackControls({ group, label, confirm, ready }: {
+  group: Omit<PendingAttackers, "label">; label: PendingAttackers["label"]; confirm: () => void; ready: boolean;
+}) {
+  const id = useId();
+  const token = group.tokens[group.active];
+  return <div data-meridian-block-controls>
+    <PriorityButtonCluster layout="block" secondary={
+      <button type="button" popoverTarget={id} disabled={!group.enabled}>Defenders</button>
+    } primary={
+      <button type="button" data-testid="submit-choice" disabled={!ready || !group.enabled}
+        onClick={confirm}>{ready ? "Confirm attacks" : "Assign attacks · " + group.count + "/" + group.total}</button>
+    } />
+    <div id={id} popover="auto" className="entering-alternatives"
+      role="group" aria-label={"Defenders for attacker " + token.number}>
+      <strong>{String(token.face.n ?? "Attacker")} · {token.number}</strong>
+      {group.targets.map((target, i) => <button type="button" key={target} disabled={!group.enabled}
+        onClick={event => {
+          event.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover();
+          group.assign(target);
+        }}>{tableSeat(target) ? "Seat " + target : label(target) + " · " + (i + 1)}</button>)}
     </div>
-    <div className="entering-slots">
-      {total > perPage && <button type="button" aria-label="Previous attackers"
-        disabled={!enabled || !first} onClick={() => choose(first - perPage)}>‹</button>}
-      {tokens.map(({ ref, number, target, face, image }) => {
-        const name = typeof face.n === "string" ? face.n : "Token";
-        const stats = face.p != null && face.q != null ? String(face.p) + "/" + face.q : "";
-        const description = (face.copy_of ? "Copy of " : "") + name + (stats ? " · " + stats : "");
-        return <button key={ref} type="button" disabled={!enabled}
-        data-entering-attacker={ref} data-assigned-target={target} aria-pressed={active === number - 1}
-        title={description + (target ? " → " + label(target) : "")}
-        aria-label={"Attacker " + number + " · " + description + (target ? " · " + label(target) : " · Choose defender")}
-        onClick={() => choose(number - 1)}>
-        <span className="attacker-card" aria-hidden="true">
-          <span className="attacker-art">
-            <svg viewBox="0 0 32 32"><path d="M5 27 25 7l3-3-1 6L9 28m-4-13 12 12M27 27 7 7 4 4l1 6 18 18m4-13L15 27" /></svg>
-            {image && <CardArtworkThumbnail value={image} size="art_crop" view={{ tokenArt: group.tokenArt }} />}
-          </span>
-          <span className="attacker-index">{number}</span>
-          {stats && <b>{stats}</b>}
-          <span className="attacker-name">{name.replace(/ Token$/, "")}</span>
-        </span>
-        {target && <span className="attacker-target">{label(target)}</span>}
-      </button>;
-      })}
-      {total > perPage && <button type="button" aria-label="Next attackers"
-        disabled={!enabled || first + perPage >= total} onClick={() => choose(first + perPage)}>›</button>}
-    </div>
-    <details className="entering-alternatives">
-      <summary>Defenders</summary>
-      <div role="group" aria-label={"Defenders for attacker " + (active + 1)}>
-        {group.targets.map((target, i) => <button type="button" key={target} disabled={!enabled}
-          onClick={event => {
-            group.assign(target);
-            const menu = event.currentTarget.closest("details");
-            if (menu) { menu.open = false; menu.querySelector("summary")?.focus(); }
-          }}>{label(target)}{!tableSeat(target) && " · " + (i + 1)}</button>)}
-      </div>
-    </details>
-  </section>;
+  </div>;
 }

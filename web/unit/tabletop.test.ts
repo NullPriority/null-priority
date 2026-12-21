@@ -1923,3 +1923,39 @@ test("hardware keeps 4K native and software preserves the scene pixel budget", (
   assert.equal(boardPixelRatio(1280, 720, true), Math.sqrt(640_000 / (1280 * 720)));
   assert.equal(boardPixelRatio(360, 560, true), 1.5);
 });
+
+test("pending Myriad copies share creature pages with permanents without becoming a stack", () => {
+  const copies = Array.from({ length: 65 }, (_, index): SceneCard => ({
+    id: "pending-attack-" + index, name: "Grizzly Bears", stats: "2/2",
+    pendingAttack: { number: index + 1, active: index === 64, enabled: true },
+  }));
+  const seat = (id: string, creatures: SceneCard[]): SceneSeat => ({
+    id, name: id, life: 40, hand: 7, accent: "#678",
+    zones: { cmd: { count: 1 }, gy: { count: 0 }, lib: { count: 40 }, ex: { count: 0 } },
+    lanes: { creatures, support: [], planeswalkers: [], lands: [] },
+  });
+  for (const original of [[], [{ id: "A92", name: "Grizzly Bears", tapped: true }]]) {
+    const seats = [seat("A", [...original, ...copies]), seat("C", [])];
+    const active = copies.at(-1)!.id;
+    const aim: ChoiceNavigation = { combat: "attack", eligible: new Set([active, "C"]),
+      selected: new Set(), focus: new Set([active, "C"]), payment: false };
+    for (const perspective of [false, true]) {
+      const pack = (choice: ChoiceNavigation) =>
+        layoutPlayerBoard({ width: 390, height: 580 }, seats, "A", {}, perspective, 112, false, choice);
+      const layout = pack(aim);
+      const lane = layout.lanes.find(row => row.key === "A:creatures")!;
+      assert.ok(lane.pages > 1);
+      assert.ok(layout.cards.some(row => row.key === active && row.laneKey === lane.key));
+      const seen = new Set<string>();
+      for (let page = 0; page < lane.pages; page++) {
+        for (const row of pack({ ...aim, pages: { [lane.key]: page } }).cards) {
+          if (row.laneKey !== lane.key) continue;
+          assert.equal(row.stack?.length, 1);
+          assert.equal(seen.has(row.key), false);
+          seen.add(row.key);
+        }
+      }
+      assert.equal(seen.size, original.length + copies.length);
+    }
+  }
+});

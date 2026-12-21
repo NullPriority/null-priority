@@ -20,6 +20,9 @@ export type SceneCard = Omit<BattlefieldItem, "related"> & Readonly<{
   faceDown?: boolean;
   summoningSick?: boolean;
   attackPreview?: boolean;
+  pendingAttack?: Readonly<{
+    number: number; target?: string; defender?: string; copyOf?: string; active: boolean; enabled: boolean;
+  }>;
   abilities?: readonly BattlefieldAbilityBadge[];
   stats?: string;
   loyalty?: number;

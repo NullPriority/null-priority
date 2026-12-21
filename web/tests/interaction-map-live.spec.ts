@@ -28,11 +28,15 @@ test.describe("@interaction-live attacking token destinations", () => {
       });
       await expect(field.locator("[data-entering-attacker]")).toHaveCount(2);
       await expect(first).toHaveAccessibleName(/Cat Token · 1\/1/);
-      await expect(second.locator(".attacker-name")).toHaveText("Cat");
-      await expect(first.locator(".attacker-card b")).toHaveText("1/1");
+      await expect(second).toHaveAccessibleName(/Cat Token/);
+      await expect(first.locator("[data-power-toughness]")).toHaveText("1/1");
+      const creatures = field.locator('[data-lane="A:creatures"]');
+      await expect(creatures.locator("[data-entering-attacker]")).toHaveCount(2);
+      await expect(creatures.locator('[data-card-ref="A91"]')).toHaveCount(1);
+      await expect(A.locator(".entering-attackers")).toHaveCount(0);
       const token = decision.ctx.attacker_previews["attacking:0"];
       expect(token).toMatchObject({ n: "Cat Token", p: 1, q: 1, tok: 1 });
-      const art = first.locator(".attacker-art img");
+      const art = first.locator(".attacker-card img");
       await expect(art).toBeVisible();
       expect(new URL(await art.evaluate((img: HTMLImageElement) => img.src)).searchParams.get("token_art"))
         .toBe(token.art_key);
@@ -112,7 +116,8 @@ test.describe("@interaction-live attacking token destinations", () => {
   test("compact table retains a dragged destination across rotation and offers offscreen defenders", async ({ browser }, info) => {
     await withGame(browser, "map", async ({ pages: { A }, spectator, gameId }) => {
       const field = A.getByTestId("meridian-field");
-      const slot = (n: number) => field.locator("[data-entering-attacker]").nth(n - 1);
+      const lane = field.locator('[data-lane="A:creatures"]');
+      const slot = (n: number) => lane.locator('[data-entering-attacker="pending-attack-' + (n - 1) + '"]');
       const seat = (id: string) => field.locator('[data-seat-target="' + id + '"]');
       const confirm = A.getByTestId("submit-choice");
       await A.setViewportSize({ width: 390, height: 760 });
@@ -120,7 +125,7 @@ test.describe("@interaction-live attacking token destinations", () => {
       await expect(seat("B")).toBeInViewport();
       await expect(slot(1)).toBeInViewport({ ratio: 1 });
       const assertStackClear = async () => {
-        const controls = await field.getByRole("region", { name: "Entering attackers" }).boundingBox();
+        const controls = await field.locator('[data-lane="A:creatures"] [data-entering-attacker]').first().boundingBox();
         const stack = await field.locator("[data-compact-stack]").boundingBox();
         expect(controls).toBeTruthy();
         expect(stack).toBeTruthy();
@@ -136,19 +141,27 @@ test.describe("@interaction-live attacking token destinations", () => {
       await expect(slot(1)).toHaveAttribute("data-assigned-target", "B");
       await expect(confirm).toBeDisabled();
       await A.setViewportSize({ width: 760, height: 390 });
-      await expect(slot(1)).toHaveAccessibleName(/Seat B/);
+      // A short landscape lane may fit only one card. Its normal pager
+      // should follow the next attacker without changing either assignment.
+      await expect(slot(2)).toBeInViewport();
+      await expect(slot(2)).toHaveAttribute("aria-pressed", "true");
       await A.locator('[data-compact-seat="B"]').click();
       await expect(seat("C")).toHaveCount(0);
       await slot(2).click();
-      await field.getByText("Defenders", { exact: true }).click();
-      await field.getByRole("group", { name: "Defenders for attacker 2" })
+      await A.getByText("Defenders", { exact: true }).click();
+      await A.getByRole("group", { name: "Defenders for attacker 2" })
         .getByRole("button", { name: "Seat C", exact: true }).click();
       await expect(slot(2)).toHaveAttribute("data-assigned-target", "C");
       await expect(confirm).toBeInViewport();
       if (await field.locator("[data-compact-stack]").isVisible()) await assertStackClear();
       await A.setViewportSize({ width: 390, height: 760 });
-      await expect(slot(1)).toHaveAccessibleName(/Seat B/);
       await expect(slot(2)).toHaveAccessibleName(/Seat C/);
+      await expect(slot(2)).toBeInViewport();
+      if (!await slot(1).isVisible()) {
+        const pager = lane.getByLabel("Creatures page");
+        await pager.selectOption(String(Number(await pager.inputValue()) - 1));
+      }
+      await expect(slot(1)).toHaveAccessibleName(/Seat B/);
       await assertStackClear();
       await expect(confirm).toBeEnabled();
       await expect(confirm).toBeInViewport();

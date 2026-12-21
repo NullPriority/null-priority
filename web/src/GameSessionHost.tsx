@@ -117,7 +117,7 @@ import { useMeridianDeviceOptions } from "./tabletop/renderingOptions";
 import { MeridianAutomation, MeridianTurnBar, useEnterMeridian } from "./tabletop/MeridianTurnBar";
 import { HandChoiceControls, useHandChoice, MeridianOpeningHandActions, MeridianPriorityActions } from "./tabletop/PriorityButtonCluster";
 import { BoardChoiceControls, useBoardChoice } from "./tabletop/BoardChoice";
-import { useEnteringAttackers } from "./tabletop/EnteringAttackers";
+import { EnteringAttackControls, useEnteringAttackers } from "./tabletop/EnteringAttackers";
 import { ConfirmMeridianBlockers, useMeridianCombat } from "./tabletop/MeridianCombat";
 import { MeridianRail, LoopRail } from "./tabletop/MeridianRail";
 import { overPlayArea } from "./tabletop/handDrop";
@@ -1412,10 +1412,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           ) : boardChoice ? (
             <BoardChoiceControls key={view.decision?.id} choice={boardChoice} labelFor={labelFor} />
           ) : entering ? (
-            <div data-meridian-block-controls>
-              <button type="button" data-testid="submit-choice" disabled={!canStageCombat || !entering.ready}
-                onClick={entering.confirm}>Confirm attacks</button>
-            </div>
+            <EnteringAttackControls group={entering.entering} label={labelFor} ready={entering.ready}
+              confirm={entering.confirm} />
           ) : meridianCombat?.confirm ? (
             <ConfirmMeridianBlockers confirm={meridianCombat.confirm} disabled={!canStageCombat || guidedTurn && !Object.keys(meridianCombat.blocks ?? {}).length} error={meridianCombat.error}
               blocks={meridianCombat.blocks} labelFor={labelFor} />

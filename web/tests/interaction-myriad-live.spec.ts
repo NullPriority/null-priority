@@ -97,21 +97,25 @@ test.describe("@interaction-live Myriad", () => {
       expect(second.ctx.destinations).toEqual(both ? { C: ["C", "T1"], D: ["D", "T2"] } : { D: ["D", "T2"] });
       expect(second.legal_actions[0].form.fields[0].keys).toEqual(both ? ["myriad:C:0", "myriad:D:0"] : ["myriad:D:0"]);
       await expect(tokens).toHaveCount(both ? 2 : 1);
+      const creatures = field.locator('[data-lane="A:creatures"]');
+      await expect(creatures.locator("[data-entering-attacker]")).toHaveCount(both ? 2 : 1);
+      await expect(creatures.locator('[data-card-ref="A92"]')).toHaveCount(1);
+      await expect(A.locator(".entering-attackers")).toHaveCount(0);
       await expect(tokens.first()).toHaveAccessibleName(/Copy of Grizzly Bears · 2\/2/);
       const original = (await projectedPacket(A)).state.players.A.bf.find((card: { id: string }) => card.id === "A92");
       expect(Object.values(second.ctx.attacker_previews)).toContainEqual(
         expect.objectContaining({ n: original.n, cid: original.cid, copy_of: original.id }));
-      const copyArt = tokens.first().locator(".attacker-art img");
+      const copyArt = tokens.first().locator(".attacker-card img");
       await expect(copyArt).toBeVisible();
       expect(await copyArt.getAttribute("src")).toContain("/cards/" + original.cid + "/image");
       await expect.poll(() => copyArt.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       await expect(confirm).toBeDisabled();
-      const defenders = field.getByText("Defenders", { exact: true });
+      const defenders = A.getByText("Defenders", { exact: true });
       if (both) {
         await drag(A, tokens.first(), seat("D"));
         await expect(tokens.first()).not.toHaveAttribute("data-assigned-target", /.+/);
         await defenders.click();
-        const choices = field.getByRole("group", { name: "Defenders for attacker 1" });
+        const choices = A.getByRole("group", { name: "Defenders for attacker 1" });
         await expect(choices.getByRole("button")).toHaveCount(2);
         await expect(choices.getByRole("button", { name: "Seat C", exact: true })).toBeVisible();
         await expect(choices.getByRole("button", { name: /guardian/i })).toBeVisible();
@@ -125,7 +129,7 @@ test.describe("@interaction-live Myriad", () => {
       await expect(last).not.toHaveAttribute("data-assigned-target", /.+/);
       await last.click();
       await defenders.click();
-      const choices = field.getByRole("group", { name: "Defenders for attacker " + (both ? 2 : 1) });
+      const choices = A.getByRole("group", { name: "Defenders for attacker " + (both ? 2 : 1) });
       await expect(choices.getByRole("button")).toHaveCount(2);
       await expect(choices.getByRole("button", { name: /guardian/i })).toBeVisible();
       await choices.getByRole("button", { name: "Seat D", exact: true }).press("Enter");
@@ -141,6 +145,8 @@ test.describe("@interaction-live Myriad", () => {
       }
       const targets = await submitOnce(A, () => confirm.click(), true);
       expect(targets.choices).toEqual({ attacking: both ? { "myriad:C:0": "T1", "myriad:D:0": "D" } : { "myriad:D:0": "D" } });
+      await expect(tokens).toHaveCount(0);
+      await expect(A.getByTestId("submit-choice")).toHaveCount(0);
       await spectator.reload();
       await expect(spectator.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
       for (const viewer of [A, C, spectator]) {
@@ -150,6 +156,10 @@ test.describe("@interaction-live Myriad", () => {
         expect(copies).toHaveLength(both ? 2 : 1);
         for (const target of both ? ["T1", "D"] : ["D"]) {
           expect(copies).toContainEqual(expect.objectContaining({ n: "Grizzly Bears", tap: 1, atk: target }));
+        }
+        for (const copy of copies) {
+          const real = viewer.locator('[data-lane="A:creatures"] [data-card-ref="' + copy.id + '"]');
+          await expect(real).toHaveAttribute("data-tapped", "true");
         }
         const history = await publicEvents(viewer, gameId);
         expect(history.filter(event => event.id > baseline && event.code === "token.create")).toHaveLength(1);

@@ -64,18 +64,20 @@ arrange the cards from bottom to top. Each owner finishes privately before
 the batch appears. For random selection from an exile pile, choose the pile by
 its position and counts. The game chooses the card.
 
-For tokens entering combat, drag each token card onto an eligible defender.
-Copies use the visible original’s artwork. The numbers show the planned
-token’s power and toughness when known. The arrow records the destination
-until you confirm. Escape cancels a drag. You can also use the keyboard to
-select a token card and then a seat or permanent. Open **Defenders** for an offscreen choice. Assignments
-stay local until you confirm. The original attackers keep their arrows.
-On compact screens the hand tucks away while you aim. Use **Hand** to
-peek, then return to the board without losing your assignments.
+For tokens entering combat, drag each card from the battlefield’s creature
+row to an eligible defender. Copies use the visible original’s artwork.
+The arrow shows your pending assignment. Escape cancels a drag. You can
+also use the keyboard to select a token and then a seat or permanent.
+Open **Defenders** beside the confirmation button for offscreen choices.
+Assignments stay local until you confirm. The original attackers keep
+their arrows.
 
 For Myriad, select the opposing seats that should receive copies. Confirm
 the number of copies or decline all. If the game then asks where the copies
-attack, each marker offers only its own legal defenders.
+attack, each card offers only its own legal defenders. Once they enter,
+the copies are creatures on the battlefield. Players can target them as
+usual when they have priority. The Myriad trigger exiles the copies when
+it resolves at end of combat.
 
 An optional search has two separate steps. Declining skips the search.
 Starting a search and choosing **Find no card** still completes the search

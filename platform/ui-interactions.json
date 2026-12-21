@@ -2897,7 +2897,7 @@
         "F11",
         "F28"
       ],
-      "scope": "Two actor-only 1/1 Cat cards use token art. Drag, cancel, keyboard reassignment and explicit confirmation preserve the issued slots."
+      "scope": "Warleader and its pending Cats share the creature row. Drag to assign, cancel or retarget with the keyboard, and confirm once."
     },
     {
       "file": "web/tests/interaction-map-live.spec.ts",
@@ -2978,7 +2978,7 @@
         "F11",
         "F28"
       ],
-      "scope": "Each Myriad copy uses the original visible artwork. Assign a planeswalker and a player independently. Invalid cross-seat drops do not commit."
+      "scope": "Myriad copies appear beside the equipped creature while assigning defenders. Resolve, then recover the two tapped tokens on the battlefield."
     },
     {
       "file": "web/tests/interaction-myriad-live.spec.ts",
@@ -3066,6 +3066,17 @@
         "F28"
       ],
       "scope": "The source printing is public. Live counters are excluded, and a hidden source has no preview."
+    },
+    {
+      "file": "tests/test_ui_myriad_lifecycle.py",
+      "test": "test_public_targets_and_end_combat_exile_survive_replay",
+      "status": "server_verified",
+      "families": [
+        "F01",
+        "F28",
+        "F42"
+      ],
+      "scope": "An opponent casts Verdant Rebirth on a Myriad token after entry. Delayed exile removes both copies at end of combat, leaving the original. Verified record reload at each boundary."
     }
   ],
   "variants": [
