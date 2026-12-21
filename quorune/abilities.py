@@ -42,6 +42,7 @@ from .activated_ability_descriptor import (
 from .characteristic_read_frames import read_compiled_descriptor
 from . import native_rules
 from .cumulative_counter_upkeep import CounterPlacementCostSpec
+from .rules.page_counter_cost import PAGE_PRICE, PageCounterPrice, page_result
 from .activation_cost_modifiers import (
     AbilityLocalManaReduction, ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
     validate_ability_local_mana_reduction,
@@ -195,7 +196,7 @@ class ActivatedAbility:
     discard_hand: bool = False
     source_library_bottom: bool = False
     source_hand_return: bool = False
-    source_counter_placement_cost: CounterPlacementCostSpec | None = None
+    source_counter_placement_cost: CounterPlacementCostSpec | PageCounterPrice | None = None
     loyalty_x: bool = False
     announced_energy_reanimation: bool = False
     activation_grantor: str | None = None
@@ -835,44 +836,30 @@ def _normalize_and_validate_ability_descriptors(
 
 def _validate_ability_closed_vocabulary(ability: ActivatedAbility) -> None:
     cost = ability.source_counter_placement_cost
-    if cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST:
-        if (
-            not ability.mana_ability
-            or ability.zones != ("battlefield",)
-            or ability.target_schema is not None
-            or ability.loyalty_delta is not None
-            or ability.activation_limit is not ActivationLimit.ONCE_PER_TURN
-            or any(ability.mana.values())
-            or any((ability.complex_symbols, ability.mana_cost_options,
-                    ability.tap_source, ability.untap_source, ability.discard_source,
-                    ability.sacrifice_source, ability.exile_source, ability.life_payment,
-                    ability.energy_payment, ability.ticket_payment, ability.random_discard_payment, ability.waterbend,
-                    ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
-                    ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
-                    ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
-                    ability.crew_threshold is not None, ability.saddle_threshold is not None,
-                    ability.activation_conditions, ability.sorcery_speed, ability.power_up,
-                    ability.boast, ability.forecast, ability.reconfigure))
-        ):
-            raise ValueError("The -0/-1 source counter price requires a once-per-turn mana ability")
-    elif cost is not None and (
-        cost != SOURCE_COUNTER_PLACEMENT_COST
-        or ability.zones != ("battlefield",)
-        or ability.target_schema is not None
-        or ability.loyalty_delta is not None
-        or any(ability.mana.values())
-        or any((ability.mana_ability, ability.complex_symbols, ability.mana_cost_options,
-                ability.tap_source, ability.untap_source, ability.discard_source,
-                ability.sacrifice_source, ability.exile_source, ability.life_payment,
-                ability.energy_payment, ability.ticket_payment, ability.random_discard_payment, ability.waterbend,
-                ability.source_counter_removal_cost, ability.choices, ability.uncompiled_costs,
-                ability.announced_x_symbols, ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
-                ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
-                ability.crew_threshold is not None, ability.saddle_threshold is not None,
-                ability.activation_conditions, ability.activation_limit is not None,
-                ability.sorcery_speed, ability.power_up, ability.boast, ability.forecast, ability.reconfigure))
-    ):
-        raise ValueError("The source counter placement requires the closed ordinary nonmana activation")
+    if cost is not None:
+        page = cost == PAGE_PRICE
+        mana_price = cost == SOURCE_MINUS_ZERO_MINUS_ONE_COST
+        if (ability.zones != ("battlefield",) or ability.target_schema is not None
+                or ability.loyalty_delta is not None
+                or any((ability.complex_symbols, ability.mana_cost_options, ability.untap_source,
+                        ability.discard_source, ability.sacrifice_source, ability.exile_source,
+                        ability.life_payment, ability.energy_payment, ability.ticket_payment,
+                        ability.random_discard_payment, ability.waterbend, ability.source_counter_removal_cost,
+                        ability.choices, ability.uncompiled_costs, ability.announced_x_symbols,
+                        ability.announced_x_minimum, ability.mill_library_cost, ability.granting_attachment_payment,
+                        ability.source_library_bottom, ability.source_hand_return, ability.exile_library_top,
+                        ability.crew_threshold is not None, ability.saddle_threshold is not None,
+                        ability.activation_conditions, ability.sorcery_speed, ability.power_up,
+                        ability.boast, ability.forecast, ability.reconfigure))):
+            raise ValueError("A source counter price requires an isolated battlefield activation")
+        if mana_price:
+            if (not ability.mana_ability or ability.tap_source or any(ability.mana.values())
+                    or ability.activation_limit is not ActivationLimit.ONCE_PER_TURN):
+                raise ValueError("The -0/-1 source counter price requires a once-per-turn mana ability")
+        elif (ability.mana_ability or ability.activation_limit is not None
+              or (not page and (cost != SOURCE_COUNTER_PLACEMENT_COST or ability.tap_source or any(ability.mana.values())))
+              or (page and page_result(ability) is None)):
+            raise ValueError("The source counter placement requires the closed ordinary nonmana activation")
     if ability.builtin_semantic_key is not None and (
         not isinstance(ability.builtin_semantic_key, str)
         or not ability.builtin_semantic_key.strip()

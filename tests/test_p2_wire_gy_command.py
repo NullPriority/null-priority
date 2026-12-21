@@ -4,7 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 import os
 from pathlib import Path
-import tempfile
 import unittest
 
 from quorune.carddb import CardDatabase
@@ -53,7 +52,7 @@ TARGET_SPECS: tuple[tuple[str, str, str, int], ...] = (
     ("Champion of Stray Souls", FACE_CHAMPION_OF_STRAY_SOULS, CAP_SACRIFICE_X_AND_SELF_TOP, 2),
     ("Nezumi Graverobber // Nighteyes the Desecrator", FACE_NEZUMI_GRAVEROBBER, CAP_GY_EXILE_CONDITIONAL_FLIP, 2),
     ("Leadership Vacuum", FACE_LEADERSHIP_VACUUM, CAP_PLAYER_COMMANDER_RETURN, 0),
-    ("Mazemind Tome", FACE_MAZEMIND_TOME, CAP_COUNTER_COST_THRESHOLD_EXILE, 2),
+    ("Mazemind Tome", FACE_MAZEMIND_TOME, CAP_COUNTER_COST_THRESHOLD_EXILE, 3),
     ("Unfinished Business", FACE_UNFINISHED_BUSINESS, CAP_ATTACHED_GY_REANIMATE, 0),
 )
 
@@ -79,67 +78,16 @@ _CAP_DEPS: dict[str, tuple[str, ...]] = {
 _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_gy_command_capabilities.json")
 
 
-def _registry_entry(cap_id: str, deps: tuple[str, ...]) -> dict:
-    return {
-        "applicability": {
-            "exclusions": ["Cards not matched by exact P2 face handler"],
-            "inputs": ["Verified oracle face IR and active capability registry"],
-            "outputs": ["Capability-gated exact OracleNode with lowerable=False"],
-            "summary": f"Wire P2 capability {cap_id} under strict fail-closed gating.",
-        },
-        "blockers": [],
-        "dependencies": list(deps),
-        "dependency_fail_closed_rationale": "Handler declares required_capabilities and fails closed when missing or untrusted.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": ["quorune.compiler.p2_wire_gy_command"],
-        "implementation_mutation_rationale": "Removing the capability from the registry flips exact back to residual.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": ["test_p2_wire_gy_command_already_exact_nodes_preserved_untouched"],
-        "multiplayer_tests": ["test_p2_wire_gy_command_leadership_vacuum_rulings_empty_draws_and_tax"],
-        "negative_tests": ["test_p2_wire_gy_command_all_six_cards_fail_closed_without_cap"],
-        "official_rules": ["608.2b"],
-        "positive_tests": ["test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps"],
-        "privacy_tests": ["test_p2_wire_gy_command_leadership_vacuum_rulings_empty_draws_and_tax"],
-        "replay_tests": ["test_p2_wire_gy_command_all_six_cards_compile_exact_with_caps"],
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
-
-
-def _load_temp_registry(
-    tmp_dir: Path,
-    *,
-    filename: str,
-    add_caps: tuple[str, ...] = (),
-    remove_caps: tuple[str, ...] = (),
-) -> CapabilityRegistry:
+def _registry_without(cap_id: str) -> CapabilityRegistry:
     raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))
-    remove_set = set(remove_caps)
-    caps = [entry for entry in raw["capabilities"] if entry["id"] not in remove_set]
-    existing_ids = {entry["id"] for entry in caps}
-    for cap_id in add_caps:
-        if cap_id in existing_ids:
-            for entry in caps:
-                if entry["id"] == cap_id:
-                    entry["status"] = "trusted"
-                    entry["blockers"] = []
-        else:
-            caps.append(_registry_entry(cap_id, _CAP_DEPS[cap_id]))
-            existing_ids.add(cap_id)
-    raw["capabilities"] = caps
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(reg.fingerprint)
-    return reg
+    removed = {cap_id}
+    while True:
+        dependent = {c["id"] for c in raw["capabilities"] if removed.intersection(c.get("dependencies", ()))}
+        if dependent <= removed:
+            break
+        removed.update(dependent)
+    raw["capabilities"] = [c for c in raw["capabilities"] if c["id"] not in removed]
+    return CapabilityRegistry(raw)
 
 
 class P2WireGyCommandTests(unittest.TestCase):
@@ -148,33 +96,23 @@ class P2WireGyCommandTests(unittest.TestCase):
         if not Path(PINNED_DB).exists():
             raise unittest.SkipTest(f"Pinned DB not present: {PINNED_DB}")
         cls.pinned_db = CardDatabase(PINNED_DB)
-        cls._tmp = tempfile.TemporaryDirectory()
-        cls._tmp_dir = Path(cls._tmp.name)
-        cls.reg_with_caps = _load_temp_registry(
-            cls._tmp_dir,
-            filename="reg_with_caps.json",
-            add_caps=tuple(_CAP_DEPS),
-        )
-        cls.reg_without_cap: dict[str, CapabilityRegistry] = {
-            cap_id: _load_temp_registry(
-                cls._tmp_dir,
-                filename=f"reg_without_{idx}.json",
-                remove_caps=(cap_id,),
-            )
-            for idx, cap_id in enumerate(_CAP_DEPS)
-        }
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.reg_with_caps = load_default_capability_registry()
+        cls.reg_without_cap = {cap_id: _registry_without(cap_id) for cap_id in _CAP_DEPS}
         reset_p2_face_registry_cache()
 
     @classmethod
     def tearDownClass(cls) -> None:
-        cls._tmp.cleanup()
+        cls.pinned_db.close()
 
     def test_p2_wire_gy_command_handlers_discovered_and_unique(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
         discovered_faces = {name for h in handlers for name in h.face_names}
         expected_faces = {face_name for _, face_name, _, _ in TARGET_SPECS}
-        self.assertTrue(expected_faces.issubset(discovered_faces))
-        self.assertEqual(len(P2_FACE_HANDLERS), len(TARGET_SPECS))
+        self.assertNotIn(FACE_MAZEMIND_TOME, discovered_faces)
+        self.assertTrue((expected_faces - {FACE_MAZEMIND_TOME}).issubset(discovered_faces))
+        self.assertEqual({face for h in P2_FACE_HANDLERS for face in h.face_names}, expected_faces - {FACE_MAZEMIND_TOME})
         for handler in P2_FACE_HANDLERS:
             self.assertEqual(1, len(handler.required_capabilities))
 
@@ -203,7 +141,7 @@ class P2WireGyCommandTests(unittest.TestCase):
                 self.assertEqual((), wired.residuals)
                 for node in wired.nodes:
                     if cap_id in node.capability_dependencies:
-                        self.assertFalse(node.lowerable)
+                        self.assertEqual(lookup_name == FACE_MAZEMIND_TOME, node.lowerable)
                         self.assertEqual(
                             tuple(sorted(node.capability_dependencies)),
                             node.capability_dependencies,

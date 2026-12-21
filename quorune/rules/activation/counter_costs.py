@@ -190,7 +190,8 @@ def source_counter_placement_event_is_valid(batch, effects, response, *, seat):
 
     event, = batch.events
     summary = response.get("cost_summary")
-    allowed = (SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST)
+    from ..page_counter_cost import PAGE_PRICE
+    allowed = (SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST, PAGE_PRICE)
     matched_cost = (
         next((c for c in allowed if summary.get(SOURCE_COUNTER_PLACEMENT_OFFER_FIELD) == c.to_dict()), None)
         if isinstance(summary, Mapping) else None

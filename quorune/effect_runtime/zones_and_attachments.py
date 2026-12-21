@@ -48,18 +48,17 @@ from .linked_zone_movement import (
     apply_move_if_in_zone, apply_shuffle_into_library, commit_resolved_zone_movement,
     graveyard_bottom_orders,
 )
+from ..rules.page_counter_cost import resolve_page_exile
+from .cast_spell_suspend import apply_cast_spell_suspend
 from .stack_spell_exile import apply_stack_spell_exile
 from .recover import apply_recover_source_result
 
 
 _EXILE_ZONE = "exile"
+_EXILE_RESULTS = {STACK_SPELL_EXILE_FIELD: apply_stack_spell_exile,
+                  "page_exile_version": resolve_page_exile, "cast_spell_suspend_version": apply_cast_spell_suspend}
 
 OPERATIONS = effect_family_contract("zones-and-attachments.v1").operations
-
-
-def _apply_stack_spell_exile(host, effect, *, actor, reason):
-    """Keep the zone effect route bound to the closed stack-exile operation."""
-    return apply_stack_spell_exile(host, effect, actor=actor, reason=reason)
 
 
 def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
@@ -194,12 +193,10 @@ def _apply_bounce_or_destroy_or_discard_or_exile_or_move_or_sacrifice(
         from ..rules.attacking_card_entry import apply_attacking_entry_move
 
         return apply_attacking_entry_move(host, effect, actor=actor, reason=reason)
-    if op == "exile" and STACK_SPELL_EXILE_FIELD in effect:
-        return _apply_stack_spell_exile(host, effect, actor=actor, reason=reason)
-    if op == "exile" and "cast_spell_suspend_version" in effect:
-        from .cast_spell_suspend import apply_cast_spell_suspend
-
-        return apply_cast_spell_suspend(host, effect, actor=actor, reason=reason)
+    if op == "exile" and (markers := _EXILE_RESULTS.keys() & effect.keys()):
+        if len(markers) != 1:
+            raise GameRuleError("An exile instruction cannot select multiple result owners")
+        return _EXILE_RESULTS[markers.pop()](host, effect, actor=actor, reason=reason)
     from ..rules.opponent_spell_or_permanent_return import MIXED_ORDINAL_FIELD, OWNER_HAND_RETURN_FIELDS
 
     if op == "move" and MIXED_ORDINAL_FIELD in effect:

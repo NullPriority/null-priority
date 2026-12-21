@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
+from inherited_composition_fixture import InheritedNativeFixture
 from common import ROOT
 from quorune.abilities import ActivatedAbility
 from quorune.activated_ability_descriptor import (
@@ -383,3 +384,111 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
         with patch("quorune.rules.activation.counter_costs.pay_source_counter_placement", return_value=None):
             with self.assertRaisesRegex(AssertionError, "1 != 0"):
                 witness(618121)
+
+class PageCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import DB_PATH
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Pages", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _start(self, ability, *, removal=False, pages=3):
+        game = self.session(121200 + pages + removal)
+        game.state.config.semantic_policy = "trusted_only"
+        source = self.add(game.engine, "Mazemind Tome", ref="tome")
+        self.assert_closed(game, source)
+        if pages:
+            source.counters["page"] = pages
+        if removal:
+            self.add(game.engine, "Disenchant", seat="B", zone="hand", ref="removal")
+            game.state.players["B"].mana_pool["W"] = 2
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action = next(r for r in actions if r["id"] == "activate:tome:" + ability)
+        self.assertEqual("page", action["cost_summary"]["place_source_counter"]["counter_name"])
+        command = {"action_id": action["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        accepted = game.act("pilot:A", command)
+        self.assertTrue(accepted.ok, accepted.summary)
+        live = game.state.cards[source.object_id]
+        self.assertTrue(live.tapped)
+        self.assertEqual(pages + 1, live.counters["page"])
+        self.assertEqual(2 if ability == "ab1" else 0, game.state.players["A"].mana_pool["C"])
+        self.assertEqual(2 if pages == 3 else 1, len(game.state.stack))
+        return game, source.object_id
+
+    def test_page_bindings_reject_swapped_results_forged_prices_and_thresholds(self):
+        from dataclasses import replace
+        from quorune.activated_ability_descriptor import decode_source_counter_placement_cost
+        from quorune.rules.page_counter_cost import PAGE_PRICE
+        from quorune.state_trigger_model import PublicStateTriggerSpec
+
+        game = self.session(121246)
+        card = self.add(game.engine, "Mazemind Tome", ref="pages")
+        programs = {p.ability_id: p for p in game.engine.semantics.programs_for_oracle(card.oracle_id)}
+        self.assertEqual({"ability:ab1", "ability:ab2", "trigger:front:n3"}, set(programs))
+        scry, draw, trigger = (programs[k] for k in ("ability:ab1", "ability:ab2", "trigger:front:n3"))
+        for invalid in (replace(scry, effects=draw.effects), replace(draw, effects=scry.effects),
+                        replace(draw, cost_schema={**draw.cost_schema, "tap_source": False}),
+                        replace(trigger, effects=[{**trigger.effects[0], "page_exile_version": True}])):
+            result = bind_semantic_program_runtime(
+                invalid, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(result["strict"], result)
+        for change in ({"counter_name": "charge"}, {"recipient_scope": "opponent_creature"},
+                       {"schema_version": True}, {"extra": 1}):
+            with self.assertRaises(ValueError):
+                decode_source_counter_placement_cost({**PAGE_PRICE.to_dict(), **change})
+        spec = PublicStateTriggerSpec.from_condition(trigger.event_condition)
+        with self.assertRaises(ValueError):
+            replace(spec, condition=replace(spec.condition, amount=3))
+
+    def test_page_cost_scry_private_partition_after_exile(self):
+        game, oid = self._start("ab1")
+        before = game.state.players["A"].life
+        self.resolve_top(game)
+        self.assertEqual("exile", game.state.cards[oid].zone)
+        self.assertEqual(before + 4, game.state.players["A"].life)
+        top = game.state.players["A"].zones["library"][-1]
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        game = self.replay(game, load=True)
+        command = {"action_id": "choose", "cards": {"top": [], "bottom": [game.state.cards[top].ref]}}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertFalse(game.act("pilot:A", {**command, "cards": {"top": [], "bottom": []}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(top, game.state.players["A"].zones["library"][0])
+        self.replay(game)
+
+    def test_page_cost_draw_and_threshold_leave_or_resolve(self):
+        for pages, removal in ((0, False), (3, True), (3, False)):
+            with self.subTest(pages=pages, removal=removal):
+                game, oid = self._start("ab2", removal=removal, pages=pages)
+                top = game.state.players["A"].zones["library"][-1]
+                life = game.state.players["A"].life
+                if removal:
+                    # The ruling requires the exact original permanent to be exiled.
+                    self.priority(game, "B")
+                    result = game.act("pilot:B", {"action_id": "cast:removal", "targets": ["tome"], "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertIn(top, game.state.players["A"].zones["hand"])
+                self.assertEqual("graveyard" if removal else "exile" if pages else "battlefield",
+                                 game.state.cards[oid].zone)
+                self.assertEqual(life + (4 if pages and not removal else 0), game.state.players["A"].life)
+                self.replay(game)
