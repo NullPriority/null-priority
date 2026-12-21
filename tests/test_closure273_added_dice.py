@@ -31,7 +31,11 @@ class DiceConnections(unittest.TestCase):
             with self.assertRaises(ValueError):
                 night.roll_adjusted_game_die(self.host, self.item, sides=6, instruction_pointer=1, count=2)
         self.assertEqual(self.host._log.call_count, 2)
-        self.host._dispatch_semantic_event.assert_called_once_with("random.dice.rolled", {"player": "A"})
+        self.assertEqual([
+            ("random.dice.rolled", {"player": "A"}),
+            ("random.dice.result", {"player": "A", "result": 5, "sides": 6}),
+            ("random.dice.result", {"player": "A", "result": 6, "sides": 6}),
+        ], [event.args for event in self.host._dispatch_semantic_event.call_args_list])
 
     def test_repeat_receipt(self):
         source = SimpleNamespace(logical_object_id="src", annotations={}, ref="obj", printed_name="Night")

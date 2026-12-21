@@ -1116,7 +1116,12 @@ class TypedProtectionTests(unittest.TestCase):
             )
         )
 
+        from types import SimpleNamespace
+
         class Host:
+            semantics = SimpleNamespace(programs_for_oracle=lambda _: ())
+            state = SimpleNamespace(cards={}, players={})
+
             @staticmethod
             def _type_parts(type_line: str):
                 return ({"creature"}, {"test"}, set())

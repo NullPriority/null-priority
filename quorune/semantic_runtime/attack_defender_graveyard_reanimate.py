@@ -36,7 +36,6 @@ from .semantic_runtime_helpers_02 import (
 # ---------------------------------------------------------------------------
 
 RAKSHASA_DEBASER_NAME = "Rakshasa Debaser"
-RAKSHASA_DEBASER_ORACLE_ID = "db286eef-f0df-4f7c-8e06-957447166950"
 ATTACK_DEFENDER_GY_REANIMATE_TEMPLATE_ID = "attack-defender-graveyard-reanimate-v1"
 ATTACK_DEFENDER_GY_REANIMATE_OP = "attack_defender_graveyard_reanimate"
 ATTACK_DEFENDER_GY_REANIMATE_HANDLER_ID = "choice.attack_defender_graveyard_reanimate.v1"
@@ -515,7 +514,6 @@ __all__: Sequence[str] = (
     "ATTACK_DEFENDER_GY_REANIMATE_TEMPLATE_ID",
     "AttackDefenderGraveyardReanimateIntent",
     "RAKSHASA_DEBASER_NAME",
-    "RAKSHASA_DEBASER_ORACLE_ID",
     "bind_attack_defender_graveyard_reanimate_effect",
     "card_zone_change_counter",
     "execute_attack_defender_graveyard_reanimate_intent",

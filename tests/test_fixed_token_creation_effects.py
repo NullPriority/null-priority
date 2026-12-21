@@ -2381,30 +2381,20 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             ),
         )
 
-    def test_replacement_residuals_are_not_admitted_beside_trusted_token_trigger(
-        self,
-    ):
+    def test_replacement_residuals_are_not_admitted_beside_trusted_token_trigger(self):
+        from tests.common import registry_without_capability
+
         record = self.db.lookup("Topography Tracker")
+        withdrawn = registry_without_capability("replacement.explore.twice")
+        blocked = compile_oracle_card(
+            record, capability_registry=withdrawn, capability_profile="commander_review"
+        )
+        self.assertTrue(any(row.kind == "replacement_effect" for row in blocked.material_residuals))
         ir = compile_oracle_card(
-            record,
-            capability_registry=self.capabilities,
-            capability_profile="commander_review",
+            record, capability_registry=self.capabilities, capability_profile="commander_review"
         )
-        residual = next(
-            row
-            for row in ir.material_residuals
-            if row.kind == "replacement_effect"
-        )
-        self.assertEqual(
-            "replacement/prevention ordering is not compiled",
-            residual.reason,
-        )
-        self.assertTrue(
-            {
-                "replacement applicability",
-                "self-replacement and prevention ordering",
-            }.issubset(residual.blockers)
-        )
+        self.assertEqual("exact", ir.status)
+        self.assertFalse(ir.material_residuals)
 
         session = self.session(
             470121,
@@ -2414,19 +2404,15 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         source = self.card(engine, "Topography Tracker")
         self._prepare_priority(session, source)
         programs = engine.semantics.programs_for_oracle(source.oracle_id)
-        self.assertEqual(1, len(programs))
-        self.assertEqual("trusted", programs[0].trust_level)
-        self.assertEqual("create_token", programs[0].effects[0]["op"])
-        self.assertFalse(programs[0].handlers)
-        self.assertFalse(
-            engine.semantics.runtime_handler_programs_for_oracle(
-                source.oracle_id,
-                active_zone="battlefield",
-                event="replace",
-            )
+        replacements = engine.semantics.runtime_handler_programs_for_oracle(
+            source.oracle_id, active_zone="battlefield", event="replace",
         )
-
-        self._resolve_registered_program(engine, programs[0], 470121)
+        self.assertEqual(1, len(replacements))
+        self.assertEqual("trusted", replacements[0].trust_level)
+        token, = [p for p in programs if p.effects and p.effects[0]["op"] == "create_token"]
+        self.assertEqual("trusted", token.trust_level)
+        self.assertFalse(token.handlers)
+        self._resolve_registered_program(engine, token, 470121)
         maps = [
             card
             for card in engine.state.cards.values()

@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import resolve_pinned_card_db
+from common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
@@ -32,7 +32,6 @@ from quorune.semantic_runtime.battlemages_bracers import (
     BATTLEMAGES_BRACERS_EVENT,
     BATTLEMAGES_BRACERS_NAME,
     BATTLEMAGES_BRACERS_OP,
-    BATTLEMAGES_BRACERS_ORACLE_ID,
     BATTLEMAGES_BRACERS_PAYMENT_OP,
     BATTLEMAGES_BRACERS_RETARGET_OP,
     BATTLEMAGES_BRACERS_STATS_KEY,
@@ -43,6 +42,8 @@ from quorune.semantic_runtime.battlemages_bracers import (
     trigger_controller_for_equipment,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+
+BATTLEMAGES_BRACERS_ORACLE_ID = "bd56225e-8c80-4328-9ca0-0fff4969573d"
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "battlemages_bracers.json"
@@ -628,7 +629,7 @@ class BattlemagesBracersRegistrationAndCompilerTests(unittest.TestCase):
         self.assertIsNotNone(card)
         self.assertEqual(card.oracle_id, BATTLEMAGES_BRACERS_ORACLE_ID)
 
-        base_reg = load_default_capability_registry()
+        base_reg = registry_without_capability(BATTLEMAGES_BRACERS_CAPABILITY)
         ir = compile_oracle_card(
             card, capability_registry=base_reg, capability_profile="commander_review"
         )

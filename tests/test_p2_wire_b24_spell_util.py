@@ -42,6 +42,8 @@ _SB1_B24_HANDLERS = {
 CARD_SPECS_BY_NAME = {
     name: _SimpleNamespace(
         face_name=name,
+        capability_id=h["nodes"][0]["capability_deps"][0],
+        required_capabilities=h["nodes"][0]["capability_deps"],
         nodes=tuple(
             _SimpleNamespace(template_id=n["template_id"])
             for n in h["nodes"]

@@ -13,7 +13,7 @@ from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from quorune.rules.capabilities import CapabilityRegistry
 from quorune.semantic_choices.invigorate_alt_cost import (
     INVIGORATE_CHOICE_HANDLERS,
     InvigorateAltCostOpponentChoiceHandler,
@@ -28,7 +28,6 @@ from quorune.semantic_runtime.invigorate_alt_cost import (
     INVIGORATE_INTENT_TYPES,
     INVIGORATE_MANA_VALUE,
     INVIGORATE_OPS,
-    INVIGORATE_ORACLE_ID,
     INVIGORATE_PUMP_CAPABILITY,
     INVIGORATE_PUMP_OP,
     INVIGORATE_STATS_KEY,
@@ -41,7 +40,9 @@ from quorune.semantic_runtime.invigorate_alt_cost import (
     legal_invigorate_alt_cost_opponents,
     legal_invigorate_creature_targets,
 )
-from tests.common import resolve_pinned_card_db
+from tests.common import registry_without_capability, resolve_pinned_card_db
+
+INVIGORATE_ORACLE_ID = "9264c198-76c7-4ac0-9334-37c691de1b54"
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "invigorate.json"
@@ -123,6 +124,8 @@ def _registry_with_fragment() -> CapabilityRegistry:
         ROOT / "quorune" / "rules" / "capability-registry.json"
     )
     frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
+    fragment_ids = {cap["id"] for cap in frag["capabilities"]}
+    doc["capabilities"] = [row for row in doc["capabilities"] if row["id"] not in fragment_ids]
     for cap in frag["capabilities"]:
         doc["capabilities"].append(
             {
@@ -181,7 +184,12 @@ class InvigorateWireAndFragmentTests(unittest.TestCase):
         self.assertIsNotNone(card)
 
         # Without fragment capabilities trusted: fail-closed (not exact).
-        empty_ir = compile_oracle_card(card, capability_registry=load_default_capability_registry())
+        empty_ir = compile_oracle_card(
+            card,
+            capability_registry=registry_without_capability(
+                INVIGORATE_ALT_COST_CAPABILITY, INVIGORATE_PUMP_CAPABILITY,
+            ),
+        )
         self.assertNotEqual(empty_ir.status, "exact")
         self.assertGreater(len(empty_ir.material_residuals), 0)
 

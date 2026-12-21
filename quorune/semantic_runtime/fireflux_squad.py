@@ -48,7 +48,6 @@ from .semantic_runtime_helpers_02 import (
 )
 
 FIREFLUX_SQUAD_NAME = "Fireflux Squad"
-FIREFLUX_SQUAD_ORACLE_ID = "d53fecd7-aa12-482e-8f45-5efe6348070d"
 FIREFLUX_SQUAD_TEMPLATE_ID = "fireflux-squad-attack-exile-reveal-v1"
 FIREFLUX_SQUAD_OP = "fireflux_squad_attack_exile_reveal"
 FIREFLUX_SQUAD_HANDLER_ID = "choice.attack.fireflux_squad_exile_reveal.v1"
@@ -544,7 +543,6 @@ __all__ = [
     "FIREFLUX_SQUAD_NAME",
     "FIREFLUX_SQUAD_OP",
     "FIREFLUX_SQUAD_OPS",
-    "FIREFLUX_SQUAD_ORACLE_ID",
     "FIREFLUX_SQUAD_STATS_KEY",
     "FIREFLUX_SQUAD_TEMPLATE_ID",
     "FirefluxSquadAttackIntent",

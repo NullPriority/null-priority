@@ -23,7 +23,6 @@ from quorune.semantic_runtime.goldwardens_gambit_runtime import (
     GOLDWARDENS_GAMBIT_HANDLER_ID,
     GOLDWARDENS_GAMBIT_NAME,
     GOLDWARDENS_GAMBIT_OP,
-    GOLDWARDENS_GAMBIT_ORACLE_ID,
     GOLDWARDENS_GAMBIT_STATS_KEY,
     GOLDWARDENS_GAMBIT_TEMPLATE_ID,
     GoldwardensGambitChoiceHandler,
@@ -37,6 +36,8 @@ from quorune.semantic_runtime.goldwardens_gambit_runtime import (
     resolve_goldwardens_gambit,
     validate_attachment_choices,
 )
+
+GOLDWARDENS_GAMBIT_ORACLE_ID = "cf113674-f809-4b97-9e8d-e22385446ddb"
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "goldwardens_gambit.json"
@@ -212,7 +213,10 @@ def _fake_create_tokens(created_calls: list[dict]):
 
 class GoldwardensGambitTests(unittest.TestCase):
     def test_compiler_fail_closed_without_fragment_cap(self) -> None:
-        reg = load_default_capability_registry()
+        from tests.common import registry_without_capability
+
+        withdrawn = registry_without_capability(GOLDWARDENS_GAMBIT_CAPABILITY)
+        reg = withdrawn
         ir = compile_oracle_card(
             _goldwardens_gambit_record(),
             capability_registry=reg,

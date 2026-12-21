@@ -14,7 +14,6 @@ positive, negative, interaction, multiplayer, privacy, replay, and mutation chec
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -96,7 +95,6 @@ def _registry_without_capability(cap_id: str) -> CapabilityRegistry:
 class SliverGravemotherTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        os.environ.setdefault("QUORUNE_PINNED_CARD_DB", str(resolve_pinned_card_db()))
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.default_registry = load_default_capability_registry()
         cls.registry = _registry_with_sliver_gravemother_fragment()

@@ -35,7 +35,8 @@ class IntrinsicManaLayerBoundaryTests(unittest.TestCase):
         return ContinuousEffect(identity,'source',layer,str(int(layer)),timestamp,tuple(operations))
 
     def query(self,values):
-        host=SimpleNamespace(_effective_card_data=lambda _card:{'type_line':'Land Creature — Forest Island',
+        host=SimpleNamespace(state=SimpleNamespace(cards={},players={}),
+            _effective_card_data=lambda _card:{'type_line':'Land Creature — Forest Island',
             'activated_abilities':values['activated_abilities'],'ability_fragments':values['ability_fragments']})
         return activated_abilities(host,SimpleNamespace(annotations={},zone='battlefield',phased_out=False))
 

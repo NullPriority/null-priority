@@ -264,17 +264,19 @@ class Rw702KickerAndCyclingTests(unittest.TestCase):
         }
         semantics = SimpleNamespace(
             runtime_handler_compatibility_enabled=False,
+            programs_for_event=lambda _: (),
             get=lambda _key: None,
         )
         host = SimpleNamespace(
             semantics=semantics,
+            state=SimpleNamespace(cards={}, players={}),
             _effective_card_data=lambda _card: data,
             _semantic_key_for_ability=lambda _card, _ability: "unused",
         )
         for zone in ("hand", "battlefield", "graveyard", "exile", "library", "stack", "command"):
             with self.subTest(zone=zone):
                 card = SimpleNamespace(
-                    object_id="cyc1",
+                    object_id="cyc1", object_kind="card", is_token=False, face_down=False,
                     zone=zone,
                     owner="A",
                     controller="A",

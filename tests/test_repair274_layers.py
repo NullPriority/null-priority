@@ -59,13 +59,14 @@ class Layers(unittest.TestCase):
             self.assertEqual((view.characteristics["power"], view.characteristics["toughness"]), (expected, expected))
 
     def test_renew(self):
-        source = NS(zone="battlefield", phased_out=False, zone_timestamp=1, controller="p")
+        source = NS(oracle_id="fixture", zone="battlefield", phased_out=False, zone_timestamp=1, controller="p")
         fragments = [NS(semantic_key=str(i), schema_version=2, grant_timestamp=i) for i in (8, 3)]
         handler = next(k for k, v in hand._HAND_SIZE_SPECS.items() if v is hand.FixedHandSizeSettingSpec)
         programs = {str(i): NS(handlers=[dict(handler_id=handler, spec=hand.FixedHandSizeSettingSpec(i).to_dict())])
                     for i in (3, 8)}
         host = NS(state=NS(cards={"x": source}, players={"p": NS(max_hand_size=7)}, continuous_effects=[]),
-                  semantics=programs, semantic_program_is_current_trusted=lambda program: True,
+                  semantics=NS(get=programs.get, programs_for_oracle=lambda oracle_id: ()),
+                  semantic_program_is_current_trusted=lambda program: True,
                   _effective_ability_fragments=lambda card: fragments)
         with patch.object(hand, "StaticComponentSpec", NS), patch.object(hand, "copied_static_component_instances", return_value=()):
             for stamp in (1, 10):

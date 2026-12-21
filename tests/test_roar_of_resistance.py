@@ -32,7 +32,6 @@ from quorune.semantic_runtime.roar_of_resistance import (
     ROAR_OF_RESISTANCE_MANA_COST,
     ROAR_OF_RESISTANCE_NAME,
     ROAR_OF_RESISTANCE_OP,
-    ROAR_OF_RESISTANCE_ORACLE_ID,
     ROAR_OF_RESISTANCE_STATS_KEY,
     ROAR_OF_RESISTANCE_TEMPLATE_ID,
     RoarOfResistanceIntent,
@@ -45,6 +44,8 @@ from quorune.semantic_runtime.roar_of_resistance import (
     roar_of_resistance_should_trigger,
 )
 from tests.common import resolve_pinned_card_db
+
+ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 
 _ROOT = Path(__file__).resolve().parent.parent
 _WIRE_SPEC_PATH = (

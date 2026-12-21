@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import ast
 import json
-import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
@@ -23,7 +22,6 @@ from quorune.semantic_runtime.life_of_the_party_runtime import (
     LIFE_OF_THE_PARTY_CAPABILITY,
     LIFE_OF_THE_PARTY_NAME,
     LIFE_OF_THE_PARTY_OP,
-    LIFE_OF_THE_PARTY_ORACLE_ID,
     LifeOfThePartyEtbIntent,
     bind_life_of_the_party_effect,
     execute_life_of_the_party_intent,
@@ -31,17 +29,17 @@ from quorune.semantic_runtime.life_of_the_party_runtime import (
 from quorune.semantic_runtime.permanent_goad_control import (
     PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN,
 )
+from tests.common import registry_without_capability, resolve_pinned_card_db
+
+
+LIFE_OF_THE_PARTY_ORACLE_ID = "b2d1f87b-a11f-43eb-8b89-b48945320d73"
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "life_of_the_party.json"
-DEFAULT_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
 
 
 def _card_db() -> CardDatabase:
-    db_path = os.environ.get("QUORUNE_CARD_DB") or str(DEFAULT_DB)
-    return CardDatabase(db_path)
+    return CardDatabase(resolve_pinned_card_db())
 
 
 def _load_fragment_caps() -> tuple[str, ...]:
@@ -134,13 +132,13 @@ class LifeOfThePartyTests(unittest.TestCase):
                     self.assertNotEqual(alias.name, "quorune.model")
 
     def test_life_of_the_party_compile_oracle_card_exact_under_fragment_cap(self) -> None:
-        from quorune.rules.capabilities import CapabilityClosure, load_default_capability_registry
+        from quorune.rules.capabilities import CapabilityClosure
 
         db = _card_db()
         card = db.lookup(LIFE_OF_THE_PARTY_NAME)
         self.assertIsNotNone(card)
 
-        base_registry = load_default_capability_registry()
+        base_registry = registry_without_capability(LIFE_OF_THE_PARTY_CAPABILITY)
         baseline = compile_oracle_card(
             card,
             capability_registry=base_registry,

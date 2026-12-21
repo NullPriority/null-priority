@@ -17,7 +17,8 @@ class FinalityCounterOwnerTests(unittest.TestCase):
 
     def effects(self,card,*,unearth_version=1):
         host=SimpleNamespace(active_seats=tuple('ABCD'),card_record=lambda source:None,
-            state=SimpleNamespace(continuous_effects=(),unearth_leave_replacement_version=unearth_version),
+            state=SimpleNamespace(players={},cards={card.object_id:card},
+                continuous_effects=(),unearth_leave_replacement_version=unearth_version),
             semantics=SimpleNamespace(runtime_handler_programs_for_oracle=lambda *args,**kwargs:()))
         return collect_zone_change_replacement_effects(host,sources=(card,))
 

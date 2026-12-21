@@ -181,7 +181,7 @@ class TestB3w8Cr61311FinalReaders(unittest.TestCase):
 
         host = SimpleNamespace(
             state=SimpleNamespace(
-                cards={},
+                cards={}, players={},
                 continuous_effects=[late_r, _cost_reduction(), other_r, object(), early_r],
             ),
             semantics={},

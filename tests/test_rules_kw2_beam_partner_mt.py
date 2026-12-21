@@ -526,17 +526,12 @@ class Kw2BeamPartnerMtTests(unittest.TestCase):
                 nodes = [n for n in ir_d.faces[0].nodes if n.template_id == tmpl]
                 self.assertEqual(1, len(nodes))
                 self.assertTrue(nodes[0].exact)
-            with (
-                mock.patch(
-                    "quorune.compiler.p2_wire_kw_mentor_training.explicit_capabilities_gate",
-                    return_value=_synthetic_gate((), blockers=("synthetic:missing",)),
-                ),
-                mock.patch(
-                    "quorune.compiler.p2_face_registry.explicit_capabilities_gate",
-                    return_value=_synthetic_gate((), blockers=("synthetic:missing",)),
-                ),
-            ):
-                ir_b = compile_oracle_card(rec, capability_registry=base_reg, capability_profile="commander_review")
+            from tests.common import registry_without_capability
+            withdrawn = registry_without_capability(
+                AEGIS_MENTOR_SHIELD_CAPABILITY_ID if name == AEGIS_OF_THE_LEGION_NAME
+                else SAVIOR_TRAINING_LINKED_EXILE_CAPABILITY_ID
+            )
+            ir_b = compile_oracle_card(rec, capability_registry=withdrawn, capability_profile="commander_review")
             for tmpl in expected_templates:
                 nodes = [n for n in ir_b.faces[0].nodes if n.template_id == tmpl]
                 self.assertEqual(1, len(nodes))

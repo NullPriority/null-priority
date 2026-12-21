@@ -33,7 +33,6 @@ from quorune.semantic_runtime.for_the_ancestors import (
     FOR_THE_ANCESTORS_CAPABILITY,
     FOR_THE_ANCESTORS_NAME,
     FOR_THE_ANCESTORS_OP,
-    FOR_THE_ANCESTORS_ORACLE_ID,
     FOR_THE_ANCESTORS_STATS_KEY,
     ForTheAncestorsIntent,
     bind_for_the_ancestors_effect,
@@ -43,6 +42,8 @@ from quorune.semantic_runtime.for_the_ancestors import (
     execute_for_the_ancestors_intent_dispatch,
     look_at_top_cards,
 )
+
+FOR_THE_ANCESTORS_ORACLE_ID = "4caa3c55-41b3-48a3-b6a8-4d23aff7d00d"
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "for_the_ancestors.json"
@@ -270,10 +271,13 @@ def _state_digest(state: _StubState) -> str:
 
 class ForTheAncestorsTests(unittest.TestCase):
     def test_compile_exact_under_fragment_and_fail_closed_without(self) -> None:
+        from tests.common import registry_without_capability
+
+        withdrawn = registry_without_capability(FOR_THE_ANCESTORS_CAPABILITY)
         rec = _for_the_ancestors_record()
 
         base_reg = load_default_capability_registry()
-        base_ir = compile_oracle_card(rec, capability_registry=base_reg, capability_profile=PROFILE)
+        base_ir = compile_oracle_card(rec, capability_registry=withdrawn, capability_profile=PROFILE)
         self.assertEqual(len(base_ir.faces), 1)
         base_face = base_ir.faces[0]
         self.assertEqual(len(base_face.nodes), 2)
@@ -340,6 +344,8 @@ class ForTheAncestorsTests(unittest.TestCase):
         self.assertTrue(card_matches_chosen_creature_type(host, state.cards["kindred_sliver"], "Sliver"))
         self.assertTrue(card_matches_chosen_creature_type(host, state.cards["tribal_sliver"], "Sliver"))
         self.assertTrue(card_matches_chosen_creature_type(host, state.cards["changeling_1"], "Sliver"))
+        # Display-only text must not grant a keyword to a card.
+        state.cards["elf_1"].oracle_text = "Changeling"
         self.assertFalse(card_matches_chosen_creature_type(host, state.cards["elf_1"], "Sliver"))
         self.assertFalse(card_matches_chosen_creature_type(host, state.cards["noncreature_1"], "Sliver"))
 

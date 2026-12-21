@@ -174,53 +174,11 @@ FRAGMENT_CAP_SPECS: dict[str, dict[str, object]] = {
 }
 
 
-def _make_trusted_entry(cap_id: str, spec: dict[str, object]) -> dict[str, object]:
-    return {
-        "id": cap_id,
-        "version": 1,
-        "status": "trusted",
-        "applicability": {
-            "summary": f"Temporary trusted test entry for {cap_id}.",
-            "inputs": ["p2_linked_zone_etb face handler inputs"],
-            "outputs": ["exact IR node with lowerable=False and sorted capability_dependencies"],
-            "exclusions": ["untrusted or missing capability registry"],
-        },
-        "official_rules": list(spec["official_rules"]),
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "dependencies": list(spec["dependencies"]),
-        "implementation_components": ["quorune.compiler.p2_wire_linked_zone_etb.P2_FACE_HANDLERS"],
-        "required_evidence": ["positive", "negative", "interaction", "multiplayer", "privacy", "replay"],
-        "positive_tests": ["test_p2_wire_linked_zone_etb_all_cards_exact_with_caps"],
-        "negative_tests": ["test_p2_wire_linked_zone_etb_fail_closed_without_caps_and_none"],
-        "interaction_tests": ["test_p2_wire_linked_zone_etb_all_cards_exact_with_caps"],
-        "multiplayer_tests": ["test_p2_wire_linked_zone_etb_malfegor_rulings"],
-        "privacy_tests": ["test_p2_wire_linked_zone_etb_demanding_dragon_punisher"],
-        "replay_tests": ["test_p2_wire_linked_zone_etb_all_cards_exact_with_caps"],
-        "dependency_fail_closed_status": "passed",
-        "dependency_fail_closed_rationale": "Fail-closed verified by test_p2_wire_linked_zone_etb_fail_closed_without_caps_and_none.",
-        "implementation_mutation_status": "killed",
-        "implementation_mutation_rationale": "Temporary test registry entry for P2 wire verification.",
-        "blockers": [],
-    }
-
-
 def _load_temp_registry(*, include_caps: set[str], omit_caps: set[str] = frozenset()) -> CapabilityRegistry:
-    raw = read_capability_registry_document(REGISTRY_PATH)
-    caps = raw["capabilities"]
-    filtered = [entry for entry in caps if entry.get("id") not in omit_caps and entry.get("id") not in include_caps]
-    for cap_id in sorted(include_caps):
-        filtered.append(_make_trusted_entry(cap_id, FRAGMENT_CAP_SPECS[cap_id]))
-    raw["capabilities"] = filtered
-
-    with tempfile.NamedTemporaryFile(mode="w", suffix=".json", encoding="utf-8", delete=False) as tmp:
-        json.dump(raw, tmp)
-        tmp_path = Path(tmp.name)
-    try:
-        reg = CapabilityRegistry(raw)
-        reg.mark_evidence_verified("0" * 64)
-        return reg
-    finally:
-        tmp_path.unlink(missing_ok=True)
+    from tests.common import registry_without_capability
+    if omit_caps:
+        return registry_without_capability(*sorted(omit_caps))
+    return load_default_capability_registry()
 
 
 class P2WireLinkedZoneEtbCompilerTests(unittest.TestCase):

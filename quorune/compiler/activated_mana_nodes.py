@@ -10,16 +10,12 @@ from typing import Any, Callable, Mapping, Sequence
 
 from ..alternative_discard_model import ALTERNATIVE_DISCARD_MECHANIC
 from ..activation_usage import ActivationLimit
-from ..activation_condition_model import (
-    PublicActivationTiming, public_activation_capabilities,
-)
+from ..activation_condition_model import PublicActivationTiming, public_activation_capabilities
 from ..activation_restriction_composition import activation_restriction_from_effect
 from ..native_rules import native
 from ..combat_removal import COMBAT_REMOVAL_OPERATION
 from ..graveyard_exile_token_model import GRAVEYARD_EXILE_TOKEN_OPERATION
-from ..abilities import (
-    ActivatedAbility,
-)
+from ..abilities import ActivatedAbility
 from ..color_set_mana_abilities import (
     COMMANDER_IDENTITY_MANA_CAPABILITY,
     color_set_mana_handler_descriptor,

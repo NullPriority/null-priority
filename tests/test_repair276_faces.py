@@ -21,7 +21,7 @@ class FaceOwnerTests(TestCase):
                 "copy_overrides": {"name": "Retained"},
             })
         self.owner = SimpleNamespace(host=None, state=SimpleNamespace(
-            cards={"a": self.card}, timestamp_sequence=3))
+            cards={"a": self.card}, continuous_effects=[], timestamp_sequence=3))
         self.record = SimpleNamespace(layout="split", raw={}, faces=({"name": "Left"}, {"name": "Right"}))
 
     def test_detached_face_up(self):

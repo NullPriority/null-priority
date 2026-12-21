@@ -178,7 +178,11 @@ class CardPartControls(unittest.TestCase):
             ("Draw a card.", False, "Draw a card."),
             ("(Reminder.) Draw a card. (More.)", False, "Draw a card."),
         )
-        for backend in (source._quorune_rules_native, None):
+        fallback = SimpleNamespace(
+            is_standalone_parenthetical_reminder=lambda _: None,
+            without_parenthetical_reminder=lambda _: None,
+        )
+        for backend in (source._quorune_rules_native, fallback):
             with patch.object(source, "_quorune_rules_native", backend):
                 for line, standalone, functional in cases:
                     with self.subTest(line=line):

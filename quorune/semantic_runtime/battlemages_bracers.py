@@ -1,6 +1,6 @@
 """Semantic runtime for Battlemage's Bracers equipped nonmana activation copying.
 
-Oracle text (C21, oracle_id=bd56225e-8c80-4328-9ca0-0fff4969573d):
+Oracle text (C21):
     Equipped creature has haste.
     Whenever an ability of equipped creature is activated, if it isn't a mana
     ability, you may pay {1}. If you do, copy that ability. You may choose new
@@ -53,7 +53,6 @@ from .semantic_runtime_helpers_02 import (
 # ---------------------------------------------------------------------------
 
 BATTLEMAGES_BRACERS_NAME = "Battlemage's Bracers"
-BATTLEMAGES_BRACERS_ORACLE_ID = "bd56225e-8c80-4328-9ca0-0fff4969573d"
 BATTLEMAGES_BRACERS_TEMPLATE_ID = "battlemages-bracers-paid-equipped-activation-copy-v1"
 BATTLEMAGES_BRACERS_OP = "battlemages_bracers_copy_equipped_activation"
 BATTLEMAGES_BRACERS_PAYMENT_OP = "battlemages_bracers_pay_one_to_copy"
@@ -631,7 +630,6 @@ __all__ = [
     "BATTLEMAGES_BRACERS_NAME",
     "BATTLEMAGES_BRACERS_OP",
     "BATTLEMAGES_BRACERS_OPS",
-    "BATTLEMAGES_BRACERS_ORACLE_ID",
     "BATTLEMAGES_BRACERS_PAYMENT_COST",
     "BATTLEMAGES_BRACERS_PAYMENT_HANDLER_ID",
     "BATTLEMAGES_BRACERS_PAYMENT_OP",

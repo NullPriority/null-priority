@@ -7,7 +7,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import resolve_pinned_card_db
+from common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 from quorune.oracle_ir import compile_oracle_card
@@ -166,7 +166,7 @@ class TestSanctuaryBlade(unittest.TestCase):
         self.assertTrue(face.nodes[1].lowerable)
 
     def test_fail_closed_without_capability_in_registry(self) -> None:
-        reg = load_default_capability_registry()
+        reg = registry_without_capability(SANCTUARY_BLADE_CAPABILITY)
         with CardDatabase(PINNED_DB) as db:
             rec = db.lookup("Sanctuary Blade")
         ir = compile_oracle_card(

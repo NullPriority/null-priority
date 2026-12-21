@@ -25,7 +25,6 @@ from ..entity_models import CardInstance
 from .context import SemanticNodeError
 from .permanent_goad_control import _apply_permanent_goad
 
-LIFE_OF_THE_PARTY_ORACLE_ID = "b2d1f87b-a11f-43eb-8b89-b48945320d73"
 LIFE_OF_THE_PARTY_NAME = "Life of the Party"
 LIFE_OF_THE_PARTY_OP = "life_of_the_party_etb_goad_copies"
 LIFE_OF_THE_PARTY_OPS: frozenset[str] = frozenset({LIFE_OF_THE_PARTY_OP})
@@ -234,7 +233,6 @@ __all__ = [
     "LIFE_OF_THE_PARTY_NAME",
     "LIFE_OF_THE_PARTY_OP",
     "LIFE_OF_THE_PARTY_OPS",
-    "LIFE_OF_THE_PARTY_ORACLE_ID",
     "LifeOfThePartyEtbIntent",
     "bind_life_of_the_party_effect",
     "execute_life_of_the_party_intent",

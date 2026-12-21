@@ -98,6 +98,8 @@ def _cloned_registry_with_sb08_trusted() -> CapabilityRegistry:
         (STEAMBOAT_ATTACK_CAPABILITY, list(STEAMBOAT_ATTACK_RUNTIME_DEPS)),
         (CYBERSHIP_CAPABILITY, list(CYBERSHIP_RUNTIME_DEPS)),
     ):
+        if any(item["id"] == cap_id for item in raw["capabilities"]):
+            continue
         row = copy.deepcopy(tmpl)
         row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
         raw["capabilities"].append(row)

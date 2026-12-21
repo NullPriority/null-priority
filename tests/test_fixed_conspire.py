@@ -204,7 +204,7 @@ class FixedConspireModelCompilerTests(unittest.TestCase):
             _stable_runtime_id=lambda kind, ref: kind + ref, _stack_target_schema=lambda spell, program: {})
         spell = StackItem(stack_id='stackS1', ref='S1', kind='spell', controller='A',
             label='Witness', card_object_id=card.object_id, targets=['B'])
-        with mock.patch('quorune.conspire.compiled_conspire_spec', return_value=specs):
+        with mock.patch('quorune.rules.casting.conspire_costs.compiled_conspire_spec', return_value=specs):
             for raw, expected in ((None, []), (second, [second]), (first, [first]),
                                   ([first, second], [first, second])):
                 with self.subTest(raw=raw):

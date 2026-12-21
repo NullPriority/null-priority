@@ -4,6 +4,7 @@ from types import SimpleNamespace as NS
 from unittest import TestCase
 from unittest.mock import patch
 
+from quorune.characteristic_evaluation import type_parts
 from quorune.entry_counter_model import EntryCounterError, IntrinsicEntryCounter
 from quorune.evoke import evoke_payment_marker
 from quorune.flashback import flashed_back_leave_replacement
@@ -105,7 +106,8 @@ class CastingTests(TestCase):
             self.assertEqual("second", prices.validate_replicate_commit(None, card, quote(0, 2)[0])[0][0].instance_id)
             spell = NS(context=prices.replicate_cast_context(paid), controller="A", label="Spell")
             refs = iter(("S1", "S2"))
-            host = NS(seats=list("ABCD"), _next_ref=lambda _: next(refs), _stable_runtime_id=lambda _, ref: ref)
+            host = NS(seats=list("ABCD"), _next_ref=lambda _: next(refs), _stable_runtime_id=lambda _, ref: ref,
+                      _spell_copy_characteristics=lambda card: {"type_line": "Instant"}, _type_parts=type_parts)
             with patch("quorune.replicate.spell_copy_template", return_value={"public": True}):
                 triggers = list(replicate_trigger_items(host, spell=spell, card=card, program=None))
             self.assertEqual([1, 2], [validated_replicate_trigger(t)[0] for t in triggers])

@@ -162,13 +162,16 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
         return set(packet["ctx"]["target_schema"]["legal_refs"])
 
     def test_compile_exact_under_fragment_and_fail_closed_without_fragment(self) -> None:
+        from tests.common import registry_without_capability
+
+        withdrawn = registry_without_capability(CITADEL_SIEGE_CAPABILITY)
         citadel = self.db.lookup("Citadel Siege", fuzzy=False)
         self.assertIsNotNone(citadel)
 
         # Without the fragment, Citadel Siege fails closed with the fragment capability blocker.
         blocked_ir = compile_oracle_card(
             citadel,
-            capability_registry=self.default_registry,
+            capability_registry=withdrawn,
             capability_profile=PROFILE,
         )
         self.assertNotEqual("exact", blocked_ir.status)

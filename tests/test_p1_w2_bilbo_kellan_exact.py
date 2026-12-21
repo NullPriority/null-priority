@@ -521,7 +521,10 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(2, len(nodes))
         self.assertNotEqual("activated_ability", nodes[0].kind)
         self.assertEqual("spell_ability", nodes[0].kind)
-        self.assertEqual("resolve", nodes[0].event)
+        self.assertEqual("p2-ultimate-magic-meteor-v1", nodes[0].template_id)
+        self.assertEqual("stack", nodes[0].active_zone)
+        self.assertIsNone(nodes[0].event)
+        self.assertFalse(nodes[0].lowerable)
         self.assertTrue(nodes[1].exact)
         self.assertEqual("fixed-public-cast-lifecycle-v1", nodes[1].template_id)
         for residual in ir.material_residuals:

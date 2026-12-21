@@ -72,7 +72,9 @@ class _IntrinsicQueryHost:
     def __init__(self, type_line: str, abilities=()):
         self.type_line = type_line
         self.abilities = abilities
+        self.state = SimpleNamespace(cards={}, players={})
         self.semantics = SimpleNamespace(
+            programs_for_oracle=lambda _: (),
             runtime_handler_compatibility_enabled=False
         )
 

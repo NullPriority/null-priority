@@ -99,7 +99,9 @@ class SameTurnCastKeywordTests(InheritedNativeFixture, unittest.TestCase):
         ir = compile_oracle_card(card, **arguments)
         self.assertEqual("exact", ir.status)
         TargetEffectCorpusCollector().observe(card, ir)
-        original = __import__("quorune.rules.event_spell_copy", fromlist=["same_turn_cast_keyword_node_capabilities"])
-        with patch.object(original, "same_turn_cast_keyword_node_capabilities", return_value=()):
-            modified = compile_oracle_card(card, **arguments)
+        from quorune.event_spell_copy_model import SAME_TURN_CAST_KEYWORD_CAPABILITY
+        from tests.common import registry_without_capability
+
+        arguments["capability_registry"] = registry_without_capability(SAME_TURN_CAST_KEYWORD_CAPABILITY)
+        modified = compile_oracle_card(card, **arguments)
         self.assertEqual(1, len(modified.material_residuals))

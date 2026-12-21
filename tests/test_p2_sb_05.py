@@ -81,6 +81,8 @@ def _cloned_registry_with_sb05_trusted() -> CapabilityRegistry:
         (CAP_FATHOM_FLEET_CAPTAIN, list(FATHOM_CAPTAIN_RUNTIME_DEPS)),
         (CAP_BREECHES_PIRATE_IMPULSE, list(BREECHES_RUNTIME_DEPS)),
     ):
+        if any(item["id"] == cap_id for item in raw["capabilities"]):
+            continue
         row = copy.deepcopy(template)
         row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
         raw["capabilities"].append(row)
@@ -310,7 +312,8 @@ class P2Sb05WiringAndCompilationTests(unittest.TestCase):
 
     def test_native_module_loaded_without_python_fallback_p2_sb_05(self) -> None:
         self.assertIn("_quorune_rules_native", _quorune_rules_native.__file__)
-        self.assertTrue(Path(_quorune_rules_native.__file__).name.endswith(".pyd"))
+        from importlib.machinery import EXTENSION_SUFFIXES
+        self.assertTrue(Path(_quorune_rules_native.__file__).name.endswith(tuple(EXTENSION_SUFFIXES)))
         self.assertIs(native_rules.native, _quorune_rules_native)
 
     def test_handlers_and_choices_registered_p2_sb_05(self) -> None:
@@ -322,10 +325,11 @@ class P2Sb05WiringAndCompilationTests(unittest.TestCase):
         self.assertIsNotNone(handler_reg.describe(BREECHES_IMPULSE_OP))
 
     def test_compile_bind_and_fail_closed_all_three(self) -> None:
+        from tests.common import registry_without_capability
+        withdrawn = registry_without_capability(CAP_HAVOC_EATER, CAP_FATHOM_FLEET_CAPTAIN, CAP_BREECHES_PIRATE_IMPULSE)
         for oid in _TARGET_OIDS:
             rec = self.db.by_oracle_id(oid)
-            # Fail-closed under default registry
-            base_ir = compile_oracle_card(rec, capability_registry=self.base_reg, capability_profile="commander_review")
+            base_ir = compile_oracle_card(rec, capability_registry=withdrawn, capability_profile="commander_review")
             self.assertEqual(base_ir.status, "partial", f"{rec.name} should stay partial before promotion")
             # Exact under trusted candidate registry
             ok_ir = compile_oracle_card(rec, capability_registry=self.trusted_reg, capability_profile="commander_review")

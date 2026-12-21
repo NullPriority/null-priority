@@ -344,9 +344,12 @@ class TopographyTrackerTests(unittest.TestCase):
         default_explore_replacement_registry().validate(replace_progs[0].handlers[0])
 
     def test_unpromoted_registry_gates_replacement_fail_closed(self) -> None:
+        from tests.common import registry_without_capability
+
+        withdrawn = registry_without_capability(EXPLORE_TWICE_CAPABILITY)
         ir = compile_oracle_card(
             self.tracker_record,
-            capability_registry=self.default_reg,
+            capability_registry=withdrawn,
             capability_profile="commander_review",
         )
         self.assertNotEqual("exact", ir.status)
@@ -355,7 +358,7 @@ class TopographyTrackerTests(unittest.TestCase):
             any(EXPLORE_TWICE_CAPABILITY in b for r in ir.material_residuals for b in r.blockers)
         )
         sem = SemanticRegistry()
-        _register_card_with_registry(self.db, sem, self.tracker_record, self.default_reg, promote_trusted=False)
+        _register_card_with_registry(self.db, sem, self.tracker_record, withdrawn, promote_trusted=False)
         replace_progs = sem.runtime_handler_programs_for_oracle(
             _TRACKER_ORACLE_ID, active_zone="battlefield", event="replace"
         )

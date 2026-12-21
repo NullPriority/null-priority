@@ -30,7 +30,7 @@ from quorune.semantic_runtime.surveilled_graveyard_play import (
     record_surveilled_graveyard_entries,
     surveilled_graveyard_state_hash,
 )
-from tests.common import resolve_pinned_card_db
+from tests.common import registry_without_capability, resolve_pinned_card_db
 
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "eye_of_duskmantle.json"
 
@@ -190,12 +190,12 @@ class SurveilledGraveyardPlayTests(unittest.TestCase):
         db = CardDatabase(resolve_pinned_card_db())
         rec = db.lookup("Eye of Duskmantle")
 
-        ir_default = compile_oracle_card(
+        ir_omitted = compile_oracle_card(
             rec,
-            capability_registry=load_default_capability_registry(),
+            capability_registry=registry_without_capability(SURVEILLED_GRAVEYARD_PLAY_CAPABILITY),
             capability_profile="commander_review",
         )
-        self.assertNotEqual(ir_default.to_dict()["status"], "exact")
+        self.assertNotEqual(ir_omitted.to_dict()["status"], "exact")
 
         ir_none = compile_oracle_card(rec, capability_registry=None, capability_profile="commander_review")
         self.assertNotEqual(ir_none.to_dict()["status"], "exact")

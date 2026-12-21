@@ -12,7 +12,9 @@ from typing import Any
 from quorune import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
+from quorune.rules.capabilities import (
+    DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry, read_capability_registry_document,
+)
 from quorune.semantic_choices.end_step_bolster_and_toughness_fight import (
     DragonscaleGeneralChoiceHandler,
     END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS,
@@ -46,12 +48,6 @@ from quorune.semantic_runtime.end_step_bolster_and_toughness_fight import (
 from tests.common import resolve_pinned_card_db
 
 _REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
-_CAP_FRAGMENT_PATH = (
-    _REPO_ROOT
-    / "local"
-    / "cap-fragments"
-    / "end_step_bolster_and_toughness_fight.json"
-)
 _SHARD_00_PATH = (
     _REPO_ROOT
     / "quorune"
@@ -218,8 +214,11 @@ class EndStepBolsterAndToughnessFightTests(unittest.TestCase):
         rule_index = json.loads(_RULE_INDEX_PATH.read_text(encoding="utf-8"))
         valid_rules = {r["rule_id"] for r in rule_index["rules"]}
 
-        frag = json.loads(_CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        by_id = {entry["id"]: entry for entry in frag["capabilities"]}
+        registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        by_id = {
+            entry["id"]: entry for entry in registry["capabilities"]
+            if entry["id"] in {DRAGONSCALE_GENERAL_CAPABILITY, GRIM_CONTEST_CAPABILITY}
+        }
         self.assertEqual(
             set(by_id.keys()),
             {DRAGONSCALE_GENERAL_CAPABILITY, GRIM_CONTEST_CAPABILITY},

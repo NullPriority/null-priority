@@ -3,6 +3,7 @@ from unittest import TestCase
 from unittest.mock import patch
 
 from common import ROOT
+from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.replicate_nodes import printed_replicate_specs
 from quorune.paid_entry_copy_model import paid_entry_trigger_context, printed_paid_entry_spec
 from quorune.replicate_model import REPLICATE_HANDLER
@@ -35,7 +36,7 @@ class PaymentTests(TestCase):
         self.assertEqual('front:replicate:line:10', second.instance_id)
         handlers = [{'handler_id': REPLICATE_HANDLER, 'spec': spec} for spec in (second, first)]
         program = NS(handlers=handlers)
-        host = NS(card_record=lambda card: record, semantic_program_is_current_trusted=lambda p: True,
+        host = NS(_type_parts=type_parts, card_record=lambda card: record, semantic_program_is_current_trusted=lambda p: True,
                   semantics=NS(runtime_handler_programs_for_oracle=lambda *a, **k: [program]))
         card = NS(annotations={})
         registry = NS(lower=lambda descriptor, ctx: (descriptor['spec'],))

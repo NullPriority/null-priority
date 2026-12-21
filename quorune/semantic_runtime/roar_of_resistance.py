@@ -39,7 +39,6 @@ from .semantic_runtime_helpers_02 import (
 # ---------------------------------------------------------------------------
 
 ROAR_OF_RESISTANCE_NAME = "Roar of Resistance"
-ROAR_OF_RESISTANCE_ORACLE_ID = "a0753b28-e693-4f5b-a4e4-846e933058d3"
 ROAR_OF_RESISTANCE_TEMPLATE_ID = (
     "roar-of-resistance-attack-pay-pump-opponents-v1"
 )
@@ -524,7 +523,6 @@ __all__: Sequence[str] = (
     "ROAR_OF_RESISTANCE_NAME",
     "ROAR_OF_RESISTANCE_OP",
     "ROAR_OF_RESISTANCE_OPS",
-    "ROAR_OF_RESISTANCE_ORACLE_ID",
     "ROAR_OF_RESISTANCE_POWER_BONUS",
     "ROAR_OF_RESISTANCE_STATS_KEY",
     "ROAR_OF_RESISTANCE_TEMPLATE_ID",

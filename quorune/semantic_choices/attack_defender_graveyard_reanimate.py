@@ -210,6 +210,17 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
                 ),
             )
 
+        return self._prepare_target_choice(
+            host_or_query, controller=controller, source_ref=source_ref,
+            defending_player=defending_player, turn_sequence=turn_sequence,
+            combat_id=combat_id,
+        )
+
+    @staticmethod
+    def _prepare_target_choice(
+        host_or_query: Any, *, controller: str, source_ref: str,
+        defending_player: str, turn_sequence: int | None, combat_id: str,
+    ) -> SemanticChoicePreparation:
         # Step 3: choose target creature card in defending player's graveyard.
         legal_refs = legal_defender_graveyard_creature_targets(
             host_or_query,

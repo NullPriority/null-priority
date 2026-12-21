@@ -1,7 +1,7 @@
 """Tests for P2 face-registry wiring of Deathtouch saboteurs & copy engines."""
 
 from __future__ import annotations
-from quorune.rules.capabilities import read_capability_registry_document
+from quorune.rules.capabilities import load_default_capability_registry
 
 import copy
 import hashlib
@@ -78,71 +78,11 @@ WIRED_CARD_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
 )
 
 
-def _write_registry(tmpdir: Path, filename: str, payload: dict) -> CapabilityRegistry:
-    raw = json.dumps(payload)
-    registry = CapabilityRegistry(payload)
-    registry.mark_evidence_verified(hashlib.sha256(raw.encode("utf-8")).hexdigest())
-    return registry
-
-
-def _make_cap_entry(cap_id: str, dependencies: tuple[str, ...]) -> dict:
-    return {
-        "applicability": {
-            "exclusions": [],
-            "inputs": ["card oracle contract"],
-            "outputs": ["typed p2_deathtouch_saboteur contract"],
-            "summary": f"Temporary trusted test entry for {cap_id}.",
-        },
-        "blockers": [],
-        "dependencies": list(dependencies),
-        "dependency_fail_closed_rationale": "Covered by negative tests in test_p2_wire_deathtouch_saboteur.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": ["quorune.compiler.p2_wire_deathtouch_saboteur"],
-        "implementation_mutation_rationale": "Fail-closed line verification in p2_wire_deathtouch_saboteur.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": ["test_p2_wire_deathtouch_saboteur_all_six_exact_under_reg_with_caps"],
-        "multiplayer_tests": ["test_p2_wire_deathtouch_saboteur_ruling_shadow_x_zero_and_lki_mv"],
-        "negative_tests": ["test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry"],
-        "official_rules": ["603.2"],
-        "positive_tests": ["test_p2_wire_deathtouch_saboteur_all_six_exact_under_reg_with_caps"],
-        "privacy_tests": ["test_p2_wire_deathtouch_saboteur_ruling_damia_upkeep_recheck_and_multiplier"],
-        "replay_tests": ["test_p2_wire_deathtouch_saboteur_generated_programs_contract"],
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
-
-
 def _build_temp_registries(tmpdir: Path) -> tuple[CapabilityRegistry, dict[str, CapabilityRegistry]]:
-    base = read_capability_registry_document(REGISTRY_PATH)
-    with_payload = copy.deepcopy(base)
-    caps_list = with_payload["capabilities"]
-    by_id = {entry["id"]: idx for idx, entry in enumerate(caps_list)}
-    for cap_id, deps in CAP_SPECS:
-        entry = _make_cap_entry(cap_id, deps)
-        if cap_id in by_id:
-            caps_list[by_id[cap_id]] = entry
-        else:
-            caps_list.append(entry)
-    reg_with_caps = _write_registry(tmpdir, "reg_with_caps.json", with_payload)
-
-    without_by_cap: dict[str, CapabilityRegistry] = {}
-    for cap_id in NEW_CAP_IDS:
-        without_payload = copy.deepcopy(with_payload)
-        without_payload["capabilities"] = [
-            entry for entry in without_payload["capabilities"] if entry["id"] != cap_id
-        ]
-        without_by_cap[cap_id] = _write_registry(tmpdir, f"without_{cap_id}.json", without_payload)
-    return reg_with_caps, without_by_cap
+    from tests.common import registry_without_capability
+    return load_default_capability_registry(), {
+        cap_id: registry_without_capability(cap_id) for cap_id in NEW_CAP_IDS
+    }
 
 
 class P2WireDeathtouchSaboteurTests(unittest.TestCase):

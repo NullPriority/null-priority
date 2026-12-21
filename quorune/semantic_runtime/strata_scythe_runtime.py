@@ -20,7 +20,6 @@ from ..replacement.immutable import FrozenMap
 from .context import SemanticNodeError
 
 STRATA_SCYTHE_NAME = "Strata Scythe"
-STRATA_SCYTHE_ORACLE_ID = "a500b724-bf28-47a3-b434-6efdebbcc04c"
 STRATA_SCYTHE_IMPRINT_OP = "strata_scythe_imprint_etb"
 STRATA_SCYTHE_IMPRINT_HANDLER_ID = "choice.strata_scythe.imprint-etb.v1"
 STRATA_SCYTHE_IMPRINT_TEMPLATE_ID = "strata-scythe-imprint-etb-v1"
@@ -314,7 +313,6 @@ __all__ = [
     "STRATA_SCYTHE_INTENT_TYPES",
     "STRATA_SCYTHE_NAME",
     "STRATA_SCYTHE_OPS",
-    "STRATA_SCYTHE_ORACLE_ID",
     "STRATA_SCYTHE_PUMP_CAPABILITY",
     "STRATA_SCYTHE_PUMP_TEMPLATE_ID",
     "StrataScytheImprintIntent",

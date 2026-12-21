@@ -490,7 +490,7 @@ class Batch1F4Tests(unittest.TestCase):
         )
         self.assertEqual(trig.effects[0]["controller"], "$context.player")
         self.assertTrue(trig.effects[0]["tapped"])
-        self.assertEqual(trig.effects[0]["name"], "Inkling Token")
+        self.assertEqual(trig.effects[0]["name"], "Inkling")
         self.assertEqual(trig.effects[0]["characteristics"]["colors"], ["W", "B"])
 
         # Negative compiler mutations must not match Combat Calligrapher's trigger owner.

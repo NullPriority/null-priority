@@ -3,21 +3,15 @@ handlers, and wire specs.
 """
 from __future__ import annotations
 
-import json
 import unittest
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
-from quorune.rules.capabilities import (
-    DEFAULT_CAPABILITY_REGISTRY,
-    CapabilityRegistry,
-    read_capability_registry_document,
-)
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.model import (
     ObjectChoice,
     ScalarChoice,
@@ -44,23 +38,11 @@ from quorune.semantic_runtime.no_regen_scry_burn_and_aura_bounce import (
     is_legal_creature_target,
     is_rage_of_purphoros_regen_prohibited,
 )
-
-_PINNED_CATALOG_RECEIPT = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\receipt.json"
-)
-_PINNED_CARDS_SQLITE = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+from tests.common import resolve_pinned_card_db
 
 
 def _resolve_pinned_db() -> CardDatabase:
-    if _PINNED_CATALOG_RECEIPT.exists():
-        receipt = json.loads(_PINNED_CATALOG_RECEIPT.read_text(encoding="utf-8"))
-        for key in ("db_path", "sqlite_path", "catalog_path", "path"):
-            val = receipt.get(key)
-            if val and Path(val).exists():
-                return CardDatabase(Path(val))
-    return CardDatabase(_PINNED_CARDS_SQLITE)
+    return CardDatabase(resolve_pinned_card_db())
 
 
 @dataclass
@@ -215,28 +197,13 @@ def _registry_with_handlers() -> SemanticChoiceRegistry:
 
 
 class NoRegenScryBurnAndAuraBounceTests(unittest.TestCase):
-    def _cap_registry_with_fragment(self) -> CapabilityRegistry:
-        base_doc = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
-        frag_path = (
-            Path(__file__).resolve().parents[1]
-            / "local"
-            / "cap-fragments"
-            / "no_regen_scry_burn_and_aura_bounce.json"
-        )
-        frag_doc = json.loads(frag_path.read_text(encoding="utf-8"))
-        merged = {
-            **base_doc,
-            "capabilities": list(base_doc.get("capabilities", ())) + list(frag_doc["capabilities"]),
-        }
-        return CapabilityRegistry(merged)
-
     def test_rage_of_purphoros_wire_spec_and_compile(self) -> None:
         handlers = {fn: h for h in load_p2_wire_spec_handlers() for fn in h.face_names}
         self.assertIn(RAGE_OF_PURPHOROS_NAME, handlers)
         db = _resolve_pinned_db()
         rec = db.lookup(RAGE_OF_PURPHOROS_NAME)
         self.assertIsNotNone(rec)
-        reg = self._cap_registry_with_fragment()
+        reg = load_default_capability_registry()
         ir = compile_oracle_card(rec, capability_registry=reg)
         self.assertEqual(len(ir.faces[0].nodes), 1)
         node = ir.faces[0].nodes[0]
@@ -249,7 +216,7 @@ class NoRegenScryBurnAndAuraBounceTests(unittest.TestCase):
         db = _resolve_pinned_db()
         rec = db.lookup(HUBRIS_NAME)
         self.assertIsNotNone(rec)
-        reg = self._cap_registry_with_fragment()
+        reg = load_default_capability_registry()
         ir = compile_oracle_card(rec, capability_registry=reg)
         self.assertEqual(len(ir.faces[0].nodes), 1)
         node = ir.faces[0].nodes[0]

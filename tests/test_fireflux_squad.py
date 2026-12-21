@@ -9,6 +9,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
+from tests.common import registry_without_capability, resolve_pinned_card_db
 from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.oracle_ir import compile_oracle_card
@@ -22,7 +23,6 @@ from quorune.semantic_runtime.fireflux_squad import (
     FIREFLUX_SQUAD_HANDLER_ID,
     FIREFLUX_SQUAD_NAME,
     FIREFLUX_SQUAD_OP,
-    FIREFLUX_SQUAD_ORACLE_ID,
     FIREFLUX_SQUAD_STATS_KEY,
     FirefluxSquadAttackIntent,
     bind_fireflux_squad_effect,
@@ -31,12 +31,13 @@ from quorune.semantic_runtime.fireflux_squad import (
     legal_fireflux_targets,
 )
 
-DEFAULT_CATALOG_PATH = r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
+FIREFLUX_SQUAD_ORACLE_ID = "d53fecd7-aa12-482e-8f45-5efe6348070d"
+
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "fireflux_squad.json"
 
 
 def _catalog_path() -> str:
-    return os.environ.get("QUORUNE_CARD_CATALOG_PATH", DEFAULT_CATALOG_PATH)
+    return os.environ.get("QUORUNE_CARD_CATALOG_PATH", str(resolve_pinned_card_db()))
 
 
 def _registry_with_fragment() -> CapabilityRegistry:
@@ -193,11 +194,13 @@ class FirefluxSquadCompilerTests(unittest.TestCase):
         card = db.lookup(FIREFLUX_SQUAD_NAME)
         self.assertIsNotNone(card)
 
-        default_compiled = compile_oracle_card(card, capability_registry=load_default_capability_registry())
-        default_face = default_compiled.faces[0]
-        self.assertTrue(default_face.nodes[0].exact)
-        self.assertFalse(default_face.nodes[1].exact)
-        self.assertTrue(default_face.nodes[1].residual_ids)
+        omitted_compiled = compile_oracle_card(
+            card, capability_registry=registry_without_capability(FIREFLUX_SQUAD_CAPABILITY),
+        )
+        omitted_face = omitted_compiled.faces[0]
+        self.assertTrue(omitted_face.nodes[0].exact)
+        self.assertFalse(omitted_face.nodes[1].exact)
+        self.assertTrue(omitted_face.nodes[1].residual_ids)
 
         none_compiled = compile_oracle_card(card, capability_registry=None)
         none_face = none_compiled.faces[0]

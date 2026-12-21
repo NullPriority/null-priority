@@ -127,12 +127,19 @@ class RulesKw2CyclingKickerTests(unittest.TestCase):
             self.assertIsNone(compiler.fixed_sacrifice_cycling_price(bad))
 
     def test_kw2_ck_edge_of_autumn_compiles_cycling_exact_and_preserves_spell_residual(self) -> None:
+        from tests.common import registry_without_capability
+
+        withdrawn = registry_without_capability("spell.edge_of_autumn.conditional_ramp_basic_land")
+        blocked = compile_oracle_card(
+            self.cards["Edge of Autumn"], capability_registry=withdrawn, capability_profile="commander_review"
+        )
+        self.assertTrue(blocked.faces[0].nodes[0].residual_ids)
+        self.assertTrue(blocked.faces[0].nodes[1].exact)
         ir = self._compile("Edge of Autumn")
         face = ir.faces[0]
         self.assertEqual(2, len(face.nodes))
-        # Spell body remains honestly residual
-        self.assertFalse(face.nodes[0].exact)
-        self.assertTrue(face.nodes[0].residual_ids)
+        self.assertTrue(face.nodes[0].exact)
+        self.assertFalse(face.nodes[0].residual_ids)
         # Cycling—Sacrifice a land. is exact with trusted deps
         cyc = face.nodes[1]
         self.assertTrue(cyc.exact)

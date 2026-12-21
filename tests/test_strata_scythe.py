@@ -25,7 +25,6 @@ from quorune.semantic_runtime.strata_scythe_runtime import (
     STRATA_SCYTHE_IMPRINT_OP,
     STRATA_SCYTHE_IMPRINT_TEMPLATE_ID,
     STRATA_SCYTHE_NAME,
-    STRATA_SCYTHE_ORACLE_ID,
     STRATA_SCYTHE_PUMP_CAPABILITY,
     STRATA_SCYTHE_PUMP_TEMPLATE_ID,
     StrataScytheImprintIntent,
@@ -36,6 +35,8 @@ from quorune.semantic_runtime.strata_scythe_runtime import (
     strata_scythe_matching_land_count,
 )
 from common import resolve_pinned_card_db
+
+STRATA_SCYTHE_ORACLE_ID = "a500b724-bf28-47a3-b434-6efdebbcc04c"
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "strata_scythe.json"

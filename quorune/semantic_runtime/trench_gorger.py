@@ -40,7 +40,6 @@ from .context import SemanticNodeError
 # ---------------------------------------------------------------------------
 
 TRENCH_GORGER_NAME = "Trench Gorger"
-TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 TRENCH_GORGER_TEMPLATE_ID = "trench-gorger-etb-land-exile-pt-v1"
 TRENCH_GORGER_OP = "trench_gorger_etb_land_exile"
 TRENCH_GORGER_HANDLER_ID = "choice.trench_gorger.etb_land_exile.v1"

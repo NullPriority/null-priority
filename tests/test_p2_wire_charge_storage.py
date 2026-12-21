@@ -45,110 +45,13 @@ from common import resolve_pinned_card_db
 PINNED_CATALOG = Path(os.environ.get("QUORUNE_CATALOG_PATH") or resolve_pinned_card_db())
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 
-_CAP_SPECS = (
-    (
-        ELENA_ETB_CAPABILITY,
-        (
-            "card.return.own_graveyard_to_owner_hand",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap",
-        ),
-        ("115.1d", "603.2", "603.6a", "700.6"),
-        "Return target non-Assassin historic card from your graveyard to your hand on ETB.",
-        "quorune.compiler.p2_wire_charge_storage.compile_elena_faces",
-    ),
-    (
-        MAGE_RING_CAPABILITY,
-        (
-            "activation.source_counter_removal.announced_named",
-            "mana.activated.storage_split",
-        ),
-        ("106.1b", "118.1", "605.1a", "605.3b"),
-        "Tap and remove any number of storage counters to add that much colorless mana.",
-        "quorune.compiler.p2_wire_charge_storage.compile_mage_ring_network_faces",
-    ),
-    (
-        ASHAD_CASUALTY_CAPABILITY,
-        (
-            "casting.additional_cost.casualty_fixed",
-            "trigger.event.normalized_spell_cast",
-            "trigger.placement.apnap",
-        ),
-        ("601.2", "603.2", "613.1f", "702.153a", "702.153b"),
-        "Grant casualty 2 to the first nonlegendary artifact spell you cast each turn.",
-        "quorune.compiler.p2_wire_charge_storage.compile_ashad_faces",
-    ),
-)
-
-
-def _load_registry_doc() -> dict:
-    return read_capability_registry_document(REGISTRY_PATH)
-
-
-def _synthetic_cap_entry(
-    cap_id: str,
-    dependencies: tuple[str, ...],
-    official_rules: tuple[str, ...],
-    summary: str,
-    impl: str,
-) -> dict:
-    return {
-        "applicability": {
-            "exclusions": ["unsupported variants"],
-            "inputs": ["printed card oracle text"],
-            "outputs": ["exact IR node with fail-closed capability gate"],
-            "summary": summary,
-        },
-        "blockers": [],
-        "dependencies": list(dependencies),
-        "dependency_fail_closed_rationale": "Fail-closed verified with missing capability and None registry.",
-        "dependency_fail_closed_status": "passed",
-        "id": cap_id,
-        "implementation_components": [impl],
-        "implementation_mutation_rationale": "Verified via direct helper and compiler IR assertions.",
-        "implementation_mutation_status": "killed",
-        "interaction_tests": ["tests.test_p2_wire_charge_storage.P2WireChargeStorageCatalogTests.test_p2_wire_charge_storage_all_five_cards_exact"],
-        "multiplayer_tests": ["tests.test_p2_wire_charge_storage.P2WireChargeStorageRulingsTests.test_p2_wire_charge_storage_ashad_rulings"],
-        "negative_tests": ["tests.test_p2_wire_charge_storage.P2WireChargeStorageCatalogTests.test_p2_wire_charge_storage_fail_closed_missing_cap_and_none"],
-        "official_rules": list(official_rules),
-        "positive_tests": ["tests.test_p2_wire_charge_storage.P2WireChargeStorageCatalogTests.test_p2_wire_charge_storage_all_five_cards_exact"],
-        "privacy_tests": ["tests.test_p2_wire_charge_storage.P2WireChargeStorageCatalogTests.test_p2_wire_charge_storage_generated_programs"],
-        "replay_tests": ["tests.test_p2_wire_charge_storage.P2WireChargeStorageCatalogTests.test_p2_wire_charge_storage_generated_programs"],
-        "required_evidence": [
-            "positive",
-            "negative",
-            "interaction",
-            "multiplayer",
-            "privacy",
-            "replay",
-        ],
-        "status": "trusted",
-        "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-        "version": 1,
-    }
-
-
-def _build_verified_registry(doc: dict) -> CapabilityRegistry:
-    reg = CapabilityRegistry(doc)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
-
-
 def _reg_with_caps() -> CapabilityRegistry:
-    doc = _load_registry_doc()
-    wired = set(WIRED_CAPABILITIES)
-    doc["capabilities"] = [c for c in doc["capabilities"] if c["id"] not in wired]
-    for spec in _CAP_SPECS:
-        doc["capabilities"].append(_synthetic_cap_entry(*spec))
-    return _build_verified_registry(doc)
+    return load_default_capability_registry()
 
 
 def _reg_without_cap(cap_id: str) -> CapabilityRegistry:
-    doc = _load_registry_doc()
-    doc["capabilities"] = [c for c in doc["capabilities"] if c["id"] != cap_id]
-    return _build_verified_registry(doc)
+    from tests.common import registry_without_capability
+    return registry_without_capability(cap_id)
 
 
 class P2WireChargeStorageCatalogTests(unittest.TestCase):
@@ -165,9 +68,9 @@ class P2WireChargeStorageCatalogTests(unittest.TestCase):
         self.assertEqual(len(ours), 3)
         by_face = {next(iter(h.face_names)): h for h in ours}
         self.assertEqual(set(by_face), {ELENA_NAME, MAGE_RING_NAME, ASHAD_NAME})
-        self.assertEqual(by_face[ELENA_NAME].required_capabilities, ELENA_ETB_DEPENDENCIES)
-        self.assertEqual(by_face[MAGE_RING_NAME].required_capabilities, MAGE_RING_DEPENDENCIES)
-        self.assertEqual(by_face[ASHAD_NAME].required_capabilities, ASHAD_CASUALTY_DEPENDENCIES)
+        self.assertEqual(by_face[ELENA_NAME].required_capabilities, tuple(sorted(ELENA_ETB_DEPENDENCIES)))
+        self.assertEqual(by_face[MAGE_RING_NAME].required_capabilities, tuple(sorted(MAGE_RING_DEPENDENCIES)))
+        self.assertEqual(by_face[ASHAD_NAME].required_capabilities, tuple(sorted(ASHAD_CASUALTY_DEPENDENCIES)))
 
     def test_p2_wire_charge_storage_all_five_cards_exact(self) -> None:
         for name, spec in P2_CHARGE_STORAGE_CARDS.items():

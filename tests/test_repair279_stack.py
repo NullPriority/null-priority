@@ -2,6 +2,7 @@ from types import SimpleNamespace as NS
 import unittest
 from unittest.mock import Mock
 
+from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.errors import GameRuleError
 from quorune.rules import token_entry_resolution_ordinal as token
 from quorune.stack_resolution import (
@@ -17,7 +18,7 @@ class StackTests(unittest.TestCase):
         program = NS(effects=(token.instruction(),), handlers=(), event="permanent.enter",
                      active_zone="battlefield", event_condition=token.CONDITION, ability_id="trigger:x",
                      trigger_limit=None, target_schema=None, cost_schema=None,
-                     capability_dependencies=token.DEPENDENCIES, coverage=(token.CURRENT_ABILITY_FRAGMENT_COVERAGE,))
+                     capability_dependencies=token.DEPENDENCIES, coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,))
         self.host = NS(semantics=NS(get=lambda key: program), semantic_program_is_current_trusted=lambda p: p is program,
                        state=NS(turn_sequence=1, turn_history=NS(schema_version=1, turn_sequence=1)),
                        _current_turn_history=lambda kind: self.events,

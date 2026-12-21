@@ -41,7 +41,6 @@ from .semantic_runtime_helpers_03 import (
 # ---------------------------------------------------------------------------
 
 GOLDWARDENS_GAMBIT_NAME = "Goldwardens' Gambit"
-GOLDWARDENS_GAMBIT_ORACLE_ID = "cf113674-f809-4b97-9e8d-e22385446ddb"
 GOLDWARDENS_GAMBIT_CAPABILITY = (
     "spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment"
 )
@@ -469,7 +468,6 @@ __all__ = [
     "GOLDWARDENS_GAMBIT_HANDLER_ID",
     "GOLDWARDENS_GAMBIT_NAME",
     "GOLDWARDENS_GAMBIT_OP",
-    "GOLDWARDENS_GAMBIT_ORACLE_ID",
     "GOLDWARDENS_GAMBIT_RULE_REFS",
     "GOLDWARDENS_GAMBIT_STATS_KEY",
     "GOLDWARDENS_GAMBIT_TEMPLATE_ID",

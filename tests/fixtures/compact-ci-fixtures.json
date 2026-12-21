@@ -9617,6 +9617,7 @@
     "tests/fixtures/wild-magic-sorcerer-cards.json",
     "tests/fixtures/wild-magic-surge-cards.json",
     "tests/fixtures/will-of-the-jeskai-cards.json",
+    "tests/fixtures/wire-spec-integration-cards.json",
     "tests/fixtures/witness-protection-cards.json",
     "tests/fixtures/wizard-conditional-cast-mode-cards.json",
     "tests/fixtures/worldwagon-cards.json",

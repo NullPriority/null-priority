@@ -1626,6 +1626,9 @@ class CharacteristicReadFrameTests(unittest.TestCase):
         base = {"name": "Synthetic", "type_line": "Creature", "activated_abilities": catalog}
 
         class Host(CharacteristicEvaluationHostMixin):
+            semantics = SimpleNamespace(programs_for_oracle=lambda _: ())
+            state = SimpleNamespace(cards={}, players={})
+
             def card_record(self, card):
                 return None
 

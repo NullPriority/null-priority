@@ -633,6 +633,11 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             *DOMAIN_EFFECT_HANDLERS,
         )
     )
+    _validate_handler_capabilities(registry)
+    return registry.freeze()
+
+
+def _validate_handler_capabilities(registry: SemanticHandlerRegistry) -> None:
     capabilities = load_default_capability_registry()
     missing = sorted(
         dependency
@@ -645,7 +650,6 @@ def default_semantic_handler_registry() -> SemanticHandlerRegistry:
             "Semantic handlers reference unknown capabilities: "
             + ", ".join(missing)
         )
-    return registry.freeze()
 
 
 @lru_cache(maxsize=1)

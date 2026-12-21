@@ -1089,8 +1089,9 @@ class ClericClassReanimationTests(InheritedNativeFixture, unittest.TestCase):
             with self.subTest(surface=after):
                 unsupported = replace(card, oracle_text=card.oracle_text.replace(before, after))
                 self.assertTrue(compile_oracle_card(unsupported, **args).material_residuals)
-        with mock.patch("quorune.rules.reanimation_toughness_life.returned_toughness_life_node_capabilities", return_value=()):
-            self.assertTrue(compile_oracle_card(card, **args).material_residuals)
+        from tests.common import registry_without_capability
+        args["capability_registry"] = registry_without_capability(RETURNED_TOUGHNESS_LIFE_CAPABILITY)
+        self.assertTrue(compile_oracle_card(card, **args).material_residuals)
 
     def test_actual_paid_three_returns_and_uses_effective_toughness_before_the_life_counter(self):
         for index, (label, expected) in enumerate((("add to life gained", 8), ("multiply life gained", 7))):

@@ -17,7 +17,6 @@ from quorune.semantic_runtime.trench_gorger import (
     TRENCH_GORGER_CAPABILITY,
     TRENCH_GORGER_NAME,
     TRENCH_GORGER_OP,
-    TRENCH_GORGER_ORACLE_ID,
     TRENCH_GORGER_TEMPLATE_ID,
     TrenchGorgerExileLandsIntent,
     base_power_toughness_override,
@@ -27,6 +26,8 @@ from quorune.semantic_runtime.trench_gorger import (
     legal_library_land_refs,
 )
 from tests.common import resolve_pinned_card_db
+
+TRENCH_GORGER_ORACLE_ID = "a5e37c6e-ae42-4c98-ba20-840ea3c4a6ab"
 
 FRAGMENT_PATH = (
     Path(__file__).resolve().parents[1]

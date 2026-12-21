@@ -37,7 +37,6 @@ from quorune.semantic_runtime.attack_defender_graveyard_reanimate import (
     ATTACK_DEFENDER_GY_REANIMATE_STATS_KEY,
     ATTACK_DEFENDER_GY_REANIMATE_TEMPLATE_ID,
     RAKSHASA_DEBASER_NAME,
-    RAKSHASA_DEBASER_ORACLE_ID,
     AttackDefenderGraveyardReanimateIntent,
     bind_attack_defender_graveyard_reanimate_effect,
     execute_attack_defender_graveyard_reanimate_intent,
@@ -45,6 +44,8 @@ from quorune.semantic_runtime.attack_defender_graveyard_reanimate import (
     legal_defender_graveyard_creature_targets,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
+
+RAKSHASA_DEBASER_ORACLE_ID = "db286eef-f0df-4f7c-8e06-957447166950"
 
 _REPO_ROOT = Path(__file__).resolve().parent.parent
 _DEFAULT_REGISTRY_PATH = _REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -299,7 +300,9 @@ class AttackDefenderGraveyardReanimateTests(unittest.TestCase):
 
     def test_compile_fail_closed_without_cap(self) -> None:
         card = self.db.lookup(RAKSHASA_DEBASER_NAME)
-        default_reg = load_default_capability_registry()
+        from tests.common import registry_without_capability
+
+        default_reg = registry_without_capability(ATTACK_DEFENDER_GY_REANIMATE_CAPABILITY)
         compiled = compile_oracle_card(card, capability_registry=default_reg)
         self.assertEqual(compiled.status, "partial")
         face = compiled.faces[0]

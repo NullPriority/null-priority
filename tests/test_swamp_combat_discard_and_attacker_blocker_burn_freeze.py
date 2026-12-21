@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import unittest
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 from quorune.carddb import CardDatabase
@@ -38,22 +37,7 @@ from quorune.semantic_runtime.swamp_combat_discard_and_attacker_blocker_burn_fre
     resolve_arbalest_skip_untap_step,
     should_trigger_slavering_nulls,
 )
-
-
-def _find_card_db_path() -> Path:
-    repo_root = Path(__file__).resolve().parents[1]
-    candidates = [
-        repo_root / "catalog" / "cards.sqlite3",
-        repo_root.parents[1]
-        / "Format-Readiness-20261215"
-        / "candidate287"
-        / "catalog"
-        / "cards.sqlite3",
-    ]
-    for path in candidates:
-        if path.exists():
-            return path
-    raise FileNotFoundError("Could not locate cards.sqlite3 for wire spec verification")
+from tests.common import resolve_pinned_card_db
 
 
 @dataclass
@@ -266,7 +250,7 @@ class SwampCombatDiscardAndAttackerBlockerBurnFreezeTests(unittest.TestCase):
         )
 
     def test_slavering_nulls_wire_spec_compiles_exact(self) -> None:
-        db = CardDatabase(_find_card_db_path())
+        db = CardDatabase(resolve_pinned_card_db())
         rec = db.lookup(SLAVERING_NULLS_NAME)
         compiled = compile_oracle_card(rec)
         face = compiled.faces[0]
@@ -279,7 +263,7 @@ class SwampCombatDiscardAndAttackerBlockerBurnFreezeTests(unittest.TestCase):
         self.assertEqual(len(matching), 1)
 
     def test_arbalest_elite_wire_spec_compiles_exact(self) -> None:
-        db = CardDatabase(_find_card_db_path())
+        db = CardDatabase(resolve_pinned_card_db())
         rec = db.lookup(ARBALEST_ELITE_NAME)
         compiled = compile_oracle_card(rec)
         face = compiled.faces[0]

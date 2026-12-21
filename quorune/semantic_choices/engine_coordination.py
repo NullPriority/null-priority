@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 from .token_creation_queries import (
-    attached_token_candidate_refs,
-    semantic_choice_token_creation_preview,
+    attached_token_candidate_refs, semantic_choice_token_creation_preview,
     token_creation_choice_facts,
 )
 
@@ -42,10 +41,7 @@ from ..semantic_runtime.draw_restrictions import current_draw_permission
 from ..semantic_runtime.context import semantic_source_context
 from ..semantic_runtime.hand_visibility import hand_card_is_known_to, public_hand_owners
 from ..rules.hand_library_redraw import result_hand_snapshot as discard_result_hand_snapshot
-from ..semantic_runtime import (
-    IntentPlan,
-    prepare_draw_resolution,
-)
+from ..semantic_runtime import IntentPlan, prepare_draw_resolution
 from ..replacement_effects import ReplacementChoiceRequired
 from ..selection.copy_targets import (
     copy_target_public_schema, materialize_optional_stack_target_change,
@@ -53,8 +49,7 @@ from ..selection.copy_targets import (
 )
 from ..stack_target_change_model import is_mandatory_single_stack_target_change, is_optional_stack_target_change
 from ..targets import TargetGroup, available_modes, target_plan
-from ..util import unique_preserving_order
-from ..util import stable_json
+from ..util import stable_json, unique_preserving_order
 from ..resolution_conditions import (
     RESOLUTION_CONDITION_OPERATION, ResolutionConditionBinding,
     validate_resolution_condition_instruction,
@@ -62,19 +57,15 @@ from ..resolution_conditions import (
 from ..cast_origin_replacement import CAST_REPLACEMENT_VERSIONS
 from ..paid_sacrifice_conditions import PAID_SACRIFICE_CONDITION_VERSION
 from .context import (
-    ChoiceObjectView,
-    ChoiceStackView,
-    SemanticChoiceContext,
-    SnapshotSemanticChoiceQuery,
+    ChoiceObjectView, ChoiceStackView,
+    SemanticChoiceContext, SnapshotSemanticChoiceQuery,
 )
 from .counter_coordination import continue_semantic_completion
 from .defaults import default_semantic_choice_registry
 from .preparation_coordination import continue_semantic_preparation
 from .model import (
-    DistributionChoice,
-    SemanticChoiceContinuation,
-    SemanticChoiceError,
-    SemanticChoiceFrame,
+    DistributionChoice, SemanticChoiceContinuation,
+    SemanticChoiceError, SemanticChoiceFrame,
 )
 
 from .targeted_exile_land_entry import exile_land_entry_life_facts

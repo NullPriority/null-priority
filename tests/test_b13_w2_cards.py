@@ -56,11 +56,11 @@ class Batch13Wave2CardTests(unittest.TestCase):
                 )
                 self.assertTrue(any(p.event == "permanent.enter.self" for p in programs))
 
-    def test_b13w2_lo_and_li_twin_tutors_drops_to_one_residual(self) -> None:
+    def test_b13w2_lo_and_li_twin_tutors_compiles_both_abilities(self) -> None:
         rec = self.db.lookup("Lo and Li, Twin Tutors", fuzzy=False)
         ir = compile_oracle_card(rec, capability_registry=self.registry, capability_profile="commander_review")
         res = [r for f in ir.faces for r in f.residuals]
-        self.assertEqual(len(res), 1)
+        self.assertEqual(res, [])
         self.assertTrue(any(n.event == "permanent.enter.self" for f in ir.faces for n in f.nodes))
 
     def test_b13w2_plural_enter_rejects_singular_this_subject_and_foreign_names(self) -> None:

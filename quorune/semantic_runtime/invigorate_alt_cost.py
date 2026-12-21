@@ -1,6 +1,6 @@
 """Runtime semantics for Invigorate (CMD Mirror Mastery).
 
-Invigorate (``9264c198-76c7-4ac0-9334-37c691de1b54``, ``{2}{G}``, Instant):
+Invigorate (``{2}{G}``, Instant):
 "If you control a Forest, rather than pay this spell's mana cost, you may have an
 opponent gain 3 life.
 Target creature gets +4/+4 until end of turn."
@@ -41,7 +41,6 @@ from .semantic_runtime_helpers_02 import (
 # ---------------------------------------------------------------------------
 
 INVIGORATE_NAME = "Invigorate"
-INVIGORATE_ORACLE_ID = "9264c198-76c7-4ac0-9334-37c691de1b54"
 INVIGORATE_BASE_MANA_COST = "{2}{G}"
 INVIGORATE_MANA_VALUE = 3
 INVIGORATE_ALT_COST_LIFE_GAIN = 3

@@ -1,6 +1,6 @@
 """Runtime semantics for For the Ancestors (CMM Sliver Swarm).
 
-Oracle text (``4caa3c55-41b3-48a3-b6a8-4d23aff7d00d``, ``{2}{G}``, Instant):
+Oracle text (``{2}{G}``, Instant):
     Choose a creature type. Look at the top six cards of your library.
     You may reveal any number of cards of the chosen type from among them
     and put the revealed cards into your hand. Put the rest on the bottom
@@ -44,7 +44,6 @@ from .semantic_runtime_helpers_02 import (
 )
 
 FOR_THE_ANCESTORS_NAME = "For the Ancestors"
-FOR_THE_ANCESTORS_ORACLE_ID = "4caa3c55-41b3-48a3-b6a8-4d23aff7d00d"
 FOR_THE_ANCESTORS_TEMPLATE_ID = "for-the-ancestors-choose-type-look-six-v1"
 FOR_THE_ANCESTORS_OP = "for_the_ancestors_choose_and_look"
 FOR_THE_ANCESTORS_HANDLER_ID = "choice.for_the_ancestors.choose_type_and_reveal.v1"
@@ -77,19 +76,11 @@ def _card_has_changeling(host: Any, card: Any) -> bool:
     keywords = effective.get("keywords")
     if keywords is None:
         keywords = getattr(card, "keywords", ())
-    if isinstance(keywords, Sequence) and not isinstance(keywords, (str, bytes)):
-        if any(str(k).casefold() == "changeling" for k in keywords):
-            return True
-    oracle = str(
-        effective.get("oracle_text")
-        or getattr(card, "oracle_text", "")
-        or ""
-    ).casefold()
-    for line in oracle.splitlines():
-        stripped = line.strip()
-        if stripped == "changeling" or stripped.startswith("changeling ("):
-            return True
-    return False
+    return (
+        isinstance(keywords, Sequence)
+        and not isinstance(keywords, (str, bytes))
+        and any(str(keyword).casefold() == "changeling" for keyword in keywords)
+    )
 
 
 def _card_type_line_str(host: Any, card: Any) -> str:

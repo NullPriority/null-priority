@@ -16,12 +16,13 @@ class LandSelectionTests(unittest.TestCase):
     def test_only_matching_face_can_skip_shared_grant(self):
         forest = {"name": "Trees"}
         island = {"name": "Waves"}
-        card = object()
+        card = SimpleNamespace(zone="graveyard", owner="A", is_card_object=True)
         host = SimpleNamespace(card_record=lambda c: object(), _land_play_faces=lambda r: (forest, island),
                                _resolve_object=lambda *a, **kw: card)
         def allowed(host, player, card, *, include_source_grants, land_face):
             return land_face is forest
         with (
+            patch("quorune.semantic_runtime.static_control_07_runtime.eighth_doctor_land_play_selection", return_value=None),
             patch("quorune.rules.land_play_permissions.land_play_permission_options", return_value=("base",)),
             patch("quorune.rules.source_land_plays.land_play_permission_options", return_value=("base",)),
             patch("quorune.rules.zone_action_permissions.compiled_land_play_permission", side_effect=allowed),

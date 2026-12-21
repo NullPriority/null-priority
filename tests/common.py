@@ -335,3 +335,18 @@ def change_permanent_counter(engine, card, name: str, delta: int) -> tuple[int, 
     if result.counter_name == "defense" and result.before and not result.after:
         engine._queue_siege_defeated_trigger(card)
     return result.before, result.after
+
+def registry_without_capability(capability_id: str, *additional_ids: str):
+    """Exercise a real omission even after a capability ships in the default registry."""
+    from quorune.rules.capabilities import (
+        DEFAULT_CAPABILITY_REGISTRY, CapabilityRegistry, read_capability_registry_document,
+    )
+
+    document = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+    rows = document["capabilities"]
+    for omitted in (capability_id, *additional_ids):
+        rows.remove(next(row for row in rows if row["id"] == omitted))
+    from quorune.rules.capabilities import load_default_capability_registry
+    registry = CapabilityRegistry(document)
+    registry.mark_evidence_verified(load_default_capability_registry().evidence_fingerprint)
+    return registry

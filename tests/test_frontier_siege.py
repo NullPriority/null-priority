@@ -246,11 +246,14 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(res.ok, f"{res.summary} payload={payload!r}")
 
     def test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation(self) -> None:
+        from tests.common import registry_without_capability
+
+        withdrawn = registry_without_capability(FRONTIER_SIEGE_CAPABILITY)
         card = self.db.lookup("Frontier Siege", fuzzy=False)
 
         # Without fragment cap: honestly fails closed.
         unpromoted_ir = compile_oracle_card(
-            card, capability_registry=self.base_registry, capability_profile=PROFILE
+            card, capability_registry=withdrawn, capability_profile=PROFILE
         )
         self.assertNotEqual("exact", unpromoted_ir.status)
         self.assertTrue(unpromoted_ir.material_residuals)

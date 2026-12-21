@@ -14,7 +14,7 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from common import resolve_pinned_card_db
+from common import registry_without_capability, resolve_pinned_card_db
 
 from quorune.carddb import CardDatabase
 from quorune.damage_turn_history import COMBAT_DAMAGE_HISTORY_MARKER
@@ -258,7 +258,7 @@ class IndulgeExcessTests(unittest.TestCase):
     def test_compile_oracle_card_fails_closed_without_fragment_caps(self) -> None:
         ir = compile_oracle_card(
             self.record,
-            capability_registry=self.default_registry,
+            capability_registry=registry_without_capability(INDULGE_CAPABILITY, EXCESS_CAPABILITY),
             capability_profile=PROFILE,
         )
         self.assertEqual(len(ir.faces), 2)

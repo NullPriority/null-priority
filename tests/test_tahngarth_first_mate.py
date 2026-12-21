@@ -31,7 +31,7 @@ import os
 from pathlib import Path
 import unittest
 
-from common import resolve_pinned_card_db
+from common import registry_without_capability, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.combat_relationship_state import AttackDeclarationAssignment
@@ -75,18 +75,13 @@ TAHNGARTH_ORACLE_ID = "1a8a41a1-6fc5-4dc8-bd28-9bf404c777d7"
 ROOT = Path(__file__).resolve().parents[1]
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "tahngarth_first_mate.json"
 PINNED_DB = resolve_pinned_card_db()
-FALLBACK_DB = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
 
 
 def _catalog_path() -> Path:
     env_catalog = os.environ.get("QUORUNE_CATALOG_PATH")
     if env_catalog and Path(env_catalog).exists():
         return Path(env_catalog)
-    if PINNED_DB.exists():
-        return PINNED_DB
-    return FALLBACK_DB
+    return PINNED_DB
 
 
 def _registry_with_tahngarth_fragment() -> CapabilityRegistry:
@@ -259,7 +254,7 @@ class TestTahngarthFirstMate(InheritedNativeFixture, unittest.TestCase):
         card = self.db.lookup(TAHNGARTH_NAME)
         compiled = compile_oracle_card(
             card,
-            capability_registry=self.default_registry,
+            capability_registry=registry_without_capability(TAHNGARTH_CAPABILITY),
             capability_profile="commander_review",
         )
         self.assertNotEqual(compiled.status, "exact")

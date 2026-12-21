@@ -848,6 +848,17 @@ class CardProgramTrustTests(unittest.TestCase):
         )
         self.assertEqual(
             {
+                "ability.static.controlled_creature_damaged_trigger_multiplier",
+                "ability.static.face_down_cost_reduction",
+                "ability.static.turn_face_up_trigger_multiplier",
+                "casting.disguise.variable_x",
+                "casting.megamorph.variable_x",
+                "casting.morph.variable_x",
+                "casting.permission.source_graveyard_subtype_retrace",
+                "continuous.ability.graveyard_encore_mv_grant",
+                "continuous.anthem.cards_drawn_this_turn",
+                "replacement.explore.quantity",
+                "replacement.life.radiation_loss_to_gain",
                 "activation.cost.modifier.fixed_generic",
                 "selection.cascade.land_tapped",
                 "random.die.pay_life_adjust_one",
