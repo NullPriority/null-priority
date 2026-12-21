@@ -342,7 +342,7 @@ class DeclarationRequirementTemplate:
             raise ValueError('Historical requirements reserve subject and condition fields')
         if self.schema_version == 2 and (
             self.kind != 'all_able_blockers'
-            or self.scope not in {'self', 'attached'}
+            or self.scope not in {'self', 'attached', 'self_or_attached'}
             or self.scope == 'self' and self.condition is None
             or self.condition is not None and (
                 not bound_block_requirement_condition_is_closed(self.condition)
