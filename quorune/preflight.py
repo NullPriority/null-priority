@@ -698,6 +698,8 @@ def _unresolved_source_materials(
 ):
     """Keep source-bound native and reviewed material coverage together."""
     unresolved=[]
+    if next(deferred_effect_residuals(oracle_ir), None) is not None:
+        unresolved.append("program_lowering")
     legacy_coverage={value for program in trusted_programs
         if not str(program.provenance.get('authored_by','')).startswith('oracle-ir-v')
         for value in program.coverage}
@@ -927,8 +929,6 @@ def card_semantic_status(
         unresolved = [
             value for value in unresolved if value != "cast_cost"
         ]
-    if next(deferred_effect_residuals(oracle_ir), None) is not None:
-        unresolved.append("program_lowering")
     if drifted_programs:
         unresolved.append("semantic_source_hash_drift")
     unresolved = sorted(set(unresolved))
