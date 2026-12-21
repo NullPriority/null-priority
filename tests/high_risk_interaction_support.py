@@ -209,12 +209,14 @@ _WITNESSES = {
         "{2}{W}",
         ("Enchant",),
     ),
+    # The ordinary single-type sacrifice is supported. This boundary requires
+    # a separate payment for each of two entry designations.
     "etchings-of-the-chosen": _Witness(
         "Generic Etchings Of The Chosen Compound Entry Boundary Fixture",
         "Enchantment",
         "As this enchantment enters, choose two creature types.\n"
-        "Creatures you control of the chosen type get +1/+1.\n"
-        "{1}, Sacrifice a creature of the chosen type: Target creature you "
+        "Creatures you control of either chosen type get +1/+1.\n"
+        "{1}, Sacrifice a creature of each of the chosen types: Target creature you "
         "control gains indestructible until end of turn. (Damage and effects "
         'that say "destroy" don\'t destroy it.)',
         "{1}{W}{B}",
