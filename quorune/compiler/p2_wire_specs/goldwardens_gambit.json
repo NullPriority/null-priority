@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "goldwardens-gambit",
+      "card_name": "Goldwardens' Gambit",
+      "face_name": "Goldwardens' Gambit",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create five 2/2 red Rebel creature tokens. They gain haste until end of turn. For each of those tokens, you may attach an Equipment you control to it."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "template_id": "goldwardens-gambit-v1",
+          "effects": [
+            {
+              "op": "goldwardens_gambit_create_and_equip",
+              "version": 1,
+              "token_count": 5,
+              "token_name": "Rebel",
+              "token_type_line": "Creature \u2014 Rebel",
+              "token_colors": ["R"],
+              "token_power": "2",
+              "token_toughness": "2",
+              "haste_until_eot": true,
+              "attach_distinct_equipment": true
+            }
+          ],
+          "mechanics": [
+            "goldwardens-gambit",
+            "cr-111-1",
+            "cr-301-5",
+            "cr-701-3a"
+          ],
+          "handlers": [
+            {
+              "handler_id": "choice.goldwardens_gambit.v1",
+              "schema_version": 1,
+              "op": "goldwardens_gambit_create_and_equip"
+            }
+          ],
+          "capability_deps": [
+            "spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment",
+            "token.creation.fixed_definition",
+            "effect.choice.optional_fixed"
+          ],
+          "lowerable": false,
+          "reason": "Goldwardens' Gambit requires trusted Rebel token creation, haste until end of turn, and simultaneous distinct Equipment attachment capability."
+        }
+      ]
+    }
+  ]
+}
