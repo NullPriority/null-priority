@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "life-of-the-party",
+      "card_name": "Life of the Party",
+      "face_name": "Life of the Party",
+      "expected_node_count": 3,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "When this creature enters, if it's not a token, each opponent creates a token that's a copy of it. The tokens are goaded for the rest of the game."
+          },
+          "node_index": 2,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "permanent.enter.self",
+          "event_condition": {
+            "field": "card",
+            "op": "eq",
+            "value": "$source.ref"
+          },
+          "template_id": "life-of-the-party-etb-goad-copies-v1",
+          "effects": [
+            {
+              "op": "life_of_the_party_etb_goad_copies",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "life-of-the-party",
+            "cr-603-2",
+            "cr-603-4",
+            "cr-701-38",
+            "cr-707-2"
+          ],
+          "capability_deps": [
+            "trigger.etb.nontoken_opponent_goaded_token_copies"
+          ],
+          "lowerable": true,
+          "reason": "When Life of the Party enters, if it's not a token, each opponent simultaneously creates a token copy of it that is goaded by the trigger's controller for the rest of the game."
+        }
+      ]
+    }
+  ]
+}

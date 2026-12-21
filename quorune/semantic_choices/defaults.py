@@ -590,6 +590,7 @@ def _selection_and_replacement_handlers():
     from .combat_triggers_04_choices import P2_B3_50_CHOICE_HANDLERS
     from .static_control_06_choices import P2_B3_57_CHOICE_HANDLERS
     from .static_control_09_choices import P2_B3_60_CHOICE_HANDLERS
+    from .life_of_the_party_choices import LIFE_OF_THE_PARTY_CHOICE_HANDLERS
     from .bounce_exile_05_choices import P2_B3_51_CHOICE_HANDLERS
     from .static_control_07_choices import P2_B4_02_CHOICE_HANDLERS
     from .damage_removal_11_choices import P2_B4_07_CHOICE_HANDLERS
@@ -1044,6 +1045,7 @@ def _selection_and_replacement_handlers():
         *P2_B3_50_CHOICE_HANDLERS,
         *P2_B3_57_CHOICE_HANDLERS,
         *P2_B3_60_CHOICE_HANDLERS,
+        *LIFE_OF_THE_PARTY_CHOICE_HANDLERS,
         *P2_B3_51_CHOICE_HANDLERS,
         *P2_B4_02_CHOICE_HANDLERS,
         *P2_B4_07_CHOICE_HANDLERS,
