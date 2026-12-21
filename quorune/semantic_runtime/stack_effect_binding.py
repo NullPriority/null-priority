@@ -792,6 +792,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_60 = bind_p2_b3_60_effect(host, item, raw_effect)
             if bound_b3_60 is not None:
                 return item, bound_b3_60
+        from .life_of_the_party_runtime import LIFE_OF_THE_PARTY_OPS, bind_life_of_the_party_effect
+        if raw_effect.get("op") in LIFE_OF_THE_PARTY_OPS:
+            bound_lotp = bind_life_of_the_party_effect(host, item, raw_effect)
+            if bound_lotp is not None:
+                return item, bound_lotp
         from .bounce_exile_vivien_zndrsplt_runtime import P2_B3_51_OPS, bind_p2_b3_51_effect
         if raw_effect.get("op") in P2_B3_51_OPS:
             bound_b3_51 = bind_p2_b3_51_effect(host, item, raw_effect)
