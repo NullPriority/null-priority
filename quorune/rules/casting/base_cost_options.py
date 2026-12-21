@@ -111,20 +111,6 @@ def _flashback_base_options(
     return result
 
 
-def _has_before_attackers_cast_restriction(host: Any, card: Any) -> bool:
-    """Return True iff the card carries Master Warcraft's before-attackers cast restriction."""
-    card_record = getattr(host, "card_record", None)
-    if not callable(card_record):
-        return False
-    record = card_record(card)
-    oracle_text = getattr(record, "oracle_text", None) if record is not None else None
-    if not oracle_text:
-        return False
-    from ..master_warcraft import cast_restriction_template
-
-    return any(cast_restriction_template(line) is not None for line in str(oracle_text).splitlines())
-
-
 def _zone_cast_base_options(
     host: CastCostHost,
     seat: str,
@@ -137,11 +123,7 @@ def _zone_cast_base_options(
     suppress_source_costs: bool,
     resolving_paid_zone: str | None = None,
 ) -> list[dict[str, Any]]:
-    if _has_before_attackers_cast_restriction(host, card):
-        from ..master_warcraft import can_cast_before_attackers_declared
-
-        if not can_cast_before_attackers_declared(host.state):
-            return []
+    # The proposal already enforces compiled intrinsic timing on the selected face.
     base = _flashback_base_options(
         host,
         seat,

@@ -9,12 +9,14 @@ from ..rules.event_subscriptions import (
 
 
 def _hand_cast_event_requirements(program):
+    from ..rules.kellan_the_kid import kellan_runtime_dependencies
     from ..rules.bounded_hand_cast import (
         damaged_player_hand_cast_runtime_dependencies, equipped_damage_hand_cast_runtime_dependencies,
         legendary_wizard_hand_cast_runtime_dependencies, own_combat_hand_cast_runtime_dependencies,
     )
 
     return (
+        *kellan_runtime_dependencies(program),
         *legendary_wizard_hand_cast_runtime_dependencies(program),
         *damaged_player_hand_cast_runtime_dependencies(program),
         *own_combat_hand_cast_runtime_dependencies(program),

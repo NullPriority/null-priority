@@ -1548,15 +1548,10 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if 'shared_type_return' in effect:
             from .shared_type_return import prepare_shared_return
             return prepare_shared_return(effect, context)
-        if effect.get("action") == "attacker_discard_draw":
-            from ..rules.attack_discard import prepare
-            return prepare(effect, context)
-        if effect.get("action") == "attack_sacrifice_combat_mana":
-            from ..rules.attack_sacrifice_combat_mana import prepare
-            return prepare(effect, context)
-        if effect.get("action") == "etb_discard_draw_nonland_tokens":
-            from ..rules.etb_discard_draw_nonland_tokens import prepare
-            return prepare(effect, context)
+        from .optional_creature_payments import payment_owner
+        owner = payment_owner(effect.get("action"))
+        if owner is not None:
+            return owner.prepare(effect, context)
         if effect.get('schema_version')==13:
             from .optional_sacrifice_stats import prepare_optional_sacrifice_stat_result
             return prepare_optional_sacrifice_stat_result(effect,context)
@@ -1631,15 +1626,10 @@ class FixedEffectOptionalPaymentHandler(OptionalPaymentHandler):
         if 'shared_type_return' in continuation.effect:
             from .shared_type_return import complete_shared_return
             return complete_shared_return(continuation, response, query)
-        if continuation.effect.get("action") == "attacker_discard_draw":
-            from ..rules.attack_discard import complete
-            return complete(continuation, response, query)
-        if continuation.effect.get("action") == "attack_sacrifice_combat_mana":
-            from ..rules.attack_sacrifice_combat_mana import complete
-            return complete(continuation, response, query)
-        if continuation.effect.get("action") == "etb_discard_draw_nonland_tokens":
-            from ..rules.etb_discard_draw_nonland_tokens import complete
-            return complete(continuation, response, query)
+        from .optional_creature_payments import payment_owner
+        owner = payment_owner(continuation.effect.get("action"))
+        if owner is not None:
+            return owner.complete(continuation, response, query)
         if continuation.effect.get('schema_version')==13:
             from .optional_sacrifice_stats import complete_optional_sacrifice_stat_result
             return complete_optional_sacrifice_stat_result(continuation,response,query)

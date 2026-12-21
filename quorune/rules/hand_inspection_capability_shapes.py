@@ -45,6 +45,16 @@ def selected_hand_reveal_discard_runtime_dependencies(program):
     return scope
 
 
+def _selected_hand_capabilities(effects, target_schema):
+    effect = effects[0]
+    if (len(effects) != 1 or target_schema.get("player_relation") != "any"
+            or type(target_schema.get("count")) is not int
+            or thaw_value(FrozenMap(effect)) != selected_hand_reveal_discard_effect()):
+        return ()
+    return (FIXED_HAND_INSPECTION_CAPABILITY, SELECTED_HAND_REVEAL_DISCARD_CAPABILITY,
+            "target.revalidate_resolution", "zone.change.destination_replacement")
+
+
 def fixed_hand_inspection_node_capabilities(
     *,
     effects: Sequence[Mapping[str, Any]],
@@ -84,13 +94,11 @@ def fixed_hand_inspection_node_capabilities(
     ):
         return ()
     effect = effects[0]
+    from .invasion_of_gobakhan import TAX_FIELD, etb_node_capabilities
+    if TAX_FIELD in effect:
+        return etb_node_capabilities(effects=effects, target_schema=target_schema, mechanic_ids=mechanics)
     if effect.get("inspection") == HandInspectionMode.REVEAL_SELECTED_THREE.value:
-        if (len(effects) != 1 or target_schema.get("player_relation") != "any"
-                or type(target_schema.get("count")) is not int
-                or thaw_value(FrozenMap(effect)) != selected_hand_reveal_discard_effect()):
-            return ()
-        return (FIXED_HAND_INSPECTION_CAPABILITY, SELECTED_HAND_REVEAL_DISCARD_CAPABILITY,
-                "target.revalidate_resolution", "zone.change.destination_replacement")
+        return _selected_hand_capabilities(effects, target_schema)
     if (
         set(effect)
         != {

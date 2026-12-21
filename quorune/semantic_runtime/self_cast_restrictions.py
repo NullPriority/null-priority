@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from ..cast_timing import CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow
+from ..cast_timing import AfterFirstThreeOwnTurns, CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow
 from ..continuous_conditions import (
     BLOCK_DECLARATION_TIMING_FACTS, FixedPublicStateConditionKind, FixedPublicStateConditionSpec, FixedPublicStateFact,
 )
@@ -68,10 +68,10 @@ class SelfCastRestrictionHandler:
             raise SemanticNodeError('Intrinsic cast-restriction identity changed')
         if marked:
             version = descriptor['intrinsic_condition_version']
-            if type(version) is not int or version not in (2, 3, 4, 5, 6):
+            if type(version) is not int or version not in (2, 3, 4, 5, 6, 7):
                 raise SemanticNodeError('Unsupported intrinsic public cast condition version')
-            if version in (4, 5, 6):
-                window = {4: OpponentUpkeepCastWindow, 5: ControllerCombatCastWindow, 6: CombatCastWindow}[version]
+            if version in (4, 5, 6, 7):
+                window = {4: OpponentUpkeepCastWindow, 5: ControllerCombatCastWindow, 6: CombatCastWindow, 7: AfterFirstThreeOwnTurns}[version]
                 try:
                     return window.from_dict(descriptor["source_condition"])
                 except ValueError as exc:

@@ -26,6 +26,7 @@ from ..rules.symbol_mana_value import mana_value_of_cost
 from ..rules.casting.model import CastProposalError
 from ..rules.casting.proposal import _aura_spell_target_schema
 from ..rules.linked_exile_copy_cast import LINKED_EXILE_CAST_PRODUCER, require_linked_copy_cast
+from ..rules import possibility_storm as storm
 from ..rules.legendary_hand_reveal import (
     CAPABILITY as LEGENDARY_HAND_REVEAL, PRODUCER as LEGENDARY_HAND_REVEAL_PRODUCER,
     begin_legendary_hand_reveal, require_legendary_exile_choice,
@@ -52,7 +53,7 @@ EXILE_CAST_OPERATION_ID = "selection.nontarget.exile-cast.v1"
 EXILE_CAST_PRODUCER_CASCADE = "cascade"
 _ONE_SHOT_EXILE_CAST_PRODUCERS = frozenset(
     {
-        EXILE_CAST_PRODUCER_CASCADE,
+        EXILE_CAST_PRODUCER_CASCADE, storm.PRODUCER,
         REBOUND_EXILE_CAST_PRODUCER,
         SUSPEND_EXILE_CAST_PRODUCER,
         CIPHER_CAST_PRODUCER,
@@ -76,7 +77,7 @@ def _one_shot_semantic_key(producer: str) -> str:
 
 def _one_shot_log_code(producer: str) -> str:
     return {
-        EXILE_CAST_PRODUCER_CASCADE: "cascade.resolve",
+        EXILE_CAST_PRODUCER_CASCADE: "cascade.resolve", storm.PRODUCER: "hand.cast.prefix.resolve",
         REBOUND_EXILE_CAST_PRODUCER: "rebound.cast.resolve",
         SUSPEND_EXILE_CAST_PRODUCER: "suspend.cast.resolve",
         CIPHER_CAST_PRODUCER: "cipher.cast.resolve",
@@ -283,6 +284,9 @@ class OneShotExileCastChoiceOwnerMixin:
 
     def _begin_intrinsic_exile_cast_resolution(self, item: StackItem) -> bool:
         program = self.semantics.get(item.semantic_key) if item.semantic_key else None
+        if program is not None and storm.POSSIBILITY_STORM_CAPABILITY in program.capability_dependencies:
+            storm.begin_storm(self, item)
+            return True
         if program is not None and LEGENDARY_HAND_REVEAL in program.capability_dependencies:
             begin_legendary_hand_reveal(self, item)
             return True
@@ -563,9 +567,11 @@ class OneShotExileCastChoiceOwnerMixin:
     ) -> None:
         if producer not in _ONE_SHOT_EXILE_CAST_PRODUCERS:
             raise StateInvariantError("Unsupported one-shot exile-cast producer")
+        actor = (storm.require_storm_choice(self, item, card, cleanup_cards)
+                 if producer == storm.PRODUCER else item.controller)
         linked_copy = producer == LINKED_EXILE_CAST_PRODUCER
         if linked_copy:
-            require_linked_copy_cast(self, item, card, actor=item.controller)
+            require_linked_copy_cast(self, item, card, actor=actor)
             if cleanup_cards or maximum_mana_value is not None:
                 raise GameRuleError("A linked copy has no search or exile cleanup")
         if producer == LEGENDARY_HAND_REVEAL_PRODUCER:
@@ -573,21 +579,19 @@ class OneShotExileCastChoiceOwnerMixin:
             if maximum_mana_value is not None:
                 raise GameRuleError("The exiled legendary card has no face-specific cast ceiling")
         options = self._one_shot_exile_cast_options(
-            actor=item.controller,
+            actor=actor,
             card=card,
             producer=producer,
             maximum_mana_value=maximum_mana_value,
             **({"instant_or_sorcery_only": True} if linked_copy else {}),
         )
         if not options:
-            raise StateInvariantError(
-                "One-shot exile-cast choice requires a current legal cast option"
-            )
+            raise StateInvariantError("One-shot exile-cast choice requires a current legal cast option")
         cleanup = [_identity(candidate) for candidate in cleanup_cards]
         continuation = SelectionContinuation(
             contract=SelectionContract.NONTARGET_CHOICE,
             operation_id=EXILE_CAST_OPERATION_ID,
-            actor=item.controller,
+            actor=actor,
             state_revision=self.state.revision,
             stack_ref=item.ref,
             source_ref=card.ref,
@@ -607,10 +611,10 @@ class OneShotExileCastChoiceOwnerMixin:
         self.permissions.issue(
             kind="selection.exile_cast",
             role="pilot",
-            actors=[item.controller],
+            actors=[actor],
             allowed_actions=["choose"],
             payload_by_actor={
-                item.controller: {
+                actor: {
                     "stack": item.ref,
                     "card": card.ref,
                     "name": self.display_name(card.object_id),
@@ -722,6 +726,7 @@ class OneShotExileCastChoiceOwnerMixin:
                 owner=next(iter(owners)),
                 randomization_key=item.stack_id,
                 reason=("Legendary cast prefix random-bottom cleanup" if producer == LEGENDARY_HAND_REVEAL_PRODUCER
+                        else "Hand cast random-bottom cleanup" if producer == storm.PRODUCER
                         else "Cascade random-bottom cleanup"),
             )
         self._remove_resolving_choice_item(item)
@@ -752,10 +757,10 @@ class OneShotExileCastChoiceOwnerMixin:
                 for candidate in self.state.stack
                 if candidate.ref == selection.stack_ref
                 and candidate.stack_id == payload["resolution_stack_id"]
-                and (linked_copy or legendary_prefix or candidate.semantic_key == expected_semantic_key
+                and (producer == storm.PRODUCER or linked_copy or legendary_prefix or candidate.semantic_key == expected_semantic_key
                      or producer == CIPHER_CAST_PRODUCER
                      and str(candidate.semantic_key or '').startswith(CIPHER_TRIGGER_KEY + ':'))
-                and candidate.controller == actor
+                and (producer == storm.PRODUCER or candidate.controller == actor)
             ),
             None,
         )
@@ -772,15 +777,12 @@ class OneShotExileCastChoiceOwnerMixin:
         cleanup_cards = tuple(
             self._current_exiled_identity(row) for row in cleanup_rows
         )
+        if producer == storm.PRODUCER and storm.require_storm_choice(self, item, candidate, cleanup_cards) != actor:
+            raise GameRuleError("Only the original caster can cast the shared-type card")
         if legendary_prefix:
             require_legendary_exile_choice(self, item, candidate, cleanup_cards)
-        if (
-            (
-                producer == EXILE_CAST_PRODUCER_CASCADE
-                and candidate not in cleanup_cards
-            )
-            or candidate.ref != selection.source_ref
-        ):
+        if ((producer == EXILE_CAST_PRODUCER_CASCADE and candidate not in cleanup_cards)
+                or candidate.ref != selection.source_ref):
             raise GameRuleError("Exile-cast candidate detached from cleanup")
         return item, candidate, cleanup_cards
 
@@ -831,7 +833,7 @@ class OneShotExileCastChoiceOwnerMixin:
                 if key not in {"action", "cast", "choice", "choice_schema", "option"}
             }
         )
-        if (linked_copy or legendary_prefix) and (
+        if (linked_copy or legendary_prefix or producer == storm.PRODUCER) and (
             cast_response.get("card", candidate.ref) != candidate.ref
             or type(cast_response.get("x", 0)) is not int or cast_response.get("x", 0) != 0
         ):
@@ -904,17 +906,8 @@ class OneShotExileCastChoiceOwnerMixin:
         )
         if cast_item is None:
             raise StateInvariantError("The exile-cast choice created no spell")
-        if (
-            producer == SUSPEND_EXILE_CAST_PRODUCER
-            and type_line_has_card_type(
-                str(
-                    self._effective_card_data(candidate).get(
-                        "type_line", ""
-                    )
-                ),
-                "creature",
-            )
-        ):
+        if producer == SUSPEND_EXILE_CAST_PRODUCER and type_line_has_card_type(
+                str(self._effective_card_data(candidate).get("type_line", "")), "creature"):
             cast_item.context[SUSPEND_HASTE_CONTEXT_FIELD] = copy.deepcopy(
                 item.context.get("suspend_spec")
             )

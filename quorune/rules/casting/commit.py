@@ -122,9 +122,12 @@ from ...trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from ..target_announcements import (
     collect_legacy_paid_ward_occurrences, dispatch_legacy_paid_target_announcements,
 )
+from ...errors import StateInvariantError
 from ...mana_spend_rules import consume_paid_mana_protection
-from ...continuous_effect_state import commit_paid_mana_haste
-from .source_placement import AnnouncedCastGrants, observe_cast_source_placement
+from .source_placement import (
+    AnnouncedCastGrants, commit_cast_permissions, commit_graveyard_cast_grants,
+    observe_cast_source_placement, reserve_exile_play,
+)
 from .graveyard_departure import capture_graveyard_cast_departure, collect_graveyard_cast_departure
 from ...zone_trigger_events import ZoneTransitionKind
 from ..action_proposals import CastProposal, thaw_json
@@ -1611,14 +1614,6 @@ def _dispatch_cast_events(
     dispatch_legacy_paid_target_announcements(host, item, trigger_batch=trigger_batch)
     from ..crime import record_crime_for_stack_placement
     record_crime_for_stack_placement(host,item,trigger_batch=trigger_batch)
-    from ..possibility_storm import possibility_storm_trigger_items
-    trigger_batch.extend(
-        possibility_storm_trigger_items(host, cast_event, spell_item=item)
-    )
-    from ..kellan_the_kid import kellan_nonhand_cast_trigger_items
-    trigger_batch.extend(
-        kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
-    )
     from ...semantic_runtime.draw_library_reverse_river_runtime import river_songs_diary_imprint_trigger_items
     trigger_batch.extend(
         river_songs_diary_imprint_trigger_items(host, cast_event, spell_item=item)
@@ -1948,7 +1943,7 @@ def _revalidate_cast_contracts(
         raise CastProposalError(str(exc), reason="stale_multikicker_targets") from exc
     from .gift_card_costs import validate_gift_commit
     try:
-        validate_gift_commit(host, proposal.seat, program, selected_option)
+        validate_gift_commit(host, proposal.seat, program, selected_option, card=card)
     except (TypeError, ValueError) as exc:
         raise CastProposalError(str(exc), reason="stale_gift_option") from exc
     from .fixed_text_variant_costs import validate_text_variant_commit
@@ -2401,8 +2396,7 @@ def _commit_cast_costs_and_stack_body(
 
     prior_payments = _StackPayment.history(host.state.stack)
     card, record, program, details, selected_option = _revalidate_cast_announcement(host, proposal, response)
-    from .type_cast_grant import reserve_type_use
-    reserve_type_use(host, proposal, card, selected_option)
+    shared_play = reserve_exile_play(host, proposal, card, selected_option)
     action_window = ActionWindow.capture(
         host.state, proposal.seat, during_resolution=bool(details.get("during_resolution")),
     )
@@ -2592,11 +2586,7 @@ def _commit_cast_costs_and_stack_body(
         PendingNextSpellReservation.reserve(host, proposal, card, type_line=proposal.type_line).attach(
             host, proposal, card, consume=True,
         )
-    commit_paid_mana_haste(host, item, card)
-    from ..classic_flash import commit_classic_flash_permission
-    commit_classic_flash_permission(host,proposal,card)
-    from ...preparation import consume_prepared_cast
-    consume_prepared_cast(host,card)
+    commit_cast_permissions(host, item, card, proposal, selected_option)
     if 'waterbend_payment' in selected_option:
         from ...waterbend import WaterbendPayment
         from ..waterbend_payments import dispatch_waterbend_occurrence
@@ -2613,18 +2603,13 @@ def _commit_cast_costs_and_stack_body(
         # Keep the legacy post-payment placement event unchanged.
         action_window=action_window if placement is not None else None,
     )
-    from ..loyalty_graveyard_cast import commit_loyalty_graveyard_cast_use
-
     finalized.validate(host, card, selected_option, response)
     commit_turn_cast_grant_use(host,selected_option,spell=card,caster=proposal.seat)
-    commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
-    from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
-    commit_targeted_exile_rider(selected_option, card, proposal)
-    if proposal.origin == "graveyard":
-        from ...semantic_runtime.static_control_07_runtime import commit_eighth_doctor_spell_cast
-        commit_eighth_doctor_spell_cast(host, proposal, card, selected_option)
+    commit_graveyard_cast_grants(host, proposal, card, selected_option)
     finalized.validate(host, card, selected_option, response)
     current_payment.validate()
+    if shared_play is not None:
+        shared_play.commit(host)
     _finish_cast_event_dispatch(
         host, proposal, card, item, program, costs, prior_spell_count=prior_spell_count,
         prior_controller_spell_count=prior_controller_spell_count,

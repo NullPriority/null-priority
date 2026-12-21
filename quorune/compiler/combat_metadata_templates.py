@@ -48,6 +48,14 @@ def static_goad_prohibition_handler(
 
 
 def attached_goad_handler(text: str, *, source_name: str):
+    if re.fullmatch(
+        r"All Tribbles get \+1/\+0 and are goaded\."
+        r"(?: \(They attack each combat if able and attack a player other than you if able\.\))?",
+        text.strip(), re.I,
+    ):
+        from ..semantic_runtime.combat_metadata import SubtypeGoadAnthemHandler
+        owner = SubtypeGoadAnthemHandler()
+        return "continuous-subtype-goad-anthem-v1", owner.descriptor(), owner.capability_dependencies
     match = _ATTACHED_GOAD.fullmatch(text.strip())
     if match is None:
         return None

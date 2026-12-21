@@ -90,6 +90,15 @@ def storage_node(ability, node_id, line, span, capability_registry, capability_p
 def fixed_source_counter_placement_activation(ability):
     clauses = tuple(" ".join(value.casefold().split()) for value in ability.uncompiled_costs)
     effect = " ".join(ability.effect_text.strip().casefold().removesuffix(".").split())
+    if clauses == ("put a page counter on this artifact",):
+        from ..rules.page_counter_cost import PAGE_PRICE, page_result
+
+        from .oracle_source_text import without_parenthetical_reminder
+
+        expected = {"scry": "scry 1.", "draw": "draw a card."}
+        if without_parenthetical_reminder(ability.effect_text).strip().casefold() != expected.get(page_result(ability)):
+            return ability
+        return replace(ability, source_counter_placement_cost=PAGE_PRICE, uncompiled_costs=())
     if clauses == ("put a -0/-1 counter on this creature",) and effect == "add {g}. activate only once each turn":
         from ..abilities import ActivationLimit
         try:

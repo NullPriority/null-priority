@@ -296,6 +296,29 @@ def _prepare_movement_batch(host, intent, cards, graveyard_orders, require_grave
     return move_batch, entry
 
 
+def _commit_inspected_movement(host, intent, cards, move_batch, entry, prepared_composition, hand_source):
+    from ..rules.invasion_of_gobakhan import grant_gobakhan_exile_play, taxed_hand_origin
+
+    taxed = taxed_hand_origin(host, intent, cards)
+    moved = _commit_movement_batch(host, intent, cards, move_batch, entry, prepared_composition, log=hand_source is not None)
+    if taxed is not None:
+        for card in moved:
+            if (card.object_id == taxed[0] and card.logical_object_id != taxed[1] and card.zone == "exile"
+                    and not card.face_down and card.is_card_object):
+                grant_gobakhan_exile_play(card, exiled_by=intent.actor)
+    return moved
+
+
+def _resolve_movement_objects(host, intent):
+    return tuple(
+        host._resolve_object(
+            intent.actor, ref, zones=set(intent.expected_zones),
+            owned_only=intent.owned_only, controlled_only=intent.controlled_only,
+        )
+        for ref in intent.object_refs
+    )
+
+
 def commit_simultaneous_movement(
     host: Any, intent: MoveObjectsSimultaneouslyIntent, *, graveyard_orders=None, require_graveyard_order=False,
     prepared_composition=None,
@@ -318,13 +341,7 @@ def commit_simultaneous_movement(
     if isinstance(intent, GraveyardLibraryCostBatchIntent):
         from .graveyard_library_cost import commit_graveyard_library_cost
         return commit_graveyard_library_cost(host, intent)
-    cards = tuple(
-        host._resolve_object(
-            intent.actor, ref, zones=set(intent.expected_zones),
-            owned_only=intent.owned_only, controlled_only=intent.controlled_only,
-        )
-        for ref in intent.object_refs
-    )
+    cards = _resolve_movement_objects(host, intent)
     if isinstance(intent, GroupedLibraryLandReturnIntent):
         from ..errors import GameRuleError
 
@@ -373,7 +390,9 @@ def commit_simultaneous_movement(
         from ..relative_power_target import current_effective_creature_power
         frozen = {c.object_id: (c.logical_object_id, c.controller, current_effective_creature_power(host, c))
                   for c in cards}
-    moved = _commit_movement_batch(host, intent, cards, move_batch, entry, prepared_composition, log=hand_source is not None)
+    moved = _commit_inspected_movement(
+        host, intent, cards, move_batch, entry, prepared_composition, hand_source,
+    )
     if isinstance(intent, PowerExile):
         return followup(host.apnap_order(), intent.definition, frozen, moved)
     if isinstance(intent, ReturnedCreatureCounterIntent):

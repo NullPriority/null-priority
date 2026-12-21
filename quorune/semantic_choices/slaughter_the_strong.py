@@ -11,6 +11,7 @@ from ..rules.slaughter_the_strong import (
     OPERATION,
     validate_keep_selection,
 )
+from .apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
 from .model import (
     AutoContinue,
     ScalarChoice,
@@ -21,23 +22,68 @@ from .model import (
 )
 
 
-def _creature_powers(query, seat: str) -> dict[str, int]:
-    powers: dict[str, int] = {}
-    for obj in query.objects(zones=("battlefield",), controller=seat):
-        if "creature" not in {str(t).lower() for t in obj.types}:
-            continue
-        p = obj.effective_power
-        powers[obj.ref] = 0 if p is None else int(p)
-    return powers
+def _plan(query):
+    order = tuple(query.apnap_order)
+    if len(order) != len(set(order)) or set(order) != set(query.active_seats):
+        raise SemanticChoiceError("The creature choice requires the current APNAP order")
+    groups = []
+    for seat in order:
+        rows = sorted(query.objects(zones=("battlefield",), controller=seat), key=lambda row: row.ref)
+        creatures = {}
+        for row in rows:
+            if "creature" not in row.types or row.phased_out:
+                continue
+            if not row.logical_object_id or type(row.effective_power) is not int or row.controller != seat:
+                raise SemanticChoiceError("The creature choice requires current identities and powers")
+            creatures[row.ref] = (row.logical_object_id, row.effective_power, row.sacrifice_prohibited)
+        if creatures:
+            groups.append(FrozenMap({"seat": seat, "creatures": creatures}))
+    return tuple(groups)
 
 
-def _next_effect(base: dict, remaining: list[str], to_sacrifice: list[list[str]]):
+def _powers(group):
+    return {ref: values[1] for ref, values in group["creatures"].items()}
+
+
+def _stage(limit, plan, chosen):
     return FrozenMap({
-        **base,
-        "player": remaining[0],
-        "_remaining_seats": tuple(remaining),
-        "_to_sacrifice": tuple(tuple(pair) for pair in to_sacrifice),
+        "op": OPERATION, "schema_version": 1, "power_limit": limit,
+        "player": plan[len(chosen)]["seat"], "plan": plan, "chosen": chosen,
     })
+
+
+def _progress(effect, query):
+    limit = effect.get("power_limit")
+    if (effect.get("op") != OPERATION or type(effect.get("schema_version")) is not int
+            or effect["schema_version"] != 1 or type(limit) is not int or limit < 0):
+        raise SemanticChoiceError("A keep choice requires its original version and power limit")
+    plan = _plan(query)
+    chosen = effect.get("chosen", ())
+    if "plan" in effect:
+        if (not isinstance(chosen, (tuple, list)) or len(chosen) >= len(plan)
+                or FrozenMap(effect) != _stage(limit, plan, chosen)):
+            raise SemanticChoiceError("The APNAP chooser or original creatures changed")
+        for group, kept in zip(plan, chosen):
+            try:
+                validate_keep_selection(kept, creature_powers=_powers(group), power_limit=limit)
+            except ValueError as exc:
+                raise SemanticChoiceError(str(exc)) from exc
+    elif set(effect) != {"op", "player", "schema_version", "power_limit"}:
+        raise SemanticChoiceError("Unexpected initial keep choice fields")
+    return limit, plan, tuple(chosen)
+
+
+def _commit(plan, chosen, controller):
+    refs = tuple(ref for group, kept in zip(plan, chosen, strict=True)
+                 for ref, facts in group["creatures"].items() if ref not in kept and not facts[2])
+    if not refs:
+        return ()
+    return (FrozenMap({
+        "op": APNAP_OBJECT_COMMIT_OPERATION, "actor": controller, "object_refs": refs,
+        "expected_zones": ["battlefield"], "destination": "graveyard",
+        "reason": "simultaneous creature sacrifice", "event_code": "choice.sacrifice",
+        "message": "Sacrificed the unchosen creatures.",
+    }),)
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,127 +94,50 @@ class SlaughterTheStrongChoiceHandler:
     rule_references: tuple[str, ...] = ("101.4", "608.2c", "701.14a")
     capability_dependencies: tuple[str, ...] = (CAPABILITY,)
     continuation_fields: tuple[str, ...] = (
-        "schema_version", "power_limit", "player", "_remaining_seats", "_to_sacrifice", "_creature_powers",
+        "schema_version", "power_limit", "player", "plan", "chosen",
     )
     private_data: tuple[str, ...] = ()
-    projected_fields: tuple[str, ...] = ("power_limit", "creature_powers")
-    mutation_path: tuple[str, ...] = ("sacrifice",)
+    projected_fields: tuple[str, ...] = ("power_limit", "creature_powers", "prior_public_choices")
+    mutation_path: tuple[str, ...] = ("choice.apnap.object-commit.v1",)
     replay_fixture: str = "slaughter-the-strong"
     test_modules: tuple[str, ...] = ("tests.test_p1_wave12_heavyweights",)
 
     def prepare(self, effect, context):
-        power_limit = effect.get("power_limit")
-        if type(power_limit) is not int or power_limit < 0:
-            raise SemanticChoiceError("Slaughter the Strong requires a nonnegative integer power limit")
-        base = {"op": OPERATION, "schema_version": 1, "power_limit": power_limit}
-        if "_remaining_seats" not in effect:
-            active = tuple(context.query.active_seats)
-            controller = context.stack_controller
-            if controller in active:
-                idx = active.index(controller)
-                order = list(active[idx:] + active[:idx])
-            else:
-                order = list(active)
-            to_sac: list[list[str]] = []
-            while order and not _creature_powers(context.query, order[0]):
-                order.pop(0)
-            if not order:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(base),
-                    auto_continue=AutoContinue("No player controls a creature."),
-                )
-            if order[0] != context.actor:
-                return SemanticChoicePreparation(
-                    None, FrozenMap(base),
-                    auto_continue=AutoContinue(
-                        "Begin APNAP creature choices.",
-                        prepend_effects=(_next_effect(base, order, to_sac),),
-                    ),
-                )
-            remaining = tuple(order)
-            to_sacrifice: tuple = ()
-        else:
-            remaining = tuple(effect["_remaining_seats"])
-            to_sacrifice = tuple(effect.get("_to_sacrifice") or ())
-
-        if not remaining:
-            sac_effects = tuple(
-                FrozenMap({"op": "sacrifice", "player": seat, "card": ref})
-                for seat, ref in to_sacrifice
-            )
-            return SemanticChoicePreparation(
-                None, FrozenMap(base),
-                auto_continue=AutoContinue(
-                    "Sacrifice all unchosen creatures.",
-                    prepend_effects=sac_effects,
-                ),
-            )
-        seat = remaining[0]
-        powers = _creature_powers(context.query, seat)
-        if not powers:
-            rest = list(remaining[1:])
-            sac_list = [list(p) for p in to_sacrifice]
-            while rest and not _creature_powers(context.query, rest[0]):
-                rest.pop(0)
-            if not rest:
-                sac_effects = tuple(
-                    FrozenMap({"op": "sacrifice", "player": s, "card": r})
-                    for s, r in sac_list
-                )
-                return SemanticChoicePreparation(
-                    None, FrozenMap(base),
-                    auto_continue=AutoContinue("Sacrifice all unchosen creatures.", prepend_effects=sac_effects),
-                )
-            return SemanticChoicePreparation(
-                None, FrozenMap(base),
-                auto_continue=AutoContinue(
-                    "Advance to next player with creatures.",
-                    prepend_effects=(_next_effect(base, rest, sac_list),),
-                ),
-            )
-        continuation = FrozenMap({
-            **base,
-            "player": seat,
-            "_remaining_seats": remaining,
-            "_to_sacrifice": to_sacrifice,
-            "_creature_powers": FrozenMap(powers),
-        })
+        limit, plan, chosen = _progress(effect, context.query)
+        if effect["player"] != context.actor or ("plan" not in effect and context.actor != context.stack_controller):
+            raise SemanticChoiceError("The creature chooser changed")
+        if not plan:
+            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
+                "No player controls a creature.",
+            ))
+        stage = _stage(limit, plan, chosen)
+        if stage["player"] != context.actor:
+            return SemanticChoicePreparation(None, FrozenMap(effect), auto_continue=AutoContinue(
+                "Begin APNAP creature choices.", prepend_effects=(stage,),
+            ))
         request = SemanticChoiceRequest(
-            prompt=f"Choose any number of creatures you control with total power {power_limit} or less to keep.",
+            prompt=f"Choose any number of creatures you control with total power {limit} or less to keep.",
             choice=ScalarChoice(field_name="keep", value_type="list", optional=True),
             public_context=FrozenMap({
-                "power_limit": power_limit,
-                "creature_powers": FrozenMap(powers),
+                "power_limit": limit,
+                "creature_powers": _powers(plan[len(chosen)]),
+                "prior_public_choices": [{"player": group["seat"], "keep": refs}
+                                         for group, refs in zip(plan, chosen)],
             }),
         )
-        return SemanticChoicePreparation(request, continuation)
+        return SemanticChoicePreparation(request, stage)
 
     def complete(self, continuation, response, query):
-        eff = continuation.effect
-        power_limit = eff["power_limit"]
-        seat = eff["player"]
-        powers = {str(k): int(v) for k, v in dict(eff["_creature_powers"]).items()}
-        keep_raw = response.get("keep")
-        if keep_raw is None:
-            keep_raw = []
+        effect = continuation.effect
+        if "plan" not in effect:
+            raise SemanticChoiceError("A keep choice requires the original creature identities")
+        limit, plan, chosen = _progress(effect, query)
         try:
-            kept = set(validate_keep_selection(keep_raw, creature_powers=powers, power_limit=power_limit))
+            kept = validate_keep_selection(response.get("keep", ()), creature_powers=_powers(plan[len(chosen)]),
+                                           power_limit=limit)
         except ValueError as exc:
             raise SemanticChoiceError(str(exc)) from exc
-        sac_list = [list(p) for p in (eff.get("_to_sacrifice") or ())]
-        for ref in sorted(powers):
-            if ref not in kept:
-                sac_list.append([seat, ref])
-        rest = list(eff["_remaining_seats"])[1:]
-        while rest and not _creature_powers(query, rest[0]):
-            rest.pop(0)
-        if not rest:
-            sac_effects = tuple(
-                FrozenMap({"op": "sacrifice", "player": s, "card": r})
-                for s, r in sac_list
-            )
-            return SemanticChoiceCompletion(prepend_effects=sac_effects)
-        base = {"op": OPERATION, "schema_version": 1, "power_limit": power_limit}
-        return SemanticChoiceCompletion(
-            prepend_effects=(_next_effect(base, rest, sac_list),)
-        )
+        chosen = (*chosen, kept)
+        followup = ((_stage(limit, plan, chosen),) if len(chosen) < len(plan)
+                    else _commit(plan, chosen, continuation.semantic_frame.controller))
+        return SemanticChoiceCompletion(prepend_effects=followup)

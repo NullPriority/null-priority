@@ -355,6 +355,7 @@ _TARGET_GROUP_FIELDS = frozenset(
         "owner_relation",
         "player_relation",
         "excluded_player_seat",
+        "required_rules_name",
         "unique_controlled_rules_name",
         "graveyard_attachment_entry",
         "attacking",
@@ -484,6 +485,8 @@ class TargetGroup:
     unique_controlled_rules_name: bool = False
     graveyard_attachment_entry: Mapping[str, Any] | None = None
 
+    required_rules_name: str | None = None
+
     def _validate_turn_relative_target(self):
         if self.controller_relation not in (DEFENDING_CONTROLLER_RELATION, "active_player"):
             return
@@ -494,12 +497,22 @@ class TargetGroup:
         if not (creature or opponent) or self.controller_seat is not None or (self.min_targets, self.max_targets) != (1, 1):
             raise ValueError("A defending-player controller requires one battlefield creature")
 
-    def __post_init__(self) -> None:
+    def _validate_public_name_filters(self) -> None:
+        if self.required_rules_name is not None and (
+            type(self.required_rules_name) is not str or not self.required_rules_name
+            or self.required_rules_name != self.required_rules_name.strip()
+            or (self.zones, self.categories, self.types_any, self.min_targets, self.max_targets)
+            != (("battlefield",), ("permanent",), ("creature",), 1, 1)
+        ):
+            raise ValueError("A named target requires one battlefield creature and an exact rules name")
         if type(self.unique_controlled_rules_name) is not bool or self.unique_controlled_rules_name and (
             (self.zones, self.categories, self.types_any, self.controller_relation,
              self.min_targets, self.max_targets) != (("battlefield",), ("permanent",), ("enchantment",), "you", 1, 1)
         ):
             raise ValueError("Unique rules-name targeting requires one controlled enchantment")
+
+    def __post_init__(self) -> None:
+        self._validate_public_name_filters()
         if self.graveyard_attachment_entry is not None and (
             not isinstance(self.graveyard_attachment_entry, Mapping)
             or (self.zones, self.categories, self.owner_relation, self.subtypes_any, self.min_targets)
@@ -762,6 +775,7 @@ class TargetGroup:
             "owner_seat": raw.get("owner_seat"),
             "player_relation": player_relation,
             "excluded_player_seat": raw.get("excluded_player_seat"),
+            "required_rules_name": raw.get("required_rules_name"),
             "unique_controlled_rules_name": raw.get("unique_controlled_rules_name", False),
             "graveyard_attachment_entry": raw.get("graveyard_attachment_entry"),
             **_target_boolean_fields(raw),

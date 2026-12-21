@@ -73,6 +73,77 @@ DEFAULT_PHASE_SEQUENCE: tuple[str, ...] = (
 # ---------------------------------------------------------------------------
 
 
+COMBAT_ENDING_CAPABILITY = "spell.untap.all_creatures_optional_end_combat"
+COMBAT_ENDING_TEMPLATE = "untap-controlled-creatures-optional-end-combat-v1"
+COMBAT_ENDING_MECHANICS = ("tap-and-untap", "fixed-public-tap-state-set", "fixed-optional-effect-choice")
+
+
+def optional_combat_ending(player="$controller"):
+    return {"op": "offer_optional_effect", "player": player, "effects": [{"op": "end_combat"}]}
+
+
+def combat_ending_node_capabilities(effects, target_schema, mechanics):
+    from ..affected_permanents import AffectedPermanentSetSpec, PermanentControllerRelation
+    from ..object_predicate import ObjectQuerySpec
+    from ..replacement.immutable import FrozenMap
+    from .public_zone_move_capability_shapes import fixed_public_tap_state_set_node_capabilities
+
+    if (len(effects) != 2 or target_schema is not None
+            or not set(COMBAT_ENDING_MECHANICS).issubset(mechanics)
+            or FrozenMap(effects[1]) != FrozenMap(optional_combat_ending())):
+        return ()
+    untap = effects[0]
+    expected = AffectedPermanentSetSpec(
+        query=ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+        controller_relation=PermanentControllerRelation.ACTOR,
+    )
+    if untap.get("tapped") is not False or FrozenMap(untap.get("set", {})) != FrozenMap(expected.to_dict()):
+        return ()
+    required = fixed_public_tap_state_set_node_capabilities(
+        effects=(untap,), target_schema=None, mechanic_ids=mechanics,
+    )
+    if not required:
+        return ()
+    return tuple(sorted({COMBAT_ENDING_CAPABILITY, "permanent.untap.all_creatures", "turn.end_combat",
+                         "effect.choice.optional_fixed", *required}))
+
+
+def _offers_combat_ending(effect):
+    return effect.get("op") == "offer_optional_effect" and any(
+        isinstance(child, Mapping) and child.get("op") == "end_combat" for child in effect.get("effects", ())
+    )
+
+
+def combat_ending_dependencies(program):
+    if (COMBAT_ENDING_CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not any(_offers_combat_ending(row) for row in program.effects)):
+        return ()
+    required = combat_ending_node_capabilities(program.effects, program.target_schema, program.coverage)
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers or program.cost_schema is not None
+            or program.trigger_limit is not None or program.event_condition is not None
+            or program.provenance.get("template_id") != COMBAT_ENDING_TEMPLATE):
+        raise ValueError("Ending combat requires the original controlled creature untap and optional instruction")
+    return required
+
+
+def unavailable_optional_combat_ending(host, item, raw_effect, effect):
+    """Check the phase after untapping, without offering an impossible optional action."""
+    if not _offers_combat_ending(raw_effect):
+        return False
+    from ..replacement.immutable import FrozenMap
+
+    program = host.semantics.get(item.semantic_key)
+    if (item.kind not in {"spell", "spell_copy"} or item.context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not (required := combat_ending_dependencies(program))
+            or not set(required).issubset(program.capability_dependencies)
+            or FrozenMap(raw_effect) != FrozenMap(program.effects[1])
+            or FrozenMap(effect) != FrozenMap(optional_combat_ending(item.controller))):
+        raise ValueError("The combat ending choice requires its current resolving spell")
+    return host.state.phase != "combat"
+
+
 @dataclass(frozen=True, slots=True)
 class MercifulMandateResult:
     """Resolution snapshot for Merciful Mandate."""

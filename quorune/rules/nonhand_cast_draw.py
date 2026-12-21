@@ -68,6 +68,20 @@ def nonhand_cast_draw_capabilities(
     return nonhand_cast_draw_payload_dependencies(rows[0])
 
 
+def is_closed_nonhand_cast_draw_program(program: Any) -> bool:
+    """Only the complete untargeted resolving spell may consume the turn ledger."""
+    required = nonhand_cast_draw_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    return bool(required) and (
+        (program.event, program.active_zone) == ("resolve", "stack")
+        and program.ability_id.startswith("spell:")
+        and program.event_condition is None
+        and not program.handlers
+        and set(required).issubset(program.capability_dependencies)
+    )
+
+
 def bind_nonhand_cast_draw(state: Any, item: Any, effect: Mapping[str, Any]) -> dict[str, Any] | None:
     if not is_nonhand_cast_draw(effect):
         return effect

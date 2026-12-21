@@ -1,17 +1,4 @@
-"""Bilbo, Thief in the Night: typed attack-triggered graveyard cast + instant/sorcery exile rider.
-
-The nonhand spell cost reduction ("Spells you cast from anywhere other than your hand cost {1} less
-to cast.") is already lowered by ``public-fixed-spell-cost-modifier-v1``.
-
-Exact locked-file hook required to activate live commits:
-    File: quorune/rules/casting/commit.py (after line 1064, inside ``_build_stack_item``)
-        from ..bilbo_thief_in_the_night import mark_bilbo_graveyard_cast
-        mark_bilbo_graveyard_cast(card, proposal, selected_option)
-
-No edit is required in ``quorune/replacement/application.py`` or
-``quorune/semantic_runtime/zone_replacements.py`` because line 1117 of
-``zone_replacements.py`` already collects ``cast_grant_rider_replacements(subject_cards, subjects)``.
-"""
+"""Attack-triggered paid graveyard casting with a spell-type-specific exile rider."""
 
 from __future__ import annotations
 
@@ -21,6 +8,10 @@ from typing import Any
 
 from ..replacement.immutable import FrozenMap
 from ..replacement.model import ReplacementEffect
+from ..targeted_graveyard_cast_model import (
+    GRAVEYARD_CAST_CAPABILITY, GRAVEYARD_CAST_MECHANIC, GRAVEYARD_CAST_OPERATION,
+    PAID_ATTACK_CAST, paid_attack_cast_effect,
+)
 from .cast_grant_riders import (
     CAST_GRANT_RIDER_FIELD,
     CastGrantRiderBinding,
@@ -39,14 +30,15 @@ BILBO_TRIGGER_TEXT = (
     "exile it instead."
 )
 OPTION_FIELD = "bilbo_graveyard_cast"
-MARKER_FIELD = "bilbo_thief_attack_graveyard_cast_version"
-OPERATION = "bilbo_attack_graveyard_cast"
+MARKER_FIELD = PAID_ATTACK_CAST
+OPERATION = GRAVEYARD_CAST_OPERATION
 
 BILBO_CAST_TYPES = frozenset({"artifact", "instant", "sorcery"})
 BILBO_EXILE_TYPES = frozenset({"instant", "sorcery"})
 
 DEPENDENCIES = (
     CAPABILITY,
+    GRAVEYARD_CAST_CAPABILITY,
     "casting.cost.modifier.fixed_query",
     "trigger.event.normalized_public_action",
     "trigger.placement.apnap",
@@ -151,7 +143,7 @@ def event_condition() -> dict[str, str]:
 
 
 def effect_spec() -> dict[str, Any]:
-    return {"op": OPERATION, MARKER_FIELD: 1}
+    return paid_attack_cast_effect()
 
 
 def uses_bilbo_thief_in_the_night(effect: Any) -> bool:
@@ -168,8 +160,11 @@ def bilbo_runtime_dependencies(program: Any) -> tuple[str, ...]:
         or program.target_schema is not None
         or program.cost_schema is not None
         or program.handlers
+        or getattr(program, "trigger_limit", None) is not None
         or FrozenMap(program.event_condition or {}) != FrozenMap(event_condition())
         or len(program.effects) != 1
+        or type(program.effects[0].get(MARKER_FIELD)) is not int
+        or program.effects[0].get("exile_on_graveyard") is not True
         or FrozenMap(program.effects[0]) != FrozenMap(effect_spec())
     ):
         raise ValueError("Bilbo, Thief in the Night requires its exact attack trigger")
@@ -272,12 +267,11 @@ def compile_bilbo_faces(
                 active_zone="battlefield",
                 event="creature.attacks",
                 event_condition=event_condition(),
-                # Dedicated attack-trigger / commit hook; op is not a generic SemanticProgram op.
-                lowerable=False,
+                lowerable=True,
                 template_id=BILBO_TEMPLATE_ID,
                 effects=(effect_spec(),),
                 mechanics=(
-                    "bilbo-attack-graveyard-cast",
+                    GRAVEYARD_CAST_MECHANIC,
                     "cr-603-handling-triggered-abilities",
                     "cr-614-replacement-effects",
                 ),

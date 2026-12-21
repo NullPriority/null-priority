@@ -17,6 +17,13 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "player.attacks",
+          "target_schema": {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "types_any": ["creature"],
+            "combat_state": "attacking",
+            "count": 1
+          },
           "event_condition": {
             "field": "player",
             "op": "eq",
@@ -38,7 +45,14 @@
             "cr-603-2"
           ],
           "capability_deps": [
-            "trigger.familys_favor.attack_shield_and_draw_grant"
+            "trigger.familys_favor.attack_shield_and_draw_grant",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap",
+            "trigger.event.normalized_public_action",
+            "counter.producer.fixed_effect",
+            "counter.removal.fixed_effect",
+            "zone.draw.library_to_hand",
+            "trigger.event.normalized_damage"
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via FamilysFavorAttackChoiceHandler and FamilysFavorAttackIntent: whenever you attack, put a shield counter on target attacking creature and grant it until end of turn 'Whenever this creature deals combat damage to a player, remove a shield counter from it. If you do, draw a card.'"

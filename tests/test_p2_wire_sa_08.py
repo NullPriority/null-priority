@@ -18,8 +18,8 @@ RIGHT_OF_VENGEANCE_CAPABILITY = 'spell.delayed_combat_damage_destroy_and_klingon
 RIGHT_OF_VENGEANCE_CAPS = ('permanent.destroy.effect', 'spell.delayed_combat_damage_destroy_and_klingon_token', 'token.creation.fixed_definition', 'trigger.delayed.combat_damage_controller_reflection', 'trigger.delayed.controlled_opponent_combat_token', 'trigger.placement.apnap')
 RITE_OF_ASCENSION_CAPABILITY = 'trigger.attack.battlefront_klingon_warrior_tokens'
 RITE_OF_ASCENSION_CAPS = ('token.creation.fixed_definition', 'trigger.attack.battlefront_klingon_warrior_tokens', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
-SHUTTLECRAFT_GALILEO_CAPABILITY = 'trigger.attack.up_to_seven_attacking_creatures_flying'
-SHUTTLECRAFT_GALILEO_CAPS = ('combat.block.flying', 'continuous.ability.fixed_query_keyword_grant', 'trigger.attack.up_to_seven_attacking_creatures_flying', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+SHUTTLECRAFT_GALILEO_CAPABILITY = 'continuous.resolution.fixed_target_characteristic_set'
+SHUTTLECRAFT_GALILEO_CAPS = ('combat.block.flying', 'continuous.ability.fixed_query_keyword_grant', 'continuous.resolution.fixed_target_characteristic_set', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_08 import (
@@ -83,58 +83,6 @@ _WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...], list[str]], ...] = (
 )
 
 
-def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps, rules in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": rules,
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_08",
-                ],
-                "applicability": {
-                    "summary": f"Dedicated sa-08 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-08 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_08_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_08_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_08_preserves_exact_nodes_untouched"],
-                "multiplayer_tests": ["test_p2_wire_sa_08_ruling_rite_of_ascension_battlefront"],
-                "privacy_tests": ["test_p2_wire_sa_08_ruling_ss_botany_bay_linked_exile_return"],
-                "replay_tests": ["test_p2_wire_sa_08_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
-
-
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     removed = {cap_id}
@@ -155,7 +103,7 @@ class P2WireSa08CompilerTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(_PINNED_DB)
-        cls.reg_with_caps = _registry_with_fragment_caps()
+        cls.reg_with_caps = load_default_capability_registry()
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -219,10 +167,15 @@ class P2WireSa08CompilerTests(unittest.TestCase):
                 blockers_none = {
                     b for r in ir_none.material_residuals for b in r.blockers
                 }
-                self.assertTrue(
-                    f"capability:{cap_id}" in blockers_none
-                    or f"capability:missing:{cap_id}" in blockers_none
-                )
+                if card_name == "Shuttlecraft Galileo":
+                    self.assertTrue({"mechanic:flying", "mechanic:cr-115-targets",
+                                     "mechanic:fixed-typed-event-effect-trigger"} <= blockers_none, blockers_none)
+                    self.assertFalse(next(n for n in ir_none.faces[0].nodes if n.node_id == "front:n4").exact)
+                else:
+                    self.assertTrue(
+                        f"capability:{cap_id}" in blockers_none
+                        or f"capability:missing:{cap_id}" in blockers_none
+                    )
 
     def test_p2_wire_sa_08_preserves_exact_nodes_untouched(self) -> None:
         # Queen's Diamond remains completely untouched and exact
@@ -265,7 +218,8 @@ class P2WireSa08CompilerTests(unittest.TestCase):
         self.assertEqual(sg_nodes["front:n2"].template_id, "ordinary-station-activation-v1")
         self.assertEqual(sg_nodes["front:n3"].template_id, "printed-keyword-list-v1")
         self.assertEqual(sg_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
-        self.assertFalse(sg_nodes["front:n4"].lowerable)
+        self.assertTrue(sg_nodes["front:n4"].lowerable)
+        self.assertEqual(7, sg_nodes["front:n4"].target_schema["up_to"])
 
 
 class P2WireSa08RulingsTests(unittest.TestCase):

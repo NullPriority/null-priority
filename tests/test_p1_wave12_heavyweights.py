@@ -125,6 +125,85 @@ def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceCon
     )
 
 
+class MassReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Mass return", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_production_authority_and_exact_target_guard(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.command_the_dreadhorde import mass_return_dependencies, target_schema
+        from quorune.semantics import SemanticRegistry
+
+        reg = SemanticRegistry()
+        name = "Command the Dreadhorde"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []),
+                                  registry=reg, collect_source_diagnostics=True,
+                                  capability_profile="commander_review")["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]), row)
+        program, = reg.programs_for_oracle(self.db.lookup(name).oracle_id)
+        self.assertEqual(CTD_DEPS, mass_return_dependencies(program))
+        for changes in ({"target_schema": {**target_schema(), "zones": ["exile"]}},
+                        {"target_schema": {**target_schema(), "types_any": ["artifact"]}},
+                        {"effects": ()}, {"event": "activate"}):
+            with self.assertRaises(ValueError):
+                mass_return_dependencies(replace(program, **changes))
+        self.assert_shared_capability_required(self.db.lookup(name).oracle_id, "target.cardinality.any_number")
+
+    def test_legal_zero_mixed_and_partial_returns(self):
+        # CR 608.2b and 202.3e. X in the graveyard is zero and departed targets contribute nothing.
+        for mode in ("zero", "mixed", "removed"):
+            with self.subTest(mode=mode):
+                game = self.session(6082198)
+                spell = self.add(game.engine, "Command the Dreadhorde", zone="hand")
+                bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                walker = self.add(game.engine, "Jace Beleren", seat="B", zone="graveyard")
+                hydra = self.add(game.engine, "Endless One", seat="D", zone="graveyard")
+                bad = self.add(game.engine, "Lightning Bolt", seat="C", zone="graveyard")
+                if mode == "removed":
+                    answer = self.add(game.engine, "Cremate", seat="C", zone="hand")
+                    self.add(game.engine, "Swamp", seat="C")
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 4, "B": 2})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                action = self.action(game, "A", spell)
+                for targets in ([bear.ref, bear.ref], [bad.ref]):
+                    before = authoritative_state_hash(game.state)
+                    result = game.act("pilot:A", {"action_id": action["id"], "targets": targets, "pay": "auto"})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                life = game.state.players["A"].life
+                self.cast_for(game, "A", spell, [] if mode == "zero" else [bear.ref, walker.ref, hydra.ref])
+                game = self.replay(game, load=True)
+                if mode == "removed":
+                    self.cast_for(game, "C", answer, [walker.ref])
+                    self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life - {"zero": 0, "mixed": 5, "removed": 2}[mode], game.state.players["A"].life)
+                self.assertEqual("graveyard" if mode == "zero" else "battlefield", game.state.cards[bear.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[hydra.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[bad.object_id].zone)
+                current = game.state.cards[walker.object_id]
+                self.assertEqual({"zero": "graveyard", "removed": "exile", "mixed": "battlefield"}[mode], current.zone)
+                if mode == "mixed":
+                    self.assertEqual(("B", "A", 3), (current.owner, current.controller, current.counters["loyalty"]))
+                for principal in ("pilot:B", "spectator"):
+                    packet = json.dumps(game.packet(principal, full=True))
+                    for oid in game.state.players["C"].zones["hand"]:
+                        self.assertNotIn(game.state.cards[oid].ref, packet)
+                self.replay(game, load=True)
+
+
 class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -239,12 +318,21 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
             ),
             "D": (),
         }
+        for seat, rows in objs_by_seat.items():
+            for row in rows:
+                row.controller = seat
+                row.logical_object_id = row.ref + "-1"
+                row.phased_out = row.sacrifice_prohibited = False
         query = SimpleNamespace(
             active_seats=("A", "B", "C", "D"),
+            apnap_order=("A", "B", "C", "D"),
             objects=lambda zones=(), controller=None: objs_by_seat.get(controller, ()),
         )
         # Seat A chooses first (B has no creatures -> skipped -> next is C).
-        prep_a = handler.prepare({"op": handler.operation, "schema_version": 1, "power_limit": 4}, _ctx("A", query))
+        effect = {"op": handler.operation, "schema_version": 1, "power_limit": 4, "player": "A"}
+        redirect = handler.prepare({**effect, "player": "C"}, _ctx("C", query, stack_controller="C"))
+        self.assertEqual("A", redirect.auto_continue.prepend_effects[0]["player"])
+        prep_a = handler.prepare(effect, _ctx("A", query))
         self.assertIsNotNone(prep_a.request)
         from quorune.choice_forms import build_action_form
         payload = prep_a.request.payload()
@@ -255,19 +343,70 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
         # Not sacrificed yet! Next effect advances to C (skipping B!).
         next_eff, = comp_a.prepend_effects
         self.assertEqual("C", next_eff["player"])
-        self.assertEqual((("A", "A:c2"),), tuple(tuple(p) for p in next_eff["_to_sacrifice"]))
+        self.assertEqual((("A:c1",),), next_eff["chosen"])
 
         prep_c = handler.prepare(dict(next_eff), _ctx("C", query))
         self.assertIsNotNone(prep_c.request)
         # C cannot keep 5-power creature -> keeps [] -> sacrifices BOTH A:c2 and C:big together!
         comp_c = handler.complete(_cont(handler, prep_c.continuation_effect, "C"), {"keep": []}, query)
-        self.assertEqual(
-            [
-                {"op": "sacrifice", "player": "A", "card": "A:c2"},
-                {"op": "sacrifice", "player": "C", "card": "C:big"},
-            ],
-            [dict(e) for e in comp_c.prepend_effects],
-        )
+        commit, = comp_c.prepend_effects
+        self.assertEqual("commit_apnap_object_choices", commit["op"])
+        self.assertEqual(("A:c2", "C:big"), commit["object_refs"])
+        objs_by_seat["A"][0].logical_object_id = "new-incarnation"
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(_cont(handler, prep_c.continuation_effect, "C"), {"keep": []}, query)
+
+    def test_slaughter_the_strong_production_cast_and_apnap_batch(self):
+        from quorune.preflight import semantic_preflight
+
+        self.registry = self.default_registry
+        name = "Slaughter the Strong"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        game = self.session(20261207)
+        spell = self.add(game.engine, name, zone="hand")
+        self.assert_closed(game, spell)
+        armies = {
+            seat: [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"bear-{seat}-{i}") for i in range(3)]
+            for seat in "ABCD"
+        }
+        self.prepare(game, mana={"W": 2, "C": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        prior = []
+        sacrificed = set()
+        for seat in "ABCD":
+            decision = self.resolve(game)
+            self.assertEqual(("semantic.choice", [seat]), (decision.kind, decision.actors))
+            ctx = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+            self.assertEqual(prior, ctx["prior_public_choices"])
+            refs = [card.ref for card in armies[seat]]
+            self.assertEqual(dict.fromkeys(refs, 2), ctx["creature_powers"])
+            self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield"
+                                for army in armies.values() for card in army))
+            before = authoritative_state_hash(game.state)
+            other = "B" if seat == "A" else "A"
+            for chooser, invalid in ((other, []), (seat, refs), (seat, [refs[0], refs[0]]),
+                                     (seat, [armies[other][0].ref])):
+                rejected = game.act("pilot:" + chooser, {"action_id": "choose", "keep": invalid})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            if seat == "C":
+                game = self.replay(game, load=True)
+            keep = [] if seat == "D" else refs[:2]
+            result = game.act("pilot:" + seat, {"action_id": "choose", "keep": keep})
+            self.assertTrue(result.ok, result.summary)
+            prior.append({"player": seat, "keep": keep})
+            sacrificed.update(set(refs) - set(keep))
+        self.assertIsNone(self.resolve(game))
+        commit, = (event for event in game.state.events if event.code == "choice.sacrifice")
+        self.assertEqual(sacrificed, set(commit.details["objects"]))
+        for army in armies.values():
+            for card in army:
+                self.assertEqual("graveyard" if card.ref in sacrificed else "battlefield",
+                                 game.state.cards[card.object_id].zone)
+        self.replay(game, load=True)
 
     def test_e2e_command_the_dreadhorde_four_player_replay(self):
         game = self.session(20261201)
@@ -376,8 +515,14 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
                 handler.complete(_cont(handler, prep3.continuation_effect, "C"), {"choice": "pile_3"}, query)
             comp3 = handler.complete(_cont(handler, prep3.continuation_effect, "C"), {"choice": "pile_2"}, query)
             effs = [dict(e) for e in comp3.prepend_effects]
-            self.assertEqual(3, sum(1 for e in effs if e["op"] == "move" and e["destination"] == "hand" and e["private"]))
-            self.assertEqual(3, sum(1 for e in effs if e["op"] == "move" and e["destination"] == "graveyard"))
+            hand, graveyard = [handler.prepare(e, _ctx("A", query)) for e in effs[:2]]
+            self.assertIsNone(hand.request)
+            self.assertIsNone(graveyard.request)
+            hand_move, = hand.preparation_intents
+            grave_move, = graveyard.preparation_intents
+            self.assertEqual(("hand", p2, True), (hand_move.destination, hand_move.object_refs, hand_move.owned_only))
+            self.assertEqual(("graveyard", p1, True),
+                             (grave_move.destination, grave_move.object_refs, grave_move.owned_only))
             self.assertIn({"op": "life", "player": "A", "delta": -3}, effs)
 
             # Checkpoint + replay byte-for-byte hash match.
@@ -388,6 +533,181 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
             )
         finally:
             engine.card_db = orig_db
+
+
+
+class OpponentLibrarySplitTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Split", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+            DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _start(self, name, mana, count):
+        from quorune.preflight import semantic_preflight
+
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        game = self.session(20261210 + count)
+        spell = self.add(game.engine, name, zone="hand")
+        self.assert_closed(game, spell)
+        zones = game.state.players["A"].zones
+        for oid in zones["library"]:
+            card = game.state.cards[oid]
+            card.zone = "graveyard"
+            card.known_to = list(game.engine.seats)
+            card.revealed_to = list(game.engine.seats)
+            zones["graveyard"].append(oid)
+        zones["library"].clear()
+        names = ("Mountain", "Island", "Forest", "Swamp", "Grizzly Bears", "Walking Corpse", "Plains")
+        top = []
+        for i in reversed(range(count)):
+            card = self.add(game.engine, names[i], zone="library", ref=f"split-private-{i}")
+            card.known_to = []
+            card.revealed_to = []
+            top.insert(0, card)
+        self.prepare(game, mana=mana)
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        return game, spell, top
+
+    def _choice(self, game, seat, stage):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", [seat]), (decision.kind, decision.actors))
+        ctx = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+        self.assertEqual(stage, ctx["stage"])
+        return ctx
+
+    def _act(self, game, seat, *, reject=False, **payload):
+        before = authoritative_state_hash(game.state)
+        result = game.act("pilot:" + seat, {"action_id": "choose", **payload})
+        self.assertEqual(not reject, result.ok, result.summary)
+        if reject:
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _private(self, game, hidden):
+        for viewer in ("pilot:B", "pilot:C", "spectator"):
+            packet = json.dumps(game.packet(viewer, full=True))
+            for card in hidden:
+                for secret in (card.ref, card.object_id, card.oracle_id, card.printed_name):
+                    self.assertNotIn(secret, packet, (viewer, secret))
+
+    def test_murmurs_public_reveal_opponent_pick(self):
+        game, spell, top = self._start("Murmurs from Beyond", {"U": 1, "C": 2}, 4)
+        refs = [c.ref for c in top[:3]]
+        ctx = self._choice(game, "A", "choose_opponent")
+        self.assertEqual(refs, ctx["revealed"])
+        for card in top[:3]:
+            self.assertCountEqual(game.engine.active_seats, card.revealed_to)
+        for viewer in ("pilot:B", "pilot:C", "pilot:D"):
+            player = game.packet(viewer, full=True)["state"]["players"]["A"]
+            self.assertEqual(refs, [row["id"] for row in player["known_top"]])
+        self._private(game, top[3:])
+        self._act(game, "A", opponent="A", reject=True)
+        self._act(game, "A", opponent="D")
+        self.assertEqual(refs, self._choice(game, "D", "opponent_pick")["revealed"])
+        self._act(game, "B", card=refs[0], reject=True)
+        self._act(game, "D", card=top[3].ref, reject=True)
+        game = self.replay(game, load=True)
+        self._act(game, "D", card=refs[1])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(["hand", "graveyard", "hand", "library", "graveyard"],
+                         [game.state.cards[c.object_id].zone for c in (*top, spell)])
+        self._private(game, top[3:])
+        self.replay(game, load=True)
+
+    def test_murmurs_uses_only_available_cards(self):
+        for count in (0, 2):
+            with self.subTest(count=count):
+                game, spell, top = self._start("Murmurs from Beyond", {"U": 1, "C": 2}, count)
+                if count:
+                    self._choice(game, "A", "choose_opponent")
+                    self._act(game, "A", opponent="B")
+                    ctx = self._choice(game, "B", "opponent_pick")
+                    self.assertEqual([c.ref for c in top], ctx["revealed"])
+                    self._act(game, "B", card=top[0].ref)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(["graveyard", "hand"][:count], [game.state.cards[c.object_id].zone for c in top])
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+    def _order(self, game, arrivals):
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        refs = [c.ref for c in arrivals]
+        self._act(game, "C", cards=refs, reject=True)
+        self._act(game, "A", cards=refs[:-1], reject=True)
+        self._act(game, "A", cards=[refs[0]] * len(refs), reject=True)
+        self._act(game, "A", cards=list(reversed(refs)))
+
+    def test_hostile_negotiations_private_piles(self):
+        game, spell, top = self._start("Hostile Negotiations", {"B": 1, "C": 3}, 7)
+        life = game.state.players["A"].life
+        self._choice(game, "A", "reveal")
+        rows = game.packet("pilot:A", full=True)["state"]["players"]["A"]["exile_piles"]
+        self.assertEqual({"pile_1": [c.ref for c in top[:3]], "pile_2": [c.ref for c in top[3:6]]},
+                         {r["pile_id"]: r["visible_face_down_cards"] for r in rows})
+        self._private(game, top[:6])
+        self._act(game, "A", choice="pile_3", reject=True)
+        self._act(game, "A", choice="pile_2")
+        self._choice(game, "A", "choose_opponent")
+        self._act(game, "A", opponent="A", reject=True)
+        self._act(game, "A", opponent="C")
+        ctx = self._choice(game, "C", "opponent_pick")
+        self.assertEqual([c.ref for c in top[3:6]], ctx["face_up_cards"])
+        self.assertEqual([True] * 3 + [False] * 3,
+                         [game.state.cards[c.object_id].face_down for c in top[:6]])
+        self._private(game, top[:3])
+        self._act(game, "B", choice="pile_1", reject=True)
+        self._act(game, "C", choice="pile_3", reject=True)
+        game = self.replay(game, load=True)
+        self._private(game, top[:3])
+        self._act(game, "C", choice="pile_1")
+        self._order(game, top[3:6])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([c.object_id for c in reversed(top[3:6])],
+                         game.state.players["A"].zones["graveyard"][-4:-1])
+        self.assertEqual(["hand"] * 3 + ["graveyard"] * 3 + ["library", "graveyard"],
+                         [game.state.cards[c.object_id].zone for c in (*top, spell)])
+        self.assertEqual(life - 3, game.state.players["A"].life)
+        self._private(game, top[:3])
+        self.replay(game, load=True)
+
+    def test_hostile_negotiations_short_second_pile(self):
+        ruling, = self.db.rulings(self.db.lookup("Hostile Negotiations"))
+        self.assertEqual("2022-10-14", ruling.published_at)
+        self.assertIn("turn the empty pile face up", ruling.comment)
+        for count in (2, 4):
+            with self.subTest(count=count):
+                game, spell, top = self._start("Hostile Negotiations", {"B": 1, "C": 3}, count)
+                life = game.state.players["A"].life
+                ctx = self._choice(game, "A", "reveal")
+                self.assertEqual((min(3, count), max(0, count - 3)), (ctx["pile_1_count"], ctx["pile_2_count"]))
+                self._act(game, "A", choice="pile_2")
+                self._choice(game, "A", "choose_opponent")
+                self._act(game, "A", opponent="B")
+                ctx = self._choice(game, "B", "opponent_pick")
+                self.assertEqual([c.ref for c in top[3:]], ctx["face_up_cards"])
+                self._private(game, top[:3])
+                self._act(game, "B", choice="pile_2")
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self._private(game, top[:3])
+                game = self.replay(game, load=True)
+                self._order(game, top[:3])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(["graveyard"] * min(count, 3) + ["hand"] * max(0, count - 3),
+                                 [game.state.cards[c.object_id].zone for c in top])
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual(life - 3, game.state.players["A"].life)
+                self.replay(game, load=True)
 
 
 if __name__ == "__main__":

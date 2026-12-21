@@ -1937,7 +1937,7 @@ def collect_combat_damage_controller_reflection_triggers(host, context, trigger_
             continue
         if trigger.expires_turn_sequence is not None and trigger.expires_turn_sequence < host.state.turn_sequence:
             continue
-        if reflection_occurrence(host, context, trigger.controller) is not None:
+        if reflection_occurrence(host, context, trigger.controller, version=trigger.condition[REFLECTION_FIELD]) is not None:
             trigger_batch.append(owner.materialize_delayed_trigger(trigger, event_context=context))
 
 

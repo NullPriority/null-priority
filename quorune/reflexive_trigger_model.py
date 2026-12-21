@@ -179,6 +179,14 @@ class ReflexivePaidCreatureSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class CollectEvidenceIntent:
+    actor: str
+    parent: str
+    defender: str
+    cards: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class QueueReflexiveTriggerIntent:
     controller: str
     parent_stack_ref: str

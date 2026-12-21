@@ -79,7 +79,7 @@ def validate_optional_graveyard_target_return(effect, *, player, resolved=False)
         raise ValueError("Expected the announced graveyard target set")
 
 
-def _target_bounds(schema: Mapping[str, Any]) -> tuple[int, int] | None:
+def _target_bounds(schema: Mapping[str, Any], *, optional_limit: int = 6) -> tuple[int, int] | None:
     count_fields = set(schema).intersection({"count", "min", "max", "up_to"})
     if count_fields == {"count"}:
         count = schema["count"]
@@ -100,19 +100,19 @@ def _target_bounds(schema: Mapping[str, Any]) -> tuple[int, int] | None:
         maximum = schema["up_to"]
         return (
             (0, maximum)
-            if type(maximum) is int and 1 <= maximum <= 6
+            if type(maximum) is int and 1 <= maximum <= optional_limit
             else None
         )
     return None
 
 
 def _singular_schema(
-    target_schema: Mapping[str, Any] | None,
+    target_schema: Mapping[str, Any] | None, *, optional_limit: int = 6,
 ) -> tuple[dict[str, Any], bool] | None:
     if not isinstance(target_schema, Mapping):
         return None
     schema = dict(target_schema)
-    bounds = _target_bounds(schema)
+    bounds = _target_bounds(schema, optional_limit=optional_limit)
     if bounds is None:
         return None
     same_owner = schema.pop("same_owner", False)
@@ -413,24 +413,32 @@ def announced_target_set_node_capabilities(
     return (*owned, ANNOUNCED_TARGET_SET_CAPABILITY, DECLARED_AMOUNT_CAPABILITY) if owned else ()
 
 
+def _returned_counter_dependencies(program: Any) -> tuple[str, ...]:
+    from ..compiler.reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC
+
+    mechanics = (*program.coverage, FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
+                 FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC, "cr-115-targets")
+    required = fixed_homogeneous_target_set_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics,
+    )
+    if not required:
+        raise ValueError("Returned creature counters require their original target-set reanimation")
+    return required
+
+
 def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     """Require the new authority even if a producer omits its annotation."""
     from ..token_copy_recipes import announced_permanent_copy_runtime_dependencies
     from .reanimation_followup import uses_returned_creature_counters
 
+    from .command_the_dreadhorde import mass_return_dependencies
+
+    if mass_return := mass_return_dependencies(program):
+        return mass_return
     if permanent_copies := announced_permanent_copy_runtime_dependencies(program):
         return permanent_copies
     if any(uses_returned_creature_counters(effect) for effect in program.effects):
-        from ..compiler.reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC
-
-        mechanics = (*program.coverage, FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
-                     FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC, "cr-115-targets")
-        required = fixed_homogeneous_target_set_node_capabilities(
-            effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics,
-        )
-        if not required:
-            raise ValueError("Returned creature counters require their original target-set reanimation")
-        return required
+        return _returned_counter_dependencies(program)
     from .targeted_control_set import targeted_control_set_runtime_dependencies
     from .counter_target_set_shapes import counter_distribution_program_dependencies
     from .controlled_destruction_source_counters import controlled_destruction_source_counter_program_dependencies
@@ -473,6 +481,11 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
             return attached_return
         if graveyard_draw := selected_graveyards_draw_runtime_dependencies(program):
             return graveyard_draw
+        if any(e.get("op") == "memory_vampire_reflexive_cast" for e in program.effects):
+            from .memory_vampire import combat_damage_dependencies
+            if len(program.effects) != 1:
+                raise ValueError("Combat mill requires its complete result")
+            return combat_damage_dependencies(program.effects[0], program)
         if monarch_mill := monarch_selected_player_mill_runtime_dependencies(program):
             return monarch_mill
         owned=any_number_target_node_capabilities(effects=program.effects,target_schema=schema,mechanic_ids=program.coverage)

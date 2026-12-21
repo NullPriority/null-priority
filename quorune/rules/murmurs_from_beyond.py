@@ -26,6 +26,20 @@ def effect_spec(*, count: int = 3) -> dict[str, object]:
     }
 
 
+def is_closed_opponent_reveal_split_program(program) -> bool:
+    if (len(program.effects) != 1 or program.effects[0].get("op") != OPERATION
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers
+            or program.target_schema is not None or program.event_condition is not None
+            or program.cost_schema is not None or MECHANIC not in program.coverage
+            or not set(DEPENDENCIES).issubset(program.capability_dependencies)):
+        return False
+    effect = program.effects[0]
+    if type(effect.get("schema_version")) is not int:
+        return False
+    return type(effect.get("count")) is int and effect == effect_spec()
+
+
 def opponents_list(query, controller: str) -> tuple[str, ...]:
     team_groups = getattr(query, "team_groups", None)
     if team_groups:

@@ -28,7 +28,6 @@ Covers:
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -46,7 +45,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
-    read_capability_registry_document,
+    load_default_capability_registry,
 )
 from quorune.rules.casting.turn_cast_grants import current_turn_cast_grants
 from quorune.rules.turn_cast_grant_model import TURN_CAST_SUBTYPE_RETRACE_HANDLER
@@ -58,20 +57,16 @@ from quorune.semantic_runtime.draw_library_01_runtime import (
     CLAVILENO_ATTACK_TEMPLATE_ID,
     CLAVILENO_CAPABILITY,
     CLAVILENO_DEATH_OP,
-    CLAVILENO_DEATH_SEMANTIC_KEY,
     CLAVILENO_NAME,
     CLAVILENO_ORACLE_ID,
-    CLAVILENO_RUNTIME_DEPS,
     DEEPROOT_HISTORIAN_CAPABILITY,
     DEEPROOT_HISTORIAN_NAME,
     DEEPROOT_HISTORIAN_ORACLE_ID,
     DEEPROOT_HISTORIAN_TEMPLATE_ID,
-    P2_B2_08_ORACLE_IDS,
     WARP_WORLD_CAPABILITY,
     WARP_WORLD_NAME,
     WARP_WORLD_OP,
     WARP_WORLD_ORACLE_ID,
-    WARP_WORLD_RUNTIME_DEPS,
     WARP_WORLD_TEMPLATE_ID,
     deeproot_historian_retrace_grant,
     ensure_clavileno_demon_dies_program,
@@ -81,26 +76,8 @@ from quorune.session import CommanderSession
 from quorune.token_creation import create_tokens
 
 _ROOT = Path(__file__).resolve().parents[1]
-_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_23.json"
 _TARGET_ORACLE_IDS = (WARP_WORLD_ORACLE_ID, CLAVILENO_ORACLE_ID, DEEPROOT_HISTORIAN_ORACLE_ID)
-
-
-def _cloned_registry_with_sb23_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    template = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (WARP_WORLD_CAPABILITY, list(WARP_WORLD_RUNTIME_DEPS)),
-        (CLAVILENO_CAPABILITY, list(CLAVILENO_RUNTIME_DEPS)),
-        (DEEPROOT_HISTORIAN_CAPABILITY, [
-            d for d in deeproot_historian_retrace_grant().capability_dependencies
-            if d != DEEPROOT_HISTORIAN_CAPABILITY
-        ]),
-    ):
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
@@ -110,7 +87,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    cap_reg = _cloned_registry_with_sb23_trusted()
+    cap_reg = load_default_capability_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -120,17 +97,12 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         trust_level="provisional",
         capability_registry=cap_reg,
         capability_profile="commander_review",
+        promote_exact_runtime_handlers=True,
+        promote_exact_trigger_programs=True,
+        promote_exact_effect_programs=True,
+        promote_exact_capability_declarations=True,
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            closure = dict(prog.capability_closure or {})
-            closure["trusted"] = True
-            closure["blockers"] = []
-            sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-            target_keys.add(prog.key)
     ensure_clavileno_demon_dies_program(sem)
-    target_keys.add(CLAVILENO_DEATH_SEMANTIC_KEY)
 
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
@@ -146,14 +118,6 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
 
     engine.card_record = _card_record  # type: ignore[method-assign]
 
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(16):
         dec = session.state.pending_decision
@@ -357,8 +321,7 @@ class P2Sb23CompilerBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
-        cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
-        cls.trusted_reg = _cloned_registry_with_sb23_trusted()
+        cls.default_reg = load_default_capability_registry()
 
     def test_all_three_cards_compile_via_declarative_wire_specs(self) -> None:
         expected = (
@@ -387,18 +350,13 @@ class P2Sb23CompilerBindingTests(unittest.TestCase):
         self.assertIn(CLAVILENO_DEATH_OP, {row["operation"] for row in sr.inventory()})
         self.assertIn(CLAVILENO_ATTACK_OP, cr.operations)
         self.assertEqual(subtype_retrace_turn_grant_handler().handler_id, TURN_CAST_SUBTYPE_RETRACE_HANDLER)
-        if any(row["id"] == DEEPROOT_HISTORIAN_CAPABILITY for row in self.default_reg.capabilities()):
-            self.assertIsNotNone(ccr.handler_for_id(TURN_CAST_SUBTYPE_RETRACE_HANDLER))
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
-        frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual({c["id"] for c in frag["capabilities"]}, {
-            WARP_WORLD_CAPABILITY,
-            CLAVILENO_CAPABILITY,
-            DEEPROOT_HISTORIAN_CAPABILITY,
-        })
+        self.assertIsNotNone(ccr.describe(TURN_CAST_SUBTYPE_RETRACE_HANDLER))
+        expected = {WARP_WORLD_CAPABILITY, CLAVILENO_CAPABILITY, DEEPROOT_HISTORIAN_CAPABILITY}
+        for capability in expected:
+            self.assertTrue(self.default_reg.closure((capability,), profile="commander_review").trusted)
+        if _FRAGMENT_PATH.exists():
+            frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
+            self.assertEqual({c["id"] for c in frag["capabilities"]}, expected)
 
 
 class P2Sb23WarpWorldEngineTests(unittest.TestCase):

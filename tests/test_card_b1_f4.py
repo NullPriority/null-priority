@@ -787,13 +787,14 @@ class Batch1F4Tests(unittest.TestCase):
             logical_object_id="log-pw", oracle_id="oid-pw", type_line="Legendary Planeswalker — Jace",
         )
         prog = SimpleNamespace(
-            event=oma.EVENT, active_zone="battlefield",
+            key="stub:trove", event=oma.EVENT, active_zone="battlefield",
             capability_dependencies=(oma.CAPABILITY,),
         )
         host = SimpleNamespace(
             state=SimpleNamespace(cards={"t": trove, "p": walker}, players={s: SimpleNamespace() for s in "ABC"}, config=None),
             semantics=SimpleNamespace(programs_for_oracle=lambda oid: (prog,) if oid == "oid-trove" else ()),
             semantic_program_is_current_trusted=lambda p: p is prog,
+            _effective_static_component_keys=lambda card: (prog.key,),
             _effective_card_data=lambda c: {"type_line": c.type_line},
             _type_parts=lambda tl: (frozenset(tl.lower().split(" — ")[0].split()), frozenset(), frozenset()),
         )
@@ -812,10 +813,103 @@ class Batch1F4Tests(unittest.TestCase):
         # Teammates in 2HG are NOT forced to attack each other.
         two_hg_ledger = TeamLedger(pairs=(("A", "A2"), ("B", "B2")))
         with patch("quorune.team.TeamLedger.read", return_value=two_hg_ledger):
+            for seat in ("B", "B2"):
+                ref = "creature-" + seat
+                host.state.cards[ref] = SimpleNamespace(ref=ref, zone="battlefield", phased_out=False,
+                    controller=seat, oracle_id=None, type_line="Creature")
+            joint = {"creature-B": ("A", "A2", "pw-a"), "creature-B2": ("A", "A2", "pw-a")}
+            owed = oma.opponent_must_attack_player_requirements(
+                host, ("B", "B2"), domains=joint, active_seats=("A", "A2", "B", "B2"))
+            shared = DeclarationProblem(domains=joint, requirements=owed)
+            self.assertEqual(2, shared.maximum_satisfied_requirements())
+            self.assertFalse(shared.evaluate({"creature-B": "A", "creature-B2": "A2"}).legal)
+            self.assertTrue(shared.evaluate({"creature-B": "A", "creature-B2": "pw-a"}).legal)
             self.assertEqual(
                 oma.opponent_must_attack_player_requirements(host, ("A2",), domains={"atk-a2": ("B",)}, active_seats=("A", "A2", "B", "B2")),
                 (),
             )
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class CombatDamageDestroyTokenTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.registry = load_default_capability_registry()
+        cls.db = CardDatabase(PINNED_DB)
+        cls.deck = DeckDefinition("Combat damage response", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_damage_source_destroy_and_independent_token(self):
+        import json
+        from quorune.haste import has_effective_haste
+        from quorune.record import authoritative_state_hash
+        from quorune.rules.combat_damage_controller_reflection import FIELD
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
+        # CR 603.7, 608.2c, 702.12b. Creating the token does not require destruction.
+        for mode, zone in (("ordinary", "graveyard"), ("indestructible", "battlefield"), ("bounce", "hand")):
+            with self.subTest(mode=mode):
+                game = self.session(60370801)
+                spell = self.add(game.engine, "Right of Vengeance", seat="B", zone="hand")
+                attacker = self.add(game.engine, "Darksteel Myr" if mode == "indestructible" else "Grizzly Bears")
+                if mode == "indestructible":
+                    attacker.counters["+1/+1"] = 1
+                other = self.add(game.engine, "Goblin Piker")
+                attacker.acquired_control_turn_count = other.acquired_control_turn_count = -1
+                for index in range(4):
+                    self.add(game.engine, "Plains", seat="B", ref=f"payment-{index}")
+                if mode == "bounce":
+                    bounce = self.add(game.engine, "Unsummon", seat="C", zone="hand")
+                    self.add(game.engine, "Island", seat="C")
+                self.assert_closed(game, spell)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(attacker, "B"), (other, "D")])
+                self.priority(game, "B")
+                action = self.action(game, "B", spell)
+                before = authoritative_state_hash(game.state)
+                denied = game.act("pilot:C", {"action_id": action["id"], "targets": [], "pay": "auto"})
+                self.assertFalse(denied.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_for(game, "B", spell)
+                self.assertIsNone(self.resolve(game))
+                self.until(game, lambda g: any(i.context.get(FIELD) == 2 for i in g.state.stack))
+                watch, = [i for i in game.state.stack if i.context.get(FIELD) == 2]
+                self.assertEqual(("B", attacker.object_id), (watch.controller, watch.context["damage_occurrence"]["source_object_id"]))
+                game = self.replay(game, load=True)
+                if mode == "bounce":
+                    self.cast_for(game, "C", bounce, [attacker.ref])
+                    self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(zone, game.state.cards[attacker.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+                token, = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+                self.assertEqual(("B", "Klingon Warrior Token"), (token.controller, token.printed_name))
+                self.assertTrue(has_effective_haste(game.engine, token))
+                self.assertEqual([2, 1], [game.engine._numeric_stat(token.object_id, stat)
+                                          for stat in ("power", "toughness")])
+                for principal in ("pilot:A", "spectator"):
+                    packet = json.dumps(game.packet(principal, full=True))
+                    for oid in game.state.players["B"].zones["hand"]:
+                        self.assertNotIn(game.state.cards[oid].ref, packet)
+                QualifiedPublicHistoryNativeTests.until(
+                    self, game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep",
+                )
+                self.assertFalse(any(t.active and FIELD in t.condition for t in game.state.delayed_triggers))
+                self.replay(game, load=True)
+
+    def test_damage_watch_capabilities(self):
+        self.assert_shared_capability_required("7e019f06-7e87-419e-b51d-e2cb86a6c7f1",
+                                               "trigger.event.normalized_damage")
 
 
 if __name__ == "__main__":

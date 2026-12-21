@@ -20,6 +20,21 @@ DEPENDENCIES = (
 )
 
 
+DESTROY_TOKEN_CAPABILITY = "spell.delayed_combat_damage_destroy_and_klingon_token"
+DESTROY_TOKEN_DEPENDENCIES = (
+    CAPABILITY, DESTROY_TOKEN_CAPABILITY, "permanent.destroy.effect",
+    "token.creation.fixed_definition", "trigger.delayed.controlled_opponent_combat_token",
+    "trigger.event.normalized_damage", "trigger.placement.apnap",
+)
+
+
+def destroy_token_effect():
+    return {
+        "op": "delayed_trigger", "controller": "$controller", FIELD: 2,
+        "result": "destroy_source_then_create_token",
+    }
+
+
 def reflection_effect() -> dict:
     return {"op": "delayed_trigger", "controller": "$controller", FIELD: 1}
 
@@ -28,6 +43,9 @@ def reflection_node_capabilities(effects, target_schema):
     if target_schema is not None or len(effects) != 1:
         return ()
     effect = effects[0]
+    if (isinstance(effect, Mapping) and type(effect.get(FIELD)) is int
+            and thaw_value(effect) == destroy_token_effect()):
+        return DESTROY_TOKEN_DEPENDENCIES
     if (not isinstance(effect, Mapping)
             or type(effect.get(FIELD)) is not int
             or thaw_value(effect) != reflection_effect()):
@@ -41,6 +59,7 @@ def reflection_runtime_dependencies(program):
         return ()
     required = reflection_node_capabilities(program.effects, program.target_schema)
     if (not required
+            or (DESTROY_TOKEN_CAPABILITY in program.capability_dependencies) != (required == DESTROY_TOKEN_DEPENDENCIES)
             or (program.event, program.active_zone) != ("resolve", "stack")
             or not program.ability_id.startswith("spell:")
             or program.cost_schema is not None
@@ -68,27 +87,32 @@ def schedule_reflection(host, effect, *, actor):
     source = ResolutionEffectSource.from_effect(effect)
     if (effect.get("controller") != actor
             or type(effect.get(FIELD)) is not int
-            or effect.get(FIELD) != 1):
+            or effect.get(FIELD) not in (1, 2)):
         raise ValueError("Combat-damage controller reflection requires its exact resolving spell")
     item = next((row for row in host.state.stack if row.ref == source.stack_ref), None)
     program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
     if (program is None
             or program.trust_level != "trusted"
-            or not reflection_runtime_dependencies(program)
+            or not (required := reflection_runtime_dependencies(program))
+            or not set(required).issubset(program.capability_dependencies)
+            or program.effects[0][FIELD] != effect[FIELD]
+            or effect.get("result") != program.effects[0].get("result")
             or item.kind not in {"spell", "spell_copy"}
             or item.controller != actor
             or item.context.get("currently_resolving") is not True
             or item.targets):
         raise ValueError("Combat-damage controller reflection lost its original resolving spell")
+    version = effect[FIELD]
+    label = LABEL if version == 1 else "Destroy the damaging creature and create a Klingon Warrior"
     return schedule_delayed_trigger(
         host,
         controller=actor,
-        label=LABEL,
+        label=label,
         event_kind="damage.dealt",
-        condition={FIELD: 1, "combat": True, "player": actor},
+        condition={FIELD: version, "combat": True, "player": actor},
         stack_template={
-            "label": LABEL,
-            "context": {FIELD: 1},
+            "label": label,
+            "context": {FIELD: version},
         },
         source_object_id=source.object_id,
         source_logical_object_id=source.logical_object_id,
@@ -97,7 +121,7 @@ def schedule_reflection(host, effect, *, actor):
     ).ref
 
 
-def reflection_occurrence(host, context, trigger_controller):
+def reflection_occurrence(host, context, trigger_controller, *, version=1):
     if not isinstance(context, Mapping):
         return None
     amount = context.get("amount")
@@ -113,6 +137,12 @@ def reflection_occurrence(host, context, trigger_controller):
             or type(source_controller) is not str or source_controller not in host.active_seats
             or "creature" not in source_types):
         return None
+    if type(version) is not int or version not in {1, 2}:
+        return None
+    if version == 2:
+        if not source_object_id or not context.get("source_logical_object_id"):
+            return None
+        return source_ref, source_controller, amount
     combat = getattr(host.state, "combat", None)
     attackers = getattr(combat, "attackers", {}) if combat is not None else {}
     state_flags = context.get("source_permanent_state")
@@ -127,11 +157,44 @@ def reflection_occurrence(host, context, trigger_controller):
 
 
 def bind_reflection_occurrence(host, trigger, item, context):
-    occurrence = reflection_occurrence(host, context, trigger.controller)
+    version = getattr(trigger, "condition", {}).get(FIELD, 1)
+    occurrence = reflection_occurrence(host, context, trigger.controller, version=version)
     if occurrence is None:
         raise ValueError("Combat-damage controller reflection requires positive attacking creature combat damage")
     source_ref, source_controller, amount = occurrence
-    item.context.update(context)
+    # The delayed trigger retains the spell's source identity. The creature
+    # that dealt the damage is a distinct occurrence, even after a zone change.
+    if version == 2:
+        item.context["damage_occurrence"] = {
+            key: context[key] for key in ("source_object_id", "source_logical_object_id",
+                                          "target", "target_kind", "combat", "amount")
+        }
+        item.context["dynamic_effects"] = [
+            {"op": "destroy", "destroy_combat_damage_source": 1},
+            {"op": "create_token", "controller": trigger.controller, "quantity": 1,
+             "name": "Klingon Warrior Token",
+             "characteristics": {"type_line": "Token Creature — Klingon Warrior",
+                                 "literal_token_name_version": 1, "colors": ["R"],
+                                 "power": "2", "toughness": "1", "keywords": ["Haste"]}},
+        ]
+        return
+    item.context.update({key: value for key, value in context.items() if key not in item.context})
     item.context["dynamic_effects"] = [
         {"op": "damage", "source": source_ref, "target": source_controller, "amount": amount},
     ]
+
+
+def bind_damage_source_destroy(host, item, effect):
+    """CR 400.7, 608.2c. Skip only destruction when the source has left."""
+    context = item.context.get("damage_occurrence", {})
+    if (type(effect.get("destroy_combat_damage_source")) is not int
+            or effect != {"op": "destroy", "destroy_combat_damage_source": 1}
+            or item.context.get(FIELD) != 2 or context.get("target") != item.controller
+            or context.get("combat") is not True or context.get("target_kind") != "player"
+            or item.targets or item.context.get("currently_resolving") is not True):
+        raise ValueError("Missing combat damage occurrence for source destruction")
+    source = host.state.cards.get(context["source_object_id"])
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or source.logical_object_id != context["source_logical_object_id"]):
+        return None
+    return {"op": "destroy", "card": source.ref}

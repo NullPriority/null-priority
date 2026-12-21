@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from ..replacement.immutable import thaw_value
 
 
 CAPABILITY = "sacrifice.mass.each_player_keep_total_power_limit"
@@ -19,11 +18,27 @@ DEPENDENCIES = (
 
 
 def effect_spec(*, power_limit: int = 4) -> dict[str, object]:
+    if type(power_limit) is not int or power_limit < 0:
+        raise ValueError("Keeping creatures requires a nonnegative integer power limit")
     return {
-        "op": OPERATION,
+        "op": OPERATION, "player": "$controller",
         "schema_version": 1,
         "power_limit": power_limit,
     }
+
+
+def is_closed_keep_total_power_program(program) -> bool:
+    if (len(program.effects) != 1 or program.effects[0].get("op") != OPERATION
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers
+            or program.target_schema is not None or program.event_condition is not None
+            or program.cost_schema is not None or MECHANIC not in program.coverage
+            or not set(DEPENDENCIES).issubset(program.capability_dependencies)):
+        return False
+    effect = program.effects[0]
+    limit = effect.get("power_limit")
+    return (type(limit) is int and limit >= 0 and type(effect.get("schema_version")) is int
+            and effect == effect_spec(power_limit=limit))
 
 
 def validate_keep_selection(
@@ -33,6 +48,8 @@ def validate_keep_selection(
     power_limit: int,
 ) -> tuple[str, ...]:
     """Validate that kept refs are unique controlled creatures summing to <= power_limit."""
+    if type(power_limit) is not int or power_limit < 0 or any(type(p) is not int for p in creature_powers.values()):
+        raise ValueError("A keep choice requires exact creature powers and a nonnegative limit")
     if not isinstance(keep_refs, (list, tuple)):
         raise ValueError("Keep selection must be a list of creature references")
     seen: set[str] = set()

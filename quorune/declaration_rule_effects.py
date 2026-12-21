@@ -154,6 +154,12 @@ def _validate_controlled_declaration_duration(effect, duration):
         if effect.controlled_source is not None:
             raise ContinuousEffectError("Only a source-controlled declaration rule may carry a control interval")
         return
+    if (isinstance(effect.controlled_source, ControlledDeclarationSource)
+            and effect.source_id == effect.controlled_source.identity.object_id and effect.live_query is None
+            and effect.restriction == DeclarationRequirementTemplate(
+                "intrinsic-attack-each-combat-if-able-v1", "attack", "attack_each_combat")
+            and len(effect.locked_objects) == 1):
+        return
     if (not isinstance(effect.controlled_source, ControlledDeclarationSource)
             or effect.source_id != effect.controlled_source.identity.object_id or effect.live_query is not None
             or not isinstance(effect.restriction, DeclarationRestrictionTemplate)
@@ -321,7 +327,8 @@ class ResolutionDeclarationRuleEffect:
         if self.block_opponents_of is not None:
             value.update(schema_version=6, block_opponents_of=self.block_opponents_of)
         if self.controlled_source is not None:
-            value.update(schema_version=8, controlled_source=self.controlled_source.to_dict())
+            value.update(schema_version=9 if isinstance(self.restriction, DeclarationRequirementTemplate) else 8,
+                         controlled_source=self.controlled_source.to_dict())
         return value
 
     @classmethod
@@ -345,13 +352,14 @@ class ResolutionDeclarationRuleEffect:
         live = fields == expected | {"schema_version", "live_query"}
         requirement_fields = (expected - {"restriction"}) | {"schema_version", "requirement"}
         live_requirement = fields == requirement_fields | {"live_query"}
-        requirement = fields == requirement_fields or live_requirement
+        controlled_goad = fields == requirement_fields | {"controlled_source"}
+        requirement = fields == requirement_fields or live_requirement or controlled_goad
         detain = fields == expected | {"schema_version", "forbid_activations"}
         permission_fields = (expected - {"restriction"}) | {"schema_version", "permission"}
         permission = fields in (permission_fields, permission_fields | {"live_query"})
         opponent_blocking = fields == expected | {"schema_version", "block_opponents_of"}
-        controlled = fields == expected | {"schema_version", "controlled_source"}
-        if controlled and (type(value["schema_version"]) is not int or value["schema_version"] != 8):
+        controlled = controlled_goad or fields == expected | {"schema_version", "controlled_source"}
+        if controlled and (type(value["schema_version"]) is not int or value["schema_version"] != (9 if controlled_goad else 8)):
             raise ContinuousEffectError("Controlled declaration rule schema version is malformed")
         if fields != expected and not (live or requirement or detain or permission or opponent_blocking or controlled):
             raise ContinuousEffectError(
@@ -365,7 +373,7 @@ class ResolutionDeclarationRuleEffect:
             raise ContinuousEffectError("Live declaration-rule schema version and query are malformed")
         live_requirement_version = 7 if turn_expiry is not None else 8
         if requirement and (type(value["schema_version"]) is not int
-                            or value["schema_version"] != (live_requirement_version if live_requirement else 3)
+                            or value["schema_version"] != (live_requirement_version if live_requirement else 9 if controlled_goad else 3)
                             or live_requirement and not isinstance(value["live_query"], Mapping)):
             raise ContinuousEffectError("Resolved requirement schema version is malformed")
         if detain and (type(value['schema_version']) is not int or value['schema_version'] != 4

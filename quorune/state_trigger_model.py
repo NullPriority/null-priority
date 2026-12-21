@@ -19,6 +19,11 @@ SOURCE_COUNTER_EXILE_CAPABILITY = "trigger.state.source_incarnation_counter_exil
 SOURCE_CHARGE_WIN_VERSION = 5
 SOURCE_CHARGE_WIN_CAPABILITY = "trigger.state.source_charge_counter_win"
 NO_LEGENDARY_VAMPIRE_EXILE_VERSION = 6
+PAGE_EXILE_VERSION = 7
+
+
+def page_threshold():
+    return FixedPublicStateConditionSpec(K.SOURCE_COUNTER_AT_LEAST, amount=4, counter_name="page")
 
 
 def no_legendary_vampire_condition() -> FixedPublicStateConditionSpec:
@@ -102,7 +107,7 @@ class PublicStateTriggerSpec:
     def __post_init__(self):
         if type(self.schema_version) is not int or self.schema_version not in (
             1, 2, SOURCE_COUNTER_EXILE_VERSION, SOURCE_POWER_SACRIFICE_VERSION,
-            SOURCE_CHARGE_WIN_VERSION, NO_LEGENDARY_VAMPIRE_EXILE_VERSION,
+            SOURCE_CHARGE_WIN_VERSION, NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PAGE_EXILE_VERSION,
         ):
             raise ValueError('State trigger requires a represented condition version')
         if self.schema_version == 1:
@@ -114,6 +119,9 @@ class PublicStateTriggerSpec:
         elif self.schema_version == SOURCE_CHARGE_WIN_VERSION:
             if self.condition != source_charge_win_threshold():
                 raise ValueError("Source counter win requires twenty or more current charge counters")
+        elif self.schema_version == PAGE_EXILE_VERSION:
+            if self.condition != page_threshold():
+                raise ValueError("Page exile requires four or more page counters on its source")
         elif self.schema_version == NO_LEGENDARY_VAMPIRE_EXILE_VERSION:
             if self.condition != no_legendary_vampire_condition():
                 raise ValueError("No-legendary-Vampire exile requires the exact zero-controlled query")

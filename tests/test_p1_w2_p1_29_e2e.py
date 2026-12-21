@@ -11,7 +11,8 @@ from common import keep_all, resolve_pinned_card_db
 from quorune import CommanderEngine, CommanderSession, GameConfig
 from quorune.carddb import CardDatabase
 from quorune.damage import DamageBatchResult, DamageEvent
-from quorune.damage_received_events import dispatch_received_damage_events
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.rules.capabilities import load_default_capability_registry
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_contracts import effect_family_contract
 from quorune.errors import GameRuleError
@@ -31,6 +32,7 @@ from quorune.rules.memory_vampire import (
     MEMORY_VAMPIRE_OPERATION,
     MEMORY_VAMPIRE_ORACLE_ID,
     MemoryVampireTriggerBinding,
+    memory_vampire_combat_trigger_items,
     resolve_memory_vampire_evidence_step,
     resolve_memory_vampire_mill,
     resolve_memory_vampire_reflexive_cast,
@@ -214,10 +216,10 @@ class P1W2P129E2ETests(unittest.TestCase):
         cls.pinned_db = CardDatabase(PINNED_DB)
 
     # ------------------------------------------------------------------
-    # Memory Vampire combat-damage dispatch via dispatch_received_damage_events
+    # Legacy binding invariants. The live session below exercises native damage dispatch.
     # ------------------------------------------------------------------
 
-    def test_p1_29_memory_vampire_dispatch_emits_stack_item_and_resolves_e2e(self) -> None:
+    def test_p1_29_memory_vampire_binding_mill_and_payment(self) -> None:
         session = _make_session(self.pinned_db, 20262901)
         engine = session.engine
         vampire = _place_card(engine, self.pinned_db, "Memory Vampire", seat="A", zone="battlefield", ref="MV1")
@@ -243,15 +245,7 @@ class P1W2P129E2ETests(unittest.TestCase):
             lifelink_gains=(),
             event_batch_id="batch:p129-mv-1",
         )
-        trigger_batch: list[StackItem] = []
-        dispatch_received_damage_events(
-            engine,
-            result,
-            sources=(vampire,),
-            source_zones={vampire.object_id: "battlefield"},
-            trigger_batch=trigger_batch,
-        )
-
+        trigger_batch = memory_vampire_combat_trigger_items(engine, result.events)
         mv_items = [
             item
             for item in trigger_batch
@@ -304,7 +298,7 @@ class P1W2P129E2ETests(unittest.TestCase):
         self.assertTrue(desc.without_paying_mana_cost)
         self.assertEqual(desc.evidence_paid, MEMORY_VAMPIRE_EVIDENCE_AMOUNT)
 
-    def test_p1_29_memory_vampire_dispatch_exclusions(self) -> None:
+    def test_p1_29_memory_vampire_binding_exclusions(self) -> None:
         session = _make_session(self.pinned_db, 20262902)
         engine = session.engine
         vampire = _place_card(engine, self.pinned_db, "Memory Vampire", seat="A", zone="battlefield", ref="MV_EXC")
@@ -339,20 +333,7 @@ class P1W2P129E2ETests(unittest.TestCase):
         )
         for label, ev in cases:
             with self.subTest(case=label):
-                batch: list[StackItem] = []
-                dispatch_received_damage_events(
-                    engine,
-                    DamageBatchResult(
-                        events=(ev,),
-                        changed_objects=(),
-                        changed_players=("B",) if ev.target_kind == "player" else (),
-                        lifelink_gains=(),
-                        event_batch_id=f"batch:p129-exc-{label}",
-                    ),
-                    sources=(vampire, bears),
-                    source_zones={vampire.object_id: "battlefield", bears.object_id: "battlefield"},
-                    trigger_batch=batch,
-                )
+                batch = memory_vampire_combat_trigger_items(engine, (ev,))
                 mv_items = [
                     it for it in batch if isinstance(it, StackItem) and it.context.get("op") == MEMORY_VAMPIRE_OPERATION
                 ]
@@ -360,26 +341,13 @@ class P1W2P129E2ETests(unittest.TestCase):
 
         # Phased-out Memory Vampire does not trigger
         vampire.phased_out = True
-        phased_batch: list[StackItem] = []
-        dispatch_received_damage_events(
-            engine,
-            DamageBatchResult(
-                events=(_damage_event(vampire, combat=True, dealt_amount=4),),
-                changed_objects=(),
-                changed_players=("B",),
-                lifelink_gains=(),
-                event_batch_id="batch:p129-exc-phased",
-            ),
-            sources=(vampire,),
-            source_zones={vampire.object_id: "battlefield"},
-            trigger_batch=phased_batch,
-        )
+        phased_batch = memory_vampire_combat_trigger_items(engine, (_damage_event(vampire),))
         self.assertEqual(
             [it for it in phased_batch if isinstance(it, StackItem) and it.context.get("op") == MEMORY_VAMPIRE_OPERATION],
             [],
         )
 
-    def test_p1_29_memory_vampire_dispatch_replay_determinism(self) -> None:
+    def test_p1_29_memory_vampire_binding_replay_determinism(self) -> None:
         base_session = _make_session(self.pinned_db, 20262903)
         base_engine = base_session.engine
         vampire = _place_card(base_engine, self.pinned_db, "Memory Vampire", seat="A", zone="battlefield", ref="MV_DET")
@@ -390,20 +358,7 @@ class P1W2P129E2ETests(unittest.TestCase):
             eng.permissions.reissue_pending()
             live_vamp = eng.state.cards[vampire.object_id]
             ev = _damage_event(live_vamp, combat=True, dealt_amount=3)
-            batch: list[StackItem] = []
-            dispatch_received_damage_events(
-                eng,
-                DamageBatchResult(
-                    events=(ev,),
-                    changed_objects=(),
-                    changed_players=("B",),
-                    lifelink_gains=(),
-                    event_batch_id="batch:p129-det",
-                ),
-                sources=(live_vamp,),
-                source_zones={live_vamp.object_id: "battlefield"},
-                trigger_batch=batch,
-            )
+            batch = memory_vampire_combat_trigger_items(eng, (ev,))
             mv_items = [
                 it for it in batch if isinstance(it, StackItem) and it.context.get("op") == MEMORY_VAMPIRE_OPERATION
             ]
@@ -634,6 +589,111 @@ class P1W2P129E2ETests(unittest.TestCase):
         self.assertEqual(trig.stack_template["op"], END_STEP_PAYMENT_OPERATION)
         self.assertEqual(trig.stack_template["token_ref"], token_ref)
         self.assertEqual(trig.stack_template["pay_cost"], END_STEP_PAYMENT_COST_TEXT)
+
+
+
+class MemoryCombatTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Combat", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                                             DeckEntry("Plains", 99)], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def rejected(self, game, actor, **payload):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act(actor, {"action_id": "choose", **payload}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_damage_mill_optional_evidence_and_reflexive_cast(self):
+        for mode in ("cast", "decline", "no-targets", "skip-evidence", "insufficient", "respond"):
+            with self.subTest(mode=mode):
+                self.play_hit(mode)
+
+    def play_hit(self, mode):
+        game = self.session(122288)
+        game.state.config.semantic_policy = "trusted_only"
+        vampire = self.add(game.engine, "Memory Vampire", ref="vampire")
+        proofs = [self.add(game.engine, "Colossal Dreadmaw", zone="graveyard", ref=f"proof{i}")
+                  for i in range(1 if mode == "insufficient" else 2)]
+        prize = self.add(game.engine, "Grizzly Bears", zone="graveyard", seat="B", ref="prize")
+        self.add(game.engine, "Mountain", zone="graveyard", seat="B", ref="land")
+        self.add(game.engine, "Elite Vanguard", zone="graveyard", seat="C", ref="wrong")
+        if mode == "respond":
+            answer = self.add(game.engine, "Cremate", seat="B", zone="hand")
+            self.add(game.engine, "Swamp", seat="B")
+        responded = False
+        self.assert_closed(game, vampire)
+        self.prepare(game)
+        self.checkpoint(game)
+        before = {s: len(game.state.players[s].zones["library"]) for s in "ABCD"}
+        self.attack(game, [(vampire, "B")])
+        triggers = choices = 0
+        for _ in range(48):
+            state = game.state
+            actor = game.pending_principals()[0]
+            decision = state.pending_decision
+            if decision.kind == "priority":
+                if mode == "respond" and triggers == 2 and actor == "pilot:B" and not responded:
+                    self.assertIn("evidence_parent_key", state.stack[-1].context)
+                    self.cast(game, "B", answer, ["prize"])
+                    responded = True
+                    continue
+                if state.step == "end_combat":
+                    break
+                cmd = {"action_id": "pass"}
+            elif decision.kind == "combat.blockers":
+                cmd = {"action_id": "block", "blocks": {}}
+            elif decision.kind == "semantic.target":
+                triggers += 1
+                self.assertEqual("pilot:A", actor)
+                if triggers == 1:
+                    self.rejected(game, actor, targets=["B", "B"])
+                    targets = [] if mode == "no-targets" else ["B", "C"]
+                else:
+                    self.rejected(game, actor, targets=["wrong"])
+                    self.rejected(game, actor, targets=["land"])
+                    targets = ["prize"]
+                cmd = {"action_id": "choose", "targets": targets}
+            else:
+                self.assertEqual("semantic.choice", decision.kind)
+                self.assertEqual("pilot:A", actor)
+                choices += 1
+                if triggers == 1:
+                    self.rejected(game, actor, cards=["proof0"])
+                    self.rejected(game, actor, cards=["proof0", "proof0"])
+                    self.rejected(game, actor, cards=["proof0", "prize"])
+                    cards = [] if mode == "skip-evidence" else ["proof0", "proof1"]
+                    cmd = {"action_id": "choose", "cards": cards}
+                else:
+                    cmd = ({"action_id": "choose", "choice": "decline"} if mode == "decline"
+                           else {"action_id": "choose", "choice": "cast", "cast": {}})
+            result = game.act(actor, cmd)
+            self.assertTrue(result.ok, result.summary)
+        else:
+            self.fail("Combat did not finish")
+        paid = mode not in {"skip-evidence", "insufficient"}
+        self.assertEqual(2 if paid else 1, triggers)
+        self.assertEqual(2 if paid and mode != "respond" else int(mode != "insufficient"), choices)
+        self.assertEqual(responded, mode == "respond")
+        for seat in "ABCD":
+            milled = 4 if mode != "no-targets" and seat in "BC" else 0
+            drawn = int(seat == "B" and mode == "respond")
+            self.assertEqual(before[seat] - milled - drawn, len(game.state.players[seat].zones["library"]))
+        for proof in proofs:
+            self.assertEqual("exile" if paid else "graveyard", game.state.cards[proof.object_id].zone)
+        card = game.state.cards[prize.object_id]
+        if mode == "respond":
+            self.assertEqual("exile", card.zone)
+        elif paid and mode != "decline":
+            self.assertEqual(("battlefield", "A"), (card.zone, card.controller))
+        else:
+            self.assertEqual("graveyard", card.zone)
+        self.replay(game)
 
 
 if __name__ == "__main__":

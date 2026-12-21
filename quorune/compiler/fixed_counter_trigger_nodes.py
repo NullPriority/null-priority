@@ -1074,6 +1074,53 @@ def fixed_counter_event_trigger_node(
     return node
 
 
+def _controlled_goad_node(*, node_id, line, material_line, span, card_name,
+                          capability_registry, capability_profile, residuals):
+    if "goaded" not in material_line:
+        return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules.temporary_declaration_restrictions import goad_trigger_parts
+    from .dependency_gate import explicit_capabilities_gate
+
+    attack = material_line == (
+        "Whenever one or more goaded creatures attack, put a +1/+1 counter on target creature you control."
+    )
+    source = rf"(?:this creature|{SourceReferenceSpec(card_name).regex_pattern})"
+    if not attack and not re.fullmatch(
+        rf"When {source} enters, choose target creature an opponent controls\. "
+        rf"{source} and that creature are goaded for as long as you control {source}\."
+        r"(?: \(They attack each combat if able and attack a player other than you if able\.\))?",
+        material_line, re.I,
+    ):
+        return None
+    template, event, condition, schema, effect, caps = goad_trigger_parts(attack)
+    gate = explicit_capabilities_gate(caps, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+    ids = (append_residual(residuals, kind="dependency_contract", text=line, span=span,
+        reason="Goad requires the declaration, duration, grouping and target owners.", blockers=gate.blockers),
+    ) if gate.blockers else ()
+    closure = gate.closure
+    coverage = (CURRENT_ABILITY_FRAGMENT_COVERAGE,) + (("one_or_more_event_batch",) if attack else ())
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=event, event_condition=condition, target_schema=schema, lowerable=True, exact=not ids,
+        template_id=template, effects=(effect,), mechanics=("cr-603-handling-triggered-abilities",),
+        runtime_coverage=coverage, residual_ids=ids, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (), capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+def _early_trigger_node(*, material_line, **kwargs):
+    from .early_typed_event_nodes import early_typed_event_node
+
+    if "are goaded for as long as" in material_line or material_line.startswith("Whenever one or more goaded creatures attack,"):
+        node = _controlled_goad_node(material_line=material_line, **kwargs)
+        if node is not None:
+            return node
+    return early_typed_event_node(material_line=material_line, **kwargs)
+
+
 def fixed_typed_event_effect_trigger_node(
     *,
     node_id: str,
@@ -1094,8 +1141,7 @@ def fixed_typed_event_effect_trigger_node(
     binding: FixedCounterTriggerBinding | None = None,
 ) -> OracleNode | None:
     """Compose one closed event binding with one reviewed typed effect body."""
-    from .early_typed_event_nodes import early_typed_event_node
-    early = early_typed_event_node(
+    early = _early_trigger_node(
         node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
     )

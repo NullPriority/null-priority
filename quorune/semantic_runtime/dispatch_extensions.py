@@ -47,12 +47,6 @@ from .for_the_ancestors import (
     bind_for_the_ancestors_effect,
     execute_for_the_ancestors_intent_dispatch,
 )
-from .goldwardens_gambit_runtime import (
-    GOLDWARDENS_GAMBIT_OP,
-    GoldwardensGambitIntent,
-    bind_goldwardens_gambit_effect,
-    execute_goldwardens_gambit,
-)
 from .indulge_excess import (
     INDULGE_EXCESS_INTENT_TYPES,
     INDULGE_EXCESS_OPS,
@@ -110,7 +104,6 @@ from .trench_gorger import (
     execute_trench_gorger_intent,
 )
 
-GOLDWARDENS_GAMBIT_INTENT_TYPES = (GoldwardensGambitIntent,)
 TRENCH_GORGER_INTENT_TYPES = (TrenchGorgerExileLandsIntent,)
 
 EXTENSION_INTENT_TYPES = (
@@ -123,7 +116,6 @@ EXTENSION_INTENT_TYPES = (
     *EQUIPMENT_ATTACH_COLOR_INTENT_TYPES,
     *FIREFLUX_SQUAD_INTENT_TYPES,
     *FOR_THE_ANCESTORS_INTENT_TYPES,
-    *GOLDWARDENS_GAMBIT_INTENT_TYPES,
     *INDULGE_EXCESS_INTENT_TYPES,
     *INVIGORATE_INTENT_TYPES,
     *LIFE_OF_THE_PARTY_INTENT_TYPES,
@@ -143,7 +135,6 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (EQUIPMENT_ATTACH_COLOR_OPS, bind_equipment_attach_color_effect),
     (FIREFLUX_SQUAD_OPS, bind_fireflux_squad_effect),
     (FOR_THE_ANCESTORS_OPS, bind_for_the_ancestors_effect),
-    ((GOLDWARDENS_GAMBIT_OP,), bind_goldwardens_gambit_effect),
     (INDULGE_EXCESS_OPS, bind_indulge_excess_effect),
     (INVIGORATE_OPS, bind_invigorate_effect),
     (LIFE_OF_THE_PARTY_OPS, bind_life_of_the_party_effect),
@@ -162,7 +153,6 @@ _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
     (EQUIPMENT_ATTACH_COLOR_INTENT_TYPES, execute_equipment_attach_color_intent),
     (FIREFLUX_SQUAD_INTENT_TYPES, execute_fireflux_squad_intent),
     (FOR_THE_ANCESTORS_INTENT_TYPES, execute_for_the_ancestors_intent_dispatch),
-    (GOLDWARDENS_GAMBIT_INTENT_TYPES, execute_goldwardens_gambit),
     (INDULGE_EXCESS_INTENT_TYPES, execute_indulge_excess_intent),
     (INVIGORATE_INTENT_TYPES, execute_invigorate_intent),
     (LIFE_OF_THE_PARTY_INTENT_TYPES, execute_life_of_the_party_intent),

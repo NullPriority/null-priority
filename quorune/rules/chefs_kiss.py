@@ -3,18 +3,20 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import hashlib
 
 from ..errors import GameRuleError
 from ..model import CardInstance, StackItem
 from ..replacement.immutable import thaw_value
 
 
+PREDICATE = "spell_targets_only_one_permanent_or_player"
 CAPABILITY = "stack.gain_control_copy_random_retarget_excluding_self"
 MECHANIC = "chefs-kiss-steal-copy-random-retarget"
 MARKER_FIELD = "chefs_kiss_version"
 DEPENDENCIES = (
     CAPABILITY,
+    "continuous.control.fixed_resolution",
+    "trigger.event.normalized_target_announcement",
     "target.revalidate_resolution",
     "stack.copy.fixed_qualified_target",
 )
@@ -24,6 +26,7 @@ def target_schema() -> dict[str, object]:
     return {
         "zones": ["stack"],
         "categories": ["spell"],
+        "predicate": PREDICATE,
         "count": 1,
     }
 
@@ -32,108 +35,106 @@ def effect_spec() -> dict[str, object]:
     return {"op": "move_if_in_zone", MARKER_FIELD: 1}
 
 
-def _is_single_permanent_or_player_target(host, spell_item: StackItem) -> str | None:
-    """Return the sole target ref iff spell targets only a single battlefield permanent or active player."""
-    targets = [t for t in spell_item.targets if isinstance(t, str) and t]
-    if len(targets) != 1:
-        return None
-    target = targets[0]
-    if target in host.active_seats:
-        return target
-    card = next((c for c in host.state.cards.values() if c.ref == target and c.zone == "battlefield" and not c.phased_out), None)
-    return card.ref if card is not None else None
+def eligible_spell(host, spell):
+    """CR 115.9c. Distinct subjects, not the number of target slots."""
+    from ..selection.target_query import TargetSlotQuery
+
+    return (isinstance(spell, StackItem) and spell.kind in {"spell", "spell_copy"}
+            and TargetSlotQuery.for_item(spell).matches_only(
+                host, lambda target: isinstance(target, str)
+                or isinstance(target, CardInstance) and target.zone == "battlefield",
+            ))
 
 
-def eligible_retargets_excluding_controller(host, actor: str, *, include_players: bool = True, include_permanents: bool = True) -> list[str]:
-    """Return active players and battlefield permanents excluding actor and permanents actor controls."""
-    candidates: list[str] = []
-    if include_players:
-        for seat in sorted(host.active_seats):
-            if seat != actor:
-                candidates.append(seat)
-    if include_permanents:
-        for card in sorted(host.state.cards.values(), key=lambda c: c.ref):
-            if card.zone == "battlefield" and not card.phased_out and card.controller != actor:
-                candidates.append(card.ref)
-    return candidates
+def dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    schema = program.target_schema
+    if (CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers), MARKER_FIELD)
+            and not (isinstance(schema, Mapping) and schema.get("predicate") == PREDICATE)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers
+            or program.cost_schema is not None or program.event_condition is not None
+            or MECHANIC not in program.coverage or thaw_value(schema) != target_schema()
+            or type(schema["count"]) is not int or thaw_value(program.effects) != [effect_spec()]
+            or type(program.effects[0][MARKER_FIELD]) is not int):
+        raise ValueError("Random reselection requires the original single-subject spell and complete copy result")
+    return DEPENDENCIES
 
 
-def _deterministic_pick(candidates: list[str], *, seed_tag: str) -> str:
-    digest = hashlib.sha256(seed_tag.encode("utf-8")).digest()
-    idx = int.from_bytes(digest[:8], "big") % len(candidates)
-    return candidates[idx]
+def _reselect(host, spell, resolving_ref):
+    """Preserve announcement groups and independently sample each occupied slot."""
+    from ..selection.copy_targets import original_copy_groups, prepare_copy_targets, stack_target_slots
+    from ..semantic_runtime.intents import RetargetStackItemIntent
+    from ..target_source import stack_targeting_source
+    from .random_selection import sample_identity_rows
+
+    program = host.semantics.get(spell.semantic_key) if spell.semantic_key else None
+    schema = host._stack_target_schema(spell, program)
+    if schema is None:
+        raise GameRuleError("Missing target schema for random reselection")
+    schema, plan, refs = stack_target_slots(spell, schema)
+    groups = original_copy_groups(host, schema, spell.modes, refs, spell.context.get("target_groups", {}))
+    source = stack_targeting_source(host, spell, phased_out_lki=True)
+    source_ref = host._stack_source_ref(spell)
+    actor = spell.controller
+    candidates = host._target_candidate_map(actor, plan, source_ref=source_ref, acting_source=source)
+    selected = []
+    for group in plan.groups:
+        allowed = []
+        for ref in candidates[group.group_id]:
+            if ref in (actor, spell.ref):
+                continue
+            row = host._target_snapshot(ref)
+            if row.get("category") == "permanent" and row.get("controller") == actor:
+                continue
+            allowed.append({"object_id": ref})
+        for _ in groups[group.group_id]:
+            index = len(selected)
+            chosen = sample_identity_rows(
+                allowed, 1, seed=host.state.config.seed, namespace="spell-reselection",
+                instruction_key=f"{resolving_ref}|{spell.ref}|{index}", seat=actor,
+            )
+            selected.append({"ref": chosen[0]["object_id"]} if chosen else {"retain": index})
+    if all("retain" in row for row in selected):
+        return
+    prepared = prepare_copy_targets(
+        host, actor=actor, schema=schema, modes=spell.modes, source_ref=source_ref,
+        original_targets=refs, original_groups=groups, original_snapshots=spell.context["target_snapshots"],
+        submitted=selected, acting_source=source,
+    )
+    host.retarget_stack_item_intent(RetargetStackItemIntent(
+        actor=actor, target_stack_ref=spell.ref, targets=prepared.targets, target_groups=prepared.groups,
+        target_snapshots=prepared.snapshots, source_stack_ref=resolving_ref,
+    ))
 
 
 def execute_chefs_kiss(host, item: StackItem, raw_effect: Mapping[str, object], *, instruction_pointer: int):
-    data = thaw_value(raw_effect)
-    if data != effect_spec():
-        raise GameRuleError("Malformed Chef's Kiss instruction")
-    if item.kind not in {"spell", "spell_copy"} or item.context.get("currently_resolving") is not True:
-        raise GameRuleError("Chef's Kiss requires its resolving spell")
+    from ..continuous_effect_state import ResolutionEffectSource
+    from ..replacement.immutable import FrozenMap
+    from ..semantic_runtime.control_intents import GainSpellControlIntent
+    from ..semantic_runtime.intents import CopyStackItemIntent
+
+    if (thaw_value(raw_effect) != effect_spec() or type(raw_effect[MARKER_FIELD]) is not int
+            or item.kind not in {"spell", "spell_copy"} or item.context.get("currently_resolving") is not True
+            or len(item.targets) != 1 or instruction_pointer != 0):
+        raise GameRuleError("Malformed random spell copy instruction")
     actor = item.controller
-    if actor not in host.active_seats or len(item.targets) != 1:
+    spell = next((s for s in host.state.stack if s.ref == item.targets[0]), None)
+    if actor not in host.active_seats or not eligible_spell(host, spell):
         return None
-    target_ref = item.targets[0]
-    target_spell = next((s for s in host.state.stack if s.ref == target_ref and s.kind in {"spell", "spell_copy"}), None)
-    if target_spell is None:
-        return None
-    sole_target = _is_single_permanent_or_player_target(host, target_spell)
-    if sole_target is None:
-        return None
-
-    # Step 1: gain control of the target spell.
-    target_spell.controller = actor
-    if target_spell.card_object_id and target_spell.card_object_id in host.state.cards:
-        host.state.cards[target_spell.card_object_id].controller = actor
-
-    # Step 2: copy the spell on the stack under actor's control.
-    copy_ref = host._next_ref("SC")
-    copy_stack_id = host._stable_runtime_id("stack", copy_ref)
-    copy_card_oid: str | None = None
-    orig_card = host.state.cards.get(target_spell.card_object_id) if target_spell.card_object_id else None
-    if orig_card is not None:
-        copy_card_oid = f"copy:{copy_ref}"
-        copy_card = CardInstance(
-            object_id=copy_card_oid,
-            ref=copy_ref,
-            oracle_id=orig_card.oracle_id,
-            printed_name=orig_card.printed_name,
-            owner=actor,
-            controller=actor,
-            zone="stack",
-            object_kind="spell_copy",
-            zone_timestamp=host._next_zone_timestamp(),
-            known_to=list(host.seats),
-            revealed_to=list(host.seats),
-        )
-        host.state.cards[copy_card_oid] = copy_card
-    copy_item = StackItem(
-        stack_id=copy_stack_id,
-        ref=copy_ref,
-        kind="spell_copy",
-        controller=actor,
-        label=target_spell.label,
-        card_object_id=copy_card_oid,
-        semantic_key=target_spell.semantic_key,
-        targets=list(target_spell.targets),
-        modes=list(target_spell.modes),
-        x_value=target_spell.x_value,
-        context={**dict(target_spell.context), "copy_of_stack_ref": target_spell.ref},
-    )
-    host.state.stack.append(copy_item)
-
-    # Step 3: reselect targets at random for BOTH spell and copy, excluding actor and permanents actor controls.
-    target_is_player = sole_target in host.active_seats
-    candidates = eligible_retargets_excluding_controller(
-        host,
-        actor,
-        include_players=target_is_player,
-        include_permanents=not target_is_player,
-    )
-    if candidates:
-        base_seed = f"{item.ref}:{target_spell.ref}:{copy_ref}:{host.state.turn_sequence}:{host.state.priority_epoch}"
-        chosen_orig = _deterministic_pick(candidates, seed_tag=base_seed + ":orig")
-        chosen_copy = _deterministic_pick(candidates, seed_tag=base_seed + ":copy")
-        target_spell.targets = [chosen_orig]
-        copy_item.targets = [chosen_copy]
+    host.gain_control_intent(GainSpellControlIntent(
+        actor, spell.ref, ResolutionEffectSource(item.ref), item.label,
+    ))
+    copied_ref = host.copy_stack_item_intent(CopyStackItemIntent(
+        actor=actor, controller=actor, target_stack_ref=spell.ref, targets=tuple(spell.targets),
+        target_groups=FrozenMap(spell.context.get("target_groups", {})),
+        target_snapshots=FrozenMap(spell.context["target_snapshots"]), reason=item.label,
+    ))
+    _reselect(host, spell, item.ref)
+    if copied_ref:
+        copied = next(row for row in host.state.stack if row.ref == copied_ref)
+        _reselect(host, copied, item.ref)
     return None

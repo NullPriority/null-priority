@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
+from activated_oracle_fixture import ActivatedOracleFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -26,8 +27,6 @@ from quorune.rules.capabilities import (
 from quorune.rules.chefs_kiss import (
     CAPABILITY as CK_CAP,
     DEPENDENCIES as CK_DEPS,
-    effect_spec as ck_effect_spec,
-    execute_chefs_kiss,
 )
 from quorune.rules.murmurs_from_beyond import (
     CAPABILITY as MFB_CAP,
@@ -208,63 +207,110 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual("exact", exact.status, exact.material_residuals)
                 self.assertEqual((), exact.material_residuals)
 
+    def cast_common_bond(self, game, card, refs):
+        self.priority(game, "A")
+        offer = self.action(game, "A", card)
+        result = game.act("pilot:A", {"action_id": offer["id"], "targets": refs,
+                                      "pay": "manual", "payment": {"C": 1, "G": 1, "W": 1}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(2, game.state.players["A"].mana_pool["R"])
+
     def test_e2e_chefs_kiss_steals_copies_and_retargets_excluding_self(self):
-        game = self.session(20261301)
-        engine = game.engine
-        orig_db = engine.card_db
-        engine.card_db = self.pinned_db
-        try:
-            ck_rec = self._register_card(engine, "Chef's Kiss")
-            bolt_rec = self._register_card(engine, "Lightning Bolt")
-            bolt_card = self._place_card(engine, "Lightning Bolt", seat="B", zone="stack", ref="BOLT")
-            ck_card = self._place_card(engine, "Chef's Kiss", seat="A", zone="stack", ref="CK")
-            a_bear = self._place_card(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="A_BEAR")
-            self._place_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="B_BEAR")
-            self._place_card(engine, "Grizzly Bears", seat="C", zone="battlefield", ref="C_BEAR")
-            self.prepare(game)
+        self.registry = self.default_registry
+        for mode in ("bolt", "repeat", "retain"):
+            with self.subTest(mode=mode):
+                game = self.session(20261301)
+                kiss = self.add(game.engine, "Chef's Kiss", zone="hand")
+                name = {"repeat": "Common Bond", "bolt": "Lightning Bolt", "retain": "Giant Growth"}[mode]
+                caster = "A" if mode == "repeat" else "B"
+                spell = self.add(game.engine, name, seat=caster, zone="hand")
+                bear = self.add(game.engine, "Grizzly Bears")
+                if mode != "retain":
+                    rival = self.add(game.engine, "Shivan Dragon", seat="C")
+                if mode != "repeat":
+                    self.add(game.engine, "Mountain" if mode == "bolt" else "Forest", seat="B")
+                self.assert_closed(game, kiss)
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 2, "R": 2, "W": 1, "G": 1})
+                self.checkpoint(game)
+                refs = [bear.ref] * (2 if mode == "repeat" else 1)
+                if mode == "repeat":
+                    self.cast_common_bond(game, spell, refs)
+                else:
+                    self.cast_for(game, caster, spell, refs)
+                target = game.state.stack[-1].ref
+                self.priority(game, "A")
+                action = self.action(game, "A", kiss)
+                for principal, selected in (("pilot:B", target), ("pilot:A", bear.ref)):
+                    before = authoritative_state_hash(game.state)
+                    rejected = game.act(principal, {"action_id": action["id"], "targets": [selected], "pay": "auto"})
+                    self.assertFalse(rejected.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_for(game, "A", kiss, [target])
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                original, copied = game.state.stack
+                self.assertEqual((target, "spell", "spell_copy"), (original.ref, original.kind, copied.kind))
+                self.assertEqual("A", game.state.cards[spell.object_id].controller)
+                for current in (original, copied):
+                    self.assertEqual("A", current.controller)
+                    self.assertEqual(len(refs), len(current.targets))
+                    self.assertEqual(set(current.targets), set(current.context["target_snapshots"]))
+                    if mode == "retain":
+                        self.assertEqual(refs, current.targets)
+                    elif mode == "repeat":
+                        self.assertEqual([rival.ref, rival.ref], current.targets)
+                    else:
+                        self.assertIn(current.targets[0], ("B", "C", "D", rival.ref))
+                for principal in ("pilot:C", "spectator"):
+                    packet = json.dumps(game.packet(principal, full=True))
+                    for oid in game.state.players["A"].zones["hand"]:
+                        self.assertNotIn(game.state.cards[oid].ref, packet)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.assertEqual(caster, game.state.cards[spell.object_id].owner)
+                if mode == "repeat":
+                    self.assertEqual(4, game.state.cards[rival.object_id].counters["+1/+1"])
+                elif mode == "retain":
+                    self.assertEqual(8, game.engine._numeric_stat(bear.object_id, "power"))
+                self.replay(game, load=True)
 
-            bolt_item = StackItem(
-                stack_id="bolt-1", ref="S:BOLT", kind="spell",
-                controller="B", label="Lightning Bolt",
-                card_object_id=bolt_card.object_id,
-                semantic_key=f"{bolt_rec.oracle_id}:spell:front:n1",
-                targets=[a_bear.ref],
-            )
-            ck_item = StackItem(
-                stack_id="ck-1", ref="S:CK", kind="spell",
-                controller="A", label="Chef's Kiss",
-                card_object_id=ck_card.object_id,
-                semantic_key=f"{ck_rec.oracle_id}:spell:front:n1",
-                targets=[bolt_item.ref],
-                context={"currently_resolving": True},
-            )
-            engine.state.stack.extend([bolt_item, ck_item])
-            execute_chefs_kiss(engine, ck_item, ck_effect_spec(), instruction_pointer=0)
+    def test_chefs_kiss_production_and_multi_subject_rejection(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.chefs_kiss import dependencies
+        from quorune.semantics import SemanticRegistry
 
-            # Original spell is now controlled by A; copy exists and is controlled by A.
-            self.assertEqual("A", bolt_item.controller)
-            self.assertEqual("A", bolt_card.controller)
-            copies = [s for s in engine.state.stack if s.kind == "spell_copy"]
-            self.assertEqual(1, len(copies))
-            copy_item = copies[0]
-            self.assertEqual("A", copy_item.controller)
-            # Neither target may be A or A's permanent (A_BEAR)!
-            for t in (bolt_item.targets[0], copy_item.targets[0]):
-                self.assertNotEqual("A", t)
-                self.assertNotEqual(a_bear.ref, t)
-                self.assertIn(t, ("B_BEAR", "C_BEAR"))
-
-            # Move resolved CK to graveyard and verify replay hash match.
-            engine.state.stack.remove(ck_item)
-            ck_card.zone = "graveyard"
-            engine.state.players["A"].zones["graveyard"].append(ck_card.object_id)
-            self.checkpoint(game)
-            self.assertEqual(
-                authoritative_state_hash(engine.state),
-                authoritative_state_hash(self.replay(game, load=True).state),
-            )
-        finally:
-            engine.card_db = orig_db
+        self.registry = self.default_registry
+        reg = SemanticRegistry()
+        name = "Chef's Kiss"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []), registry=reg,
+                                  collect_source_diagnostics=True, capability_profile="commander_review")["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]), row)
+        program, = reg.programs_for_oracle(self.db.lookup(name).oracle_id)
+        self.assertEqual(CK_DEPS, dependencies(program))
+        with self.assertRaises(ValueError):
+            dependencies(replace(program, target_schema={"zones": ["stack"], "categories": ["spell"], "count": 1}))
+        self.assert_shared_capability_required(self.db.lookup(name).oracle_id, "stack.copy.fixed_qualified_target")
+        game = self.session(20261311)
+        kiss = self.add(game.engine, name, zone="hand")
+        bond = self.add(game.engine, "Common Bond", zone="hand")
+        growth = self.add(game.engine, "Giant Growth", zone="hand")
+        first = self.add(game.engine, "Grizzly Bears")
+        second = self.add(game.engine, "Goblin Piker", seat="C")
+        self.prepare(game, mana={"C": 2, "R": 2, "W": 1, "G": 2})
+        self.checkpoint(game)
+        self.cast_common_bond(game, bond, [first.ref, second.ref])
+        ineligible = game.state.stack[-1].ref
+        self.cast_for(game, "A", growth, [second.ref])
+        self.priority(game, "A")
+        action = self.action(game, "A", kiss)
+        before = authoritative_state_hash(game.state)
+        denied = game.act("pilot:A", {"action_id": action["id"], "targets": [ineligible], "pay": "auto"})
+        self.assertFalse(denied.ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.replay(game, load=True)
 
     def test_e2e_murmurs_from_beyond_reveal_pick_and_replay(self):
         game = self.session(20261302)
@@ -350,6 +396,77 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             )
         finally:
             engine.card_db = orig_db
+
+
+
+class OwnerDiscoverTests(ActivatedOracleFixture, unittest.TestCase):
+    fixture = "pinned-ci-backfill-part-02-cards.json"
+    name = "Zoyowa's Justice"
+
+    def test_owner_discover_preflight(self):
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition(self.name, [DeckEntry(self.name, 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+
+    def test_owner_discovers_after_other_controller_loses_the_target(self):
+        for choice in ("cast", "decline"):
+            with self.subTest(choice=choice):
+                game = self.session(713777)
+                source = self.add(game.engine, self.name, zone="hand")
+                self.assert_closed(game, source)
+                body = self.add(game.engine, "Generic Bound Body", seat="C", ref="borrowed-body")
+                body.owner = "B"
+                private = self.add(game.engine, "Unsummon", zone="hand", seat="B", ref="private-other")
+                self.prepare(game, mana={"C": 1, "R": 1})
+                self.checkpoint(game)
+                shuffles = {p: game.state.players[p].stats.get("shuffle_count", 0) for p in "ABCD"}
+                self.cast_for(game, "A", source, [body.ref])
+                decision = self.resolve(game)
+                self.assertEqual(["B"], decision.actors)
+                for seat in "ABCD":
+                    self.assertEqual(shuffles[seat] + (seat == "B"), game.state.players[seat].stats.get("shuffle_count", 0))
+                self.assertEqual("exile", game.state.cards[body.object_id].zone)
+                for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                    public = json.dumps(game.packet(principal, full=True))
+                    self.assertNotIn(private.ref, public)
+                    self.assertIn(body.ref, public)
+                game = self.replay(game, load=True)
+                response = {"action_id": "choose", "choice": choice}
+                before = authoritative_state_hash(game.state)
+                for principal in ("pilot:A", "pilot:C"):
+                    self.assertFalse(game.act(principal, response).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:B", response)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[body.object_id]
+                self.assertEqual("hand" if choice == "decline" else "battlefield", current.zone)
+                self.assertEqual("B", current.owner)
+                if choice == "cast":
+                    self.assertEqual("B", current.controller)
+                self.assertEqual(1, sum(e.code == "library.discover" for e in game.state.events))
+                self.replay(game, load=True)
+
+    def test_illegal_target_does_not_shuffle_or_discover(self):
+        game = self.session(713778)
+        source = self.add(game.engine, self.name, zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        self.prepare(game, mana={"C": 1, "R": 1, "U": 1})
+        self.checkpoint(game)
+        before = game.state.players["B"].stats.get("shuffle_count", 0)
+        self.cast_for(game, "A", source, [target.ref], reserve={"U": 1})
+        self.cast_for(game, "A", bounce, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertEqual(before, game.state.players["B"].stats.get("shuffle_count", 0))
+        self.assertFalse(any(e.code == "library.discover" for e in game.state.events))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

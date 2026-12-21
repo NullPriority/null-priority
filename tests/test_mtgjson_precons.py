@@ -903,5 +903,255 @@ class PreconApiAndPlayTests(unittest.TestCase):
                 )
 
 
+class DeckClauseAuditTests(unittest.TestCase):
+    def test_playable_and_owner_review_rows_stay_out_of_saved_and_appended_work(self):
+        from scripts.deck_priority import merge_snapshot
+
+        blocked = dict(disposition="blocked", preflight="partial")
+        snapshot = [
+            dict(oracle_id="ready", status="fully_playable", deck_priority=4),
+            dict(oracle_id="native", status="candidate", deck_priority=3, review=dict(disposition="review_owner")),
+            dict(oracle_id="strict", status="candidate", deck_priority=2,
+                 review=dict(blocked, preflight="fully_playable", failures=["strict_binding"])),
+            dict(oracle_id="gap", status="candidate", deck_priority=1, review=blocked),
+            dict(oracle_id="error", status="candidate", deck_priority=1, blockers=["assessment_error"],
+                 review=dict(disposition="blocked", failures=["assessment_error"], error="private")),
+        ]
+        ranked = [dict(oracle_id=r["oracle_id"], rank=i) for i, r in enumerate(snapshot, 1)]
+        ranked.extend([dict(oracle_id="raw", status="fully_playable", rank=6),
+                       dict(oracle_id="old", status="baseline_ready", rank=7),
+                       dict(oracle_id="owner", review=dict(disposition="review_owner"), rank=8),
+                       dict(oracle_id="raw", rank=9), dict(oracle_id="other", rank=10)])
+        result = list(merge_snapshot(snapshot, ranked))
+        self.assertEqual(["gap", "error", "other"], [r["oracle_id"] for r in result])
+        self.assertEqual(["assessment_error"], result[1]["review"]["failures"])
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_deck_first_full_audit_preserves_review_findings(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.deck_priority import deck_first
+
+        issues = {
+            "ready": dict(status="candidate", review=dict(disposition="blocked", preflight="fully_playable")),
+            "owner": dict(status="candidate", review=dict(disposition="review_owner")),
+            "gap": dict(status="candidate", review=dict(disposition="blocked", preflight="partial")),
+        }
+        counts = {"ready": 4, "owner": 3, "clear": 2, "gap": 1}
+        ranked = [dict(oracle_id=oid, rank=i) for i, oid in enumerate(counts, 1)]
+        with patch("quorune.carddb.CardDatabase") as catalog, patch(
+            "quorune.rules.capabilities.load_default_capability_registry"
+        ), patch("scripts.deck_priority.demand", return_value=counts), patch(
+            "scripts.deck_priority.screen_cards", return_value=issues
+        ):
+            db = catalog.return_value.__enter__.return_value
+            db.by_oracle_id.return_value = SimpleNamespace(legalities={"commander": "legal"})
+            work = list(deck_first(None, None, ranked))
+            audit = list(deck_first(None, None, ranked, all_cards=True))
+        self.assertEqual(["gap"], [r["oracle_id"] for r in work])
+        self.assertEqual(["ready", "owner", "gap"], [r["oracle_id"] for r in audit])
+
+    def test_live_demand_uses_definitions_including_green_and_supplemental_cards(self):
+        from types import SimpleNamespace
+        from scripts.deck_priority import demand
+
+        class Catalog:
+            @staticmethod
+            def lookup(name, *, fuzzy):
+                if fuzzy:
+                    raise AssertionError("Cannot approximate a saved card")
+                return SimpleNamespace(oracle_id={"One": "one", "Two": "two"}[name])
+
+        with tempfile.TemporaryDirectory() as root:
+            store = Path(root) / "store.sqlite"
+            with sqlite3.connect(store) as db:
+                db.execute("create table decks(definition_json,preflight_json,library_removed_at)")
+                active = dict(name="private", entries=[
+                    dict(name="One", board="mainboard", quantity=4),
+                    dict(name="One", board="sideboard"), dict(name="Two", board="maybeboard")])
+                cached = dict(cards=[dict(oracle_id="stale", status="fully_playable")])
+                for removed in (None, "yesterday"):
+                    db.execute("insert into decks values (?,?,?)",
+                               (json.dumps(active), json.dumps(cached), removed))
+            db.close()
+            original = store.read_bytes()
+            self.assertEqual({"one": 1, "two": 1}, demand(store, Catalog()))
+            self.assertEqual({"one": 2, "two": 2}, demand(store, Catalog(), include_removed=True))
+            self.assertEqual(original, store.read_bytes())
+
+    def test_second_clause_needs_its_own_binding_even_if_the_first_is_trusted(self):
+        from dataclasses import dataclass
+        from types import SimpleNamespace as Row
+        from scripts.deck_clause_audit import clause_review
+
+        @dataclass
+        class Span:
+            start: int
+
+        nodes = [Row(node_id=str(i), text="Draw a card.", template_id="draw", span=Span(i),
+                     effects=("draw",), handlers=(), lowerable=i == 0) for i in range(2)]
+        ir = Row(faces=[Row(face_id="front", nodes=nodes)])
+        program = Row(abilities=[Row(provenance=dict(face_id="front", template_id="draw",
+                                                       source_span={"start": 0}))])
+        missing = [["front", "1", "draw"]]
+        self.assertEqual((missing, missing), clause_review(ir, program))
+        nodes[1].lowerable = True
+        self.assertEqual(([], missing), clause_review(ir, program))
+        program.abilities.append(Row(provenance=dict(face_id="front", template_id="draw",
+                                                     source_span={"start": 1})))
+        self.assertEqual(([], []), clause_review(ir, program))
+
+    def test_combined_spell_needs_matching_spans_and_ordered_effects(self):
+        from dataclasses import dataclass
+        from types import SimpleNamespace as Row
+        from scripts.deck_clause_audit import owns_clause
+
+        @dataclass
+        class Span:
+            start: int
+
+        spans = [{"start": 1}, {"start": 2}]
+        effects = [{"op": "draw"}, {"op": "life"}]
+        parts = [dict(template_id=e["op"], source_span=s, effect_count=1)
+                 for e, s in zip(effects, spans)]
+        program = Row(effects=effects, provenance=dict(face_id="front", source_spans=spans, components=parts))
+        node = Row(template_id="life", span=Span(2), effects=[{"op": "life"}])
+        self.assertTrue(owns_clause(program, "front", node))
+        self.assertFalse(owns_clause(program, "back", node))
+        program.effects = list(reversed(effects))
+        self.assertFalse(owns_clause(program, "front", node))
+        program.effects = effects[:-1]
+        self.assertFalse(owns_clause(program, "front", node))
+        program.effects = effects
+        parts[1]["source_span"] = spans[0]
+        self.assertFalse(owns_clause(program, "front", node))
+
+    def test_land_reminder_requires_every_subtype_on_the_correct_face(self):
+        from types import SimpleNamespace as Row
+        from scripts.deck_clause_audit import intrinsic_owner
+
+        node = Row(template_id="intrinsic-basic-land-mana-reminder-v1", kind="reminder_text",
+                   exact=True, effects=(), handlers=())
+        face = Row(face_id="front")
+        owners = [dict(face_id="front", source_kind="type_line", template_id="intrinsic_basic_land_mana",
+                       card_form_descriptor={"basic_land_type": subtype}) for subtype in ("island", "plains")]
+        line = "Land — Plains Island"
+        self.assertTrue(intrinsic_owner(node, face, owners, line))
+        self.assertFalse(intrinsic_owner(node, face, owners[:1], line))
+        owners[1]["face_id"] = "back"
+        self.assertFalse(intrinsic_owner(node, face, owners, line))
+
+    def test_failed_deck_retains_every_unique_playable_card_for_diagnosis(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.deck_priority import isolate_deck_issues
+
+        cards = {name: SimpleNamespace(name=name, oracle_id=name.lower()) for name in ("First", "Second")}
+        db = SimpleNamespace(lookup=lambda name, fuzzy: cards[name])
+        deck = SimpleNamespace(entries=[
+            SimpleNamespace(name="First", board="commander"),
+            SimpleNamespace(name="First", board="mainboard"),
+            SimpleNamespace(name="Second", board="mainboard"),
+            SimpleNamespace(name="Sticker", board="stickers")])
+        expected = {"first": {"review": {"disposition": "blocked", "failures": ["assessment_error"]}},
+                    "second": {"review": {"disposition": "review_owner"}}}
+        with patch("scripts.deck_priority.screen_cards", return_value=expected) as screen:
+            rows = isolate_deck_issues(db, deck, "registry")
+            screen.assert_called_once_with(db, list(cards.values()), "registry")
+        self.assertEqual(["first", "second"], [row["oracle_id"] for row in rows])
+        self.assertEqual(["assessment_error"], rows[0]["failures"])
+
+    def test_summary_requires_registered_commander_and_hides_lists(self):
+        from common import resolve_pinned_card_db
+        from scripts.deck_priority import saved_deck_summary
+
+        with tempfile.TemporaryDirectory() as root:
+            store = Path(root) / "decks.sqlite"
+            db = sqlite3.connect(store)
+            with db:
+                db.execute("create table decks(definition_json,library_removed_at)")
+                for name, land, removed in (("Isamaru, Hound of Konda", "Plains", None),
+                                            ("Grizzly Bears", "Forest", None),
+                                            ("Grizzly Bears", "Forest", "removed")):
+                    deck = dict(name="private name", commanders=[name], entries=[
+                        dict(name=name, quantity=1, board="commander"),
+                        dict(name=land, quantity=99, board="mainboard")])
+                    db.execute("insert into decks values (?,?)", (json.dumps(deck), removed))
+            db.close()
+            original = store.read_bytes()
+            result = saved_deck_summary(store, resolve_pinned_card_db())
+            self.assertEqual(2, result["rows"])
+            self.assertEqual(0, result["errors"])
+            self.assertEqual(2, result["card_rules_ready"])
+            self.assertEqual(1, result["registration_ready"])
+            self.assertEqual(1, result["legal_with_rules"])
+            self.assertNotIn("private name", json.dumps(result))
+            self.assertNotIn("Grizzly", json.dumps(result))
+            self.assertEqual(original, store.read_bytes())
+
+    def test_error_is_isolated_and_private(self):
+        from types import SimpleNamespace
+        from scripts.deck_priority import screen_batch
+
+        cards = [SimpleNamespace(oracle_id=i, name=i, oracle_text="") for i in ("left", "bad", "right")]
+
+        def assess(batch):
+            if cards[1] in batch:
+                raise ValueError("private detail")
+            return {card.oracle_id: {} for card in batch}
+
+        rows = screen_batch(cards, assess)
+        self.assertEqual({"left", "bad", "right"}, set(rows))
+        self.assertEqual("blocked", rows["bad"]["review"]["disposition"])
+        self.assertNotIn("private detail", json.dumps(rows))
+
+
+class CoveredPreconReportTests(unittest.TestCase):
+    def test_grouping_counts_distinct_products_and_keeps_statuses_separate(self):
+        from scripts.covered_precons import summarize
+
+        member = dict(covered=True, legal=True, review=[], trusted_only_ready=False)
+        rows = [
+            dict(members=[member, dict(member, legal=False, review=["native"]) ]),
+            dict(members=[dict(member, covered=False)]),
+        ]
+        self.assertEqual(dict(groups=2, products=3, covered_groups=1, covered_products=2,
+                              legal_products=1, review_products=1, trusted_only_products=0),
+                         summarize(rows))
+
+    def test_missing_references_and_copy_mismatch_cannot_pass(self):
+        from types import SimpleNamespace as Row
+        from unittest.mock import patch
+        from scripts.covered_precons import coverage
+
+        resolved = Row(precon=Row(name="test", precon_id="a", release_date="2026-12-01"),
+                       unresolved_cards=["unknown"], deck=object())
+        self.assertFalse(coverage(None, resolved, None)["covered"])
+        resolved.unresolved_cards = []
+        report = dict(cards=[dict(oracle_id="a", quantity=1)])
+        with patch("server.precon_catalog._precon_cardset_fingerprint", return_value=[("mainboard","a",2)]), \
+             patch("scripts.deck_clause_audit.assess_commander_list", return_value=(report, {}, {})):
+            row = coverage(None, resolved, None)
+            self.assertFalse(row["covered"])
+            self.assertIn("mismatch", row["error"])
+
+    def test_split_printings_are_summed_and_a_single_binding_failure_blocks(self):
+        from types import SimpleNamespace as Row
+        from unittest.mock import patch
+        from scripts.covered_precons import coverage
+
+        resolved = Row(precon=Row(name="test", precon_id="a", release_date="2026-12-01"),
+                       unresolved_cards=[], deck=object())
+        report = dict(cards=[dict(oracle_id="a", quantity=1), dict(oracle_id="a", quantity=1)])
+        checks = dict(format_issues=[], registration_ready=True, programs_ready=True,
+                      card_rules_ready=True, trusted_only_ready=False)
+        with patch("server.precon_catalog._precon_cardset_fingerprint", return_value=[("mainboard","a",2)]), \
+             patch("scripts.deck_clause_audit.assess_commander_list", return_value=(report, {}, checks)), \
+             patch("scripts.deck_clause_audit.inspect_card", side_effect=[None, dict(disposition="blocked")]):
+            row = coverage(Row(by_oracle_id=lambda _: None), resolved, None)
+            self.assertFalse(row["covered"])
+            self.assertEqual((2, 1), (row["copies"], row["unique"]))
+
+
 if __name__ == "__main__":
     unittest.main()

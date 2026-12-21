@@ -473,25 +473,22 @@ def bind_card_program_runtime(
     blockers.update(linked_graveyard_combat_pair_blockers(card_program.abilities))
     from ..rules.linked_entry_vehicle_copy import pair_blockers as linked_vehicle_copy_pair_blockers
     blockers.update(linked_vehicle_copy_pair_blockers(card_program.abilities))
+    from ..rules.temporary_land_forms import validate_child as validate_land_form_child
+    from ..rules.p2_sa_04 import validate_entry_control_child
+
     abilities_by_key = {ability.key: ability for ability in card_program.abilities}
     for ability in card_program.abilities:
-        try:
-            from ..rules.temporary_land_forms import validate_child
-            validate_child(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_land_form_child:invalid:{exc}")
-        try:
-            validate_indestructible_damage_counter_child(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_indestructible_damage_counter_child:invalid:{exc}")
-        try:
-            validate_empower_jace_children(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_empower_jace_children:invalid:{exc}")
-        try:
-            validate_attached_flashback_trigger(ability, abilities_by_key.get)
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"ability:{ability.ability_id}:runtime_attached_flashback_trigger:invalid:{exc}")
+        for validator, label in (
+            (validate_empower_jace_children, "empower_jace_children"),
+            (validate_attached_flashback_trigger, "attached_flashback_trigger"),
+            (validate_land_form_child, "land_form_child"),
+            (validate_entry_control_child, "entry_control_child"),
+            (validate_indestructible_damage_counter_child, "indestructible_damage_counter_child"),
+        ):
+            try:
+                validator(ability, abilities_by_key.get)
+            except (TypeError, ValueError, KeyError) as exc:
+                blockers.add(f"ability:{ability.ability_id}:runtime_{label}:invalid:{exc}")
         try:
             validate_grantor_redirect_grant_child(ability, abilities_by_key.get)
         except (TypeError, ValueError, KeyError) as exc:

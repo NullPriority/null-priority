@@ -2340,11 +2340,12 @@
             "combat.attack.vigilance",
             "counter.producer.fixed_effect",
             "trigger.placement.apnap",
+            "library.top.reveal_each_player_result",
             "trigger.vigilance.parley_beginning_combat_counters",
             "zone.draw.library_to_hand"
           ],
-          "lowerable": false,
-          "reason": "Ambassador K'Ehleyr requires Parley beginning-of-combat top-card reveal and draw for each player, adding one +1/+1 counter per nonland revealed.",
+          "lowerable": true,
+          "reason": "Reveal in turn order, draw for each player and place counters only on the original source.",
           "node_index": 1,
           "preserve_fields": [
             "cost",

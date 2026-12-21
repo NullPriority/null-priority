@@ -30,7 +30,7 @@ from .fixed_public_event_trigger_bindings import (
 
 
 _THIS_SOURCE_MULTI_EVENT = re.compile(
-    r"^(?:When|Whenever) this (?P<kind>creature|artifact|Vehicle|permanent) "
+    r"^(?:When|Whenever) this (?P<kind>creature|artifact|Vehicle|Spacecraft|permanent) "
     r"(?P<pair>enters or attacks|enters or dies|attacks or blocks|blocks or becomes blocked|"
     r"enters or leaves the battlefield|"
     r"enters or is put into a graveyard from the battlefield|"

@@ -57,6 +57,7 @@ from quorune.rules.kellan_the_kid import (
     resolve_kellan_choice,
 )
 from common import resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -164,6 +165,113 @@ def _apply_generic_reduction(cost: dict[str, int], generic_reduction: int) -> di
     return updated
 
 
+class PaidAttackCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Attack casts", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_bilbo_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        deck = DeckDefinition("Attack casts", [DeckEntry(BILBO_NAME)], [])
+        row, = semantic_preflight(self.db, deck)["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+
+    def test_bilbo_attack_cast_pays_reduced_price_and_exiles_only_nonpermanents(self):
+        from quorune.record import authoritative_state_hash
+
+        for index, selection in enumerate(("Divination", "Sol Ring", None)):
+            with self.subTest(selection=selection):
+                game = self.session(70629010 + index)
+                source = self.add(game.engine, BILBO_NAME)
+                source.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                cards = {name: self.add(game.engine, name, zone="graveyard")
+                         for name in ("Divination", "Sol Ring", "Grizzly Bears")}
+                foreign = self.add(game.engine, "Sol Ring", seat="B", zone="graveyard", ref="foreign-ring")
+                island = self.add(game.engine, "Island")
+                plains = self.add(game.engine, "Plains")
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "D")])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                for seat in "BCD":
+                    self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+                self.assertEqual({cards[name].ref for name in ("Divination", "Sol Ring")},
+                                 {row["card"] for row in options})
+                invalid = {"action_id": "choose", "choice": "cast",
+                           "cast": {"card": foreign.ref, "cost_option": options[0]["id"]}}
+                before = authoritative_state_hash(game.state)
+                for seat in "AB":
+                    self.assertFalse(game.act("pilot:" + seat, invalid).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": "decline"}
+                if selection:
+                    option, = (row for row in options if row["card"] == cards[selection].ref)
+                    command.update(choice="cast", cast={"card": option["card"], "cost_option": option["id"]})
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                for land in (island, plains):
+                    self.assertEqual(selection == "Divination", game.state.cards[land.object_id].tapped)
+                for name, card in cards.items():
+                    expected = ("exile" if name == "Divination" else "battlefield") if selection == name else "graveyard"
+                    self.assertEqual(expected, game.state.cards[card.object_id].zone)
+                self.replay(game, load=True)
+
+
+    def test_bilbo_adventure_permission_only_after_successful_resolution(self):
+        from quorune.adventure import adventure_cast_permission
+
+        for counter in (False, True):
+            with self.subTest(counter=counter):
+                game = self.session(70629015 + int(counter))
+                source = self.add(game.engine, BILBO_NAME)
+                source.acquired_control_turn_count = -1
+                card = self.add(game.engine, "Young Red Dragon // Bathe in Gold", zone="graveyard")
+                mountain = self.add(game.engine, "Mountain")
+                if counter:
+                    answer = self.add(game.engine, "Counterspell", seat="B", zone="hand")
+                    self.add(game.engine, "Island", seat="B", ref="response-island")
+                    self.add(game.engine, "Island", seat="B")
+                self.assert_closed(game, source)
+                self.assert_closed(game, card)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "D")])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+                option, = (row for row in options if row["card"] == card.ref)
+                self.assertEqual("Bathe in Gold", option["face"])
+                result = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+                    "cast": {"card": card.ref, "cost_option": option["id"]}})
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(game.state.cards[mountain.object_id].tapped)
+                if counter:
+                    self.cast(game, "B", answer, [game.state.stack[-1].ref])
+                self.assertIsNone(self.resolve(game))
+                exiled = game.state.cards[card.object_id]
+                self.assertEqual("exile", exiled.zone)
+                self.assertEqual(not counter, bool(adventure_cast_permission(game.engine, "A", exiled)))
+                self.assertFalse(adventure_cast_permission(game.engine, "B", exiled))
+                self.replay(game, load=True)
+
+
+
 class BilboKellanExactWireTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -202,7 +310,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(tuple(sorted(BILBO_DEPS)), n1.capability_dependencies)
         self.assertEqual(PROFILE, n1.capability_profile)
         self.assertTrue(n1.capability_closure)
-        self.assertFalse(n1.lowerable)
+        self.assertTrue(n1.lowerable)
 
         # Ensure exact IR does not emit invalid SemanticProgram ops.
         programs = generated_programs(
@@ -211,7 +319,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
             capability_registry=self.registry,
             capability_profile=PROFILE,
         )
-        self.assertEqual(1, len(programs))
+        self.assertEqual(2, len(programs))
 
         # Fail closed when BILBO_CAP is withdrawn.
         stripped = _registry_without(self.registry, BILBO_CAP)
@@ -257,7 +365,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(tuple(sorted(KELLAN_DEPS)), n1.capability_dependencies)
         self.assertEqual(PROFILE, n1.capability_profile)
         self.assertTrue(n1.capability_closure)
-        self.assertFalse(n1.lowerable)
+        self.assertTrue(n1.lowerable)
 
         programs = generated_programs(
             self.db,
@@ -265,7 +373,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
             capability_registry=self.registry,
             capability_profile=PROFILE,
         )
-        self.assertEqual(1, len(programs))
+        self.assertEqual(2, len(programs))
 
         # Fail closed when KELLAN_CAP is withdrawn.
         stripped = _registry_without(self.registry, KELLAN_CAP)

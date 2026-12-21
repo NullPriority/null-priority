@@ -477,6 +477,9 @@ def _domain_capabilities(operation):
         return ("turn.end_combat",)
     if operation == "suppress_source_combat_damage":
         return ("combat.damage.participation.strike_steps",)
+    if operation == "grant_combat_controller_override_this_turn":
+        from ..rules.master_warcraft import DEPENDENCIES
+        return DEPENDENCIES
     if operation == 'grant_opponent_block_control_this_turn':
         from ..rules.opponent_block_control import CAPABILITY
         return (CAPABILITY,)

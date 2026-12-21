@@ -481,12 +481,12 @@ def _unique_bound_activation_lines(abilities, activation_lines):
     }
 
 
-def _repeated_face_activation_coverage(record, abilities, native_slots):
+def _face_activation_coverage(record, abilities, native_slots):
     """Translate an exact face-local compiled activation back to its deck-report ID."""
     if len(record.faces) < 2:
         return set(), set()
     repeated = Counter(ability.oracle_line for ability in abilities)
-    if not any(count > 1 for count in repeated.values()):
+    if not any(a.mana_ability or repeated[a.oracle_line] > 1 for a in abilities):
         return set(), set()
 
     # Preserve the legacy flattened IDs in reports. If reminder or grant
@@ -517,11 +517,13 @@ def _repeated_face_activation_coverage(record, abilities, native_slots):
     bound_ids = set()
     for ability in abilities:
         slot = face_lines.get(ability.line_index)
-        if (repeated[ability.oracle_line] > 1 and not ability.mana_ability
+        # Even unique mana lines have face-local IDs. A front-face transformation
+        # and a back-face mana activation can occupy the very same local line.
+        if ((ability.mana_ability or repeated[ability.oracle_line] > 1)
                 and ability.ability_id == f"ab{ability.line_index + 1}"
                 and slot is not None and slot[2] == ability.oracle_line):
             exact_ids.add(ability.ability_id)
-            if native_slots[slot] == 1:
+            if native_slots[(*slot, ability.mana_ability)] == 1:
                 bound_ids.add(ability.ability_id)
     return exact_ids, bound_ids
 
@@ -538,7 +540,7 @@ def _unresolved_printed_activations(
     }
     bound_activation_lines = _unique_bound_activation_lines(abilities, activation_lines)
     face_activation_ids, bound_face_activations = (
-        _repeated_face_activation_coverage(record, abilities, native_activation_slots)
+        _face_activation_coverage(record, abilities, native_activation_slots)
         if verified_sources else (set(), set())
     )
     reviewed_activation_ids = {
@@ -561,8 +563,10 @@ def _unresolved_printed_activations(
                     record,
                     effect_text=ability.effect_text,
                 )
-                and f"ability:{ability.ability_id}"
-                not in trusted_ids
+                and ability.ability_id not in bound_face_activations
+                and f"ability:{ability.ability_id}" not in (
+                    reviewed_activation_ids if ability.ability_id in face_activation_ids else trusted_ids
+                )
                 and "restricted_mana" not in trusted_coverage
                 and "mana_side_effect" not in trusted_coverage
             ):
@@ -607,7 +611,8 @@ def _has_intrinsic_siege_creature_cast(record):
     return (
         bool(front.get("name") and back.get("name") and front["name"] != back["name"])
         and re.fullmatch(r"Battle\s+[—–-]\s+Siege", str(front.get("type_line") or ""), re.I) is not None
-        and type_line_has_card_type(str(back.get("type_line") or ""), "creature")
+        and (type_line_has_card_type(str(back.get("type_line") or ""), "creature")
+             or str(back.get("type_line") or "").casefold() == "enchantment")
         and not str(back.get("mana_cost") or "")
     )
 
@@ -619,6 +624,8 @@ def _trusted_generated_source_coverage(
     from .card_programs.binding import bind_semantic_program_runtime
     from .card_programs.model import _ability_face_id
 
+    from .compiler.preflight_keyword_coverage import bound_mixed_keyword_lines
+
     ranges={face.face_id:[] for face in oracle_ir.faces}
     covered_occurrences=set()
     all_occurrences=set()
@@ -627,6 +634,7 @@ def _trusted_generated_source_coverage(
     bound_day_night = []
     verify_face_coverage = verified_sources and len(record.faces) >= 2
     for face in oracle_ir.faces:
+        bound_clauses = {}
         all_occurrences.update((face.face_id,line.strip()) for line in
             _without_parenthetical_reminder(face.oracle_text).splitlines() if line.strip())
         for program in programs:
@@ -640,22 +648,29 @@ def _trusted_generated_source_coverage(
                     capability_registry=capability_registry,profile=profile)['strict']:
                 continue
             ranges[face.face_id].append((node.span.start,node.span.end))
+            if ":sibling:" in node.node_id or ":numeric-instance:" in node.node_id:
+                bound_clauses[node.node_id] = program.key
             text=face.oracle_text[node.span.start:node.span.end]
             source_lines={line.strip() for line in
                 _without_parenthetical_reminder(text).splitlines() if line.strip()}
             covered_occurrences.update((face.face_id,line) for line in source_lines)
-            if node.kind == "activated_ability":
-                activation_lines.update(source_lines)
+            if node.kind in {"activated_ability", "mana_ability"}:
+                if node.kind == "activated_ability":
+                    activation_lines.update(source_lines)
                 if verify_face_coverage and program.event == "activate" and len(source_lines) == 1:
                     ability_id = f"ability:ab{node.span.line}"
                     if program.ability_id in {ability_id, f"{ability_id}:face:{face.face_id}"}:
                         line = _without_quoted_granted_text(next(iter(source_lines))).strip()
-                        native_activation_slots[face.face_id, node.span.line, line] += 1
+                        native_activation_slots[face.face_id, node.span.line, line, node.kind == "mana_ability"] += 1
             elif (verify_face_coverage and node.kind == "keyword_ability"
                     and node.template_id in {DAYBOUND_TEMPLATE_ID, NIGHTBOUND_TEMPLATE_ID}
                     and program.event == "continuous" and program.active_zone == "battlefield"
                     and DAY_NIGHT_CAPABILITY_ID in program.capability_dependencies):
                 bound_day_night.append((face.face_id, node.template_id))
+        if bound_clauses:
+            covered_occurrences.update(
+                (face.face_id, line) for line in bound_mixed_keyword_lines(face, record.keywords, bound_clauses)
+            )
     lines={line for _,line in all_occurrences if
         all((face,line) in covered_occurrences for face,value in all_occurrences if value==line)}
     keywords=set()

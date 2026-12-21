@@ -7,10 +7,10 @@ from ..errors import GameRuleError
 from ..rules.departing_x_reflexive import PaidDepartureDamageIntent, queue_paid_damage
 from ..replacement.immutable import thaw_value
 from ..rules.qualified_library_cast import ResolveQualifiedLibraryCastIntent
-from ..reflexive_trigger_model import QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent
+from ..reflexive_trigger_model import CollectEvidenceIntent, QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent
 
 
-STACK_INTENT_TYPES = (CounterStackIntent, CopyStackItemIntent, RetargetStackItemIntent,
+STACK_INTENT_TYPES = (CollectEvidenceIntent, CounterStackIntent, CopyStackItemIntent, RetargetStackItemIntent,
                       QueueReflexiveTriggerIntent, QueueRevealUntilReflexiveIntent, ResolveQualifiedLibraryCastIntent, PaidDepartureDamageIntent)
 
 
@@ -112,6 +112,9 @@ def execute_stack_copy(host, intent: CopyStackItemIntent) -> str | None:
 
 
 def execute_stack_intent(sink, intent):
+    if isinstance(intent, CollectEvidenceIntent):
+        from ..semantic_choices.memory_evidence import pay_and_queue
+        return intent.actor, pay_and_queue(sink, intent)
     if isinstance(intent, ResolveQualifiedLibraryCastIntent):
         from ..rules.qualified_library_cast import execute_qualified_library_cast
         return intent.actor, execute_qualified_library_cast(sink, intent)

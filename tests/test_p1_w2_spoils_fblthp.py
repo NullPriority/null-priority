@@ -63,6 +63,7 @@ class _FakeCard:
 @dataclass
 class _FakePlayer:
     seat: str
+    stats: dict = field(default_factory=dict)
     in_game: bool = True
     zones: dict[str, list[str]] = field(default_factory=lambda: {
         "battlefield": [],
@@ -83,7 +84,13 @@ class _FakeState:
 
 class _FakeZoneOwnerHost:
     def __init__(self, state: _FakeState) -> None:
+        from types import SimpleNamespace
         self.state = state
+        program = SimpleNamespace(key="fixture:permission", event="action.permission",
+                                  capability_dependencies=(SHARE_THE_SPOILS_CAPABILITY,))
+        self.semantics = SimpleNamespace(programs_for_oracle=lambda oid: (program,) if oid == SHARE_THE_SPOILS_ORACLE_ID else ())
+        self.semantic_program_is_current_trusted = lambda candidate: candidate is program
+        self._effective_static_component_keys = lambda card: (program.key,)
 
     def _effective_card_data(self, card: _FakeCard) -> dict[str, Any]:
         return {"type_line": card.type_line, "mana_cost": card.mana_cost}
@@ -298,82 +305,49 @@ class TestP1W2ShareTheSpoilsAndFblthp(unittest.TestCase):
         rec = db.lookup("Share the Spoils", fuzzy=False)
         self.assertEqual(rec.oracle_id, SHARE_THE_SPOILS_ORACLE_ID)
 
-    def _make_fblthp_host(self) -> tuple[_FakeZoneOwnerHost, _FakeCard, _FakeCard, _FakeCard, _FakeCard]:
-        p1 = _FakePlayer("p1")
-        p2 = _FakePlayer("p2")
-        fblthp = _FakeCard(
-            object_id="obj-fblthp",
-            ref="c-fblthp",
-            logical_object_id="log-fblthp",
-            owner="p1",
-            controller="p1",
-            zone="battlefield",
-            oracle_id=FBLTHP_ORACLE_ID,
-            type_line="Legendary Creature — Homunculus",
-            mana_cost="{1}{U}{U}",
-            annotations={"semantic_capabilities": (FBLTHP_CAPABILITY,)},
-        )
-        lower_card = _FakeCard(
-            object_id="obj-lower",
-            ref="c-lower",
-            logical_object_id="log-lower",
-            owner="p1",
-            controller="p1",
-            zone="library",
-            type_line="Sorcery",
-            mana_cost="{1}{U}",
-        )
-        top_spell = _FakeCard(
-            object_id="obj-top-spell",
-            ref="c-top-spell",
-            logical_object_id="log-top-spell",
-            owner="p1",
-            controller="p1",
-            zone="library",
-            type_line="Creature — Wizard",
-            mana_cost="{2}{U}",
-        )
-        opp_top = _FakeCard(
-            object_id="obj-opp-top",
-            ref="c-opp-top",
-            logical_object_id="log-opp-top",
-            owner="p2",
-            controller="p2",
-            zone="library",
-            type_line="Instant",
-            mana_cost="{R}",
-        )
-        cards = {c.object_id: c for c in (fblthp, lower_card, top_spell, opp_top)}
-        p1.zones["battlefield"].append(fblthp.object_id)
-        p1.zones["library"].extend([lower_card.object_id, top_spell.object_id])
-        p2.zones["library"].append(opp_top.object_id)
-        host = _FakeZoneOwnerHost(_FakeState(players={"p1": p1, "p2": p2}, cards=cards))
-        return host, fblthp, lower_card, top_spell, opp_top
+    def _make_fblthp_host(self):
+        from inherited_composition_fixture import InheritedNativeFixture
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        fixture = InheritedNativeFixture()
+        fixture.db = CardDatabase(PINNED_DB)
+        self.addCleanup(fixture.db.close)
+        fixture.registry = load_default_capability_registry()
+        fixture.deck = DeckDefinition("Top Plot", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+        engine = fixture.session(108100).engine
+        source = fixture.add(engine, "Fblthp, Lost on the Range")
+        lower = fixture.add(engine, "Opt", zone="library")
+        top = fixture.add(engine, "Divination", zone="library")
+        opponent = fixture.add(engine, "Lightning Bolt", seat="B", zone="library")
+        return engine, source, lower, top, opponent
 
     def test_p1_w2_fblthp_look_at_top_requires_active_controlled_source(self) -> None:
         host, fblthp, _, _, _ = self._make_fblthp_host()
-        self.assertTrue(can_look_at_top_of_library(host, "p1"))
-        self.assertFalse(can_look_at_top_of_library(host, "p2"))
+        self.assertTrue(can_look_at_top_of_library(host, "A"))
+        self.assertFalse(can_look_at_top_of_library(host, "B"))
         fblthp.phased_out = True
-        self.assertFalse(can_look_at_top_of_library(host, "p1"))
+        self.assertFalse(can_look_at_top_of_library(host, "A"))
 
     def test_p1_w2_fblthp_top_nonland_gets_plot_origin_with_mana_cost_spec(self) -> None:
         host, fblthp, _, top_spell, _ = self._make_fblthp_host()
-        self.assertTrue(is_top_nonland_library_card(host, "p1", top_spell))
-        origin = fblthp_top_plot_origin(host, "p1", top_spell)
+        self.assertTrue(is_top_nonland_library_card(host, "A", top_spell))
+        origin = fblthp_top_plot_origin(host, "A", top_spell)
         self.assertIsNotNone(origin)
         assert origin is not None
-        self.assertEqual(origin.actor, "p1")
+        self.assertEqual(origin.actor, "A")
         self.assertEqual(origin.zone, "library")
         self.assertEqual(origin.authority, f"{FBLTHP_PLOT_AUTHORITY_PREFIX}{fblthp.logical_object_id}")
 
-        reqs = fblthp_plot_cost_requirements(host, "p1", top_spell)
+        reqs = fblthp_plot_cost_requirements(host, "A", top_spell)
         self.assertIsNotNone(reqs)
         assert reqs is not None
         self.assertEqual(reqs["GENERIC"], 2)
         self.assertEqual(reqs["U"], 1)
 
-        spec = fblthp_top_plot_spec(host, "p1", top_spell)
+        spec = fblthp_top_plot_spec(host, "A", top_spell)
         self.assertIsNotNone(spec)
         assert spec is not None
         self.assertIs(spec.kind, FixedCastLifecycleKind.PLOT)
@@ -381,34 +355,33 @@ class TestP1W2ShareTheSpoilsAndFblthp(unittest.TestCase):
 
     def test_p1_w2_fblthp_rejects_land_on_top_of_library(self) -> None:
         host, _, _, top_spell, _ = self._make_fblthp_host()
-        top_spell.type_line = "Basic Land — Island"
-        top_spell.mana_cost = ""
-        self.assertFalse(is_top_nonland_library_card(host, "p1", top_spell))
-        self.assertIsNone(fblthp_top_plot_origin(host, "p1", top_spell))
-        self.assertIsNone(fblthp_top_plot_spec(host, "p1", top_spell))
+        top_spell.oracle_id = host.card_db.lookup("Island").oracle_id
+        self.assertFalse(is_top_nonland_library_card(host, "A", top_spell))
+        self.assertIsNone(fblthp_top_plot_origin(host, "A", top_spell))
+        self.assertIsNone(fblthp_top_plot_spec(host, "A", top_spell))
 
     def test_p1_w2_fblthp_rejects_non_top_library_card(self) -> None:
         host, _, lower_card, _, _ = self._make_fblthp_host()
-        self.assertFalse(is_top_nonland_library_card(host, "p1", lower_card))
-        self.assertIsNone(fblthp_top_plot_origin(host, "p1", lower_card))
+        self.assertFalse(is_top_nonland_library_card(host, "A", lower_card))
+        self.assertIsNone(fblthp_top_plot_origin(host, "A", lower_card))
 
     def test_p1_w2_fblthp_rejects_opponents_library_card(self) -> None:
         host, _, _, _, opp_top = self._make_fblthp_host()
-        self.assertFalse(is_top_nonland_library_card(host, "p1", opp_top))
-        self.assertIsNone(fblthp_top_plot_origin(host, "p1", opp_top))
+        self.assertFalse(is_top_nonland_library_card(host, "A", opp_top))
+        self.assertIsNone(fblthp_top_plot_origin(host, "A", opp_top))
 
     def test_p1_w2_fblthp_rejects_card_without_mana_cost(self) -> None:
         host, _, _, top_spell, _ = self._make_fblthp_host()
-        top_spell.mana_cost = ""
-        self.assertIsNone(fblthp_plot_cost_requirements(host, "p1", top_spell))
-        self.assertIsNone(fblthp_top_plot_spec(host, "p1", top_spell))
+        top_spell.oracle_id = host.card_db.lookup("Ancestral Vision").oracle_id
+        self.assertIsNone(fblthp_plot_cost_requirements(host, "A", top_spell))
+        self.assertIsNone(fblthp_top_plot_spec(host, "A", top_spell))
 
     def test_p1_w2_fblthp_phased_out_or_absent_denies_plot_and_visibility(self) -> None:
         host, fblthp, _, top_spell, _ = self._make_fblthp_host()
-        self.assertEqual(len(find_active_fblthp_sources(host, "p1")), 1)
+        self.assertEqual(len(find_active_fblthp_sources(host, "A")), 1)
         fblthp.phased_out = True
-        self.assertEqual(find_active_fblthp_sources(host, "p1"), ())
-        self.assertIsNone(fblthp_top_plot_origin(host, "p1", top_spell))
+        self.assertEqual(find_active_fblthp_sources(host, "A"), ())
+        self.assertIsNone(fblthp_top_plot_origin(host, "A", top_spell))
 
     def test_p1_w2_fblthp_hook_spec_documents_required_files(self) -> None:
         hooks = fblthp_hook_spec()

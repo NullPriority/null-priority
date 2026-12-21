@@ -345,8 +345,13 @@ _COMBAT_DAMAGED_PLAYER_METRICS = re.compile(
 
 def _combat_damaged_player_metrics_result(binding, body):
     if ((binding.event.value, binding.variant, binding.active_zone)
-            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")
-            or _COMBAT_DAMAGED_PLAYER_METRICS.fullmatch(body.strip()) is None):
+            != ("damage.dealt.self", "source_combat_damage_player", "battlefield")):
+        return None
+    if body.strip().casefold() == "put a +1/+1 counter on it for each land that player controls.":
+        from ..rules.combat_damaged_player_metrics import LAND_COUNTER_TEMPLATE, land_counter_effect
+
+        return LAND_COUNTER_TEMPLATE, (land_counter_effect(),), None, (EVENT_PLAYER_RESULT_MECHANIC,)
+    if _COMBAT_DAMAGED_PLAYER_METRICS.fullmatch(body.strip()) is None:
         return None
     from ..rules.combat_damaged_player_metrics import TEMPLATE, effects
 

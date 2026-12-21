@@ -252,6 +252,16 @@ def public_attack_binding_spec(material_line: str, *, card_name: str | None = No
         return _spec("creature.attacks", QUALIFIED_ATTACK_VARIANT, battle["body"],
             "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
             condition=source_attacks_battle_condition(), capabilities=(QUALIFIED_ATTACK_CAPABILITY,))
+    if material_line.replace("\u2019", "'").casefold() == (
+        "whenever this creature attacks while you don't control another dinosaur, put a stun counter on it."
+    ):
+        from ..rules.qualified_attacks import NO_OTHER_DINOSAUR_CAPABILITY, no_other_dinosaur_attack_condition
+
+        return _spec(
+            "creature.attacks", "source_attacks", "Put a stun counter on this creature.",
+            "fixed-counter-public-attack-trigger-v1", "trigger-event-normalized-public-action",
+            condition=no_other_dinosaur_attack_condition(), capabilities=(NO_OTHER_DINOSAUR_CAPABILITY,),
+        )
     saddled = re.fullmatch(r"(?:When|Whenever) (?P<source>.+?) attacks while saddled, (?P<body>.+)",
         material_line, re.I)
     if saddled is not None and _source_subject(saddled["source"], card_name=card_name):

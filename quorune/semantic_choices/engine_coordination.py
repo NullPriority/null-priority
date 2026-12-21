@@ -20,7 +20,7 @@ from .optional_effect import optional_choice_uses_draw_permission
 from ..rules.target_library_inspection import scoped_target_library_inspection_libraries
 from ..rules.defender_land_reveal import scoped_defender_library
 from ..rules.opponent_library_shuffle import (
-    admitted_opponent_shuffle_scope, scoped_opponent_shuffle_library,
+    scoped_opponent_shuffle_library,
 )
 from ..counter_state import player_counter_snapshot
 from ..rules.name_stickers import choice_facts as name_sticker_choice_facts
@@ -487,7 +487,7 @@ class SemanticChoiceCoordinationMixin:
         return tuple(rows)
 
     def _semantic_choice_stack_rows(self,effect=None) -> tuple[ChoiceStackView, ...]:
-        from ..rules.announced_ability_copies import active_copy_scope, copy_prohibited
+        from .stack_views import project_choice_stack
         from ..rules.event_spell_copy import capture_event_spell_copy_source, resolve_event_spell_copy_source
         from ..rules.targeted_discard_spell_copy import RESOLVING_COPY_FIELD, is_closed_targeted_discard_copy_program
         from ..rules.targeted_return_spell_copy import RETURN_COPY_VERSION, is_closed_targeted_return_copy_program
@@ -510,33 +510,7 @@ class SemanticChoiceCoordinationMixin:
                     or not origin(program)):
                 raise SemanticChoiceError("The optional copy requires the current trusted resolving spell")
             source = capture_event_spell_copy_source(self, item)
-        referenced=source.item() if source is not None else None
-        items=tuple(i for i in self.state.stack if referenced is None or i.ref!=referenced.ref)+((referenced,) if referenced is not None else ())
-        return tuple(
-            ChoiceStackView(
-                ref=item.ref,
-                controller=item.controller,
-                label=item.label,
-                semantic_key=item.semantic_key,
-                targets=tuple(item.targets),
-                modes=tuple(item.modes),
-                target_groups=dict(item.context.get("target_groups") or {}),
-                target_snapshots=dict(item.context.get("target_snapshots") or {}),
-                copy_source=source.to_dict() if source is not None and item.ref==referenced.ref else None,
-                upkeep_player=item.context.get("player") if (item.context.get("event"), item.context.get("step")) == ("step.begin", "upkeep") else None,
-                library_shuffle=admitted_opponent_shuffle_scope(self, item),
-                kind=item.kind,
-                copy_prohibited=protected,
-                announced_copy_scope=active_copy_scope(self, item, protected=protected),
-                resolving_graveyard_original=(
-                    item is not referenced and item.kind == "spell"
-                    and item.context.get("currently_resolving") is True
-                    and item.context.get("cast_origin") == "graveyard"
-                ),
-            )
-            for item in items
-            for protected in (copy_prohibited(self, item),)
-        )
+        return project_choice_stack(self, source)
 
     def _semantic_choice_damage_source_candidates(
         self,
@@ -572,23 +546,19 @@ class SemanticChoiceCoordinationMixin:
         stack_item: StackItem | None = None,
     ) -> tuple[str, ...]:
         from ..rules.attachment_actions import ATTACH_CREATED_TOKEN, CHOOSE_ENTRY_AURA_RECIPIENT, OFFER_ENTRY_AURA_ATTACHMENT
-        from ..rules.controlled_attachment_batch import OPERATION as CONTROLLED_ATTACHMENT_SET
         from ..untargeted_untap_model import is_scheduled_land_untap
         from ..rules.linked_loyalty_exile_model import LINKED_LOYALTY_EXILE_FIELD
         from ..library_battlefield_model import RANDOM_REVEALED_CREATURE_ENTRY_VERSION
 
-        from ..rules.vehicle_dwarf_equipment import OPERATION as CHOOSE_DWARF_EQUIPMENT, equipment_candidates
+        from ..effect_runtime.controlled_attachment_batch import equipment_choice_candidates
         from .sacrificed_source_inheritance import SELECT as SACRIFICED_SOURCE_EQUIPMENT
 
-        if effect.get('op') == SACRIFICED_SOURCE_EQUIPMENT:
+        if effect.get("op") == SACRIFICED_SOURCE_EQUIPMENT:
             from ..rules.sacrificed_source_inheritance import candidates
             return candidates(self, stack_item, effect)
-        if effect.get("op") == CHOOSE_DWARF_EQUIPMENT and "recipient" in effect:
-            return equipment_candidates(self, stack_item, actor, effect)
-        if effect.get("op") == CONTROLLED_ATTACHMENT_SET:
-            from ..effect_runtime.controlled_attachment_batch import attachment_set_candidate_refs
-
-            return attachment_set_candidate_refs(self, stack_item, actor=actor)
+        selected = equipment_choice_candidates(self, stack_item, actor, effect)
+        if selected is not None:
+            return selected
         if (effect.get("op") == "fixed_library_selection"
                 and effect.get("schema_version") == RANDOM_REVEALED_CREATURE_ENTRY_VERSION):
             from ..rules.library_battlefield_entry import random_revealed_creature_refs

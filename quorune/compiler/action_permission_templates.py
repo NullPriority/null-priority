@@ -522,6 +522,16 @@ def _history_library_top_action_handler(text: str, source_name: str | None):
 
 def _qualified_library_top_action_handler(normalized: str, source_name: str | None):
     text = normalized.removesuffix(_TOP_LAND_REMINDER)
+    if text.casefold() == (
+        "you may cast creature spells with power 4 or greater from the top of your library. "
+        "if you cast a creature spell this way, it gains haste until end of turn."
+    ):
+        qualifier = LibraryTopQualifier.POWER_FOUR_HASTE
+        descriptor = _library_action_descriptor(spell_queries=(_spell_query(types_all=("creature",)),))
+        return ("library-top-power-four-haste-v2",
+                {**descriptor, "handler_id": QUALIFIED_LIBRARY_TOP_HANDLER_ID,
+                 "schema_version": 2, "qualifier": qualifier.value},
+                ("library.action.top.static", *library_top_qualifier_capabilities(qualifier)))
     if (numeric := _MINIMUM_MANA_VALUE_TOP_CAST.fullmatch(text)) is not None:
         qualifier = LibraryTopQualifier.MINIMUM_SPELL_MANA_VALUE
         descriptor = _library_action_descriptor(

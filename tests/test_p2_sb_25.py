@@ -36,6 +36,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import CommanderEngine
 from quorune.model import CardInstance, CombatState, GameConfig, IdentitySnapshot
 from quorune.oracle_ir import compile_oracle_card
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
@@ -97,22 +98,6 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_25.json"
 _TARGET_ORACLE_IDS = (XOLATOYAC_ORACLE_ID, BLINK_ORACLE_ID, CRISIS_ORACLE_ID)
 
 
-def _cloned_registry_with_sb25_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (XOLATOYAC_FLOOD_CAPABILITY, list(XOLATOYAC_FLOOD_RUNTIME_DEPS)),
-        (XOLATOYAC_UNTAP_CAPABILITY, list(XOLATOYAC_UNTAP_RUNTIME_DEPS)),
-        (BLINK_CH13_CAPABILITY, list(BLINK_CH13_RUNTIME_DEPS)),
-        (BLINK_CH24_CAPABILITY, list(BLINK_CH24_RUNTIME_DEPS)),
-        (CRISIS_CAPABILITY, list(CRISIS_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
-
-
 def _is_sb25_program(prog) -> bool:
     return any(
         (isinstance(e, dict) or hasattr(e, "get")) and e.get("op") in P2_B2_10_OPS
@@ -128,7 +113,6 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb25_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -189,7 +173,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
             break
         if not res.ok:
             break
-    return session, trusted_reg
+    return session, default_reg
 
 
 def _attach_card(
@@ -424,7 +408,6 @@ class P2Sb25CompilationAndBindingTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.default_reg = load_default_capability_registry()
-        cls.trusted_reg = _cloned_registry_with_sb25_trusted()
 
     def test_native_extension_loaded_and_registries_wired_p2_sb_25(self) -> None:
         self.assertIsNotNone(_quorune_rules_native)
@@ -480,110 +463,112 @@ class P2Sb25CompilationAndBindingTests(unittest.TestCase):
                     self.assertTrue(callable(_resolve_test_method(dotted)), dotted)
 
 
-class P2Sb25XolatoyacEngineTests(unittest.TestCase):
+class P2Sb25XolatoyacEngineTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
-    def setUpClass(cls) -> None:
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
         cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Flood", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
 
-    def test_xolatoyac_etb_floods_land_persists_after_departure_and_clears_when_counter_removed(self) -> None:
-        session, _ = _build_session(self.db, 2501)
-        engine = session.engine
-        mountain = _add_card(engine, "Mountain", seat="A", zone="battlefield", ref="mtn-a")
-        xol = _add_card(engine, XOLATOYAC_ORACLE_ID, seat="A", zone="hand", by_oid=True, ref="xol-a")
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
 
-        ZoneTransitionOwner(engine).move_card(
-            xol.object_id,
-            "battlefield",
-            controller="A",
-            reason="enter battlefield",
-            semantic_events=True,
-            transition_kind=ZoneTransitionKind.ORDINARY,
-        )
+    def test_xolatoyac_entry_target_precedes_departure_and_replays(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
 
-        def _choose_mountain(dec, principal, schema):
-            self.assertEqual(principal, "pilot:A")
-            self.assertIn(mountain.ref, schema["legal_refs"])
-            return {"action_id": "choose", "cards": [mountain.ref]}
+        name = "Xolatoyac, the Smiling Flood"
+        row, = semantic_preflight(self.db, DeckDefinition("Flood", [DeckEntry(name)], []))["cards"]
+        self.assertTrue(row["card_program_strict_capability_ready"], row)
+        game = self.session(70302060)
+        source = self.add(game.engine, name, zone="hand")
+        target = self.add(game.engine, "Mountain", seat="C")
+        bounce = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-bounce")
+        self.add(game.engine, "Island", seat="B")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"G": 1, "U": 1, "C": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.assertNotIn(bounce.ref, str(game.packet("pilot:A", full=True)))
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [source.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [target.ref])
+        self.cast(game, "B", bounce, [source.ref])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        land = game.state.cards[target.object_id]
+        self.assertEqual(1, land.counters["flood"])
+        self.assertTrue({"mountain", "island"} <= _eff_subtypes(game.engine._effective_card_data(land)))
+        self.replay(game, load=True)
 
-        _resolve_stack_with_choices(session, _choose_mountain)
 
-        self.assertEqual(mountain.counters.get("flood"), 1)
-        eff = engine._effective_card_data(mountain)
-        subtypes = _eff_subtypes(eff)
-        self.assertIn("mountain", subtypes)
-        self.assertIn("island", subtypes)
-        self.assertTrue(
-            any(e.effect_id == f"{XOLATOYAC_FLOOD_EFFECT_PREFIX}{mountain.logical_object_id}" for e in engine.state.continuous_effects)
-        )
+    def test_xolatoyac_etb_floods_land_persists_after_departure_and_clears_when_counter_removed(self):
+        game = self.session(2501)
+        source = self.add(game.engine, "Xolatoyac, the Smiling Flood", zone="hand")
+        land = self.add(game.engine, "Mountain")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        self.prepare(game, mana={"C": 4, "G": 1, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.target(game, "A", [land.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, land.counters["flood"])
+        self.assertTrue(any(effect.effect_id == XOLATOYAC_FLOOD_EFFECT_PREFIX + land.logical_object_id
+                            for effect in game.state.continuous_effects))
+        self.cast(game, "A", bounce, [source.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue({"mountain", "island"} <= _eff_subtypes(game.engine._effective_card_data(land)))
+        self.replay(game, load=True)
+        land.counters.pop("flood")
+        self.assertNotIn("island", _eff_subtypes(game.engine._effective_card_data(land)))
 
-        # Scryfall 2023-11-10: Stays an Island even after Xolatoyac leaves the battlefield.
-        ZoneTransitionOwner(engine).move_card(
-            xol.object_id,
-            "graveyard",
-            reason="destroy xolatoyac",
-            semantic_events=True,
-            transition_kind=ZoneTransitionKind.ORDINARY,
-        )
-        eff_after_leave = engine._effective_card_data(mountain)
-        self.assertIn("island", _eff_subtypes(eff_after_leave))
-        self.assertIn("mountain", _eff_subtypes(eff_after_leave))
-
-        # Removing the flood counter stops the land from being an Island.
-        mountain.counters.pop("flood", None)
-        eff_no_counter = engine._effective_card_data(mountain)
-        subtypes_no_counter = _eff_subtypes(eff_no_counter)
-        self.assertIn("mountain", subtypes_no_counter)
-        self.assertNotIn("island", subtypes_no_counter)
-
-    def test_xolatoyac_end_step_untaps_only_controlled_permanents_with_counters(self) -> None:
-        session, _ = _build_session(self.db, 2502)
-        engine = session.engine
-        _add_card(engine, XOLATOYAC_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="xol-a")
-        flooded = _add_card(engine, "Plains", seat="A", zone="battlefield", ref="plains-flood")
-        flooded.counters["flood"] = 1
-        flooded.tapped = True
-        boosted = _add_card(engine, "Isamaru, Hound of Konda", seat="A", zone="battlefield", ref="isa-counter")
+    def test_xolatoyac_end_step_untaps_only_controlled_permanents_with_counters(self):
+        game = self.session(2502)
+        self.add(game.engine, "Xolatoyac, the Smiling Flood")
+        flooded = self.add(game.engine, "Plains")
+        boosted = self.add(game.engine, "Grizzly Bears")
+        plain = self.add(game.engine, "Forest")
+        foreign = self.add(game.engine, "Mountain", seat="B")
+        for card in (flooded, boosted, plain, foreign):
+            card.tapped = True
+        flooded.counters["flood"] = foreign.counters["flood"] = 1
         boosted.counters["+1/+1"] = 1
-        boosted.tapped = True
-        plain_land = _add_card(engine, "Forest", seat="A", zone="battlefield", ref="forest-plain")
-        plain_land.tapped = True
-        opp_counter = _add_card(engine, "Mountain", seat="B", zone="battlefield", ref="mtn-b")
-        opp_counter.counters["flood"] = 1
-        opp_counter.tapped = True
-
-        # Opponent's end step does NOT trigger A's Xolatoyac.
-        engine._dispatch_semantic_event("step.begin", {"player": "B", "step": "end_step"})
-        _resolve_stack_with_choices(session)
-        self.assertTrue(flooded.tapped)
-        self.assertTrue(boosted.tapped)
-
-        # A's end step untaps A's permanents with counters only.
-        engine._dispatch_semantic_event("step.begin", {"player": "A", "step": "end_step"})
-        _resolve_stack_with_choices(session)
+        self.prepare(game)
+        self.checkpoint(game)
+        self.until(game, lambda g: g.state.step == "end_step" and bool(g.state.stack))
+        self.assertIsNone(self.resolve(game))
         self.assertFalse(flooded.tapped)
         self.assertFalse(boosted.tapped)
-        self.assertTrue(plain_land.tapped)
-        self.assertTrue(opp_counter.tapped)
+        self.assertTrue(plain.tapped)
+        self.assertTrue(foreign.tapped)
+        self.replay(game, load=True)
 
-    def test_xolatoyac_respects_hexproof_and_replays_deterministically(self) -> None:
-        def _run(seed: int) -> str:
-            session, _ = _build_session(self.db, seed)
-            engine = session.engine
-            own_land = _add_card(engine, "Forest", seat="A", zone="battlefield", ref="forest-a")
-            xol = _add_card(engine, XOLATOYAC_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="xol-a")
-            engine._dispatch_semantic_event("creature.attacks", {"card": xol.ref, "controller": "A"})
-
-            def _pick(dec, principal, schema):
-                return {"action_id": "choose", "cards": [own_land.ref]}
-
-            _resolve_stack_with_choices(session, _pick)
-            self.assertEqual(own_land.counters.get("flood"), 1)
-            h = authoritative_state_hash(engine.state)
-            self.assertEqual(len(h), 64)
-            self.assertEqual(h, authoritative_state_hash(engine.state))
-            return h
-
-        _run(2503)
+    def test_xolatoyac_respects_hexproof_and_replays_deterministically(self):
+        game = self.session(2503)
+        source = self.add(game.engine, "Xolatoyac, the Smiling Flood")
+        source.acquired_control_turn_count = -1
+        land = self.add(game.engine, "Forest")
+        protected = self.add(game.engine, "Mountain", seat="C")
+        protected.temporary_keywords.append("Hexproof")
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(source, "B")])
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [protected.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [land.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[land.object_id].counters["flood"])
+        self.assertFalse(game.state.cards[protected.object_id].counters)
+        self.replay(game, load=True)
 
 
 class P2Sb25BlinkEngineTests(unittest.TestCase):

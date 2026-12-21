@@ -16,11 +16,13 @@
           "node_index": 1,
           "kind": "spell_ability",
           "active_zone": "stack",
+          "event": "resolve",
           "template_id": "goldwardens-gambit-v1",
           "effects": [
             {
               "op": "goldwardens_gambit_create_and_equip",
               "version": 1,
+              "player": "$controller",
               "token_count": 5,
               "token_name": "Rebel",
               "token_type_line": "Creature \u2014 Rebel",
@@ -37,19 +39,13 @@
             "cr-301-5",
             "cr-701-3a"
           ],
-          "handlers": [
-            {
-              "handler_id": "choice.goldwardens_gambit.v1",
-              "schema_version": 1,
-              "op": "goldwardens_gambit_create_and_equip"
-            }
-          ],
+          "handlers": [],
           "capability_deps": [
             "spell.goldwardens_gambit.rebel_tokens_haste_attach_equipment",
             "token.creation.fixed_definition",
             "effect.choice.optional_fixed"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Goldwardens' Gambit requires trusted Rebel token creation, haste until end of turn, and simultaneous distinct Equipment attachment capability."
         }
       ]

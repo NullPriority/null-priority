@@ -27,7 +27,8 @@ class GatedNodeSpec:
     effects: tuple[dict[str, Any], ...]
     mechanics: tuple[str, ...]
     blocked_reason: str
-    event_condition: dict[str, str] | None = None
+    event_condition: dict[str, Any] | None = None
+    target_schema: dict[str, Any] | None = None
 
 
 def card_has_oracle_id(host: Any, card: Any, oracle_id: str) -> bool:
@@ -156,6 +157,7 @@ def compile_gated_faces(
                 active_zone=spec.active_zone,
                 event=spec.event,
                 event_condition=spec.event_condition,
+                target_schema=spec.target_schema,
                 lowerable=spec.lowerable,
                 exact=not blocked,
                 template_id=spec.template_id,

@@ -885,6 +885,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.permission.source_graveyard_subtype_retrace",
                 "continuous.ability.graveyard_encore_mv_grant",
                 "continuous.anthem.cards_drawn_this_turn",
+                "continuous.subtype_goad_anthem",
                 "replacement.explore.quantity",
                 "replacement.life.radiation_loss_to_gain",
                 "activation.cost.modifier.fixed_generic",

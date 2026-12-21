@@ -123,6 +123,12 @@ class DiscoverScanHandler:
     def prepare(self,effect,context):
         try:
             cross_controller = self.operation in {NAME_SCAN_OPERATION, NAME_SCAN_STEP_OPERATION}
+            if self.operation in {DISCOVER_OPERATION, DISCOVER_STEP_OPERATION} and context.actor != context.stack_controller:
+                from ..rules.zoyowas_justice import matches_owner_discover
+
+                amount = (effect.get("amount") if self.operation == DISCOVER_OPERATION
+                          else ExileCastProgress.from_dict(effect["progress"]).amount)
+                cross_controller = matches_owner_discover(context.query, context.stack_ref, context.actor, amount)
             if (effect.get('op')!=self.operation or effect.get('player')!=context.actor
                     or (not cross_controller and context.actor != context.stack_controller)
                     or context.actor not in context.query.active_seats):

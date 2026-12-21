@@ -53,8 +53,10 @@ VALID_MEMORY_VAMPIRE_CAST_ACTIONS = frozenset({"cast", "decline"})
 
 DEPENDENCIES = (
     MEMORY_VAMPIRE_CAPABILITY,
-    "trigger.event.normalized_public_action",
-    "trigger.placement.apnap",
+    "trigger.event.normalized_damage", "trigger.placement.apnap", "trigger.effect.fixed_event",
+    "target.cardinality.any_number", "target.revalidate_resolution", "zone.mill.fixed",
+    "resolution.target_set.selected_player_results",
+    "trigger.reflexive.fixed_action_result", "casting.resolution.targeted_graveyard",
 )
 
 MEMORY_VAMPIRE_TRIGGER_TEXT = (
@@ -75,6 +77,33 @@ COMMIT_HOOK_SPEC = {
         "when dispatching combat damage dealt to a player."
     ),
 }
+
+
+def combat_damage_dependencies(effect, program=None):
+    from ..replacement.immutable import thaw_value
+    from .monarch_selected_player_mill import monarch_selected_player_mill_schema
+
+    if effect.get("op") != MEMORY_VAMPIRE_OPERATION:
+        return ()
+    if (type(effect.get("schema_version")) is not int or type(effect.get("evidence_amount")) is not int
+            or dict(effect) != {"op": MEMORY_VAMPIRE_OPERATION, "schema_version": 1, "evidence_amount": 9,
+                                "player": "$controller", "players": "$targets"}):
+        raise ValueError("Unrecognized combat mill or evidence amount")
+    if program is not None and (
+            program.event != "damage.dealt.self" or program.active_zone != "battlefield"
+            or len(program.effects) != 1 or program.handlers or program.cost_schema is not None
+            or thaw_value(program.target_schema) != monarch_selected_player_mill_schema()
+            or thaw_value(program.event_condition) != combat_damage_condition()):
+        raise ValueError("Combat mill lost its actual player hit or optional target set")
+    return DEPENDENCIES
+
+
+def combat_damage_condition():
+    return {"all": [
+        {"field": "target_kind", "op": "eq", "value": "player"},
+        {"field": "combat", "op": "truthy", "value": True},
+        {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+    ]}
 
 
 def is_memory_vampire_nonland_card(host: Any, card: Any) -> bool:
@@ -510,6 +539,8 @@ def compile_memory_vampire_faces(
     capability_profile: str,
 ) -> tuple[Any, ...]:
     """Lower Memory Vampire's combat-damage trigger node under strict capability gating."""
+    from .monarch_selected_player_mill import monarch_selected_player_mill_schema
+
     return compile_gated_faces(
         faces,
         face_name=MEMORY_VAMPIRE_NAME,
@@ -523,23 +554,20 @@ def compile_memory_vampire_faces(
                 kind="triggered_ability",
                 active_zone="battlefield",
                 event="damage.dealt.self",
-                event_condition={"all": [
-                    {"field": "target_kind", "op": "eq", "value": "player"},
-                    {"field": "combat", "op": "truthy", "value": True},
-                    {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
-                ]},
-                # Dedicated combat-damage StackItem emitter & commit hook; op is not a generic SemanticProgram op.
-                lowerable=False,
+                event_condition=combat_damage_condition(),
+                target_schema=monarch_selected_player_mill_schema(),
+                lowerable=True,
                 template_id="memory-vampire-combat-damage-v1",
                 effects=(
                     {
                         "op": MEMORY_VAMPIRE_OPERATION,
                         "schema_version": 1,
                         "evidence_amount": MEMORY_VAMPIRE_EVIDENCE_AMOUNT,
+                        "player": "$controller", "players": "$targets",
                     },
                 ),
                 mechanics=(
-                    "memory-vampire-combat-damage",
+                    "memory-vampire-combat-damage", "cr-115-targets",
                     "cr-701-59-collect-evidence",
                     "cr-603-handling-triggered-abilities",
                 ),

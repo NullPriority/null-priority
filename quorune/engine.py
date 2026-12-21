@@ -2111,7 +2111,7 @@ class CommanderEngine(
                 sides = self._combat_sides()
                 if sides.shared or getattr(self.state.config, "multiplayer", None) is not None:
                     context["combat_sides"] = sides.snapshot()
-            queue = self.state.main_phase_extra_combats
+            queue = self.state.main_phase_combat_schedule or self.state.main_phase_extra_combats
             if step == "beginning_combat" and queue is not None and queue.combat_grant is not None:
                 from .extra_combat_model import MAIN_PHASE_COMBAT_GRANT_FIELD
 
@@ -2761,13 +2761,9 @@ class CommanderEngine(
             validate_explicit_land_entry_payment(self, seat, entry_life_amount)
         life_before = player.life
         origin = card.zone
-        from .opponent_library_exile import consume_free_one_batch
-        consume_free_one_batch(self.state, seat, card)
-        card.annotations.pop("temporary_play_permission", None)
-        if resolving is None and origin == "exile" and card.face_down:
-            from .zone_object_state import reveal_exiled_card
-
-            reveal_exiled_card(card, viewers=self.seats)
+        from .rules.source_land_plays import reserve_land_origin
+        from .rules.share_the_spoils import commit_play
+        shared_play = reserve_land_origin(self, seat, card, resolving=resolving)
         self.move_card(
             card.object_id,
             "battlefield",
@@ -2785,6 +2781,7 @@ class CommanderEngine(
         consume_land_play_permission(self, seat, selected_permission, played_card=card,
                                      type_line=land_play_face_type_line(record, face))
         record_committed_land_play(self, seat, card.logical_object_id)
+        commit_play(self, shared_play)
         self._log(
             seat,
             "land.play",

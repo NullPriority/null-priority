@@ -35,6 +35,8 @@ def _is_closed_variable_library_selection_program(program):
 
 
 def _is_closed_typed_combat_or_loyalty_result(program):
+    from ..rules.tribal_sacrifice import dependencies as tribal_dependencies
+    from ..rules.master_warcraft import runtime_dependencies as combat_override_dependencies
     from ..rules.mythos_keep_types import runtime_dependencies as mythos_dependencies
     from ..rules.narset_discard_reflexive import runtime_dependencies as discard_dependencies
     from ..rules.nonland_discard_counters import runtime_dependencies as nonland_discard_dependencies
@@ -43,7 +45,7 @@ def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.opponent_defensive_removal import runtime_dependencies as defensive_dependencies
     from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
 
-    for resolver in (block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
+    for resolver in (tribal_dependencies, combat_override_dependencies, block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
                      defensive_dependencies, inheritance_dependencies, nonland_discard_dependencies):
         try:
             required = resolver(program)
@@ -313,10 +315,12 @@ def _direct_action_program_is_closed(program):
 def _direct_attachment_or_cascade_is_closed(program):
     from ..rules.attachment_action_capability_shapes import (
         is_closed_fixed_source_equipment_activation_program, is_closed_targeted_equipment_attachment_program,
+        is_closed_sacrifice_aura_activation,
     )
     from ..rules.cast_cascade_grants import is_closed_cast_cascade_program
     from ..rules.next_spell_payment import is_closed_next_spell_payment_program
     if (is_closed_next_spell_payment_program(program) or is_closed_cast_cascade_program(program)
+            or is_closed_sacrifice_aura_activation(program)
             or is_closed_fixed_source_equipment_activation_program(program)
             or is_closed_targeted_equipment_attachment_program(program)):
         return True
@@ -325,8 +329,37 @@ def _direct_attachment_or_cascade_is_closed(program):
     return is_closed_hideaway_play_program(program)
 
 
-def effect_program_is_closed(program, *, recognizers, recursive_is_closed, composed_is_closed):
-    """Apply the shared promotion policy to a complete effect program."""
+def _closed_terminal_price(program, *, recognizers):
+    """Validate the outer casting price before checking the terminal move and body."""
+    from .declared_effect_amounts import closed_additional_cost_x_result
+    from .fixed_sacrifice_result_promotion import closed_fixed_sacrifice_spell_result
+
+    return (
+        closed_additional_cost_x_result(program, recognizers=recognizers)
+        or closed_fixed_sacrifice_spell_result(program, recognizers=recognizers)
+    )
+
+
+def _standalone_effect_closure(program) -> bool | None:
+    """Return a decision for a recognized effect, leaving unrelated families to their owners."""
+    from ..rules.command_the_dreadhorde import mass_return_dependencies
+
+    try:
+        if mass_return := mass_return_dependencies(program):
+            return set(mass_return) <= set(program.capability_dependencies)
+    except (KeyError, TypeError, ValueError):
+        return False
+    from ..rules.paid_exile_creature_power import is_closed_paid_exile_power_spell
+
+    if is_closed_paid_exile_power_spell(program):
+        return True
+    from ..rules.plunge_into_darkness import program_dependencies as sacrifice_look_dependencies
+
+    try:
+        if sacrifice_look := sacrifice_look_dependencies(program):
+            return set(sacrifice_look) <= set(program.capability_dependencies)
+    except (KeyError, TypeError, ValueError):
+        return False
     from ..rules.controller_damage_redirection import is_closed_redirection_program
 
     if is_closed_redirection_program(program):
@@ -345,6 +378,14 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.cast_spell_suspend import is_closed_cast_spell_suspend_program
     if is_closed_cast_spell_suspend_program(program):
         return True
+    return None
+
+
+def effect_program_is_closed(program, *, recognizers, recursive_is_closed, composed_is_closed):
+    """Apply the shared promotion policy to a complete effect program."""
+    decision = _standalone_effect_closure(program)
+    if decision is not None:
+        return decision
     from ..card_programs.runtime_requirements import is_closed_target_death_return_program
     from ..rules.fixed_counter_movement import is_closed_fixed_counter_movement_program
     from ..rules.departure_counter_transfer import is_closed_departure_counter_transfer_program
@@ -458,10 +499,10 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     if closed_ultimatum_search(program):return True
     from ..rules.spell_self_exile import TERMINAL_SPELL_MOVE_MECHANICS
     from .spell_self_exile import closed_terminal_spell_move_program
-    from .declared_effect_amounts import closed_additional_cost_x_result
     if TERMINAL_SPELL_MOVE_MECHANICS.intersection(program.coverage):
-        return closed_terminal_spell_move_program(program,body_is_closed=recursive_is_closed,
-            price_is_closed=closed_additional_cost_x_result)
+        return closed_terminal_spell_move_program(
+            program, body_is_closed=recursive_is_closed, price_is_closed=_closed_terminal_price,
+        )
     from .permanent_additional_cost_nodes import is_closed_permanent_additional_cost_program
     if is_closed_permanent_additional_cost_program(program):
         return True
@@ -650,6 +691,11 @@ def _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrif
 
 
 def source_and_selection_recognizers():
+    from ..semantic_runtime.goldwardens_gambit_runtime import is_closed_distinct_equipment_program
+    from ..rules.murmurs_from_beyond import is_closed_opponent_reveal_split_program
+    from ..rules.hostile_negotiations import is_closed_opponent_exile_piles_program
+    from ..rules.slaughter_the_strong import is_closed_keep_total_power_program
+    from ..rules.nonhand_cast_draw import is_closed_nonhand_cast_draw_program
     from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
     from ..rules.artifact_model_activation import requirements as artifact_copy_requirements
     from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
@@ -694,6 +740,11 @@ def source_and_selection_recognizers():
     from ..rules.any_number_target_shapes import is_closed_any_number_target_program
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
+        is_closed_distinct_equipment_program,
+        is_closed_opponent_reveal_split_program,
+        is_closed_opponent_exile_piles_program,
+        is_closed_keep_total_power_program,
+        is_closed_nonhand_cast_draw_program,
         creature_draw_wipe_dependencies,
         attack_token_damage_dependencies,
         upkeep_subtype_dependencies,

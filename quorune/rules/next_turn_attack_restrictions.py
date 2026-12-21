@@ -122,7 +122,7 @@ def apply_next_turn_attack_restriction(host, intent: NextTurnAttackRestrictionIn
     return tuple(result)
 
 
-def apply_until_protected_turn_attack_restrictions(host, *, source_id, protected_player, accepting_players):
+def apply_until_protected_turn_attack_restrictions(host, *, source_id, protected_player, accepting_players, player_only=False):
     accepting_players = tuple(accepting_players)
     if any(seat not in host.state.players for seat in (protected_player, *accepting_players)):
         raise ValueError("Unknown attack restriction participant")
@@ -133,10 +133,12 @@ def apply_until_protected_turn_attack_restrictions(host, *, source_id, protected
             continue
         effect = commit_continuous_effect(host.state, ResolvedNextTurnAttackRestriction(
             host._next_ref("CE"), source_id, host._next_zone_timestamp(), player, protected_player, None,
+            player_only=player_only,
         ))
         host._log(
             protected_player, "combat.declaration_restriction",
-            f"{player} can't attack {protected_player} or their planeswalkers until {protected_player}'s next turn.",
+            (f"{player} can't attack {protected_player} until {protected_player}'s next turn." if player_only else
+             f"{player} can't attack {protected_player} or their planeswalkers until {protected_player}'s next turn."),
             {"player": player, "protected_player": protected_player, "continuous_effect": effect.effect_id},
             importance=1, changed_players=[player, protected_player],
         )
@@ -154,6 +156,7 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
         and entry.spec.applies(host.state, attacker)
     )
     protected = {effect.protected_player for effect in restrictions}
+    protected_walkers = {effect.protected_player for effect in restrictions if not effect.player_only}
     legacy_protected = {effect.protected_player for effect in restrictions if effect.own_turn is not None}
     # The same sealed rows establish identity and supply recipients.
     planeswalkers = tuple(planeswalkers)
@@ -212,6 +215,7 @@ def attack_declaration_targets(host, attacker, planeswalkers, battles) -> list[s
         reference for reference, defender, controller in recipients
         if defender in defenders and (directed_opponent is None
             or defender == directed_opponent and (reference in seats or reference in walker_ids))
-        and (defender not in protected if reference in seats or reference in walker_ids else controller not in legacy_protected)
+        and (defender not in protected if reference in seats else
+             defender not in protected_walkers if reference in walker_ids else controller not in legacy_protected)
         and (reference in seats or not equipped_planeswalker_cannot_be_attacked(host, reference))
     ]

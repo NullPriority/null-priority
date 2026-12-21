@@ -196,7 +196,7 @@ class DefendingHandObservationTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game)
 
     def test_actual_private_witness_kills_public_inspection_mutant(self):
-        from quorune.semantic_choices import intent_host
+        from quorune.semantic_choices import zone_intent_host as intent_host
 
         game, _, private, unrelated, _, _ = self.board(509370122)
         pending = self.resolve(game)

@@ -14,8 +14,8 @@ Oracle text:
         Sacrifice this enchantment: Creatures you control gain hexproof and
         indestructible until end of turn.
 
-This module is intentionally isolated (zero locked-file edits). See ``ENGINE_HOOKS``
-for the exact 1-2 line hooks needed in unlocked/shared casting and permission layers.
+Both triggers use shared typed instructions. The exile permission follows only
+the object that actually moved from the inspected hand into face-up exile.
 """
 
 from __future__ import annotations
@@ -48,6 +48,10 @@ GENERIC_TAX = 2
 
 ETB_DEPENDENCIES = (
     ETB_CAPABILITY,
+    "choice.target_hand.fixed_inspection_move",
+    "trigger.effect.fixed_event",
+    "trigger.placement.apnap",
+    "trigger.event.normalized_zone_change",
     "casting.lifecycle.owner_paid_exile_incarnation",
     "zone.change.destination_replacement",
     "target.revalidate_resolution",
@@ -55,6 +59,8 @@ ETB_DEPENDENCIES = (
 
 END_STEP_DEPENDENCIES = (
     END_STEP_CAPABILITY,
+    "counter.producer.fixed_effect",
+    "trigger.effect.fixed_event",
     "trigger.placement.apnap",
 )
 
@@ -147,33 +153,72 @@ class GobakhanTaxedExilePermission:
         )
 
 
-def etb_effect() -> dict[str, Any]:
+TAX_FIELD = "optional_owner_play_tax"
+
+
+def etb_effect(player="$controller", target="$target.0"):
+    from ..object_predicate import ObjectQuerySpec
+    from .hand_inspection import FIXED_HAND_INSPECTION_OPERATION, HandCardPredicateSpec
+
+    nonland = HandCardPredicateSpec(ObjectQuerySpec(zones=("hand",), excluded_types=("land",)))
     return {
-        "op": ETB_OPERATION,
-        "schema_version": 1,
-        "target": "$target.0",
-        "controller": "$controller",
-        "tax_generic": GENERIC_TAX,
-        "optional": True,
-        "exclude_types": ["land"],
+        "op": FIXED_HAND_INSPECTION_OPERATION, "player": player, "target": target,
+        "inspection": "look", "action": "exile", "predicate": nonland.to_dict(),
+        TAX_FIELD: GENERIC_TAX,
     }
 
 
-def etb_target_schema() -> dict[str, Any]:
-    return {
-        "categories": ["player"],
-        "relation": "opponent",
-        "count": 1,
-    }
+def etb_target_schema():
+    return {"zones": ["player"], "categories": ["player"], "player_relation": "opponent", "count": 1}
 
 
-def end_step_effect() -> dict[str, Any]:
-    return {
-        "op": END_STEP_OPERATION,
-        "schema_version": 1,
-        "counter": "+1/+1",
-        "amount": 1,
-    }
+def end_step_effect():
+    from .query_counter_placement import attacked_creatures_effect
+
+    return attacked_creatures_effect()
+
+
+def trigger_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..controller_creature_keyword_absence import is_controller_end_step_schedule
+    from .effect_shape_walkers import nested_effects
+
+    effects = tuple(nested_effects((program.effects, program.handlers)))
+    front = ETB_CAPABILITY in program.capability_dependencies or any(TAX_FIELD in row for row in effects)
+    back = END_STEP_CAPABILITY in program.capability_dependencies or any(
+        row.get("query_counter_placement") == 3 for row in effects
+    )
+    if not (front or back):
+        return ()
+    if (front == back or program.handlers or program.active_zone != "battlefield"
+            or program.cost_schema is not None or program.trigger_limit is not None
+            or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Expected one ordinary battlefield trigger")
+    scope = dict(effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage)
+    if front and program.event == "permanent.enter.self" and program.event_condition is None:
+        if etb_node_capabilities(**scope):
+            return ETB_DEPENDENCIES
+    if back and program.event == "step.begin" and is_controller_end_step_schedule(program.event_condition):
+        if end_step_node_capabilities(**scope):
+            return END_STEP_DEPENDENCIES
+    raise ValueError("The hand-exile or attacker-counter trigger changed its scope")
+
+
+def taxed_hand_origin(host, intent, cards):
+    """Bind an exile grant before the move, while the inspected identity is still in hand."""
+    if intent.expected_zones != ("hand",) or intent.destination != "exile":
+        return None
+    item = next((row for row in reversed(host.state.stack) if row.context.get("currently_resolving")), None)
+    program = host.semantics.get(item.semantic_key) if item is not None and item.semantic_key else None
+    if program is None or ETB_CAPABILITY not in program.capability_dependencies:
+        return None
+    from ..errors import GameRuleError
+
+    if (not host.semantic_program_is_current_trusted(program) or trigger_dependencies(program) != ETB_DEPENDENCIES
+            or len(cards) != 1 or item.controller != intent.actor or tuple(item.targets) != (cards[0].owner,)
+            or cards[0].owner == item.controller or "land" in host._effective_type_parts(cards[0])[0]):
+        raise GameRuleError("The inspected nonland no longer belongs to the targeted opponent")
+    return cards[0].object_id, cards[0].logical_object_id
 
 
 def sac_protection_effect() -> dict[str, Any]:
@@ -193,7 +238,7 @@ def look_at_opponent_hand_exile_tax_template(text: str):
         "invasion-of-gobakhan-etb-v1",
         (etb_effect(),),
         etb_target_schema(),
-        (ETB_MECHANIC, "cr-115-targets"),
+        (ETB_MECHANIC, "fixed-target-hand-inspection", "cr-402-hand", "cr-115-targets"),
     )
 
 
@@ -204,7 +249,7 @@ def lightshield_end_step_counters_template(text: str):
         "lightshield-array-end-step-v1",
         (end_step_effect(),),
         None,
-        (END_STEP_MECHANIC,),
+        (END_STEP_MECHANIC, "cr-122-counters"),
     )
 
 
@@ -223,8 +268,10 @@ def etb_node_capabilities(*, effects, target_schema, mechanic_ids) -> tuple[str,
     if (
         ETB_MECHANIC in set(mechanic_ids or ())
         and len(effects) == 1
+        and type(effects[0].get(TAX_FIELD)) is int
         and FrozenMap(effects[0]) == FrozenMap(etb_effect())
         and target_schema is not None
+        and type(target_schema.get("count")) is int
         and FrozenMap(target_schema) == FrozenMap(etb_target_schema())
     ):
         return ETB_DEPENDENCIES
@@ -236,6 +283,8 @@ def end_step_node_capabilities(*, effects, target_schema, mechanic_ids) -> tuple
         target_schema is None
         and END_STEP_MECHANIC in set(mechanic_ids or ())
         and len(effects) == 1
+        and type(effects[0].get("amount")) is int
+        and type(effects[0].get("query_counter_placement")) is int
         and FrozenMap(effects[0]) == FrozenMap(end_step_effect())
     ):
         return END_STEP_DEPENDENCIES
@@ -303,6 +352,52 @@ def gobakhan_exile_cast_tax(card: Any, seat: str, *, as_spell: bool = True) -> i
     return permission.tax_generic
 
 
+def _compile_inspection_node(node_id, span, text, tpl, capability_registry, capability_profile):
+    from ..compiler.dependency_gate import explicit_capabilities_gate
+    from ..compiler.ir_model import OracleNode, append_residual
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    template_id, effects, target_schema, mechanics = tpl
+    residuals: list[Any] = []
+    gate = explicit_capabilities_gate(
+        ETB_DEPENDENCIES,
+        capability_registry=capability_registry,
+        capability_profile=capability_profile,
+    )
+    closure = gate.closure
+    blocked = (
+        append_residual(
+            residuals,
+            kind="dependency_contract",
+            text=text,
+            span=span,
+            reason="Invasion of Gobakhan requires hand look/exile with owner play and {2} spell tax.",
+            blockers=gate.blockers,
+        ),
+    ) if gate.blockers else ()
+    node0 = OracleNode(
+        node_id=node_id,
+        kind="triggered_ability",
+        text=text,
+        span=span,
+        active_zone="battlefield",
+        event="permanent.enter.self",
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        lowerable=not blocked,
+        exact=not blocked,
+        template_id=template_id,
+        effects=tuple(effects),
+        target_schema=target_schema,
+        mechanics=tuple(mechanics),
+        residual_ids=blocked,
+        capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+    return node0, tuple(residuals)
+
+
 def compile_invasion_of_gobakhan_faces(
     faces: tuple[Any, ...],
     *,
@@ -314,6 +409,9 @@ def compile_invasion_of_gobakhan_faces(
     from ..compiler.dependency_gate import explicit_capabilities_gate
     from ..compiler.ir_model import OracleFaceIR, OracleNode, SourceSpan, append_residual
 
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from .additional_end_step import controller_end_step_condition
+
     updated = []
     for face in faces:
         nodes = list(face.nodes)
@@ -321,55 +419,19 @@ def compile_invasion_of_gobakhan_faces(
             line0 = " ".join(material_line_for(nodes[0].text).split())
             tpl = look_at_opponent_hand_exile_tax_template(line0)
             if tpl is not None:
-                template_id, effects, target_schema, mechanics = tpl
-                residuals: list[Any] = []
-                gate = explicit_capabilities_gate(
-                    ETB_DEPENDENCIES,
-                    capability_registry=capability_registry,
-                    capability_profile=capability_profile,
+                original = nodes[0]
+                span = original.span
+                front, residuals = _compile_inspection_node(
+                    original.node_id, span, face.oracle_text[span.start:span.end], tpl,
+                    capability_registry, capability_profile,
                 )
-                closure = gate.closure
-                span = SourceSpan(nodes[0].span.start, nodes[0].span.end, nodes[0].span.line)
-                text = face.oracle_text[span.start:span.end]
-                blocked = (
-                    append_residual(
-                        residuals,
-                        kind="dependency_contract",
-                        text=text,
-                        span=span,
-                        reason="Invasion of Gobakhan requires hand look/exile with owner play and {2} spell tax.",
-                        blockers=gate.blockers,
-                    ),
-                ) if gate.blockers else ()
-                node0 = OracleNode(
-                    node_id=nodes[0].node_id,
-                    kind="triggered_ability",
-                    text=text,
-                    span=span,
-                    active_zone="battlefield",
-                    event="permanent.enter.self",
-                    # Hand-exile resolution and taxed play live in dedicated choice/permission hooks.
-                    lowerable=False,
-                    exact=not blocked,
-                    template_id=template_id,
-                    effects=tuple(effects),
-                    target_schema=target_schema,
-                    mechanics=tuple(mechanics),
-                    residual_ids=blocked,
-                    capability_dependencies=gate.capabilities,
-                    capability_closure=closure.reachable if closure else (),
-                    capability_profile=closure.profile if closure else None,
-                    capability_fingerprint=closure.fingerprint if closure else None,
-                )
-                updated.append(
-                    OracleFaceIR(
-                        face_id=face.face_id,
-                        face_name=face.face_name,
-                        oracle_text=face.oracle_text,
-                        nodes=(node0,),
-                        residuals=tuple(residuals),
-                    )
-                )
+                updated.append(OracleFaceIR(
+                    face_id=face.face_id,
+                    face_name=face.face_name,
+                    oracle_text=face.oracle_text,
+                    nodes=(front,),
+                    residuals=residuals,
+                ))
                 continue
         if face.face_name == BACK_NAME and len(nodes) == 2 and not nodes[1].residual_ids:
             line0 = " ".join(material_line_for(nodes[0].text).split())
@@ -402,8 +464,9 @@ def compile_invasion_of_gobakhan_faces(
                     span=span,
                     active_zone="battlefield",
                     event="step.begin",
-                    # End-step attacker counter resolution lives in dedicated semantic_choices hook.
-                    lowerable=False,
+                    event_condition=controller_end_step_condition(),
+                    runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+                    lowerable=not blocked,
                     exact=not blocked,
                     template_id=template_id,
                     effects=tuple(effects),

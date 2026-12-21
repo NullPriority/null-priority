@@ -5,9 +5,8 @@ Oracle text:
     You choose which creatures attack this turn.
     You choose which creatures block this turn and how those creatures block.
 
-This module is intentionally isolated (zero locked-file edits). See ``ENGINE_HOOKS``
-for the exact 1-2 line hooks needed in ``quorune/engine.py`` to activate full live
-delegation during declare attackers and declare blockers.
+The spell supplies two source-spanned instructions. The active player retains
+defender assignments and payment decisions under the normal combat rules.
 """
 
 from __future__ import annotations
@@ -80,8 +79,8 @@ ENGINE_HOOKS: dict[str, str] = {
         "Line 6002: replace `block_control_chooser(self.state, defender) != block_chooser` "
         "with `effective_block_chooser(self.state, defender) != block_chooser`."
     ),
-    "quorune/rules/casting/base_cost_options.py": (
-        "Gate Master Warcraft cast legality with `can_cast_before_attackers_declared(state)`."
+    "quorune/rules/casting/proposal.py": (
+        "The intrinsic cast restriction checks the first combat before the price is offered."
     ),
 }
 
@@ -189,7 +188,11 @@ def can_cast_before_attackers_declared(state: Any) -> bool:
     step = getattr(state, "step", None)
     if type(step) is not str or not step:
         return False
-    return step in BEFORE_ATTACKERS_STEPS
+    if not hasattr(state, "phase"):
+        return step in BEFORE_ATTACKERS_STEPS
+    from .combat_window import CombatPoint, CombatWindow, Direction
+
+    return CombatWindow(CombatPoint.ATTACKERS, Direction.BEFORE).permits(state, None)
 
 
 def cast_restriction_status(state: Any) -> tuple[str, str | None]:
@@ -322,6 +325,54 @@ def effective_block_chooser(state: Any, defender: str) -> str:
     return max(candidates, key=lambda pair: pair[0])[1]
 
 
+def runtime_dependencies(program):
+    """Admit both ordered clauses together and pin the independent source spans."""
+    if (CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not any(row.get("op") == OPERATION for row in program.effects)):
+        return ()
+    provenance = program.provenance
+    components = provenance.get("components") or ()
+    spans = provenance.get("source_spans") or ()
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:")
+            or program.target_schema is not None or program.handlers or program.cost_schema is not None
+            or program.event_condition is not None or program.trigger_limit is not None
+            or MECHANIC not in program.coverage or len(program.effects) != 2
+            or len(components) != 2 or len(spans) != 2):
+        raise ValueError("Combat declaration control requires both original untargeted spell instructions")
+    previous = -1
+    for scope, instruction, component, span in zip(("attack", "block"), program.effects, components, spans, strict=True):
+        if (not isinstance(component, Mapping) or not isinstance(span, Mapping)
+                or type(instruction.get("schema_version")) is not int
+                or FrozenMap(instruction) != FrozenMap({**effect(), "scopes": [scope]})
+                or component.get("template_id") != f"master-warcraft-{scope}-override-v1"
+                or component.get("source_span") != span or component.get("effect_count") != 1
+                or type(span.get("start")) is not int or type(span.get("end")) is not int
+                or not previous <= span["start"] < span["end"]):
+            raise ValueError("Combat declaration control requires distinct ordered attack and block clauses")
+        previous = span["end"]
+    return DEPENDENCIES
+
+
+def apply_declaration_override(host, instruction, *, actor, reason):
+    from ..semantic_choices.master_warcraft import resolve_master_warcraft
+
+    source = instruction.get("_runtime_source")
+    ref = source.get("stack_ref") if isinstance(source, Mapping) else None
+    item = next((row for row in host.state.stack if row.ref == ref), None)
+    program = host.semantics.get(item.semantic_key) if item is not None else None
+    fields = {k: v for k, v in instruction.items() if k not in {"_runtime_source", "reason"}}
+    if (item is None or item.kind not in {"spell", "spell_copy"} or item.controller != actor
+            or item.context.get("currently_resolving") is not True
+            or program is None or not host.semantic_program_is_current_trusted(program)
+            or not runtime_dependencies(program) or not set(DEPENDENCIES) <= set(program.capability_dependencies)
+            or type(fields.get("schema_version")) is not int
+            or not any(FrozenMap(fields) == FrozenMap({**row, "player": actor}) for row in program.effects)):
+        raise GameRuleError("Combat declaration control requires a trusted resolving spell")
+    resolve_master_warcraft(host, actor=actor, source_object_id=item.card_object_id or item.stack_id,
+                            reason=reason, scopes=tuple(fields["scopes"]))
+
+
 def compile_master_warcraft_faces(
     faces: tuple[Any, ...],
     *,
@@ -343,8 +394,7 @@ def compile_master_warcraft_faces(
                 kind="spell_ability",
                 active_zone="stack",
                 event="resolve",
-                # Attack/block override resolution lives in dedicated engine.py / semantic_choices hooks.
-                lowerable=False,
+                lowerable=True,
                 template_id="master-warcraft-attack-override-v1",
                 effects=(
                     {
@@ -363,8 +413,7 @@ def compile_master_warcraft_faces(
                 kind="spell_ability",
                 active_zone="stack",
                 event="resolve",
-                # Attack/block override resolution lives in dedicated engine.py / semantic_choices hooks.
-                lowerable=False,
+                lowerable=True,
                 template_id="master-warcraft-block-override-v1",
                 effects=(
                     {

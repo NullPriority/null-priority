@@ -3,7 +3,7 @@ from __future__ import annotations
 """Current resolving-cast permission over canonical exile casting and zones."""
 
 from .characteristic_read_frames import characteristic_read_method
-from .discover_model import (DISCOVER_TREASURE_DIFFERENCE_CAPABILITY, ExileCastProgress,
+from .discover_model import (DISCOVER_FINISH_OPERATION, DISCOVER_TREASURE_DIFFERENCE_CAPABILITY, ExileCastProgress,
     discover_spell_qualifies, discover_options_fingerprint,
     QUALIFIED_SCAN_OPERATION, QUALIFIED_SCAN_STEP_OPERATION, validate_qualified_scan_effect)
 from .errors import GameRuleError,StateInvariantError
@@ -100,7 +100,14 @@ def require_discover_resolution(host, *, actor, stack_ref, progress=None):
         raise GameRuleError('The current Discover resolution changed')
     scan = progress.name_scan if progress is not None else None
     if scan is None:
-        if item.controller != actor:
+        from .rules.zoyowas_justice import admitted_owner_discover
+
+        scope = admitted_owner_discover(host, item)
+        if scope is not None:
+            if (progress is None or progress.finish_operation != DISCOVER_FINISH_OPERATION
+                    or scope != (actor, progress.amount)):
+                raise GameRuleError("Owner Discover requires its original player and value")
+        elif item.controller != actor:
             raise GameRuleError('The current Discover resolution changed')
         if progress is not None:
             _require_discover_treasure_source(host, item, progress)
@@ -216,12 +223,21 @@ def _discover_cast_option_pairs(host,*,item,actor,effect):
             return ()
     if progress.fixed_top_payment is not None:
         from .rules.hideaway_play import authorized_hideaway_exile
+        from .rules.wand_of_wonder import checked_offer
+
+        rolled = "wand_of_wonder_result" in item.context
+        if rolled:
+            _, rows = checked_offer(host, item, actor)
+            if (progress.fixed_top_payment != "free" or not any(
+                    row["owner"] == progress.supplier and row["identity"] == progress.candidate.to_dict()
+                    for row in rows)):
+                raise GameRuleError("The selected spell is outside the remaining d20 exile set")
 
         hideaway = progress.fixed_top_payment == "free" and authorized_hideaway_exile(
             host, item=item, actor=actor, card=card,
         )
         return _fixed_top_cast_option_pairs(host, actor=actor, card=card, progress=progress,
-                                            authorized_face_down=hideaway, limit=_subset_limit(host, item))
+                                            authorized_face_down=hideaway, limit=_subset_limit(host, item), spells_only=rolled)
     options=host._one_shot_exile_cast_options(actor=actor,card=card,maximum_mana_value=None)
     result=[]
     if progress.private_search_parent is not None:
@@ -292,6 +308,12 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
     scope = instruction["scope"]
     from .rules.random_graveyard_returns import EXILE_CAST_SCOPE, is_closed_random_exile_cast_program
 
+    from .rules.wand_of_wonder import CAST_SCOPE, checked_offer
+
+    if scope == CAST_SCOPE:
+        slots, captured = checked_offer(host, item, actor)
+        if slots != instruction["remaining"] or thaw_value(offer["results"]) != captured:
+            raise GameRuleError("The d20 exile choice lost its original cards or remaining count")
     if scope == EXILE_CAST_SCOPE:
         program = host.semantics.get(item.semantic_key)
         if (item.kind not in {"spell", "spell_copy"} or program is None
@@ -334,7 +356,7 @@ def fixed_top_exile_cast_options(host, *, item, actor, effect):
                 continue
         progress = ExileCastProgress(None, (identity,), identity.ref, owner, payment)
         options.extend(public for public, _ in _fixed_top_cast_option_pairs(
-            host, actor=actor, card=card, progress=progress, limit=limit))
+            host, actor=actor, card=card, progress=progress, limit=limit, spells_only=scope == CAST_SCOPE))
         if scope in RESOLVING_TOP_PLAY_SCOPES:
             options.extend(resolving_exile_land_play_options(host, actor, card, supplier=owner if foreign else None))
     return tuple(options)
@@ -369,21 +391,21 @@ def copy_producer(card):
 
 
 @characteristic_read_method
-def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False, limit=None):
+def _fixed_top_cast_option_pairs(host, *, actor, card, progress, authorized_face_down=False, limit=None, spells_only=False):
     if card.face_down and not authorized_face_down:
         return ()
     prefix = (f"{copy_producer(card)}:{card.ref}:" if progress.copy_parent_ref is not None
               else f"fixed-top:{progress.fixed_top_payment}:{card.ref}:")
     pairs = []
     for method, face in offered_cast_methods(host, card):
-        if limit is not None:
+        if limit is not None or spells_only:
             from .public_quantity_reductions import public_mana_value
 
             if method is not None:
                 continue
             effective = host._effective_card_data(prospective_cast_card(host, card, face))
             if (host._type_parts(effective["type_line"])[0].isdisjoint({"instant", "sorcery"})
-                    or not discover_spell_qualifies(limit, mana_value=public_mana_value(effective))):
+                    or (limit is not None and not discover_spell_qualifies(limit, mana_value=public_mana_value(effective)))):
                 continue
         if progress.copy_parent_ref is not None and method is not None:
             continue
@@ -468,6 +490,8 @@ def execute_discover_cast(host,intent):
     if spell is None:
         raise StateInvariantError('The Discover choice created no spell')
     if intent.progress.fixed_top_payment == "free":
+        if "wand_of_wonder_result" in item.context:
+            item.context["wand_of_wonder_result"]["cast"].append(intent.progress.candidate.ref)
         from .rules.random_graveyard_returns import is_closed_random_exile_cast_program
 
         program = host.semantics.get(item.semantic_key)

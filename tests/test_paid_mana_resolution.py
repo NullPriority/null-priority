@@ -18,6 +18,94 @@ from scripts.build_test_database import build_fixture_database
 from quorune.rules.evidence_storage import read_evidence_document
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class IndependentPaidLifeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Paid colors", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_preflight_validates_both_conditional_branches_in_mixed_deck(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.per_player_query_life import per_player_query_life_program_dependencies
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry()
+        deck = DeckDefinition("Paid colors", [
+            DeckEntry("Plains"), DeckEntry("Batwing Brume"), DeckEntry("Twincast"),
+        ], [])
+        report = semantic_preflight(self.db, deck, registry=registry, collect_source_diagnostics=True)
+        row, = [r for r in report["cards"] if r["name"] == "Batwing Brume"]
+        self.assertEqual("fully_playable", row["status"])
+        self.assertTrue(row["card_program_strict_capability_ready"], row["card_program_runtime_binding"])
+        program, = registry.programs_for_oracle(row["oracle_id"], event="resolve")
+        self.assertTrue(per_player_query_life_program_dependencies(program))
+        white, black = program.effects
+        for bad in ([black, black], [white, {**black, "cast_fact": white["cast_fact"]}],
+                    [white, {**black, "effects": [{**black["effects"][0], "scope": "unknown"}]}]):
+            with self.assertRaises(ValueError):
+                per_player_query_life_program_dependencies(replace(program, effects=bad))
+
+    def test_actual_mana_selects_fog_and_attacker_loss_independently(self):
+        import json
+
+        # 2008-08-01. Generic payment contributes its actual color, and a copy pays neither.
+        for index, colors in enumerate(("WW", "BB", "WB")):
+            with self.subTest(colors=colors):
+                game = self.session(12211401 + index)
+                spell = self.add(game.engine, "Batwing Brume", seat="B", zone="hand")
+                self.assert_closed(game, spell)
+                first = self.add(game.engine, "Grizzly Bears")
+                second = self.add(game.engine, "Hill Giant")
+                first.acquired_control_turn_count = second.acquired_control_turn_count = -1
+                for i, color in enumerate(colors):
+                    self.add(game.engine, "Plains" if color == "W" else "Swamp", seat="B", ref=f"payer-{i}")
+                if colors == "WB":
+                    copy = self.add(game.engine, "Twincast", seat="D", zone="hand")
+                    self.assert_closed(game, copy)
+                    for i in range(2):
+                        self.add(game.engine, "Island", seat="D", ref=f"copy-mana-{i}")
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(first, "B"), (second, "C")])
+                self.priority(game, "B")
+                self.assertNotIn(spell.ref, json.dumps(game.packet("pilot:A", full=True)))
+                offer = self.action(game, "B", spell)
+                price = next(row for row in offer["cost_options"] if row["requirements"].get(colors[0]) == 1)
+                command = {"action_id": offer["id"], "cost_option": price["id"], "pay": "auto"}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:C", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:B", command)
+                self.assertTrue(result.ok, result.summary)
+                if colors == "WB":
+                    self.cast_for(game, "D", copy, [game.state.stack[-1].ref])
+                    self.resolve_top(game)
+                    self.assertEqual("spell_copy", game.state.stack[-1].kind)
+                    self.resolve_top(game)
+                    self.assertEqual(40, game.state.players["A"].life)
+                game = self.replay(game, load=True)
+                self.resolve_top(game)
+                self.assertEqual(38 if "B" in colors else 40, game.state.players["A"].life)
+                self.until(game, lambda g: g.state.step == "end_combat")
+                self.assertEqual((40, 40) if "W" in colors else (38, 37),
+                                 (game.state.players["B"].life, game.state.players["C"].life))
+                self.assertEqual(40, game.state.players["D"].life)
+                self.replay(game)
+
+
 class PaidManaResolutionTests(unittest.TestCase):
     register_fixture_cards_on_add=True
     session=controls.PaidColorEntryTests.session

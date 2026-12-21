@@ -4,6 +4,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import unittest
+from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
@@ -145,7 +146,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
     def test_p2_wire_sa_03_handlers_discovered_without_already_exact(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
         claimed = {name for h in handlers if h.source.startswith("p2_wire_specs.sa_01_14:sa-03-") for name in h.face_names}
-        self.assertEqual(claimed, set(RESIDUAL_CARDS))
+        self.assertEqual(claimed, set(RESIDUAL_CARDS) - {"Concerted Effort"})
         for card_name in ALREADY_EXACT_CARDS:
             self.assertNotIn(card_name, claimed)
 
@@ -174,8 +175,9 @@ class TestP2WireSa03Compiler(unittest.TestCase):
         self.assertTrue(chair_nodes[0].lowerable)
         self.assertEqual(chair_nodes[1].template_id, "activated-mana-fixed-output-v1")
         self.assertTrue(chair_nodes[1].lowerable)
-        self.assertEqual(chair_nodes[2].template_id, "p2-sa-03-command-chair-commander-mana-v1")
-        self.assertFalse(chair_nodes[2].lowerable)
+        self.assertEqual(chair_nodes[2].template_id, "activated-mana-public-quantity-v1")
+        self.assertTrue(chair_nodes[2].lowerable)
+        self.assertIn(COMMAND_CHAIR_CAPABILITY, chair_nodes[2].capability_dependencies)
 
         kim = self.db.lookup("Ensign Harry Kim, Operations")
         kim_ir = compile_oracle_card(
@@ -220,13 +222,17 @@ class TestP2WireSa03Compiler(unittest.TestCase):
                 for b in res.blockers
             }
             self.assertNotEqual(ir_none.status, "exact")
-            self.assertIn(f"capability:{cap_id}", blockers_none)
+            if cap_id == CONCERTED_EFFORT_CAPABILITY:
+                self.assertIn("mechanic:fixed-typed-event-effect-trigger", blockers_none)
+                self.assertIn("mechanic:cr-611-continuous-effects", blockers_none)
+            else:
+                self.assertIn(f"capability:{cap_id}", blockers_none)
 
     def test_p2_wire_sa_03_generated_programs_smoke(self) -> None:
         expected_counts = {
             "Command Chair": 3,
             "Commander Spock": 0,
-            "Concerted Effort": 0,
+            "Concerted Effort": 1,
             "Conquest Mission": 0,
             "Curzon Dax, Bound by Blood": 2,
             "Ensign Harry Kim, Operations": 2,
@@ -405,6 +411,72 @@ class TestP2WireSa03Rulings(unittest.TestCase):
         self.assertTrue(lki_ok.triggered)
         self.assertTrue(lki_ok.resolved)
         self.assertEqual(lki_ok.counters_added, 1)
+
+
+
+
+class UpkeepShareTests(InheritedNativeFixture, unittest.TestCase):
+    import test_qualified_public_history as _history
+    until = _history.QualifiedPublicHistoryNativeTests.until
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        leader = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Upkeep share", [DeckEntry(leader, 1, "commander"),
+                                  DeckEntry("Plains", 30)], [leader])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_each_upkeep_locks_keywords_and_protection_until_cleanup(self):
+        from quorune.ability_fragments import canonical_ability_fragments, protection_specs
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        name = "Concerted Effort"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+        self.assertEqual(("fully_playable", "trusted", True),
+                         (row["status"], row["trust_level"], row["source_hash_match"]))
+        game = self.session(61124001)
+        engine = game.engine
+        source = self.add(engine, name, zone="hand", ref="sharing")
+        recipient = self.add(engine, "Grizzly Bears", ref="receiver")
+        foreign = self.add(engine, "Memnite", seat="B", ref="foreign")
+        late = self.add(engine, "Memnite", zone="hand", ref="private-late")
+        donors = [self.add(engine, card, ref="donor-" + str(i)) for i, card in enumerate((
+            "White Knight", "Black Knight", "Serra Angel", "River Boa", "Severed Legion", "War Mammoth", "Fencing Ace",
+        ))]
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"W": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.step == "upkeep"
+                   and self.trigger_count(s, source) > 0)
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertFalse(engine._combat_keywords(recipient))
+        self.assertIsNone(self.resolve(game))
+        expected = {"flying", "vigilance", "first strike", "double strike", "islandwalk", "fear", "trample"}
+        self.assertTrue(expected <= set(engine._combat_keywords(recipient)), engine._combat_keywords(recipient))
+        self.assertFalse(engine._combat_keywords(foreign))
+        def qualities(card):
+            data = engine._effective_card_data(card)
+            return {spec.quality for spec in protection_specs(canonical_ability_fragments(data["ability_fragments"]))}
+        self.assertEqual({"W", "B"}, qualities(recipient))
+        self.assertNotIn(late.ref, json.dumps(game.packet("spectator", full=True)))
+        self.replay(game)
+        for card in (source, *donors):
+            engine.move_card(card.object_id, "graveyard", reason="Donor departure")
+        engine.move_card(late.object_id, "battlefield", reason="Late arrival")
+        self.assertFalse(engine._combat_keywords(late))
+        self.assertTrue(expected <= set(engine._combat_keywords(recipient)))
+        self.assertEqual({"W", "B"}, qualities(recipient))
+        engine._finish_cleanup()
+        self.assertFalse(engine._combat_keywords(recipient))
+        self.assertFalse(qualities(recipient))
 
 
 if __name__ == "__main__":

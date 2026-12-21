@@ -62,6 +62,77 @@ def enlist_instance_suffix(index: str) -> str:
     return f":enlist-instance:{index}"
 
 
+def _static_declaration_id(kind: str, face_id: str, line: int, node_id: str | None) -> str | None:
+    """Keep independent static clauses distinct while preserving single-clause program keys."""
+    if str(node_id or '').endswith(':station-symbol-scope'):
+        return f'static:{face_id}:n{line}:station-symbol-scope'
+    if str(node_id or '').endswith(':max-speed-scope'):return f'static:{face_id}:n{line}:max-speed-scope'
+    parts = str(node_id or "").split(":")
+    suffix = parts[-1]
+    if kind == "keyword_ability" and len(parts) >= 3 and parts[-2] == "sibling":
+        if not suffix.isascii() or not suffix.isdecimal() or suffix.startswith("0"):
+            return None
+        # Retain the original single-static-clause key. Later clauses must
+        # not overwrite the first static ability in the semantic registry.
+        if suffix != "1":
+            return f"static:{face_id}:n{line}:sibling:{suffix}"
+    if suffix in {'flash-keyword', 'flash-stack', 'attached-counter-prohibition', 'impending-price',
+                  'attached-creature-and-aura-counts', 'attached-graveyard-creature-count',
+                  'mana-value-cast-protection', 'untap-step'}:
+        return f'static:{face_id}:n{line}:{suffix}'
+    if suffix in {"unleash-entry", "unleash-block"}:
+        if (
+            len(parts) >= 3
+            and parts[-2].isdigit()
+            and parts[-3] == UNLEASH_MECHANIC
+        ):
+            return (
+                f"static:{face_id}:n{line}:{UNLEASH_MECHANIC}:"
+                f"{parts[-2]}:{suffix}"
+            )
+        return f"static:{face_id}:n{line}:{suffix}"
+    if (
+        suffix == "entry"
+        and len(parts) >= 3
+        and parts[-2].isdigit()
+        and parts[-3]
+        in {MODULAR_MECHANIC_ID, *FIXED_KEYWORD_ENTRY_MECHANICS}
+    ):
+        return (
+            f"static:{face_id}:n{line}:{parts[-3]}:"
+            f"{parts[-2]}:entry"
+        )
+    if (
+        len(parts) >= 2
+        and parts[-1].isdigit()
+        and parts[-2]
+        in {
+            RIOT_MECHANIC,
+            BLOODTHIRST_MECHANIC,
+            SUNBURST_MECHANIC_ID,
+            _TOXIC_MECHANIC,
+            "affinity",
+            "devour",
+            "amplify",
+        }
+    ):
+        return f"static:{face_id}:n{line}:{parts[-2]}:{parts[-1]}"
+    if len(parts) >= 2 and parts[-2] == 'player-restriction' and parts[-1] in {'cast', 'activation'}:
+        return f'static:{face_id}:n{line}:player-restriction:{parts[-1]}'
+    if str(node_id or "").endswith(":flash"):
+        return f"static:{face_id}:n{line}:flash"
+    node_parts = str(node_id or "").split(":")
+    if str(node_id or "").endswith(":convoke") or (
+        len(node_parts) >= 2
+        and node_parts[-1].isdigit()
+        and node_parts[-2] == "convoke"
+    ):
+        return f"static:{face_id}:n{line}:convoke"
+    if str(node_id or "").endswith(":affinity"):
+        return f"static:{face_id}:n{line}:affinity"
+    return f"static:{face_id}:n{line}"
+
+
 def generated_ability_id(
     *,
     kind: str,
@@ -157,66 +228,7 @@ def generated_ability_id(
             return f"{base}:{MODULAR_MECHANIC_ID}:{parts[-2]}:departure"
         return base
     if static_declaration:
-        if str(node_id or '').endswith(':station-symbol-scope'):
-            return f'static:{face_id}:n{line}:station-symbol-scope'
-        if str(node_id or '').endswith(':max-speed-scope'):return f'static:{face_id}:n{line}:max-speed-scope'
-        parts = str(node_id or "").split(":")
-        suffix = parts[-1]
-        if suffix in {'flash-keyword', 'flash-stack', 'attached-counter-prohibition', 'impending-price',
-                      'attached-creature-and-aura-counts', 'attached-graveyard-creature-count',
-                      'mana-value-cast-protection', 'untap-step'}:
-            return f'static:{face_id}:n{line}:{suffix}'
-        if suffix in {"unleash-entry", "unleash-block"}:
-            if (
-                len(parts) >= 3
-                and parts[-2].isdigit()
-                and parts[-3] == UNLEASH_MECHANIC
-            ):
-                return (
-                    f"static:{face_id}:n{line}:{UNLEASH_MECHANIC}:"
-                    f"{parts[-2]}:{suffix}"
-                )
-            return f"static:{face_id}:n{line}:{suffix}"
-        if (
-            suffix == "entry"
-            and len(parts) >= 3
-            and parts[-2].isdigit()
-            and parts[-3]
-            in {MODULAR_MECHANIC_ID, *FIXED_KEYWORD_ENTRY_MECHANICS}
-        ):
-            return (
-                f"static:{face_id}:n{line}:{parts[-3]}:"
-                f"{parts[-2]}:entry"
-            )
-        if (
-            len(parts) >= 2
-            and parts[-1].isdigit()
-            and parts[-2]
-            in {
-                RIOT_MECHANIC,
-                BLOODTHIRST_MECHANIC,
-                SUNBURST_MECHANIC_ID,
-                _TOXIC_MECHANIC,
-                "affinity",
-                "devour",
-                "amplify",
-            }
-        ):
-            return f"static:{face_id}:n{line}:{parts[-2]}:{parts[-1]}"
-        if len(parts) >= 2 and parts[-2] == 'player-restriction' and parts[-1] in {'cast', 'activation'}:
-            return f'static:{face_id}:n{line}:player-restriction:{parts[-1]}'
-        if str(node_id or "").endswith(":flash"):
-            return f"static:{face_id}:n{line}:flash"
-        node_parts = str(node_id or "").split(":")
-        if str(node_id or "").endswith(":convoke") or (
-            len(node_parts) >= 2
-            and node_parts[-1].isdigit()
-            and node_parts[-2] == "convoke"
-        ):
-            return f"static:{face_id}:n{line}:convoke"
-        if str(node_id or "").endswith(":affinity"):
-            return f"static:{face_id}:n{line}:affinity"
-        return f"static:{face_id}:n{line}"
+        return _static_declaration_id(kind, face_id, line, node_id)
     return None
 
 

@@ -45,7 +45,9 @@ def source_land_play_choices(host, player, card, *, face_name=None):
     )
     grants=current_turn_cast_grants(host,player,card,for_land=True)
     result=[]
-    if independent:result.append(numeric[0])
+    from .share_the_spoils import has_share_the_spoils_play_permission
+    if independent or has_share_the_spoils_play_permission(host, player, card):
+        result.append(numeric[0])
     for use in grants:
         for permission in numeric[:1]:
             price={'id':'land-play:'+permission,TURN_CAST_GRANT_FIELD:deepcopy(use)}
@@ -85,3 +87,17 @@ def commit_source_land_choice(host,player,choice,*,played_card=None):
     if host.state.active_player!=player:
         raise ValueError('Shared land allowance must be used during its controller turn')
     commit_turn_cast_grant_use(host,option,caster=player,permanent=played_card)
+
+
+def reserve_land_origin(host, seat, card, *, resolving):
+    """Capture the source incarnation before the land moves and its temporary grants expire."""
+    from ..opponent_library_exile import consume_free_one_batch
+    from .share_the_spoils import capture_play
+    from ..zone_object_state import reveal_exiled_card
+
+    shared = capture_play(host, seat, card) if resolving is None else None
+    consume_free_one_batch(host.state, seat, card)
+    card.annotations.pop("temporary_play_permission", None)
+    if resolving is None and card.zone == "exile" and card.face_down:
+        reveal_exiled_card(card, viewers=host.seats)
+    return shared

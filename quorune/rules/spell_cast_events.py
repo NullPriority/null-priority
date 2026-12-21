@@ -1033,6 +1033,19 @@ def _require_single_cast_deps(program, subscriptions, checks):
     return None
 
 
+def _cast_prefix_dependencies(program, subscriptions):
+    from .possibility_storm import storm_dependencies
+    from .legendary_hand_reveal import legendary_hand_reveal_dependencies
+    from .opponent_land_prefix import opponent_land_prefix_dependencies
+
+    if deps := _require_single_cast_deps(program, subscriptions, (
+        (storm_dependencies, "The shared-type prefix requires one original hand cast"),
+        (legendary_hand_reveal_dependencies, "The legendary prefix needs one original normalized cast"),
+        (opponent_land_prefix_dependencies, "The opponent prefix needs one original controlled cast occurrence"),
+    )):
+        return deps
+
+
 def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, ...]:
     if deps := _require_single_cast_deps(program, subscriptions, (
         (shortfall_dependencies, "Cast shortfall requires one original cast subscription"),
@@ -1064,13 +1077,7 @@ def spell_cast_event_runtime_dependencies(program, subscriptions) -> tuple[str, 
         if deps := fn(program, subscriptions):
             return deps
 
-    from .legendary_hand_reveal import legendary_hand_reveal_dependencies
-    from .opponent_land_prefix import opponent_land_prefix_dependencies
-
-    if deps := _require_single_cast_deps(program, subscriptions, (
-        (legendary_hand_reveal_dependencies, "The legendary prefix needs one original normalized cast"),
-        (opponent_land_prefix_dependencies, "The opponent prefix needs one original controlled cast occurrence"),
-    )):
+    if deps := _cast_prefix_dependencies(program, subscriptions):
         return deps
     condition = program.event_condition
     if (ENTRY_NUMBER_CAST_CAPABILITY in program.capability_dependencies

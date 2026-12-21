@@ -4,6 +4,7 @@ from ..colored_hand_reveal_model import (
     COLORED_REVEAL_OPERATION as OP, COLORED_REVEAL_CAPABILITY as CAP,
     MatchingManaValueHandRevealSpec, decode_colored_hand_reveal,
 )
+from ..rules.p2_sa_12 import OptionalBeholdTreasure
 from ..fixed_token_production import treasure_token_effect
 from ..public_quantity_reductions import public_mana_value
 from ..rules.colored_hand_reveals import colored_reveal_result_dependencies
@@ -21,6 +22,61 @@ def _spec(effect,actor):
     base={key:effect[key] for key in _BASE};spec=decode_colored_hand_reveal(base,player=actor)
     colored_reveal_result_dependencies(spec)
     return base,spec
+
+
+def _behold_rows(query, actor):
+    from ..object_predicate import ObjectQuerySpec
+    from ..object_query import object_matches_query
+    rows = []
+    for zone, relation in (("hand", {"owner": actor}), ("battlefield", {"controller": actor})):
+        predicate = ObjectQuerySpec(zones=(zone,), subtypes_all=("dragon",), **relation)
+        for row in query.objects(zones=(zone,), **relation):
+            if zone == "hand" and (not row.physical_card or row.token or not row.known_to_actor):
+                continue
+            if object_matches_query(row, predicate):
+                rows.append(row)
+    return {row.ref: row for row in sorted(rows, key=lambda r: r.ref)}
+
+
+def _behold_identities(rows):
+    return {ref: (row.object_id, row.logical_object_id, row.zone) for ref, row in rows.items()}
+
+
+def _prepare_behold(base, context):
+    rows = _behold_rows(context.query, context.actor)
+    if not rows:
+        return SemanticChoicePreparation(None, FrozenMap(base), auto_continue=AutoContinue(
+            reason="No matching object to behold"))
+    return SemanticChoicePreparation(
+        request=SemanticChoiceRequest(
+            prompt="Choose a Dragon you control or reveal a Dragon card from your hand to create a Treasure.",
+            choice=ObjectChoice("cards", tuple(rows), ("hand", "battlefield"), minimum=0, maximum=1,
+                                optional=True, visibility="actor_private"),
+            public_context=FrozenMap({"stack": context.stack_ref, "operation": OP,
+                "objects": [{"id": r.ref, "name": r.printed_name, "zone": r.zone} for r in rows.values()]})),
+        continuation_effect=FrozenMap({**base, "_choice_actor": context.actor,
+            "_source_ref": context.source_ref or context.stack_ref,
+            "_hand_incarnations": _behold_identities(rows)}))
+
+
+def _complete_behold(continuation, actor, response, query):
+    from ..rules.hand_or_top_reveal import RevealSelectedHandCardIntent
+    rows = _behold_rows(query, actor)
+    effect = continuation.effect
+    if FrozenMap(_behold_identities(rows)) != effect["_hand_incarnations"]:
+        raise ValueError("Behold candidates changed incarnation or zone")
+    refs = response.get("cards")
+    if (not isinstance(refs, (list, tuple)) or len(refs) > 1
+            or any(type(ref) is not str or ref not in rows for ref in refs)):
+        raise ValueError("Choose at most one current matching Dragon")
+    if not refs:
+        return SemanticChoiceCompletion(intents=())
+    row = rows[refs[0]]
+    intents = ()
+    if row.zone == "hand":
+        intents = (RevealSelectedHandCardIntent(actor, continuation.stack_ref, effect["_source_ref"],
+                                               row.object_id, row.logical_object_id, row.ref),)
+    return SemanticChoiceCompletion(intents=intents, prepend_effects=(FrozenMap(treasure_token_effect(1)),))
 
 
 def _matches_hand_row(row, spec):
@@ -63,6 +119,8 @@ class ColoredHandRevealChoiceHandler:
             base,spec=_spec(effect,context.actor)
             if set(effect)!=_BASE or context.actor!=context.stack_controller or context.actor not in context.query.active_seats:
                 raise ValueError('Colored hand reveal requires its active stack controller')
+            if isinstance(spec, OptionalBeholdTreasure):
+                return _prepare_behold(base, context)
             rows=tuple(sorted(context.query.objects(zones=('hand',),owner=context.actor),key=lambda row:row.ref))
             legal=tuple(row for row in rows if _matches_hand_row(row, spec))
             if not legal:
@@ -88,6 +146,8 @@ class ColoredHandRevealChoiceHandler:
             effect=continuation.effect;actor=effect['_choice_actor'];base,spec=_spec(effect,actor)
             if set(effect)!=_BASE|_SAVED or actor!=continuation.semantic_frame.controller or actor not in query.active_seats:
                 raise ValueError('Colored reveal controller or original continuation changed')
+            if isinstance(spec, OptionalBeholdTreasure):
+                return _complete_behold(continuation, actor, response, query)
             rows=tuple(query.objects(zones=('hand',),owner=actor))
             if {row.ref:row.logical_object_id for row in rows}!=effect['_hand_incarnations']:
                 raise ValueError('Colored reveal original hand incarnations changed')

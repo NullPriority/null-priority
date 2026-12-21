@@ -13,14 +13,14 @@ from quorune.carddb import CardDatabase
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 CAPABILITY_SCRAPSHOOTER = 'trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment'
 CAPABILITY_SERRA_AVENGER = 'casting.prohibition.own_first_three_turns'
-CAPABILITY_TANGLEWEAVE_ARMOR = 'continuous.equipment.pump_greatest_commander_mana_value'
+CAPABILITY_TANGLEWEAVE_ARMOR = 'quantity_expression.owned_commander_mana_value'
 CAPABILITY_UNDEAD_BUTLER = 'trigger.dies.optional_exile_self_reflexive_return_creature'
 CAPABILITY_WOJEK_INVESTIGATOR = 'trigger.upkeep.investigate_per_opponent_larger_hand'
-SCRAPSHOOTER_DEPS = ('trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment', 'casting.additional_cost.gift_card_spell', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
-SERRA_AVENGER_DEPS = ('casting.prohibition.own_first_three_turns', 'casting.prohibition.fixed_public')
-TANGLEWEAVE_ARMOR_DEPS = ('continuous.equipment.pump_greatest_commander_mana_value', 'attachment.equip.fixed_mana', 'format.commander.designated_construction')
+SCRAPSHOOTER_DEPS = ('trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment', 'casting.additional_cost.gift_card_spell', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'permanent.destroy.effect', 'target.revalidate_resolution', 'target.permanent.characteristic_predicate')
+SERRA_AVENGER_DEPS = (CAPABILITY_SERRA_AVENGER, 'casting.restriction.self_fixed_public_condition', 'continuous.characteristics.fixed_public_state')
+TANGLEWEAVE_ARMOR_DEPS = ('continuous.attached.fixed_characteristics', CAPABILITY_TANGLEWEAVE_ARMOR)
 UNDEAD_BUTLER_DEPS = ('trigger.dies.optional_exile_self_reflexive_return_creature', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
-WOJEK_INVESTIGATOR_DEPS = ('trigger.upkeep.investigate_per_opponent_larger_hand', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+WOJEK_INVESTIGATOR_DEPS = ('condition.player.opponent_greater_metric', 'keyword_action.investigate.fixed', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', CAPABILITY_WOJEK_INVESTIGATOR)
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_13 import (
@@ -41,6 +41,9 @@ from quorune.rules.p2_sa_13 import (
     wojek_investigator_clue_count,
 )
 from common import resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.record import authoritative_state_hash
 
 PROFILE = "commander_duel"
 PINNED_DB = Path(
@@ -49,53 +52,11 @@ PINNED_DB = Path(
         resolve_pinned_card_db(),
     )
 )
-FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_13_capabilities.json")
 
 
 def _registry_raw(base: CapabilityRegistry) -> dict[str, object]:
     reg_path = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
     return read_capability_registry_document(reg_path)
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _registry_raw(base)
-    fragment = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c for c in (caps if isinstance(caps, list) else caps.values()) if c.get("status") == "trusted"
-    )
-    existing_ids = {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    for entry in fragment["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            if promoted["id"] in existing_ids:
-                caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-            else:
-                caps.append(promoted)
-                existing_ids.add(promoted["id"])
-        else:
-            caps[promoted["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
 
 
 def _registry_without(base: CapabilityRegistry, cap_id: str) -> CapabilityRegistry:
@@ -137,13 +98,152 @@ def _fetch_rulings(oracle_id: str) -> list[dict[str, object]]:
         conn.close()
 
 
+class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Angels", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_own_turn_count_restriction_survives_flash_and_allows_opponent_turns(self):
+        for active, count, flash, allowed in (
+            ("A", 1, False, False), ("A", 2, False, False), ("A", 3, True, False),
+            ("A", 4, False, True), ("B", 1, True, True), ("B", 1, False, False),
+        ):
+            with self.subTest(active=active, count=count, flash=flash):
+                game = self.session(122140 + count)
+                game.state.config.semantic_policy = "trusted_only"
+                avenger = self.add(game.engine, "Serra Avenger", zone="hand", ref="avenger")
+                self.assert_closed(game, avenger)
+                if flash:
+                    self.add(game.engine, "Vedalken Orrery", ref="orrery")
+                game.state.players["A"].turns_begun = count
+                self.prepare(game, actor="A", active=active, mana={"W": 2})
+                self.checkpoint(game)
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                command = {"action_id": "cast:avenger", "pay": "auto"}
+                self.assertEqual(allowed, any(r["id"] == command["action_id"] for r in actions))
+                before = authoritative_state_hash(game.state)
+                result = game.act("pilot:A", command)
+                self.assertEqual(allowed, result.ok, result.summary)
+                if not allowed:
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    continue
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[avenger.object_id].zone)
+                self.assertTrue({"flying", "vigilance"} <= game.engine._combat_keywords(avenger))
+                self.replay(game)
+
+    def test_both_angels_attack_with_vigilance_and_evade_a_ground_blocker(self):
+        game = self.session(122155)
+        avenger = self.add(game.engine, "Serra Avenger", ref="avenger")
+        investigator = self.add(game.engine, "Wojek Investigator", ref="investigator")
+        self.add(game.engine, "Grizzly Bears", seat="B", ref="ground")
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(avenger, "B"), (investigator, "B")])
+        for angel in (avenger, investigator):
+            self.assertFalse(angel.tapped)
+            self.assertIn("flying", game.engine._combat_keywords(angel))
+        self.until(game, lambda s: s.state.step == "combat_damage")
+        self.assertEqual(35, game.state.players["B"].life)
+        self.replay(game)
+
+    def test_first_turn_descriptor_rejects_wrong_versions_and_extra_fields(self):
+        from quorune.cast_timing import AfterFirstThreeOwnTurns
+        window = AfterFirstThreeOwnTurns()
+        for change in ({"schema_version": True}, {"maximum": 4}, {"kind": "controller_combat_window"}):
+            with self.assertRaises(ValueError):
+                window.from_dict({**window.to_dict(), **change})
+
+    def test_investigator_counts_only_strictly_larger_hands_at_resolution(self):
+        for remove in (False, True):
+            with self.subTest(remove=remove):
+                game = self.session(122150 + remove)
+                game.state.config.semantic_policy = "trusted_only"
+                angel = self.add(game.engine, "Wojek Investigator", ref="angel")
+                self.assert_closed(game, angel)
+                self.assertTrue({"flying", "vigilance"} <= game.engine._combat_keywords(angel))
+                for seat, count in (("A", 5), ("D", 4)):
+                    player = game.state.players[seat]
+                    while len(player.zones["hand"]) > count:
+                        game.engine.move_card(player.zones["hand"][-1], "library", reason="fixture opening hand")
+                self.add(game.engine, "Plains", seat="B", zone="hand", ref="secret-b")
+                self.add(game.engine, "Unsummon", seat="C", zone="hand", ref="removal")
+                self.add(game.engine, "Island", seat="C", ref="blue")
+                self.add(game.engine, "Plains", ref="payment-one")
+                self.add(game.engine, "Plains", ref="payment-two")
+                self.prepare(game)
+                self.checkpoint(game)
+                # Each other player takes a real turn. No opponent upkeep triggers this ability.
+                for _ in range(9):
+                    self.until(game, lambda s: s.state.step == "upkeep" or
+                               s.state.pending_decision.kind == "cleanup.discard")
+                    if game.state.step == "upkeep":
+                        if game.state.active_player == "A":
+                            break
+                        self.assertFalse(game.state.stack)
+                        self.until(game, lambda s: s.state.step != "upkeep")
+                    else:
+                        actor, = game.pending_principals()
+                        context = game.packet(actor, full=True)["decision"]["ctx"]
+                        cards = [c["id"] for c in context["hand"] if c["id"] not in ("removal", "secret-b")]
+                        result = game.act(actor, {"action_id": "discard", "cards": cards[:context["count"]]})
+                        self.assertTrue(result.ok, result.summary)
+                self.assertEqual(("A", "upkeep"), (game.state.active_player, game.state.step))
+                self.assertEqual(1, len(game.state.stack))
+                if remove:
+                    self.priority(game, "C")
+                    legal = game.packet("pilot:C", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    mana = next(x for x in legal if x.get("source") == "blue" and x.get("mana_ability"))
+                    self.assertTrue(game.act("pilot:C", {"action_id": mana["id"], "mana_output": {"U": 1}}).ok)
+                    result = game.act("pilot:C", {"action_id": "cast:removal", "targets": ["angel"], "pay": "auto"})
+                    self.assertTrue(result.ok, result.summary)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                clues = [c for c in game.state.cards.values() if c.zone == "battlefield" and c.is_token]
+                self.assertEqual(1 if remove else 2, len(clues))
+                for clue in clues:
+                    self.assertEqual("A", clue.controller)
+                    self.assertIn("Clue", game.engine._effective_card_data(clue)["type_line"])
+                self.assertNotIn("secret-b", json.dumps(game.packet("pilot:A", full=True)))
+                self.priority(game, "A")
+                for ref in ("payment-one", "payment-two"):
+                    actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                    land = next(r for r in actions if r.get("source") == ref and r.get("mana_ability"))
+                    paid = game.act("pilot:A", {"action_id": land["id"], "mana_output": {"W": 1}})
+                    self.assertTrue(paid.ok, paid.summary)
+                clue = clues[0]
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                action = next(r for r in actions if r["id"].startswith("activate:" + clue.ref + ":"))
+                command = {"action_id": action["id"], "pay": "auto"}
+                top = game.state.players["A"].zones["library"][-1]
+                paid = game.act("pilot:A", command)
+                self.assertTrue(paid.ok, paid.summary)
+                self.assertNotIn(clue.object_id, game.state.players["A"].zones["battlefield"])
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertIsNone(self.resolve(game))
+                self.assertIn(top, game.state.players["A"].zones["hand"])
+                for seat in "BCD":
+                    self.assertNotIn(game.state.cards[top].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.replay(game)
+
+
 class P2WireSa13Tests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = base
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -180,7 +280,7 @@ class P2WireSa13Tests(unittest.TestCase):
         for idx in wired_indices:
             node = ir.faces[0].nodes[idx]
             self.assertTrue(node.exact)
-            self.assertFalse(node.lowerable)
+            self.assertEqual(name in {"Serra Avenger", "Wojek Investigator", "Scrapshooter", "Tangleweave Armor"}, node.lowerable)
             self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
             self.assertEqual(PROFILE, node.capability_profile)
             self.assertTrue(node.capability_closure)
@@ -192,6 +292,12 @@ class P2WireSa13Tests(unittest.TestCase):
             capability_profile=PROFILE,
         )
         self.assertEqual(expected_program_count, len(programs))
+        if name == "Tangleweave Armor":
+            catalog, = (p for p in programs if p.ability_id == "ability:catalog:front:ab3")
+            equip, = catalog.handlers
+            self.assertEqual("activation.catalog.pinned.v1", equip["handler_id"])
+            self.assertEqual("builtin:equip", equip["ability"]["builtin_semantic_key"])
+            self.assertEqual("Equip {4}", equip["ability"]["oracle_line"])
         for prog in programs:
             self.assertEqual(rec.oracle_id, prog.oracle_id)
             self.assertTrue(prog.key)
@@ -225,7 +331,7 @@ class P2WireSa13Tests(unittest.TestCase):
                 (1, "printed-keyword-list-v1"),
             ),
             wired_indices=(2,),
-            expected_program_count=2,
+            expected_program_count=3,
         )
 
     def test_p2_wire_sa_13_serra_avenger_exact_and_fail_closed(self) -> None:
@@ -236,7 +342,7 @@ class P2WireSa13Tests(unittest.TestCase):
             expected_node_count=2,
             kept_exact_indices=((1, "printed-keyword-list-v1"),),
             wired_indices=(0,),
-            expected_program_count=1,
+            expected_program_count=2,
         )
 
     def test_p2_wire_sa_13_tangleweave_armor_exact_and_fail_closed(self) -> None:
@@ -250,7 +356,7 @@ class P2WireSa13Tests(unittest.TestCase):
                 (2, "printed-keyword-list-v1"),
             ),
             wired_indices=(1,),
-            expected_program_count=3,
+            expected_program_count=4,
         )
 
     def test_p2_wire_sa_13_the_elder_dragon_war_already_exact(self) -> None:
@@ -285,7 +391,7 @@ class P2WireSa13Tests(unittest.TestCase):
             expected_node_count=2,
             kept_exact_indices=((0, "printed-keyword-list-v1"),),
             wired_indices=(1,),
-            expected_program_count=1,
+            expected_program_count=2,
         )
 
     def test_p2_wire_sa_13_scrapshooter_rulings(self) -> None:

@@ -9,6 +9,7 @@ from types import SimpleNamespace
 import unittest
 from unittest import mock
 
+from inherited_composition_fixture import InheritedNativeFixture
 from common import keep_all, load_assets, resolve_pinned_card_db
 from quorune import CommanderEngine, CommanderSession, GameConfig
 from quorune.carddb import CardDatabase
@@ -46,9 +47,8 @@ from quorune.rules.memory_vampire import (
     MEMORY_VAMPIRE_ORACLE_ID,
 )
 from quorune.rules.possibility_storm import (
-    POSSIBILITY_STORM_OPERATION,
     POSSIBILITY_STORM_ORACLE_ID,
-    PossibilityStormTriggerBinding,
+    original_binding, is_closed,
     build_possibility_storm_free_cast_offer,
     resolve_possibility_storm_trigger,
 )
@@ -188,6 +188,13 @@ def _enqueued_triggers(engine, semantic_key: str) -> list[dict]:
     return found
 
 
+def _storm_triggers(engine):
+    program, = (p for p in engine.semantics.programs_for_oracle(POSSIBILITY_STORM_ORACLE_ID) if is_closed(p))
+    if not engine.semantic_program_is_current_trusted(program):
+        raise AssertionError("Storm requires its current registered hand-cast trigger")
+    return _enqueued_triggers(engine, program.key)
+
+
 def _empty_costs() -> _AdditionalCostCommit:
     return _AdditionalCostCommit([], [], {}, {}, [], [])
 
@@ -262,6 +269,114 @@ def _miracle_opp(card, *, event_id: str, turn_sequence: int, library_size: int) 
     )
 
 
+class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.rules.capabilities import load_default_capability_registry
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Storm", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _cast_into_storm(self, *, second=False, hit="Hill Giant"):
+        from quorune.preflight import semantic_preflight
+        name = "Possibility Storm"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        game = self.session(301003)
+        source = self.add(game.engine, name, seat="B", ref="storm-b")
+        self.assert_closed(game, source)
+        if second:
+            self.add(game.engine, name, seat="C", ref="storm-c")
+        original = self.add(game.engine, "Grizzly Bears", zone="hand", ref="original")
+        tail = self.add(game.engine, "Walking Corpse", zone="library", ref="secret-tail")
+        match = self.add(game.engine, hit, zone="library", ref="match-card")
+        miss = self.add(game.engine, "Mountain", zone="library", ref="miss-card")
+        for card in (tail, match, miss):
+            card.known_to = []
+            card.revealed_to = []
+        self.prepare(game, mana={"G": 1, "C": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", original)
+        self.assertEqual(2 if second else 1, sum(item.kind == "triggered_ability" for item in game.state.stack))
+        decision = self.resolve(game)
+        self.assertEqual(("selection.exile_cast", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual(["exile"] * 3, [game.state.cards[c.object_id].zone for c in (original, miss, match)])
+        self.assertEqual(match.ref, game.packet("pilot:A", full=True)["decision"]["ctx"]["card"])
+        for viewer in ("pilot:B", "spectator"):
+            self.assertNotIn(tail.ref, json.dumps(game.packet(viewer, full=True)))
+        return game, original, miss, match, tail
+
+    def test_other_players_hand_cast_offers_only_caster_and_bottoms_prefix(self):
+        game, original, miss, match, tail = self._cast_into_storm()
+        game = self.replay(game, load=True)
+        for pilot, extra in (("B", {}), ("A", {"card": miss.ref}), ("A", {"x": 1}),
+                             ("A", {"cost_option": "overload"})):
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:" + pilot, {"action_id": "cast", **extra}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "cast"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual([match.object_id], [item.card_object_id for item in game.state.stack])
+        library = game.state.players["A"].zones["library"]
+        self.assertCountEqual([original.object_id, miss.object_id], library[:2])
+        self.assertEqual(tail.object_id, library[-1])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[match.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_second_source_uses_original_types_after_first_decline(self):
+        rulings = self.db.rulings(self.db.lookup("Possibility Storm"))
+        self.assertTrue(any("another Possibility Storm already exiled it" in r.comment for r in rulings))
+        game, original, miss, match, tail = self._cast_into_storm(second=True)
+        first = game.act("pilot:A", {"action_id": "decline"})
+        self.assertTrue(first.ok, first.summary)
+        library = game.state.players["A"].zones["library"]
+        self.assertCountEqual([original.object_id, miss.object_id, match.object_id], library[:3])
+        self.assertEqual("selection.exile_cast", self.resolve(game).kind)
+        self.assertEqual(tail.ref, game.packet("pilot:A", full=True)["decision"]["ctx"]["card"])
+        game = self.replay(game, load=True)
+        second = game.act("pilot:A", {"action_id": "decline"})
+        self.assertTrue(second.ok, second.summary)
+        self.assertIsNone(self.resolve(game))
+        library = game.state.players["A"].zones["library"]
+        self.assertEqual(tail.object_id, library[0])
+        self.assertCountEqual([original.object_id, miss.object_id, match.object_id], library[1:4])
+        self.replay(game, load=True)
+
+    def test_free_x_cast_requires_zero(self):
+        game, _, _, match, _ = self._cast_into_storm(hit="Endless One")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "cast", "x": 1}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "cast", "x": 0})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(0, game.state.stack[-1].x_value)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[match.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_no_match_returns_original_and_entire_prefix_without_cast(self):
+        game = self.session(301005)
+        self.add(game.engine, "Possibility Storm", seat="B")
+        original = self.add(game.engine, "Grizzly Bears", zone="hand")
+        library = game.state.players["A"].zones["library"]
+        before = list(library)
+        self.prepare(game, mana={"G": 1, "C": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", original)
+        self.assertIsNone(self.resolve(game))
+        self.assertCountEqual([*before, original.object_id], game.state.players["A"].zones["library"])
+        self.assertFalse(game.state.players["A"].zones["exile"])
+        self.replay(game, load=True)
+
+
 class P1W2CommitHooksE2ETests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -309,14 +424,14 @@ class P1W2CommitHooksE2ETests(unittest.TestCase):
         )
         commit_cast(engine, proposal, {})
 
-        ps_trigs = _enqueued_triggers(engine, f"{POSSIBILITY_STORM_OPERATION}:hand_cast")
+        ps_trigs = _storm_triggers(engine)
         self.assertEqual(len(ps_trigs), 1)
         trig = ps_trigs[0]
         self.assertEqual(trig["kind"], "triggered_ability")
         self.assertEqual(trig["controller"], "A")
         self.assertEqual(trig["source_object_id"], storm.object_id)
-        self.assertEqual(trig["context"]["op"], POSSIBILITY_STORM_OPERATION)
-        binding = PossibilityStormTriggerBinding.from_dict(trig["context"]["possibility_storm_binding"])
+        self.assertEqual(trig["context"]["event"], "spell.cast")
+        binding = original_binding(engine, SimpleNamespace(**trig))
         spell_item = next(
             it for it in engine.state.stack if it.kind == "spell" and it.card_object_id == bears.object_id
         )
@@ -352,7 +467,7 @@ class P1W2CommitHooksE2ETests(unittest.TestCase):
             CastProposalRequest(actor="A", card_ref=commander.ref, zones=("command",)),
         )
         commit_cast(engine, cmd_proposal, {})
-        self.assertEqual(_enqueued_triggers(engine, f"{POSSIBILITY_STORM_OPERATION}:hand_cast"), [])
+        self.assertEqual(_storm_triggers(engine), [])
 
         engine.state.stack.clear()
         storm.phased_out = True
@@ -363,7 +478,7 @@ class P1W2CommitHooksE2ETests(unittest.TestCase):
             CastProposalRequest(actor="A", card_ref=bears_hand.ref, zones=("hand",)),
         )
         commit_cast(engine, hand_proposal, {})
-        self.assertEqual(_enqueued_triggers(engine, f"{POSSIBILITY_STORM_OPERATION}:hand_cast"), [])
+        self.assertEqual(_storm_triggers(engine), [])
 
     def test_p1_24_possibility_storm_live_commit_replay_determinism(self) -> None:
         base_session = _make_session(self.pinned_db, 20262403)
@@ -389,8 +504,8 @@ class P1W2CommitHooksE2ETests(unittest.TestCase):
                 CastProposalRequest(actor="A", card_ref=bears.ref, zones=("hand",)),
             )
             commit_cast(engine, prop, {})
-            trig = _enqueued_triggers(engine, f"{POSSIBILITY_STORM_OPERATION}:hand_cast")[0]
-            binding = PossibilityStormTriggerBinding.from_dict(trig["context"]["possibility_storm_binding"])
+            trig = _storm_triggers(engine)[0]
+            binding = original_binding(engine, SimpleNamespace(**trig))
             res = resolve_possibility_storm_trigger(engine, binding, choose_cast=False, rng_seed=2026)
             return res.returned_to_bottom_refs, authoritative_state_hash(engine.state)
 

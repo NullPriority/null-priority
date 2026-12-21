@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..rules.hand_inspection_capability_shapes import selected_hand_reveal_discard_runtime_dependencies
+from ..rules.invasion_of_gobakhan import trigger_dependencies as inspected_hand_and_attack_dependencies
 from ..rules.opposing_hand_creature_exile import opposing_hand_exile_program_dependencies
 from ..rules.paradigm import paradigm_runtime_dependencies
 from ..rules.token_copy_recipients import target_copy_recipient_runtime_dependencies
@@ -302,6 +303,14 @@ def _source_bound_zone_move_resolvers():
     )
 
 
+def _hand_inspection_resolvers():
+    return (
+        (selected_hand_reveal_discard_runtime_dependencies, 'selected_hand_reveal_discard'),
+        (inspected_hand_and_attack_dependencies, 'inspected_hand_and_attack'),
+        (opposing_hand_exile_program_dependencies, 'opposing_hand_creature_exile'),
+    )
+
+
 def _zone_move_runtime_requirements(program, required, blockers):
 
     _linked_zone_move_requirements(program, required, blockers)
@@ -398,8 +407,7 @@ def _zone_move_runtime_requirements(program, required, blockers):
         (spell_self_shuffle_runtime_dependencies, 'spell_self_shuffle'),
         (spell_self_bottom_runtime_dependencies, 'spell_self_bottom'),
         (conditional_spell_return_runtime_dependencies, 'conditional_spell_return'),
-        (selected_hand_reveal_discard_runtime_dependencies, 'selected_hand_reveal_discard'),
-        (opposing_hand_exile_program_dependencies, 'opposing_hand_creature_exile'),
+        *_hand_inspection_resolvers(),
         (triggered_source_exile_runtime_dependencies, 'triggered_source_exile'),
         (chosen_color_permanent_return_runtime_dependencies, 'chosen_color_permanent_return'),
         (artifact_haste_return_program_dependencies, 'artifact_haste_return'),

@@ -92,6 +92,10 @@ def needs_stack_damage_source(value):
             return True
         if value.get("op") == GRAVEYARD_EXILE_BRANCH_OPERATION:
             return GraveyardExileBranchSpec.from_dict(value.get("result")).classifies_land
+        if value.get("op") == "reveal_each_library_top":
+            from .revealed_library_top import RevealedMaximumDamage
+
+            return value == RevealedMaximumDamage.effect()
         if value.get("op") == "mill" and uses_milled_mana_damage(value):
             return True
         if value.get("op") == "choose_option":

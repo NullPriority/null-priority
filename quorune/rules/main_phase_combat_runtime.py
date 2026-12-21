@@ -88,6 +88,31 @@ def _attack_history(state):
     return history
 
 
+def _main_number(state):
+    from .main_phase_combat_model import current_main_ordinal
+
+    return current_main_ordinal(phase=state.phase, step=state.step, schedule=state.main_phase_combat_schedule,
+                                inserted_count=state.inserted_main_phase_count, legacy=state.main_phase_extra_combats)
+
+
+def _granted_combat_untap(trigger):
+    from ..extra_combat_model import MAIN_PHASE_COMBAT_GRANT_FIELD
+
+    context = trigger.stack_template.get("context", {})
+    grant = context.get(_SPELL_REF)
+    return (type(grant) is str and bool(grant) and trigger.once and trigger.event_kind == _EVENT
+            and trigger.condition == {**_CONDITION, MAIN_PHASE_COMBAT_GRANT_FIELD: grant}
+            and context.get("dynamic_effects") == [attack_untap_effect()])
+
+
+def pending_second_main_grants(state):
+    if _main_number(state) != 2:
+        return ()
+    return tuple(trigger.stack_template["context"][_SPELL_REF] for trigger in state.delayed_triggers
+                 if trigger.active and trigger.created_turn_sequence == state.turn_sequence
+                 and trigger.expires_turn_sequence == state.turn_sequence and _granted_combat_untap(trigger))
+
+
 def schedule_main_phase_combats_and_untap(host, effect, *, actor):
     from ..trigger_processing import schedule_delayed_trigger
 
@@ -128,6 +153,22 @@ def schedule_main_phase_combats_and_untap(host, effect, *, actor):
                 host.turn_steps.schedule_fixed_combats_after_main(actor, source=source_ref, instruction=instruction)
         return None
     _attack_history(host.state)
+    if instruction is MainPhaseCombatInstruction.SECOND_MAIN_DELAYED_UNTAP:
+        from ..extra_combat_model import MAIN_PHASE_COMBAT_GRANT_FIELD
+
+        state = host.state
+        ordinal = _main_number(state)
+        if state.phase == "ending" or (ordinal or 0) > 2 or ordinal is None and state.inserted_main_phase_count:
+            return None
+        if ordinal == 2:
+            host.turn_steps.insert_second_main_combat(source.stack_ref)
+        return schedule_delayed_trigger(
+            host, controller=actor, label=_LABEL, event_kind=_EVENT,
+            condition={**_CONDITION, MAIN_PHASE_COMBAT_GRANT_FIELD: source.stack_ref},
+            stack_template={"context": {"dynamic_effects": [attack_untap_effect()], _SPELL_REF: source.stack_ref}},
+            source_object_id=source.object_id, source_logical_object_id=source.logical_object_id,
+            once=True, expires_turn_sequence=state.turn_sequence,
+        ).ref
     if instruction is not MainPhaseCombatInstruction.TWO_COMBATS_DELAYED_UNTAP:
         controlled_only = instruction is MainPhaseCombatInstruction.COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS
         _untap_current_declared_attackers(
@@ -156,7 +197,7 @@ def _is_attacker_untap(trigger):
 
 
 def expires_attack_untap_in_cleanup(trigger, turn_sequence):
-    return trigger.expires_turn_sequence == turn_sequence and _is_attacker_untap(trigger)
+    return trigger.expires_turn_sequence == turn_sequence and (_is_attacker_untap(trigger) or _granted_combat_untap(trigger))
 
 
 def resolve_untap_turn_attackers(host, intent):
@@ -172,6 +213,10 @@ def resolve_untap_turn_attackers(host, intent):
             or trigger.created_turn_sequence != state.turn_sequence or not expires_attack_untap_in_cleanup(trigger, state.turn_sequence)
             or trigger.stack_template["context"][_SPELL_REF] != item.context.get(_SPELL_REF)):
         raise GameRuleError("The delayed untap lost its original turn and spell source")
+    if _granted_combat_untap(trigger):
+        schedule = state.main_phase_combat_schedule or state.main_phase_extra_combats
+        if schedule is None or schedule.combat_grant != item.context[_SPELL_REF]:
+            raise GameRuleError("The untap trigger no longer belongs to this extra combat")
     return _untap_current_declared_attackers(host, actor=intent.actor, reason=intent.reason)
 
 

@@ -179,7 +179,8 @@ EFFECT_FAMILY_CONTRACTS = (
             {"grant_declaration_restriction_until_end_of_turn", "require_blocking_this_combat", "detain_permanents",
              "double_power_require_block_this_combat",
              "restrict_permanent_actions_until_next_turn", "commit_apnap_counter_attack_truce",
-             "schedule_chosen_attack_turn", "grant_opponent_block_control_this_turn"}
+             "schedule_chosen_attack_turn", "grant_opponent_block_control_this_turn",
+             "grant_combat_controller_override_this_turn"}
         ),
     ),
     EffectFamilyContract(

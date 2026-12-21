@@ -328,6 +328,29 @@ def _scoped_artifact_target_matches(predicate, card, types, supertypes, derived)
     return None
 
 
+def _announced_target_match(host, predicate, row):
+    from .stack_target_change_model import (
+        ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET,
+        matches_announced_stack_target, matches_single_announced_stack_target,
+    )
+
+    from .rules.chefs_kiss import PREDICATE as SINGLE_SUBJECT_SPELL, eligible_spell
+
+    if predicate == SINGLE_SUBJECT_SPELL:
+        return row.get("zone") == "stack" and eligible_spell(host, row.get("stack_item"))
+    if predicate in {ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET}:
+        from .object_query import is_rules_object, stack_domain
+
+        item = row.get("stack_item")
+        domain = stack_domain(item)
+        if (row.get("zone") != "stack" or domain is None or domain.value != row.get("category")
+                or not is_rules_object(item, stack=host.state.stack)):
+            return False
+        if predicate == ANNOUNCED_STACK_TARGET:
+            return matches_announced_stack_target(item)
+        return matches_single_announced_stack_target(item)
+
+
 def target_predicate_matches(
     host: TargetPredicateHost,
     group: TargetGroup,
@@ -388,22 +411,9 @@ def target_predicate_matches(
             host, StackSpellTargetPredicate(predicate), row, types=types,
             controller=controller, source_incarnation=source_incarnation,
         )
-    from .stack_target_change_model import (
-        ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET,
-        matches_announced_stack_target, matches_single_announced_stack_target,
-    )
-
-    if predicate in {ANNOUNCED_STACK_TARGET, SINGLE_ANNOUNCED_STACK_TARGET}:
-        from .object_query import is_rules_object, stack_domain
-
-        item = row.get("stack_item")
-        domain = stack_domain(item)
-        if (row.get("zone") != "stack" or domain is None or domain.value != row.get("category")
-                or not is_rules_object(item, stack=host.state.stack)):
-            return False
-        if predicate == ANNOUNCED_STACK_TARGET:
-            return matches_announced_stack_target(item)
-        return matches_single_announced_stack_target(item)
+    announced = _announced_target_match(host, predicate, row)
+    if announced is not None:
+        return announced
     card = row.get("card")
     from .stack_counter import PRINTED_X_SPELL_TARGET
 

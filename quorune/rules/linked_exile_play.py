@@ -229,7 +229,7 @@ def _decode_producer_payload(effect, *, expected_op: str, allowed_modes: frozens
     return payload["binding_id"], payload["mode"], raw
 
 
-def linked_exile_play_dependencies(program):
+def _linked_exile_roles(program):
     producers = tuple(
         effect for effect in nested_effects((program.effects, program.handlers))
         if LINKED_EXILE_PLAY_FIELD in effect
@@ -238,6 +238,14 @@ def linked_exile_play_dependencies(program):
         row for row in program.handlers
         if row.get("handler_id") == LINKED_EXILE_PLAY_HANDLER
     )
+    return producers, readers
+
+
+def linked_exile_play_dependencies(program):
+    from .share_the_spoils import runtime_dependencies as shared_dependencies
+    if shared := shared_dependencies(program):
+        return shared
+    producers, readers = _linked_exile_roles(program)
     if not producers and not readers:
         return ()
     if producers and readers:

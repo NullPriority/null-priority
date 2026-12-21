@@ -271,7 +271,13 @@ def _complete_offer(continuation, response, query):
     owner, identity = candidates[0]
     intent = _play_intent(actor, continuation.stack_ref, scope, owner, identity, chosen, options, cast)
     remaining = [row for row in effect["results"] if row["identity"]["ref"] != identity.ref]
-    if election:
+    from ..rules.wand_of_wonder import CAST_SCOPE
+
+    if scope == CAST_SCOPE:
+        slots = effect["instruction"]["remaining"] - 1
+        instruction = {**effect["instruction"], "remaining": slots}
+        follow = (_offer(instruction, remaining),) if remaining and slots else ()
+    elif election:
         stage, opponent, slots, _ = validate_nonland_election_offer(effect)
         if stage != "cast":
             raise SemanticChoiceError("Only an authorized nonland cast consumes a cast slot")

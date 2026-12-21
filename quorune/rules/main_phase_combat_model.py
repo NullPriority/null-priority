@@ -35,6 +35,7 @@ class MainPhaseCombatInstruction(Enum):
     COMBAT_THEN_MAIN_CONTROLLED_ATTACKERS = 3
     ENTRY_COMBAT_THEN_MAIN_NEXT_ATTACK_UNTAP = 4
     ENTRY_UNTAP_AND_OWN_MAIN_COMBAT = 5
+    SECOND_MAIN_DELAYED_UNTAP = 7
 
     @property
     def phases(self) -> tuple[str, ...]:
@@ -53,34 +54,60 @@ class MainPhaseCombatSchedule:
     pending: tuple[str, ...]
     active_phase: str | None = None
     reached_inserted_main: bool = False
+    pending_grants: tuple[str | None, ...] = ()
+    combat_grant: str | None = None
 
     def __post_init__(self) -> None:
         native.main_phase_timeline_validate(self.main_phase, self.pending, self.active_phase, self.reached_inserted_main)
 
-    def prepend(self, *phases: str) -> MainPhaseCombatSchedule:
+        if self.combat_grant is not None and self.active_phase != _EXTRA_COMBAT:
+            raise ValueError("Only the active combat may carry an untap grant")
+        if self.pending_grants and (
+            len(self.pending_grants) != len(self.pending) or not any(self.pending_grants)
+            or any(grant is not None and self.pending[i:i + 2] != (_EXTRA_COMBAT, POSTCOMBAT_MAIN)
+                   for i, grant in enumerate(self.pending_grants))
+        ):
+            raise ValueError("Each grant must identify its exact pending combat and main pair")
+        grants = [ref for ref in (*self.pending_grants, self.combat_grant) if ref is not None]
+        if any(type(ref) is not str or not ref for ref in grants) or len(set(grants)) != len(grants):
+            raise ValueError("Combat grant references must be distinct")
+
+    def prepend(self, *phases: str, grant: str | None = None) -> MainPhaseCombatSchedule:
         if not native.main_phase_new_insertion_allowed(self.active_phase):
             raise ValueError("New phases can only be inserted after the current main phase")
-        return replace(self, pending=(*phases, *self.pending))
+        grants = (grant, *(None for _ in phases[1:]), *(self.pending_grants or (None,) * len(self.pending)))
+        return replace(self, pending=(*phases, *self.pending), pending_grants=grants if any(grants) else ())
 
     def begin_next(self) -> MainPhaseCombatSchedule:
         if not self.pending:
             raise ValueError("The main phase has no remaining inserted phase")
         phase = self.pending[0]
         reached_main = native.main_phase_has_reached_main(self.reached_inserted_main, self.main_phase, phase)
-        return replace(self, pending=self.pending[1:], active_phase=phase, reached_inserted_main=reached_main)
+        remaining = self.pending_grants[1:]
+        return replace(self, pending=self.pending[1:], active_phase=phase, reached_inserted_main=reached_main,
+                       pending_grants=remaining if any(remaining) else (),
+                       combat_grant=self.pending_grants[0] if self.pending_grants else None)
 
     def to_dict(self) -> dict[str, object]:
         return {
             "main_phase": self.main_phase, "pending": list(self.pending), "active_phase": self.active_phase,
+            **({"pending_grants": list(self.pending_grants)} if self.pending_grants else {}),
+            **({"combat_grant": self.combat_grant} if self.combat_grant else {}),
             **({"reached_inserted_main": True} if self.reached_inserted_main else {}),
         }
 
     @classmethod
     def from_dict(cls, value: Mapping[str, object]) -> MainPhaseCombatSchedule:
-        if not native.main_phase_timeline_wire_fields(value):
+        if not isinstance(value, Mapping):
+            raise ValueError("Malformed main-phase combat schedule")
+        raw = {key: field for key, field in value.items() if key not in {"pending_grants", "combat_grant"}}
+        if (not native.main_phase_timeline_wire_fields(raw)
+                or "pending_grants" in value and (type(value["pending_grants"]) is not list or not value["pending_grants"])
+                or "combat_grant" in value and type(value["combat_grant"]) is not str):
             raise ValueError("Malformed main-phase combat schedule")
         return cls(value["main_phase"], tuple(value["pending"]), value["active_phase"],
-                   value.get("reached_inserted_main", False))
+                   value.get("reached_inserted_main", False),
+                   tuple(value.get("pending_grants", ())), value.get("combat_grant"))
 
 
 def decode_main_phase_combat_schedule(data: Mapping[str, object]) -> MainPhaseCombatSchedule | None:

@@ -87,6 +87,38 @@ def target_schema() -> dict[str, object]:
     }
 
 
+def modal_dependencies(schema):
+    """Validate both ordered instructions, including amounts, controller and entry stages."""
+    from ..replacement.immutable import thaw_value
+    from ..util import stable_json
+
+    if not isinstance(schema, Mapping) or not isinstance(schema.get("modes"), Mapping):
+        return ()
+    modes = schema["modes"]
+    if not any(isinstance(mode, Mapping) and isinstance(mode.get("effects"), (tuple, list))
+               and any(isinstance(effect, Mapping) and effect.get("op") in (SAC_GAIN_OPERATION, PAY_LOOK_OPERATION)
+                       for effect in mode["effects"]) for mode in modes.values()):
+        return ()
+    if stable_json(thaw_value(schema)) != stable_json(target_schema()):
+        raise ValueError("Expected both complete sacrifice and private look instructions")
+    entwine_cost().validate_schema(schema)
+    return DEPENDENCIES
+
+
+def program_dependencies(program):
+    required = modal_dependencies(program.target_schema)
+    if not required and CAPABILITY not in program.capability_dependencies:
+        return ()
+    if (not required or program.effects or program.handlers or program.event_condition is not None
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:")
+            or not {SAC_GAIN_MECHANIC, PAY_LOOK_MECHANIC, ENTWINE_FIXED_MECHANIC} <= set(program.coverage)
+            or not isinstance(program.cost_schema, Mapping) or set(program.cost_schema) != {"entwine"}
+            or EntwineModeCost.from_dict(program.cost_schema["entwine"]) != entwine_cost()):
+        raise ValueError("The two modes require the printed Entwine price and untargeted spell")
+    return required
+
+
 def validate_sacrifice_selection(
     selected_raw: Any,
     *,

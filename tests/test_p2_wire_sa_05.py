@@ -17,7 +17,6 @@ from quorune.rules.p2_sa_05 import (
     CAPABILITY_HUGH_REPLICATE_GRANT,
     CAPABILITY_JANICE_COMMANDER_RAMP,
     CAPABILITY_JOIN_COLLECTIVE_SWEEP,
-    CAPABILITY_KTINGA_FLYING_GRANT,
     CAPABILITY_PICARD_HISTORIC_DRAW,
     CAPABILITY_PICARD_SEEK_OUT_COUNTERS,
     HUGH_DEPS,
@@ -29,7 +28,6 @@ from quorune.rules.p2_sa_05 import (
     JOIN_THE_COLLECTIVE_NAME,
     JULIAN_BASHIR_DEPS,
     JULIAN_BASHIR_NAME,
-    KTINGA_DEPS,
     KTINGA_NAME,
     P2SA05Error,
     PICARD_HISTORIC_DEPS,
@@ -50,7 +48,6 @@ from quorune.rules.p2_sa_05 import (
 from common import resolve_pinned_card_db
 
 PINNED_DB = resolve_pinned_card_db()
-FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_sa_05_capabilities.json")
 PROFILE = "commander_review"
 
 ORACLE_IDS = {
@@ -65,51 +62,6 @@ ORACLE_IDS = {
 
 def _load_raw_registry() -> dict:
     return read_capability_registry_document(Path("quorune/rules/capability-registry.json"))
-
-
-def _registry_with_fragment_caps(base: CapabilityRegistry) -> CapabilityRegistry:
-    raw = _load_raw_registry()
-    frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-    caps = raw["capabilities"]
-    template = next(
-        c
-        for c in (caps if isinstance(caps, list) else caps.values())
-        if c.get("status") == "trusted"
-    )
-    existing_ids = (
-        {entry["id"] for entry in caps} if isinstance(caps, list) else set(caps)
-    )
-    for entry in frag["capabilities"]:
-        promoted = dict(template)
-        promoted["id"] = entry["id"]
-        promoted["version"] = entry["version"]
-        promoted["status"] = "trusted"
-        promoted["official_rules"] = list(entry["official_rules"])
-        promoted["supported_profiles"] = list(entry["supported_profiles"])
-        promoted["dependencies"] = list(entry["dependencies"])
-        promoted["implementation_components"] = list(entry["implementation_components"])
-        promoted["blockers"] = []
-        tests = list(entry["tests"])
-        for field in (
-            "positive_tests",
-            "negative_tests",
-            "interaction_tests",
-            "multiplayer_tests",
-            "privacy_tests",
-            "replay_tests",
-        ):
-            promoted[field] = tests
-        if isinstance(caps, list):
-            if promoted["id"] in existing_ids:
-                caps[:] = [promoted if c["id"] == promoted["id"] else c for c in caps]
-            else:
-                caps.append(promoted)
-                existing_ids.add(promoted["id"])
-        else:
-            caps[promoted["id"]] = promoted
-    reg = CapabilityRegistry(raw)
-    reg.mark_evidence_verified(base.evidence_fingerprint)
-    return reg
 
 
 def _registry_without(base: CapabilityRegistry, *cap_ids: str) -> CapabilityRegistry:
@@ -159,7 +111,7 @@ class P2WireSA05CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         base = load_default_capability_registry()
         cls.base_registry = base
-        cls.reg_with_caps = _registry_with_fragment_caps(base)
+        cls.reg_with_caps = base
 
     @classmethod
     def tearDownClass(cls) -> None:
@@ -180,7 +132,12 @@ class P2WireSA05CompilerTests(unittest.TestCase):
             (
                 KTINGA_NAME,
                 4,
-                {0: KTINGA_DEPS},
+                {0: (
+                    "combat.block.flying", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+                    "continuous.resolution.fixed_target_characteristic_set", "target.permanent.characteristic_predicate",
+                    "target.revalidate_resolution", "trigger.effect.fixed_event", "trigger.event.normalized_public_action",
+                    "trigger.event.normalized_zone_change", "trigger.placement.apnap", "trigger.subscription.fixed_multi_event",
+                )},
                 (
                     (1, "ordinary-station-activation-v1"),
                     (2, "printed-keyword-list-v1"),
@@ -204,7 +161,7 @@ class P2WireSA05CompilerTests(unittest.TestCase):
             for idx, deps in wired_map.items():
                 nd = face.nodes[idx]
                 self.assertTrue(nd.exact, f"{name}[{idx}]")
-                self.assertEqual(name in (JEAN_LUC_PICARD_NAME, JULIAN_BASHIR_NAME), nd.lowerable, f"{name}[{idx}]")
+                self.assertEqual(name in (JEAN_LUC_PICARD_NAME, JULIAN_BASHIR_NAME, KTINGA_NAME), nd.lowerable, f"{name}[{idx}]")
                 if name == JEAN_LUC_PICARD_NAME:
                     deps = (
                         ("zone.draw.library_to_hand", "trigger.historic_etb_mv_ge_3.draw_card", "trigger.placement.apnap",
@@ -260,6 +217,7 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                 capability_profile=PROFILE,
             )
         }
+        self.assertIn(f"{ORACLE_IDS[KTINGA_NAME]}:trigger:front:n1", ktinga_keys)
         self.assertIn(f"{ORACLE_IDS[KTINGA_NAME]}:ability:ab2", ktinga_keys)
         self.assertIn(f"{ORACLE_IDS[KTINGA_NAME]}:static:front:n3", ktinga_keys)
         self.assertIn(f"{ORACLE_IDS[KTINGA_NAME]}:static:front:n3:station-symbol-scope", ktinga_keys)
@@ -272,7 +230,7 @@ class P2WireSA05CompilerTests(unittest.TestCase):
             (JEAN_LUC_PICARD_NAME, CAPABILITY_PICARD_SEEK_OUT_COUNTERS),
             (JOIN_THE_COLLECTIVE_NAME, CAPABILITY_JOIN_COLLECTIVE_SWEEP),
             (JULIAN_BASHIR_NAME, CAPABILITY_BASHIR_ATTACK_REANIMATE),
-            (KTINGA_NAME, CAPABILITY_KTINGA_FLYING_GRANT),
+            (KTINGA_NAME, "continuous.resolution.fixed_target_characteristic_set"),
         ]
         for name, cap_id in cases:
             rec = self.db.lookup(name, fuzzy=False)
@@ -291,7 +249,12 @@ class P2WireSA05CompilerTests(unittest.TestCase):
                 capability_profile=PROFILE,
             )
             self.assertNotEqual("exact", ir_none.status, f"{name} registry=None")
-            self.assertIn(f"capability:{cap_id}", _all_blockers(ir_none))
+            if name == KTINGA_NAME:
+                self.assertTrue({"mechanic:flying", "mechanic:cr-115-targets",
+                                 "mechanic:fixed-typed-event-effect-trigger"} <= _all_blockers(ir_none))
+                self.assertFalse(ir_none.faces[0].nodes[0].exact)
+            else:
+                self.assertIn(f"capability:{cap_id}", _all_blockers(ir_none))
 
 
 class P2WireSA05RulingsTests(unittest.TestCase):

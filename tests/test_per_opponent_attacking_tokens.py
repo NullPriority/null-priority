@@ -448,7 +448,7 @@ class PerOpponentTokenNativeTests(PerOpponentTokenNativeFixture,unittest.TestCas
         from unittest.mock import patch
         from quorune.errors import GameRuleError
         from quorune.record import authoritative_state_hash
-        import quorune.semantic_choices.intent_host as owner
+        import quorune.semantic_choices.permanent_intent_host as owner
         s=self.session(508420140);source=self.add(s.engine,'Adeline, Resplendent Cathar',zone='hand')
         bear=self.add(s.engine,'Grizzly Bears');self.add(s.engine,'Fervor')
         for seat in ('B','C'):

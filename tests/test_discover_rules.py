@@ -3,6 +3,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
+from activated_oracle_fixture import ActivatedOracleFixture
 
 
 MOTHER_LODE_TEXT = ("Discover 10. If the discovered card's mana value is less than 10, "
@@ -3132,4 +3133,93 @@ class EtaliNonlandExileAndPoisonTests(InheritedNativeFixture, unittest.TestCase)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(9, game.state.players["B"].poison)
         self.assertEqual(31, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+
+class OpponentSpellRollTests(ActivatedOracleFixture, unittest.TestCase):
+    fixture = "pinned-ci-backfill-part-02-cards.json"
+    name = "Wand of Wonder"
+    options = FixedTopExileTests.options
+    cast_result = FixedTopExileTests.cast_result
+
+    def test_paid_roll_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition(self.name, [DeckEntry(self.name, 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+
+    def activate_roll(self, seed):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(seed)
+        source = self.add(game.engine, self.name)
+        self.assert_closed(game, source)
+        hits = []
+        for seat in "BCD":
+            self.add(game.engine, "Generic Bound Body", seat=seat, zone="library", ref=f"private-{seat}")
+            hits.append(self.add(game.engine, "Generic Bound Draw Loss", seat=seat, zone="library", ref=f"hit-{seat}"))
+            self.add(game.engine, "Generic Bound Plains", seat=seat, zone="library", ref=f"return-{seat}")
+        self.prepare(game, mana={"C": 4})
+        self.checkpoint(game)
+        shuffled = {seat: game.state.players[seat].stats.get("shuffle_count", 0) for seat in "ABCD"}
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = [row for row in legal if row["id"].startswith(f"activate:{source.ref}:")]
+        command = {"action_id": action["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        roll, = [event for event in game.state.events if event.code == "die.roll"]
+        for seat in "ABCD":
+            self.assertEqual(shuffled[seat] + (seat != "A"), game.state.players[seat].stats.get("shuffle_count", 0))
+        for principal in ("pilot:A", "spectator"):
+            packet = str(game.packet(principal, full=True))
+            for card in hits:
+                self.assertNotIn(f"private-{card.owner}", packet)
+                self.assertIn(card.ref, packet)
+                self.assertEqual("exile", game.state.cards[card.object_id].zone)
+                returned, = [c for c in game.state.cards.values() if c.ref == f"return-{card.owner}"]
+                self.assertEqual("library", returned.zone)
+                self.assertFalse(returned.known_to)
+        return game, hits, roll
+
+    def test_roll_limits_free_cast_order_and_decline(self):
+        from quorune.record import authoritative_state_hash
+
+        for seed, limit in ((710021, 1), (710027, 2), (710002, 3)):
+            with self.subTest(seed=seed):
+                game, hits, roll = self.activate_roll(seed)
+                game = self.replay(game, load=True)
+                for index, hit in enumerate(hits[:limit]):
+                    options = self.options(game)
+                    self.assertEqual({c.ref for c in hits[index:]}, {o["card"] for o in options}, str(roll))
+                    rejected = {"action_id": "choose", "choice": "cast",
+                                "cast": {"cost_option": "not-an-offer", "targets": ["A"]}}
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", rejected).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.cast_result(game, hit, ["A"])
+                self.assertEqual([c.object_id for c in hits[:limit]],
+                                 [s.card_object_id for s in game.state.stack if s.kind == "spell"], str(roll))
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(40 - 2 * limit, game.state.players["A"].life)
+                for index, hit in enumerate(hits):
+                    self.assertEqual("graveyard" if index < limit else "exile", game.state.cards[hit.object_id].zone)
+                self.replay(game, load=True)
+
+    def test_decline_leaves_all_hits_exiled(self):
+        game, hits, _ = self.activate_roll(710002)
+        result = game.act("pilot:A", {"action_id": "choose", "choice": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "exile" for c in hits))
         self.replay(game, load=True)

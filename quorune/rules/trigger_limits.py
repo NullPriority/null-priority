@@ -240,6 +240,7 @@ def event_source_incarnation_context(source: Any, program: Any) -> dict[str, str
 
     if (has_distinct_turn_trigger_modes(program.target_schema)
             or {DEPARTURE_COUNTER_COPY_CAPABILITY, OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY}.intersection(program.capability_dependencies)
+            or "trigger.vigilance.parley_beginning_combat_counters" in program.capability_dependencies
             or "source_entry_cast_intervening" in program.coverage
             or DECLARED_ATTACK_POWER_COVERAGE in program.coverage
             or program.provenance.get("template_id") == GRAVEYARD_AURA_ENTRY_TEMPLATE

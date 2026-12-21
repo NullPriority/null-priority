@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..fixed_top_exile import FIXED_TOP_EXILE_MECHANIC
 from ..rules.wand_of_wonder import DEPENDENCIES, MECHANIC, cost_schema, effect_spec
 from . import regex_working_set as re
 from .dependency_gate import explicit_capabilities_gate
@@ -64,7 +65,7 @@ def compile_wand_of_wonder_faces(faces, *, material_line_for, capability_registr
             template_id="wand-of-wonder-d20-exile-free-cast-v1",
             cost=cost_schema(),
             effects=(effect_spec(),),
-            mechanics=(MECHANIC, "cr-706-rolling-a-die", "cr-118-9-without-paying-mana-cost"),
+            mechanics=(MECHANIC, FIXED_TOP_EXILE_MECHANIC, "cr-706-rolling-a-die", "cr-118-9-without-paying-mana-cost"),
             residual_ids=blocked,
             capability_dependencies=gate.capabilities,
             capability_closure=closure.reachable if closure else (),

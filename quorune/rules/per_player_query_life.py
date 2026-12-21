@@ -56,7 +56,7 @@ def per_player_query_life_program_dependencies(program):
     extras=(getattr(program,'handlers',()),program.target_schema,getattr(program,'cost_schema',None))
     if _contains_life_query(extras):raise ValueError('Public per-player life quantity cannot be a price, catalog or target descriptor')
     if not _contains_life_query(program.effects):return ()
-    composed_poison_spell = (
+    composed_spell = (
         len(program.effects) > 1
         and program.event == 'resolve' and program.active_zone == 'stack'
         and str(program.ability_id).startswith('spell:')
@@ -64,7 +64,16 @@ def per_player_query_life_program_dependencies(program):
         and getattr(program, 'cost_schema', None) is None
         and getattr(program, 'target_schema', None) is None
     )
-    if composed_poison_spell:
+    # A nested quantity belongs to the paid-color branch. Validate all its
+    # siblings before considering unwrapped poison-threshold spell clauses.
+    if composed_spell and all(row.get("op") == "apply_if_public_condition" and row.get("schema_version") == 6
+                              for row in program.effects):
+        from .paid_mana_resolution import paid_mana_resolution_dependencies
+
+        if getattr(program, "handlers", ()) or getattr(program, "trigger_limit", None) is not None:
+            raise ValueError("Independent paid-mana life loss requires an ordinary resolving spell")
+        return paid_mana_resolution_dependencies(program)
+    if composed_spell:
         poison_rows = [row for row in program.effects if _contains_life_query(row)]
         required = set()
         for row in poison_rows:
@@ -118,17 +127,10 @@ def per_player_query_life_program_dependencies(program):
     elif not (tapped or (program.event=='resolve' and program.active_zone=='stack' and str(program.ability_id).startswith('spell:'))
             or (program.event=='permanent.enter.self' and program.active_zone=='battlefield')):
         raise ValueError('Public per-player life loss requires its ordinary spell, tap activation or self-entry frame')
-    if effect is None and all(row.get("op") == "apply_if_public_condition" and row.get("schema_version") == 6
-                              for row in program.effects) and program.event == "resolve":
-        from .resolution_condition_shapes import resolution_condition_node_capabilities
-
-        required = resolution_condition_node_capabilities(
-            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
-            cost_schema=getattr(program, "cost_schema", None),
-        )
-    else:
-        required=per_player_query_life_node_capabilities(effects=program.effects,target_schema=program.target_schema,
-            cost_schema=None if tapped else getattr(program,'cost_schema',None))
+    required = per_player_query_life_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema,
+        cost_schema=None if tapped else getattr(program, "cost_schema", None),
+    )
     if not required:raise ValueError('Per-player life loss requires one complete independent quantity and result')
     if history:
         return tuple(sorted({*required, 'trigger.placement.apnap'}))

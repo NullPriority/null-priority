@@ -67,6 +67,11 @@ def revalidate_cast_source(host, proposal, details, response):
     record = host.card_record(card)
     if record is None:
         raise CastProposalError('The casting card record is unavailable')
+    from ..p2_b46 import LIBRARY_POWER_HASTE
+
+    if (LIBRARY_POWER_HASTE in details.get("selected_cost_option", {})
+            and (card.zone != "library" or details.get("resolving_library_authority") is True)):
+        raise CastProposalError("Library haste requires an ordinary top-card cast", reason="stale_library_top_permission")
     if details.get('resolving_library_authority') is True and (
             card.zone!='library' or details.get('during_resolution') is not True):
         raise CastProposalError('Resolving library authority changed its original source')
@@ -239,3 +244,37 @@ def observe_cast_source_placement(host, item) -> None:
 
     observe_public_state_triggers(host)
     announce_initial_target_triggers(host, item)
+
+
+def commit_cast_permissions(host, item, card, proposal, selected_option):
+    """Bind spell-specific grants and consume one-shot casting permissions."""
+    from ...continuous_effect_state import commit_paid_mana_haste
+    from ..p2_b46 import commit_library_power_haste
+    from ..classic_flash import commit_classic_flash_permission
+    from ...preparation import consume_prepared_cast
+
+    commit_paid_mana_haste(host, item, card)
+    commit_library_power_haste(host, item, card, selected_option)
+    commit_classic_flash_permission(host, proposal, card)
+    consume_prepared_cast(host, card)
+
+
+def reserve_exile_play(host, proposal, card, selected_option):
+    """Lock source-bound play authority before moving a spell to the stack."""
+    from .type_cast_grant import reserve_type_use
+    from ..share_the_spoils import capture_play
+
+    shared = capture_play(host, proposal.seat, card)
+    reserve_type_use(host, proposal, card, selected_option)
+    return shared
+
+
+def commit_graveyard_cast_grants(host, proposal, card, selected_option):
+    from ..loyalty_graveyard_cast import commit_loyalty_graveyard_cast_use
+
+    commit_loyalty_graveyard_cast_use(selected_option, card, proposal)
+    from ..opponents_graveyards_exile_cast import commit_targeted_exile_rider
+    commit_targeted_exile_rider(selected_option, card, proposal)
+    if proposal.origin == "graveyard":
+        from ...semantic_runtime.static_control_07_runtime import commit_eighth_doctor_spell_cast
+        commit_eighth_doctor_spell_cast(host, proposal, card, selected_option)

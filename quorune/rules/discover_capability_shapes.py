@@ -158,12 +158,21 @@ def discover_node_capabilities(*,effects,target_schema,mechanic_ids):
 
 
 def is_closed_discover_program(program):
+    from .zoyowas_justice import CAPABILITY as OWNER_DISCOVER, owner_discover_program
+
+    if OWNER_DISCOVER in program.capability_dependencies:
+        return owner_discover_program(program)
     required=discover_node_capabilities(effects=program.effects,target_schema=program.target_schema,
         mechanic_ids=program.coverage)
     return bool(required) and set(required)<=set(program.capability_dependencies)
 
 
 def validate_exile_scan_program_scope(program, values, dependencies):
+    from .zoyowas_justice import CAPABILITY as OWNER_DISCOVER, MARKER_FIELD, owner_discover_program
+
+    if (OWNER_DISCOVER in program.capability_dependencies or any(MARKER_FIELD in e for e in program.effects)):
+        if not owner_discover_program(program):
+            raise ValueError("Owner Discover requires the exact shuffle target and resolution")
     if FIXED_TOP_EXILE_CAPABILITY in dependencies:
         validate_fixed_top_exile_program_scope(program, values)
     if DISCOVER_TREASURE_DIFFERENCE_CAPABILITY in dependencies:
@@ -307,6 +316,11 @@ def validate_fixed_top_exile_program_scope(program, values):
     if len(legacy) != 1 or len(program.effects) != 1 or legacy[0] != program.effects[0]:
         raise ValueError("Fixed top exile requires a single closed instruction")
     scope = validate_fixed_top_exile(legacy[0])
+    from .wand_of_wonder import CAST_SCOPE, validate_activation
+
+    if scope == CAST_SCOPE:
+        validate_activation(program)
+        return
     from . import opponent_nonland_permission as targeted_nonland
     from ..fixed_top_exile import ANNOUNCED_SUBSET
 

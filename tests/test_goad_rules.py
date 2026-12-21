@@ -1418,3 +1418,72 @@ class GoadRuleTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SubtypeGoadAnthemTests(InheritedNativeFixture, unittest.TestCase):
+    declaration = AttachedGoadNativeTests.declaration
+
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from quorune.deck import DeckDefinition, DeckEntry
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Subtype anthem", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_distributed_tribbles_obey_live_anthem_and_attack_restrictions(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+        name = "Koloth, Tribble Hunter"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name, 1, "commander")], [name]))["cards"]
+        self.assertEqual(("fully_playable", "trusted", True),
+                         (row["status"], row["trust_level"], row["source_hash_match"]))
+        session = self.session(701150201)
+        engine = session.engine
+        source = self.add(engine, name, zone="hand", ref="hunter")
+        hidden = self.add(engine, "Lightning Bolt", seat="D", zone="hand", ref="hunter-private")
+        blocker = self.add(engine, "Memnite", seat="C", ref="ordinary-blocker")
+        self.assert_closed(session, source)
+        self.prepare(session, mana={"R": 4})
+        self.checkpoint(session)
+        self.cast(session, "A", source)
+        self.assertIsNone(self.resolve(session))
+        self.assertFalse(active_goading_players(engine, blocker))
+        self.assertFalse(any(c.is_token for c in session.state.cards.values()))
+        constraints = self.declaration(session, "combat.attackers", "B")
+        tokens = [c for c in session.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(list("AABBCCDD"), sorted(c.controller for c in tokens))
+        for token in tokens:
+            data = engine._effective_card_data(token)
+            self.assertIn("Tribble", data["type_line"])
+            self.assertEqual(("2", "1"), (data["power"], data["toughness"]))
+            self.assertEqual(["W"], data["colors"])
+            self.assertEqual(("A",), active_goading_players(engine, token))
+            self.assertFalse(token.goaded_by)
+        self.assertNotIn(hidden.ref, json.dumps(session.packet("spectator", full=True)))
+        self.assertEqual(4, constraints["maximum_requirements"])
+        attacking = [c.ref for c in tokens if c.controller == "B"]
+        for invalid in ({}, dict.fromkeys(attacking, "A")):
+            before = authoritative_state_hash(session.state)
+            self.assertFalse(session.act("pilot:B", {"action_id": "attack", "attackers": invalid}).ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        result = session.act("pilot:B", {"action_id": "attack", "attackers": dict.fromkeys(attacking, "C")})
+        self.assertTrue(result.ok, result.summary)
+        self.declaration(session, "combat.blockers", "C")
+        forbidden = next(c.ref for c in tokens if c.controller == "C")
+        self.assertFalse(session.act("pilot:C", {"action_id": "block", "blocks": {forbidden: attacking[0]}}).ok)
+        self.assertTrue(session.act("pilot:C", {"action_id": "block", "blocks": {blocker.ref: attacking[0]}}).ok)
+        self.replay(session)
+        engine.move_card(source.object_id, "graveyard", reason="Source departure")
+        for token in tokens:
+            current = session.state.cards[token.object_id]
+            self.assertFalse(active_goading_players(engine, current))
+            self.assertEqual("1", engine._effective_card_data(current)["power"])

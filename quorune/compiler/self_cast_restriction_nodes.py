@@ -5,7 +5,7 @@ from __future__ import annotations
 from . import regex_working_set as re
 
 from ..cast_timing import (
-    CAST_PERMISSION_ACTIVE_ZONE, CombatCastWindow, CombatTurn, ControllerCombatCastWindow,
+    CAST_PERMISSION_ACTIVE_ZONE, AfterFirstThreeOwnTurns, CombatCastWindow, CombatTurn, ControllerCombatCastWindow,
     OpponentUpkeepCastWindow, OpponentUpkeepWindow,
 )
 from ..continuous_conditions import (
@@ -62,7 +62,12 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
         "cast this spell only during an opponent's upkeep": OpponentUpkeepWindow.DURING,
         "cast this spell only during an opponent's turn after their upkeep step": OpponentUpkeepWindow.AFTER,
     }.get(surface)
-    if upkeep_window is not None:
+    if (early := re.fullmatch(r"you can't cast (.+) during your first, second, or third turns of the game", surface)):
+        if not SourceReferenceSpec(source_name).matches(early[1]):
+            return None
+        condition = AfterFirstThreeOwnTurns()
+        version = 7
+    elif upkeep_window is not None:
         condition = OpponentUpkeepCastWindow(upkeep_window)
         version = 4
     elif surface == "cast this spell only during your turn":
@@ -111,7 +116,10 @@ def self_cast_restriction_nodes(*, node_id, line, material_line, span, source_na
             4: 'fixed-self-cast-opponent-upkeep-v4',
             5: 'fixed-self-cast-own-combat-v5',
             6: 'fixed-self-cast-combat-v6',
-        }[version], descriptor, handler.capability_dependencies),
+            7: 'fixed-self-cast-after-three-own-turns-v7',
+        }[version], descriptor, handler.capability_dependencies + (
+            ("casting.prohibition.own_first_three_turns",) if version == 7 else ()
+        )),
         kind='static_ability', event=handler.event, active_zone=CAST_PERMISSION_ACTIVE_ZONE,
         dependency_reason='Intrinsic cast restrictions require their public-condition and proposal owners',
         capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals),)

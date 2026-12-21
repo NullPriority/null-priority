@@ -39,6 +39,7 @@ def combat_attack_requirement_node(
     """Build a static-ability combat declaration requirement OracleNode if text matches."""
     if not matches_normalized_rule_line(material_line, expected_text):
         return None
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
     from ..compiler.dependency_gate import explicit_capabilities_gate
     from ..compiler.ir_model import OracleNode, append_residual
 
@@ -68,10 +69,10 @@ def combat_attack_requirement_node(
         lowerable=True,
         exact=not blocked,
         template_id=template_id,
-        effects=(dict(effect),),
+        effects=(),
         target_schema=None,
         mechanics=("cr-508-declare-attackers-step",),
-        runtime_coverage=(),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, _declaration_marker(effect)),
         residual_ids=blocked,
         capability_dependencies=gate.capabilities,
         capability_closure=closure.reachable if closure else (),
@@ -80,30 +81,62 @@ def combat_attack_requirement_node(
     )
 
 
-def source_has_trusted_battlefield_capability(
-    host: Any,
-    card: Any,
-    *,
-    event: str,
-    capability: str,
-) -> bool:
-    """Return whether ``card`` carries a current trusted battlefield program for ``capability``."""
+def _declaration_marker(effect):
+    return f"combat.requirement.{effect['op']}.v{effect['version']}"
+
+
+def _attack_contracts():
+    from . import opponent_must_attack_requirement as minimum
+    from . import wars_toll_attack_rule as together
+
+    return (
+        (minimum.TEMPLATE, minimum.EFFECT, minimum.DEPENDENCIES),
+        (together.WARS_TOLL_ATTACK_TEMPLATE, together.WARS_TOLL_ATTACK_EFFECT, together.WARS_TOLL_ATTACK_DEPENDENCIES),
+    )
+
+
+def static_attack_declaration(node):
+    """Lower these two static requirements as live declarations, never stack instructions."""
+    if node.kind != "static_ability" or node.event != "combat.declaration.requirement":
+        return False
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    return (node.active_zone == "battlefield" and not node.effects and not node.handlers
+            and node.target_schema is None and node.cost is None and node.event_condition is None
+            and any(node.template_id == template and set(node.capability_dependencies) == set(deps)
+                    and node.runtime_coverage == (CURRENT_ABILITY_FRAGMENT_COVERAGE, _declaration_marker(effect))
+                    for template, effect, deps in _attack_contracts()))
+
+
+def attack_declaration_dependencies(program):
+    """Keep the solver rule, template, activation zone and source-presence check together."""
+    if program.event != "combat.declaration.requirement" and not any(
+        dep.startswith("combat.requirement.opponent_") for dep in program.capability_dependencies
+    ):
+        return ()
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    if (program.event != "combat.declaration.requirement" or program.active_zone != "battlefield"
+            or not program.ability_id.startswith("static:") or program.effects or program.handlers
+            or program.target_schema is not None or program.cost_schema is not None or program.trigger_limit is not None
+            or program.event_condition is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Opponent attack rules require an unconditional current battlefield declaration")
+    for template, effect, deps in _attack_contracts():
+        if (program.provenance.get("template_id") == template
+                and _declaration_marker(effect) in program.coverage
+                and not set(program.capability_dependencies).difference(deps)):
+            return deps
+    raise ValueError("Unknown opponent attack declaration")
+
+
+def source_has_trusted_battlefield_capability(host, card, *, event, capability):
+    """A source must still have this ability after layer six."""
     semantics = getattr(host, "semantics", None)
     if semantics is None:
         return False
-    oracle_id = getattr(card, "oracle_id", None)
-    if not oracle_id:
-        record = host.card_record(card) if hasattr(host, "card_record") else None
-        oracle_id = getattr(record, "oracle_id", None)
-    if not oracle_id:
-        return False
-    for program in semantics.programs_for_oracle(oracle_id):
-        if (
-            program.event == event
-            and program.active_zone == "battlefield"
-            and capability in program.capability_dependencies
-            and host.semantic_program_is_current_trusted(program)
-        ):
+    for program in semantics.programs_for_oracle(getattr(card, "oracle_id", None) or ""):
+        if (program.event == event and program.active_zone == "battlefield"
+                and capability in program.capability_dependencies
+                and host.semantic_program_is_current_trusted(program)
+                and program.key in host._effective_static_component_keys(card)):
             return True
     return False
 

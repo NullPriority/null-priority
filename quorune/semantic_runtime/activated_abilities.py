@@ -164,6 +164,7 @@ def source_counter_placement_runtime_dependencies(program):
         decode_source_counter_placement_cost,
     )
 
+    from ..rules.page_counter_cost import PAGE_PRICE, page_result, is_page_descriptor
     field = SOURCE_COUNTER_PLACEMENT_FIELD
     cost = getattr(program, "cost_schema", None) or {}
     catalogs = [handler["ability"] for handler in program.handlers
@@ -199,6 +200,20 @@ def source_counter_placement_runtime_dependencies(program):
         ):
             raise ValueError("The -0/-1 source counter mana ability must retain its exact price and limit")
         return (SOURCE_MANA_COUNTER_PLACEMENT_CAPABILITY, "activation.usage.once_per_turn", "mana.activated.fixed_output")
+    page = is_page_descriptor(cost.get(field))
+    expected = {"op": "untap", "card": "$source.zone_object"}
+    if page:
+        if len(catalogs) != 1:
+            raise ValueError("A page counter price requires one activation catalog")
+        ability = ActivatedAbility.from_dict(thaw_value(catalogs[0]))
+        op = page_result(ability)
+        if (op is None or ability.source_counter_placement_cost != PAGE_PRICE
+                or len(program.effects) != 1 or type(program.effects[0].get("count")) is not int
+                or op == "draw" and program.effects[0].get("private") is not True):
+            raise ValueError("Page price and activation result disagree")
+        expected = {"op": op, "player": "$controller", "count": 1}
+        if op == "draw":
+            expected["private"] = True
     required = {"text", "mana", "complex_symbols", "tap_source", "untap_source",
                 "discard_source", "sacrifice_source", "exile_source", "life_payment",
                 "energy_payment", "loyalty_delta", "source_counter_removal_cost",
@@ -207,17 +222,17 @@ def source_counter_placement_runtime_dependencies(program):
         program.event != "activate" or program.active_zone != "battlefield"
         or program.target_schema is not None or program.event_condition is not None
         or len(catalogs) != 1 or len(program.handlers) != 1
-        or tuple(program.effects) != ({"op": "untap", "card": "$source.zone_object"},)
+        or tuple(program.effects) != (expected,) or cost.get("tap_source") is not page
         or set(cost) != required
         or cost["loyalty_delta"] is not None
         or not isinstance(cost["mana"], Mapping)
-        or cost["mana"] != catalogs[0]["mana"] or any(cost["mana"].values())
+        or cost["mana"] != catalogs[0]["mana"] or (not page and any(cost["mana"].values()))
         or cost["text"] != catalogs[0]["cost_text"]
-        or any(cost[name] for name in required - {"text", "mana", "loyalty_delta", field})
+        or any(cost[name] for name in required - {"text", "mana", "loyalty_delta", "tap_source", field})
         or decode_source_counter_placement_cost(cost[field])
             != ActivatedAbility.from_dict(thaw_value(catalogs[0])).source_counter_placement_cost
     ):
-        raise ValueError("The source counter activation must retain its exact price and untap result")
+        raise ValueError("The source counter activation must retain its exact price and result")
     return (SOURCE_COUNTER_PLACEMENT_CAPABILITY,)
 
 

@@ -178,16 +178,49 @@ def _conditional_quoted_ability_shell(
     return None
 
 
+def _conditional_subtype_grant(text: str, source_name: str):
+    """Split a conditional self definition and quote across the existing layer owners."""
+    if 'with base power and toughness' not in text or '"' not in text:
+        return None
+    from ..rules.source_references import SourceReferenceSpec
+    from .fixed_characteristic_settings import fixed_characteristic_setting_handler
+
+    match = re.fullmatch(
+        r'(?:Celebration — )?(?P<condition>As long as two or more nonland permanents entered '
+        r'the battlefield under your control this turn, )'
+        rf'(?:This creature|{SourceReferenceSpec(source_name).regex_pattern})'
+        r' is (?P<definition>a [A-Za-z]+ with base power and toughness [0-9]+/[0-9]+), '
+        r'flying, and (?P<quote>"[^"]+")(?: \(He loses all other creature types\.\))?',
+        text, re.I,
+    )
+    if match is None:
+        return None
+    prefix = match["condition"] + "this creature"
+    setting = fixed_characteristic_setting_handler(
+        prefix + " is " + match["definition"] + ".", source_name=source_name,
+    )
+    if setting is None or setting[1].get("source_condition") is None:
+        return None
+    operations = setting[1]["modifier"]["type_operations"]
+    if [(op["field"], op["op"]) for op in operations] != [
+        ("subtypes", "remove_types"), ("subtypes", "add_types"),
+    ]:
+        return None
+    return setting, prefix + " has flying and " + match["quote"]
+
+
 def conditional_quoted_ability_text(oracle_line: str, *, source_name: str) -> str | None:
-    shell = _conditional_quoted_ability_shell(oracle_line, source_name=source_name)
+    split = _conditional_subtype_grant(oracle_line, source_name)
+    shell = _conditional_quoted_ability_shell(split[1] if split else oracle_line, source_name=source_name)
     return shell[0] if shell is not None else None
 
 
 def conditional_quoted_ability_handler(
     oracle_line: str, *, source_name: str,
     fragment: Mapping[str, Any], fragment_capabilities: tuple[str, ...],
-) -> tuple[str, Mapping[str, Any], tuple[str, ...]] | None:
-    shell = _conditional_quoted_ability_shell(oracle_line, source_name=source_name)
+) -> tuple[str, Mapping[str, Any] | tuple[Mapping[str, Any], ...], tuple[str, ...]] | None:
+    split = _conditional_subtype_grant(oracle_line, source_name)
+    shell = _conditional_quoted_ability_shell(split[1] if split else oracle_line, source_name=source_name)
     if shell is None:
         return None
     _, compiled, sentinel = shell
@@ -221,4 +254,10 @@ def conditional_quoted_ability_handler(
     raw_condition=descriptor.get('source_condition')
     if isinstance(raw_condition,Mapping) and raw_condition.get('fact')==FixedPublicStateFact.SOURCE_RENOWNED.value:
         capabilities.add('permanent.designation.renowned')
+    if split:
+        setting, _ = split
+        if descriptor.get("source_condition") != setting[1]["source_condition"]:
+            return None
+        return ("continuous-conditional-subtype-grant-v1", (setting[1], descriptor),
+                tuple(sorted(capabilities.union(setting[2]))))
     return "continuous-public-conditional-typed-grant-v1", descriptor, tuple(sorted(capabilities))

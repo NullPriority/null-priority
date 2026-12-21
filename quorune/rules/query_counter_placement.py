@@ -87,6 +87,14 @@ def query_toughness_counter_placement_effect(
     }
 
 
+def attacked_creatures_effect():
+    base = query_counter_placement_effect(
+        ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)),
+        counter="+1/+1", amount=1, relation="any",
+    )
+    return {**base, QUERY_COUNTER_FIELD: 3}
+
+
 def validate_query_counter_placement(
     effect: Mapping[str, Any],
     *,
@@ -123,7 +131,14 @@ def validate_query_counter_placement(
         if norm_counter != counter:
             raise ValueError("Query counter name must be canonical")
         return query, norm_counter, None, relation
-    if keys != _EFFECT_KEYS or version != 1:
+    if version == 3:
+        from ..replacement.immutable import FrozenMap
+
+        expected = {**attacked_creatures_effect(), "source": source}
+        if (type(effect.get("amount")) is not int
+                or FrozenMap({key: effect[key] for key in keys}) != FrozenMap(expected)):
+            raise ValueError("Attacker counter placement requires the original current creature set")
+    elif keys != _EFFECT_KEYS or version != 1:
         raise ValueError("Query counter placement descriptor is malformed")
     raw_query = effect.get("query")
     counter = effect.get("counter")
@@ -154,6 +169,9 @@ def query_counter_placement_node_capabilities(*, effects, target_schema, mechani
         validate_query_counter_placement(effect)
     except (TypeError, ValueError):
         return ()
+    if effect[QUERY_COUNTER_FIELD] == 3:
+        from .invasion_of_gobakhan import END_STEP_DEPENDENCIES
+        return END_STEP_DEPENDENCIES
     return QUERY_COUNTER_CAPABILITIES
 
 
@@ -218,7 +236,15 @@ def apply_query_counter_placement(
         bound_query = replace(query, excluded_controllers=(actor,))
     else:
         bound_query = query
-    refs = tuple(card.ref for card in matching_battlefield_objects(host, bound_query))
+    members = matching_battlefield_objects(host, bound_query)
+    if effect[QUERY_COUNTER_FIELD] == 3:
+        from ..turn_history import current_turn_history_events
+
+        attacked = {row.object_incarnation for row in current_turn_history_events(
+            host.state.turn_history, turn_sequence=host.state.turn_sequence, kind="creature_attacked",
+        )}
+        members = tuple(card for card in members if card.logical_object_id in attacked)
+    refs = tuple(card.ref for card in members)
     if not refs:
         return []
     source_ref = str(effect.get("source") or "") or None

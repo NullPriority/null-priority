@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
 import tempfile
 import unittest
 
+from inherited_composition_fixture import InheritedNativeFixture
 from common import keep_all, make_session, pass_current
 from quorune.carddb import CardDatabase
 from quorune.compiler.all_player_turn_rules import all_player_turn_rules_template
@@ -136,7 +138,7 @@ _FIXTURE_CARDS = [
 ]
 
 
-class P1NeedsOfTheManyTests(unittest.TestCase):
+class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmpdir = tempfile.TemporaryDirectory()
@@ -184,7 +186,11 @@ class P1NeedsOfTheManyTests(unittest.TestCase):
             self.db,
             session.engine.semantics,
             records,
-            trust_level="trusted",
+            trust_level="provisional",
+            promote_exact_effect_programs=True,
+            promote_exact_runtime_handlers=True,
+            promote_exact_trigger_programs=True,
+            promote_exact_capability_declarations=True,
             capability_registry=self.registry,
             capability_profile="commander_review",
         )
@@ -260,6 +266,84 @@ class P1NeedsOfTheManyTests(unittest.TestCase):
             with self.subTest(bad_effect=bad_effect):
                 with self.assertRaises(ValueError):
                     decode_controller_turn_hexproof(bad_effect)
+
+    def test_registered_sacrifice_terminal_exile_and_protection(self):
+        from quorune.compiler.program_generation import _is_closed_effect_program
+        from server.deck_readiness import assess_deck, _trusted_row
+
+        name = "The Needs of the Many"
+        checked = {}
+        report = assess_deck(self.db, DeckDefinition("Needs", [DeckEntry(name)], []),
+                             checked_card_programs=checked)
+        row, = report["cards"]
+        self.assertEqual("fully_playable", row["status"])
+        self.assertTrue(_trusted_row(row))
+        binding = row["card_program_runtime_binding"]
+        self.assertTrue(binding["strict_capability_ready"], binding["blockers"])
+        self.assertEqual(["spell:front"], [b["ability_id"] for b in binding["ability_bindings"]])
+        program, = checked.values()
+        spell, = program.abilities
+        self.assertTrue(_is_closed_effect_program(spell))
+        price, = spell.cost_schema["additional_costs"]
+        with self.assertRaisesRegex(ValueError, "Capability closure requested IDs"):
+            replace(spell, capability_dependencies=[
+                dep for dep in spell.capability_dependencies if dep != "casting.additional_cost.fixed_sacrifice"
+            ])
+        for changed in (
+            replace(spell, destination="graveyard"),
+            replace(spell, cost_schema={"additional_costs": [{**price, "count": 2}]}),
+
+        ):
+            self.assertFalse(_is_closed_effect_program(changed))
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        redirected = replace(spell, effects=[spell.effects[0], {**spell.effects[1], "player": "B"}, spell.effects[2]])
+        rejected = bind_semantic_program_runtime(
+            redirected, capability_registry=self.registry, profile="commander_review",
+        )
+        self.assertFalse(rejected["strict"], rejected)
+        self.assertTrue(any("turn_rule" in reason for reason in rejected["blockers"]), rejected["blockers"])
+        # A legal additional effect changes the source program even when the
+        # component recognizer can execute the longer sequence.
+        from quorune.card_programs.validation import serialized_effect_proof
+        extra = replace(spell, effects=[*spell.effects, {"op": "draw", "count": 1, "player": "$controller"}])
+        self.assertNotEqual(serialized_effect_proof(spell), serialized_effect_proof(extra))
+
+        game = self.session(5302)
+        payment = self.add(game.engine, "Grizzly Bears")
+        kept = self.add(game.engine, "Savannah Lions")
+        foreign = self.add(game.engine, "Grizzly Bears", seat="B", ref="foreign-bear")
+        card = self.add(game.engine, name, zone="hand")
+        bolt = self.add(game.engine, "Lightning Bolt", zone="hand")
+        self.prepare(game, mana={"W": 2, "R": 1})
+        self.checkpoint(game)
+        before = authoritative_state_hash(game.state)
+        self.assertNotIn(card.ref, json.dumps(game.packet("pilot:B", full=True)))
+        command = {"action_id": self.action(game, "A", card)["id"], "pay": "auto"}
+        for bad in ([], [foreign.ref], [payment.ref, kept.ref]):
+            self.assertFalse(game.act("pilot:A", {**command, "sacrifice_cards": bad}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {**command, "sacrifice_cards": [payment.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
+        self.assertEqual("stack", game.state.cards[card.object_id].zone)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        for body, protected in ((kept, True), (foreign, False)):
+            data = game.engine._effective_card_data(game.state.cards[body.object_id])
+            keywords = {k.casefold() for k in data.get("keywords", [])}
+            for keyword in ("hexproof", "indestructible"):
+                self.assertEqual(protected, keyword in keywords)
+        for seat in "ABCD":
+            self.assertEqual(seat == "A", "hexproof" in current_player_target_keywords(game.engine, seat))
+        self.priority(game, "A")
+        life = game.state.players["A"].life
+        result = game.act("pilot:A", {"action_id": self.action(game, "A", bolt)["id"],
+                                      "targets": ["A"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(life, game.state.players["A"].life)
+        self.replay(game)
 
     def test_p1_needs_of_the_many_protects_controller_and_creatures_and_replays(self) -> None:
         session = self._make_game(5301, "The Needs of the Many", "Lightning Bolt")

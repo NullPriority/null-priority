@@ -52,6 +52,8 @@ from .projection_packets import ProjectionCursor, ProjectionPacketOwner
 from .stack_trace_projection import build_public_stack_traces
 from .turn_priority_model import manual_main_priority, upcoming_turn_player
 from .util import stable_json, truncate
+from .rules.exile_piles import EXILE_PILE_TAG_ANNOTATION
+from .zone_projection import project_zone
 from .zone_object_state import _LIBRARY_EXILE_STAY, face_down_exile_viewers
 from .rules.copied_flip_faces import current_flipped_status
 from .team import TeamLedger
@@ -791,10 +793,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         public_unordered: bool = False,
         public_hand: bool = False,
     ) -> list[dict[str, Any]]:
-        identities = list(object_ids)
-        if public_unordered and principal not in {"analyst", "admin"}:
-            identities.sort(key=lambda object_id: self.state.cards[object_id].ref)
-        return [self._obj(self.state.cards[oid], principal, public_hand=public_hand) for oid in identities]
+        return project_zone(
+            self, object_ids, principal, public_unordered=public_unordered, public_hand=public_hand,
+        )
 
     def _decision(self, principal: str) -> dict[str, Any] | None:
         decision = self.state.pending_decision
@@ -1261,11 +1262,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
     def _exile_piles_summary(
         self, owner: str, principal: str, view_seats: set[str],
     ) -> list[dict[str, Any]]:
-        from .rules.exile_piles import (
-            EXILE_PILE_TAG_ANNOTATION,
-            partition_exile_piles,
-            project_exile_pile_for_viewer,
-        )
+        from .rules.exile_piles import partition_exile_piles, project_exile_pile_for_viewer
 
         exile_ids = self.state.players[owner].zones["exile"]
         if not any(
@@ -1359,11 +1356,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 "lands": self._observation_land_plays(player_seat, p.land_plays_remaining),
                 "bf": self._zone(p.zones["battlefield"], principal),
                 "gy": self._zone(p.zones["graveyard"], principal),
-                "ex": self._zone(
-                    p.zones["exile"],
-                    principal,
-                    public_unordered=True,
-                ),
+                "ex": self._zone(p.zones["exile"], principal, public_unordered=True),
                 "cmd": self._zone(p.zones["command"], principal),
             }
             exile_piles = self._exile_piles_summary(player_seat, principal, view_seats)

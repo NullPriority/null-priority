@@ -406,5 +406,114 @@ class MasterWarcraftE2ETests(unittest.TestCase):
         self.assertEqual(engine.state.combat.blockers, {a1.object_id: [b1.object_id]})
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+        from quorune.carddb import CardDatabase
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Declaration control", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_both_instructions_and_timing_have_separate_source_evidence(self):
+        from dataclasses import replace
+        from quorune.rules.master_warcraft import DEPENDENCIES, runtime_dependencies
+        from quorune.preflight import semantic_preflight
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry()
+        card = self.db.lookup("Master Warcraft", fuzzy=False)
+        report = semantic_preflight(self.db, DeckDefinition("Control", [DeckEntry(card.name)], []),
+                                    registry=registry, collect_source_diagnostics=True)
+        row, = report["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]))
+        restriction, = registry.programs_for_oracle(card.oracle_id, event="cast.restriction")
+        spell, = registry.programs_for_oracle(card.oracle_id, event="resolve")
+        spans = [restriction.provenance["source_span"], *spell.provenance["source_spans"]]
+        self.assertEqual(card.oracle_text.splitlines(), [card.oracle_text[s["start"]:s["end"]] for s in spans])
+        self.assertEqual(DEPENDENCIES, runtime_dependencies(spell))
+        for invalid in (spell.effects[:1], list(reversed(spell.effects)),
+                        [{**spell.effects[0], "schema_version": True}, spell.effects[1]]):
+            with self.assertRaises(ValueError):
+                runtime_dependencies(replace(spell, effects=invalid))
+
+    def reject(self, game, seat, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + seat, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_paid_off_turn_spell_delegates_both_declarations_then_expires(self):
+        from common import advance_fixture_turn
+        import json
+
+        game = self.session(12211301)
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        blocker = self.add(game.engine, "Hill Giant", seat="C")
+        spell = self.add(game.engine, "Master Warcraft", seat="B", zone="hand")
+        second = self.add(game.engine, "Master Warcraft", seat="B", zone="hand", ref="unused-control")
+        self.assert_closed(game, spell)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game)
+        game.state.players["B"].mana_pool.update({"C": 2, "R": 2})
+        for index in range(4):
+            self.add(game.engine, "Plains", seat="B", ref=f"control-land-{index}")
+        self.checkpoint(game)
+        self.priority(game, "B")
+        offer = self.action(game, "B", spell)
+        price = next(row for row in offer["cost_options"] if row["requirements"].get("R") == 2)
+        late_price = next(row for row in offer["cost_options"] if row["requirements"].get("W") == 2)
+        result = game.act("pilot:B", {"action_id": offer["id"], "cost_option": price["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("A", attack_override_chooser(game.state, "A"))
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertEqual("B", attack_override_chooser(game.state, "A"))
+        self.assertEqual("B", effective_block_chooser(game.state, "C"))
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.attackers")
+        self.assertEqual(["B"], game.state.pending_decision.actors)
+        self.assertNotIn(second.ref, json.dumps(game.packet("pilot:C", full=True)))
+        select = {"action_id": "attack", "attackers": [attacker.ref]}
+        self.reject(game, "A", select)
+        self.reject(game, "B", {"action_id": "attack", "attackers": [attacker.ref, attacker.ref]})
+        result = game.act("pilot:B", select)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(["A"], game.state.pending_decision.actors)
+        assign = {"action_id": "attack", "attackers": {attacker.ref: "C"}}
+        self.reject(game, "B", assign)
+        result = game.act("pilot:A", assign)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual({attacker.object_id: "C"}, game.state.combat.attackers)
+        self.priority(game, "B")
+        self.assertFalse(any(row.get("card") == second.ref for row in game.engine._priority_action_hints("B")["actions"]))
+        self.reject(game, "B", {"action_id": "cast:" + second.ref, "cost_option": late_price["id"], "pay": "auto"})
+        self.until(game, lambda g: g.state.pending_decision.kind == "combat.blockers")
+        game = self.replay(game, load=True)
+        self.assertEqual(["B"], game.state.pending_decision.actors)
+        blocks = {"action_id": "block", "blocks": {blocker.ref: [attacker.ref]}}
+        self.reject(game, "C", blocks)
+        result = game.act("pilot:B", blocks)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual({attacker.object_id: [blocker.object_id]}, game.state.combat.blockers)
+        game = self.replay(game, load=True)
+        advance_fixture_turn(game.engine)
+        self.assertEqual("A", attack_override_chooser(game.state, "A"))
+        self.assertEqual("C", effective_block_chooser(game.state, "C"))
+
+
 if __name__ == "__main__":
     unittest.main()

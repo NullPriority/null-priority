@@ -136,6 +136,18 @@ def opponent_chosen_impulse_instruction(count):
 
 
 def validate_fixed_top_exile(effect, *, resolved=False):
+    from .rules.wand_of_wonder import CAST_SCOPE, MARKER_FIELD, effect_spec
+
+    if isinstance(effect, Mapping) and effect.get("scope") == CAST_SCOPE:
+        expected = effect_spec()
+        if resolved:
+            slots = effect.get("remaining")
+            if type(slots) is not int or not 1 <= slots <= 3 or not _seat(effect.get("player")):
+                raise ValueError("Missing resolved d20 cast slots or actor")
+            expected.update(player=effect["player"], remaining=slots)
+        if type(effect.get(MARKER_FIELD)) is not int or dict(effect) != expected:
+            raise ValueError("The d20 exile instruction changed")
+        return CAST_SCOPE
     if isinstance(effect, Mapping) and effect.get("scope") == ANNOUNCED_SUBSET:
         expected = announced_spell_subset()
         if resolved:
@@ -291,6 +303,10 @@ def fixed_top_exile_dependencies(effect):
     if effect.get("op") != FIXED_TOP_EXILE_OPERATION:
         return ()
     scope = validate_fixed_top_exile(effect)
+    from .rules.wand_of_wonder import CAST_SCOPE, DEPENDENCIES
+
+    if scope == CAST_SCOPE:
+        return DEPENDENCIES
     from .rules import opponent_nonland_permission as targeted_nonland
 
     if scope == targeted_nonland.SCOPE:
@@ -351,6 +367,10 @@ def fixed_top_exile_result_rows(effect):
         raise ValueError("Fixed top exile results require one distinct card per library")
     owner = (instruction["supplier"] if scope in {"cast_event_library", LAND_EXILE_RETURN_SCOPE, OPPONENT_CHOSEN_IMPULSE_SCOPE, ANNOUNCED_OPPONENT_FREE_PLAY_SCOPE}
              else instruction["player"])
-    if scope not in ("each_library", EACH_NONLAND_EXILE_CAST_SCOPE) and any(supplier != owner for supplier, _ in results):
+    from .rules.wand_of_wonder import CAST_SCOPE
+
+    if scope == CAST_SCOPE and any(supplier == owner for supplier, _ in results):
+        raise ValueError("Opponent exile cannot supply the controller's own card")
+    if scope not in ("each_library", EACH_NONLAND_EXILE_CAST_SCOPE, CAST_SCOPE) and any(supplier != owner for supplier, _ in results):
         raise ValueError("Fixed top exile result came from an unrepresented library")
     return tuple(results)

@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import unittest
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
@@ -248,7 +249,7 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         )
         waw_nodes = {n.node_id: n for n in waw_ir.faces[0].nodes}
         self.assertEqual(waw_nodes["front:n1"].template_id, "p2-sa-11-world-at-war-v1")
-        self.assertFalse(waw_nodes["front:n1"].lowerable)
+        self.assertTrue(waw_nodes["front:n1"].lowerable)
         self.assertEqual(waw_nodes["front:n2"].template_id, "fixed-public-cast-lifecycle-v1")
         self.assertTrue(waw_nodes["front:n2"].lowerable)
 
@@ -288,6 +289,106 @@ class P2WireSA11CompilerTests(unittest.TestCase):
             self.assertEqual(cap["status"], "ready-to-wire")
             self.assertEqual(cap["blockers"], [])
             self.assertTrue(cap["tests"])
+
+
+class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Second main", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_world_at_war_stacks_after_second_main_only(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        name = "World at War"
+        row, = semantic_preflight(self.db, DeckDefinition("Combat", [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        game = self.session(70302180)
+        first, second, late = [self.add(game.engine, name, ref=f"war-{i}", zone="hand") for i in range(3)]
+        bear = self.add(game.engine, "Grizzly Bears", ref="attacking")
+        bear.acquired_control_turn_count = -1
+        idle = self.add(game.engine, "Grizzly Bears", ref="idle")
+        idle.tapped = True
+        for i in range(10):
+            self.add(game.engine, "Mountain", ref=f"land-{i}")
+        self.assert_closed(game, first)
+        self.prepare(game, mana={"C": 3, "R": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", first)
+        first_grant = game.state.stack[-1].ref
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", first.zone)
+        self.until(game, lambda g: g.state.step == "beginning_combat")
+        self.assertFalse(game.state.stack)
+        self.attack(game, [(bear, "B")])
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.cast(game, "A", second)
+        second_grant = game.state.stack[-1].ref
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[bear.object_id].tapped)
+        for index, grant in enumerate((second_grant, first_grant)):
+            self.until(game, lambda g: g.state.step == "beginning_combat")
+            self.assertEqual(grant, game.state.main_phase_combat_schedule.combat_grant)
+            self.assertEqual(1, len(game.state.stack))
+            self.assertTrue(game.state.cards[bear.object_id].tapped)
+            game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            self.assertFalse(game.state.cards[bear.object_id].tapped)
+            self.assertTrue(game.state.cards[idle.object_id].tapped)
+            self.attack(game, [(bear, "B")] if not index else [])
+            self.until(game, lambda g: g.state.phase == "postcombat_main")
+            if not index:
+                self.cast(game, "A", late)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile", game.state.cards[late.object_id].zone)
+        self.until(game, lambda g: g.state.step in {"beginning_combat", "end_step"})
+        self.assertEqual("end_step", game.state.step)
+        self.assertEqual(36, game.state.players["B"].life)
+        self.replay(game, load=True)
+
+    def test_world_at_war_rebound_cast_on_upkeep_does_not_rebound_again(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(70302181)
+        spell = self.add(game.engine, "World at War", zone="hand", ref="rebound")
+        self.prepare(game, mana={"C": 3, "R": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        first_turn = game.state.turn_sequence
+        from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+
+        QualifiedPublicHistoryNativeTests.until(
+            self, game, lambda g: g.state.turn_sequence > first_turn and g.state.active_player == "A"
+            and g.state.step == "upkeep" and bool(g.state.stack),
+        )
+        self.assertEqual("selection.exile_cast", self.resolve(game).kind)
+        command = {"action_id": "cast", "choice": "cast"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.until(game, lambda g: g.state.phase == "postcombat_main")
+        self.until(game, lambda g: g.state.step in {"beginning_combat", "end_step"})
+        self.assertEqual("beginning_combat", game.state.step)
+        self.assertEqual(1, len(game.state.stack))
+        self.replay(game, load=True)
 
 
 class P2WireSA11RulingsTests(unittest.TestCase):

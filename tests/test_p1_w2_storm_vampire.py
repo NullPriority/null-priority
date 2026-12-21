@@ -275,9 +275,13 @@ class PossibilityStormSliceTests(InheritedNativeFixture, unittest.TestCase):
         self.engine.state.stack.remove(item)
         result = resolve_possibility_storm_trigger(self.engine, binding, choose_cast=True, rng_seed=1)
         self.assertFalse(result.spell_exiled)
-        self.assertIsNone(result.matched_card_ref)
+        # The first instruction does nothing to an absent spell. The remaining
+        # instructions still use its recorded types (the second Storm ruling).
+        self.assertEqual("stack", cast_card.zone)
+        self.assertEqual(result.matched_card_ref, top_card.ref)
+        self.assertIsNotNone(result.cast_descriptor)
         self.assertEqual(result.returned_to_bottom_refs, ())
-        self.assertEqual(top_card.zone, "library")
+        self.assertEqual(top_card.zone, "exile")
 
     def test_p1_21_possibility_storm_privacy_and_actor_validation(self):
         cast_card = self._add("Grizzly Bears", zone="stack", seat="A")

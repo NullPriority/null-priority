@@ -32,7 +32,9 @@ class LinkedExilePlayPermissionHandler:
 
     def lower(self, descriptor, context):
         spec = self.validate(descriptor)
-        players = context.active_seats if spec.per_player_same_turn else (context.source_controller,)
+        from ..rules.share_the_spoils import SHARE_THE_SPOILS_ABILITY_PAIR
+        shared = spec.ability_pair == SHARE_THE_SPOILS_ABILITY_PAIR
+        players = context.active_seats if shared or spec.per_player_same_turn else (context.source_controller,)
         return tuple(
             StaticActionPermission(
                 kind=ActionPermissionKind.LINKED_EXILE_PLAY,
@@ -60,6 +62,10 @@ def controller_linked_exile_play_permissions(host, seat, card):
         if permission.kind is not ActionPermissionKind.LINKED_EXILE_PLAY:
             continue
         if permission.linked_exile_own_turn_only and seat != host.state.active_player:
+            continue
+        from ..rules.share_the_spoils import SHARE_THE_SPOILS_ABILITY_PAIR, _used
+        if (permission.linked_exile_ability_pair == SHARE_THE_SPOILS_ABILITY_PAIR
+                and _used(host.state, seat, permission.source_logical_object_id)):
             continue
         if permission.linked_exile_require_opponent_lost_life:
             if opponent_lost_life_ok is None:

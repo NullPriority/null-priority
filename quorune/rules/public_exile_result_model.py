@@ -27,6 +27,9 @@ ATTACKING_CREATURE_EXILE_QUERY = ObjectQuerySpec(
 _ATTACKING_SEARCH = FrozenMap({"kind": "affected_player_basic_land_search"})
 _CONTROLLER_LAND_SEARCH = FrozenMap({"kind": "former_controller_basic_land_search"})
 
+_CREATURE_CARD_LOSS = FrozenMap({"op": "lose_life_each_opponent", "amount": 1})
+
+
 _SCOPES = (
     ObjectQuerySpec(zones=("graveyard",), token=False),
     ObjectQuerySpec(zones=("graveyard",), types_all=("creature",), token=False),
@@ -41,8 +44,14 @@ class PublicExileFollowup:
     schema_version: int = 1
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5}:
             raise ValueError("Unknown public exile follow-up version")
+        if self.schema_version == 5:
+            if (self.query != _SCOPES[1] or not isinstance(self.effect, Mapping)
+                    or FrozenMap(self.effect) != _CREATURE_CARD_LOSS or type(self.effect["amount"]) is not int):
+                raise ValueError("Opponent life loss requires one life per committed creature card")
+            object.__setattr__(self, "effect", _CREATURE_CARD_LOSS)
+            return
         if self.schema_version == 4:
             if (self.query != CREATURE_EXILE_INCUBATE_QUERY or not isinstance(self.effect, Mapping)
                     or FrozenMap(self.effect) != _INCUBATE_CREATURE_EXILE):
@@ -75,6 +84,14 @@ class PublicExileFollowup:
             PublicZoneRelationAxis, PublicZoneSeatRelation,
         )
 
+        if self.schema_version == 5:
+            if not isinstance(spec, PublicZoneMoveSetSpec) or spec != PublicZoneMoveSetSpec(
+                query=ObjectQuerySpec(zones=("graveyard",)), origin=PublicZoneOrigin.GRAVEYARD,
+                destination=PublicZoneDestination.EXILE, relation_axis=PublicZoneRelationAxis.OWNER,
+                seat_relation=PublicZoneSeatRelation.TARGET_PLAYER, target_seat=spec.target_seat,
+            ):
+                raise ValueError("Creature-card loss requires the targeted player's complete graveyard")
+            return
         if self.schema_version == 4:
             expected = PublicZoneMoveSetSpec(
                 query=CREATURE_EXILE_INCUBATE_QUERY, origin=PublicZoneOrigin.BATTLEFIELD,
@@ -121,6 +138,8 @@ class PublicExileFollowup:
 
     @property
     def capability_dependencies(self) -> tuple[str, ...]:
+        if self.schema_version == 5:
+            return (PUBLIC_EXILE_RESULT_CAPABILITY, "life.change.effect", "target.revalidate_resolution")
         if self.schema_version == 4:
             from ..incubate_model import INCUBATE_DEPENDENCIES
 
@@ -142,10 +161,14 @@ class PublicExileFollowup:
         if (
             not isinstance(value, Mapping)
             or set(value) != {"schema_version", "query", "effect"}
-            or type(value["schema_version"]) is not int or value["schema_version"] not in {1, 2, 3, 4}
+            or type(value["schema_version"]) is not int or value["schema_version"] not in {1, 2, 3, 4, 5}
         ):
             raise ValueError("Public exile follow-up descriptor is malformed")
         return cls(ObjectQuerySpec.from_dict(value["query"]), value["effect"], value["schema_version"])
+
+    @classmethod
+    def creature_card_opponent_loss(cls):
+        return cls(_SCOPES[1], _CREATURE_CARD_LOSS, schema_version=5)
 
     @classmethod
     def attacking_creature_search(cls):
@@ -162,6 +185,11 @@ class PublicExileFollowup:
         return cls(EXILE_SEARCH_QUERY, _CONTROLLER_LAND_SEARCH, schema_version=3)
 
     def from_committed_count(self, count: int, *, target_player: str | None = None) -> CommittedQuantityFollowup:
+        if self.schema_version == 5:
+            if type(count) is not int or count < 0:
+                raise ValueError("Invalid committed creature-card count")
+            effects = (FrozenMap({**self.effect, "amount": count}),) if count else ()
+            return CommittedQuantityFollowup(effects)
         if self.schema_version == 4:
             from ..incubate_model import INCUBATE_OPERATION, validate_incubate_effect
 

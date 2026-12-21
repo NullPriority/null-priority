@@ -43,15 +43,26 @@ def _keyword_intervening_condition_actual(
     return evolve_event_condition_holds(host, source, context)
 
 
-def _extended_action_condition_actual(host,condition,*,source,context):
+def _opponent_event_condition(host, condition, *, source, context):
     field=condition.get('field')
     from .event_damage_sources import GOADED_ATTACK_FIELD, declared_attacker_is_goaded
 
+    if field == "opponent_lost_while_source_present":
+        from .share_the_spoils import source_survives_opponent_loss
+        return True, source_survives_opponent_loss(host, source, context)
     if field == GOADED_ATTACK_FIELD:
         try:
             return True, declared_attacker_is_goaded(host, condition, context)
         except (TypeError, ValueError) as exc:
             raise GameRuleError(str(exc)) from exc
+    return None
+
+
+def _extended_action_condition_actual(host,condition,*,source,context):
+    field = condition.get("field")
+    opponent = _opponent_event_condition(host, condition, source=source, context=context)
+    if opponent is not None:
+        return opponent
     from ..fixed_counter_movement_model import SOURCE_HAS_COUNTERS
     from ..permanent_designations import (
         INFINITY_SOURCE_FIELD, InfinityGrant, PermanentDesignationError, current_monstrosity_x,

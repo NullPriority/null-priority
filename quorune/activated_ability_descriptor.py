@@ -8,6 +8,7 @@ activation limits, and executable outputs.  Domain models may depend on this
 shape contract without importing that rules implementation.
 """
 
+from dataclasses import dataclass
 import re
 from typing import Any, Mapping
 
@@ -64,7 +65,26 @@ def source_hand_return_mana_price(
     return mana if match["mana"] is None or any(mana.values()) else None
 
 
-def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec:
+@dataclass(frozen=True, slots=True)
+class PageCounterPrice:
+    counter_name = "page"
+    recipient_scope = "source"
+    schema_version = 2
+
+    def to_dict(self):
+        return {"counter_name": self.counter_name, "recipient_scope": self.recipient_scope,
+                "schema_version": self.schema_version}
+
+
+PAGE_PRICE = PageCounterPrice()
+def is_page_descriptor(value):
+    return (isinstance(value, Mapping) and type(value.get("schema_version")) is int
+            and dict(value) == PAGE_PRICE.to_dict())
+
+
+def decode_source_counter_placement_cost(value: Any) -> CounterPlacementCostSpec | PageCounterPrice:
+    if is_page_descriptor(value):
+        return PAGE_PRICE
     cost = CounterPlacementCostSpec.from_dict(value)
     if cost not in (SOURCE_COUNTER_PLACEMENT_COST, SOURCE_MINUS_ZERO_MINUS_ONE_COST):
         raise ValueError("The fixed source counter price requires one -1/-1 or -0/-1 counter on the source")

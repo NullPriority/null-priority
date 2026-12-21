@@ -8,6 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.bilbo_thief_in_the_night import (
@@ -102,6 +103,82 @@ class _FakeHost:
 
     def _reset_zone_change(self, card: SimpleNamespace, destination: str) -> None:
         self.zone_resets.append((card.ref, destination))
+
+
+class NonhandPermanentCastTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Nonhand casts", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_kellan_production_preflight(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        deck = DeckDefinition("Nonhand casts", [DeckEntry(KELLAN_NAME)], [])
+        row, = semantic_preflight(self.db, deck)["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+
+    def test_kellan_nonhand_command_spell_offers_private_permanent_or_land(self):
+        from quorune.record import authoritative_state_hash
+
+        for index, branch in enumerate(("cast", "land", "no_permanent")):
+            with self.subTest(branch=branch):
+                game = self.session(70629100 + index)
+                source = self.add(game.engine, KELLAN_NAME)
+                self.assert_closed(game, source)
+                commander = game.state.cards[game.state.players["A"].zones["command"][0]]
+                land = self.add(game.engine, "Island", zone="hand", ref="private-fallback")
+                large = self.add(game.engine, "Grizzly Bears", zone="hand", ref="private-over-limit")
+                if branch != "no_permanent":
+                    artifact = self.add(game.engine, "Sol Ring", zone="hand", ref="private-permanent")
+                game.state.players["A"].land_plays_remaining = 0
+                self.prepare(game, mana={"W": 1})
+                self.checkpoint(game)
+                self.cast(game, "A", commander)
+                self.assertEqual(2, len(game.state.stack))
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    for ref in (land.ref, large.ref, "private-permanent"):
+                        self.assertNotIn(ref, packet)
+                game = self.replay(game, load=True)
+                if branch != "no_permanent":
+                    option, = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
+                    self.assertEqual(artifact.ref, option["card"])
+                    invalid = {"action_id": "choose", "choice": "cast",
+                               "cast": {"card": large.ref, "cost_option": option["id"]}}
+                    before = authoritative_state_hash(game.state)
+                    for seat in "AB":
+                        self.assertFalse(game.act("pilot:" + seat, invalid).ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    command = {"action_id": "choose", "choice": "decline"}
+                    if branch == "cast":
+                        command.update(choice="cast", cast={"card": artifact.ref, "cost_option": option["id"]})
+                    result = game.act("pilot:A", command)
+                    self.assertTrue(result.ok, result.summary)
+                if branch != "cast":
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    result = game.act("pilot:A", {"action_id": "choose", "card": land.ref})
+                    self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[commander.object_id].zone)
+                self.assertEqual("hand", game.state.cards[large.object_id].zone)
+                self.assertEqual("hand" if branch == "cast" else "battlefield", game.state.cards[land.object_id].zone)
+                if branch != "no_permanent":
+                    self.assertEqual("battlefield" if branch == "cast" else "hand", game.state.cards[artifact.object_id].zone)
+                self.assertEqual(0, game.state.players["A"].land_plays_remaining)
+                self.replay(game, load=True)
 
 
 class P1W2BilboKellanTests(unittest.TestCase):

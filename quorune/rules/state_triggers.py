@@ -7,6 +7,8 @@ from ..state_trigger_model import (PublicStateTriggerSpec,STATE_TRIGGER_EVENT,ST
     STATE_TRIGGER_CAPABILITY,STATE_TRIGGER_IDENTITY,SOURCE_COUNTER_EXILE_CAPABILITY,SOURCE_COUNTER_EXILE_VERSION,
     SOURCE_CHARGE_WIN_CAPABILITY,SOURCE_CHARGE_WIN_VERSION,NO_LEGENDARY_VAMPIRE_EXILE_VERSION)
 from ..source_maintenance import SourceMaintenanceSpec
+from ..state_trigger_model import PAGE_EXILE_VERSION
+from .page_counter_cost import PAGE_CAPABILITY, page_exile_effect
 
 
 def source_counter_state_exile_effect():
@@ -18,6 +20,9 @@ def source_charge_state_win_effect():
 
 
 def state_trigger_capabilities(spec):
+    if spec.schema_version == PAGE_EXILE_VERSION:
+        return tuple(sorted({*spec.capabilities, PAGE_CAPABILITY, "life.gain.fixed_public_scope",
+                             "permanent.exile.effect", "zone.change.destination_replacement"}))
     if spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
         from .upkeep_game_win import PLAYER_WIN_CAPABILITY
 
@@ -35,7 +40,12 @@ def state_trigger_runtime_dependencies(program):
         if marked:raise ValueError('State subscription requires its state event')
         return ()
     spec=PublicStateTriggerSpec.from_condition(program.event_condition)
-    if spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
+    if spec.schema_version == PAGE_EXILE_VERSION:
+        expected = page_exile_effect()
+        if (program.handlers or program.cost_schema is not None or program.trigger_limit is not None
+                or len(program.effects) != 1 or type(program.effects[0].get("page_exile_version")) is not int):
+            raise ValueError("Expected the original page counter state trigger")
+    elif spec.schema_version == SOURCE_CHARGE_WIN_VERSION:
         expected = source_charge_state_win_effect()
         if program.handlers or program.cost_schema is not None or program.trigger_limit is not None:
             raise ValueError("Source counter win requires an ordinary unconditional resolving trigger")

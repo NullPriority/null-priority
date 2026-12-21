@@ -91,3 +91,81 @@ class PublicBoardManaTests(ActivatedOracleFixture, unittest.TestCase):
                 PublicBoardManaAmount.from_dict({"kind": "public_board_mana", **malformed})
         with patch("quorune.native_rules.native.native_board_mana_clause", return_value=None):
             self.assertNotEqual("exact", compile_oracle_card(card, **opts).status)
+
+class ControlledCommanderManaTests(ActivatedOracleFixture, unittest.TestCase):
+    fixture = "pinned-ci-backfill-part-01-cards.json"
+
+    def test_commander_maximum_schema_is_closed(self):
+        from quorune.characteristic_fragments import CharacteristicQuantityReduction
+        from quorune.public_quantity_mana_model import (
+            CONTROLLED_COMMANDER_MANA_VERSION, PublicQuantityManaOutput, controlled_commander_mana_value,
+        )
+
+        amount = controlled_commander_mana_value()
+        output = PublicQuantityManaOutput(
+            "choose_one", tuple("BGRUW"), amount, schema_version=CONTROLLED_COMMANDER_MANA_VERSION,
+        )
+        self.assertEqual(output, PublicQuantityManaOutput.from_dict(output.to_dict()))
+        for changes in ({"schema_version": 1}, {"selection": "combination"}, {"colors": ("U",)}):
+            with self.assertRaises(ValueError):
+                replace(output, **changes)
+        for changes in ({"schema_version": 1}, {"query": replace(amount.query, commander=False)},
+                        {"query": replace(amount.query, zones=("graveyard",))},
+                        {"reduction": CharacteristicQuantityReduction.TOTAL_MANA_VALUE}, {"multiplier": 2}):
+            with self.assertRaises(ValueError):
+                replace(amount, **changes)
+
+    def test_command_chair_enters_tapped_and_preflights(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition("Chair", [DeckEntry("Command Chair", 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+        game = self.session(6051700)
+        source = self.add(game.engine, "Command Chair", zone="hand")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 6})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[source.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_command_chair_immediate_tap_modes_control_not_ownership(self):
+        for dynamic, total in ((False, 3), (True, 0), (True, 4)):
+            with self.subTest(dynamic=dynamic, total=total):
+                game = self.session(6051710 + total)
+                source = self.add(game.engine, "Command Chair")
+                self.assert_closed(game, source)
+                hidden = self.add(game.engine, "Generic Bound Body", seat="C", zone="hand", ref="private-body")
+                self.add(game.engine, "Commander Spock", seat="D").is_commander = True
+                if total == 4:
+                    self.add(game.engine, "Generic Bound Commander", ref="small").is_commander = True
+                    other = self.add(game.engine, "Deathleaper, Terror Weapon")
+                    other.owner = "B"
+                    other.is_commander = True
+                self.prepare(game)
+                self.checkpoint(game)
+                ability, = (a for a in game.engine._activated_abilities(source)
+                            if a.mana_ability and (a.dynamic_mana_output is not None) == dynamic)
+                action = f"activate:{source.ref}:{ability.ability_id}"
+                packet = game.packet("pilot:A", full=True)
+                self.assertNotIn(hidden.ref, str(packet))
+                self.assertIn(action, {row["id"] for row in packet["decision"]["ctx"]["legal"]["actions"]})
+                command = {"action_id": action, "mana_output": {"G": total} if total else {}}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", command).ok)
+                for invalid in ({"G": total + 1}, {"C": total or 1}, {"B": 1, "U": max(total - 1, 1)}):
+                    self.assertFalse(game.act("pilot:A", {**command, "mana_output": invalid}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.stack)
+                self.assertEqual(total, game.state.players["A"].mana_pool.get("G", 0))
+                self.assertEqual(total, sum(game.state.players["A"].mana_pool.values()))
+                self.replay(game, load=True)

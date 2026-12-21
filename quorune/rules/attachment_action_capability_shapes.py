@@ -360,6 +360,40 @@ def fixed_attachment_action_node_capabilities(
     )
 
 
+def is_closed_sacrifice_aura_activation(program) -> bool:
+    """Match the paid, once-per-turn Aura move to its source activation catalog."""
+    if ((program.event, program.active_zone) != ("activate", "battlefield")
+            or len(program.effects) != 1 or program.effects[0].get("attachment_kind") != "aura"
+            or len(program.handlers) != 1 or program.event_condition is not None
+            or program.provenance.get("granted_only") or not program.cost_schema):
+        return False
+    from ..compiler.activated_costs import activated_ability_cost
+    from ..replacement.immutable import thaw_value
+    from ..semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
+
+    try:
+        ability = ActivatedAbilityCatalogHandler().validate(program.handlers[0])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if (ability.zones != ("battlefield",) or ability.mana_ability or not ability.sorcery_speed
+            or ability.activation_limit != "once_per_turn" or ability.activation_conditions
+            or ability.builtin_semantic_key != program.key or ability.uncompiled_costs
+            or ability.cost_text != "Sacrifice another permanent" or len(ability.choices) != 1
+            or activated_ability_cost(ability) != thaw_value(program.cost_schema)
+            or thaw_value(ability.target_schema) != thaw_value(program.target_schema)):
+        return False
+    choice, = ability.choices
+    if (choice.kind != "sacrifice_one" or choice.count != 1 or not choice.another
+            or choice.zone != "battlefield" or choice.card_type is not None):
+        return False
+    required = fixed_attachment_action_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+    )
+    return (FIXED_SOURCE_ATTACHMENT_CAPABILITY in required
+            and {*required, "activation.selected_zone_change.fixed", "activation.usage.once_per_turn"}
+            <= set(program.capability_dependencies))
+
+
 def is_closed_fixed_source_equipment_activation_program(program) -> bool:
     if (
         program.event != "activate"

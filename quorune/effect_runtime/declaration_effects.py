@@ -255,12 +255,19 @@ def _apply_grant_declaration_restriction_until_end_of_turn(
     return card.ref
 
 
+def _apply_declaration_override(host, effect, *, actor, operation, reason):
+    from ..rules.master_warcraft import apply_declaration_override
+
+    return apply_declaration_override(host, effect, actor=actor, reason=reason)
+
+
 def _apply_opponent_block_control(host,effect,*,actor,operation,reason):
     from ..rules.opponent_block_control import apply
     return apply(host,effect,actor=actor,reason=reason)
 
 
 HANDLERS = {
+    "grant_combat_controller_override_this_turn": _apply_declaration_override,
     'grant_opponent_block_control_this_turn':_apply_opponent_block_control,
     DETAIN_OPERATION: _apply_locked_action_prohibition,
     DIRECT_PROHIBITION_OPERATION: _apply_locked_action_prohibition,

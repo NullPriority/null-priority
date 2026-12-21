@@ -1,6 +1,14 @@
 from __future__ import annotations
 
 import unittest
+import json
+
+from common import DB_PATH
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.carddb import CardDatabase
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.record import authoritative_state_hash
+from quorune.rules.capabilities import load_default_capability_registry
 
 from quorune.rules.p2_vigilance_util import (
     AdarkarDelayedReturnRecord,
@@ -169,6 +177,90 @@ class AdarkarValkyrieTests(unittest.TestCase):
         )
         self.assertFalse(u_late.consumed)
         self.assertIsNone(a_late)
+
+
+class RegisteredParleyTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Parley", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _combat(self, *, active="A", bounce=False):
+        game = self.session(122121)
+        source = self.add(game.engine, "Ambassador K'Ehleyr", ref="ambassador")
+        tops = [
+            self.add(game.engine, name, seat=seat, zone="library", ref="top-" + seat)
+            for seat, name in zip("ABCD", ("Grizzly Bears", "Plains", "Savannah Lions", "Mountain"))
+        ]
+        removal = self.add(game.engine, "Unsummon", seat="B", zone="hand") if bounce else None
+        for top in tops:
+            top.known_to.clear()
+            top.revealed_to.clear()
+        if bounce:
+            self.add(game.engine, "Island", seat="B", ref="blue-land")
+        self.prepare(game, actor=active, active=active)
+        self.checkpoint(game)
+        for _ in range(4):
+            res = game.act(game.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(res.ok, res.summary)
+        self.assertEqual("beginning_combat", game.state.step)
+        return game, source, tops, removal
+
+    def test_original_parley_reveals_draws_counts_once_and_attacks_untapped(self):
+        game, source, tops, _ = self._combat()
+        self.assertEqual(1, len(game.state.stack))
+        self.assert_closed(game, source)
+        for seat in "ABCD":
+            packet = json.dumps(game.packet("pilot:" + seat, full=True))
+            for top in tops:
+                self.assertNotIn(top.ref, packet)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "pass"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        # 2026-10-07 ruling: without replacements the revealed cards are drawn.
+        for top in tops:
+            self.assertEqual("hand", game.state.cards[top.object_id].zone)
+        self.assertEqual(2, game.state.cards[source.object_id].counters.get("+1/+1"))
+        reveals = [event for event in game.state.events if event.code == "library.reveal_top"]
+        self.assertEqual(4, len(reveals))
+        for _ in range(4):
+            result = game.act(game.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        result = game.act("pilot:A", {"action_id": "attack", "attackers": {source.ref: "B"}})
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.cards[source.object_id].tapped)
+        self.replay(game)
+
+    def test_parley_does_not_trigger_on_another_turn(self):
+        game, _, tops, _ = self._combat(active="B")
+        self.assertFalse(game.state.stack)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "library" for c in tops))
+        self.replay(game)
+
+    def test_parley_still_draws_when_the_source_leaves(self):
+        game, source, tops, removal = self._combat(bounce=True)
+        self.priority(game, "B")
+        actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        mana = next(r for r in actions if r.get("source") == "blue-land" and r.get("mana_ability"))
+        paid = game.act("pilot:B", {"action_id": mana["id"], "mana_output": {"U": 1}})
+        self.assertTrue(paid.ok, paid.summary)
+        result = game.act("pilot:B", {"action_id": self.action(game, "B", removal)["id"],
+                                      "targets": [source.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[source.object_id].zone)
+        self.assertFalse(game.state.cards[source.object_id].counters)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "hand" for c in tops))
+        self.replay(game)
 
 
 class AmbassadorKEhleyrParleyTests(unittest.TestCase):

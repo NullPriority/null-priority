@@ -55,6 +55,7 @@ class CharacteristicQuantityScope(str, Enum):
     OPPONENT_POISON_COUNTERS = "opponent_poison_counters"
     OPPONENTS_BELOW_HALF_STARTING_LIFE = "opponents_below_half_starting_life"
     PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE = "players_at_or_below_half_starting_life"
+    OWNED_COMMANDERS = "owned_commanders"
     ATTACHED_OBJECT = "attached_object"
     CONTROLLER_COMMANDER_CAST_COUNT = "controller_commander_cast_count"
     ATTACKING_DEFENDER_ZONE = "attacking_defender_zone"
@@ -214,6 +215,7 @@ class CharacteristicQuantitySpec:
                 CharacteristicQuantityScope.CONTROLLER_TURN_LIFE_LOSS,
                 CharacteristicQuantityScope.CONTROLLER_GREEN_MANA,
                 CharacteristicQuantityScope.CONTROLLER_UNSPENT_MANA,
+                CharacteristicQuantityScope.OWNED_COMMANDERS,
                 CharacteristicQuantityScope.OPPONENT_POISON_COUNTERS, CharacteristicQuantityScope.ATTACHED_OBJECT,
                 CharacteristicQuantityScope.OPPONENTS_BELOW_HALF_STARTING_LIFE,
                 CharacteristicQuantityScope.PLAYERS_AT_OR_BELOW_HALF_STARTING_LIFE}:
@@ -372,6 +374,9 @@ class CharacteristicQuantitySpec:
                             CharacteristicQuantityScope.CONTROLLED_CREATURE_AURAS}:
             if self.reduction is not CharacteristicQuantityReduction.OBJECT_COUNT:
                 raise CharacteristicFragmentError("A current battlefield count requires an unscaled object count")
+        elif self.scope is CharacteristicQuantityScope.OWNED_COMMANDERS:
+            if self.reduction is not CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE:
+                raise CharacteristicFragmentError("Owned commanders require their greatest mana value")
         elif self.scope is CharacteristicQuantityScope.ATTACHED_OBJECT:
             if self.reduction not in {CharacteristicQuantityReduction.DISTINCT_COLORS,
                                       CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE,
@@ -447,6 +452,15 @@ class CharacteristicQuantitySpec:
                 zones=("battlefield",), types_all=("creature",), excluded_types=("artifact",),
                 colors_none=query.colors_none,
             )
+        )
+
+    def _is_commander_mana_maximum(self, query: ObjectQuerySpec) -> bool:
+        return (
+            self.schema_version == 2 and self.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
+            and self.reduction is CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE
+            and query == ObjectQuerySpec(zones=("battlefield",), commander=True)
+            and not self.exclude_source and not self.exclude_attached_object
+            and self.multiplier == 1 and self.offset == 0
         )
 
     def _validate_object_query(self) -> None:
@@ -525,7 +539,7 @@ class CharacteristicQuantitySpec:
             len(query.zones) != 1
             or query.zones[0] not in {"battlefield", "graveyard", "hand"}
             or query.owner is not None
-            or query.commander is not None
+            or (query.commander is not None and not self._is_commander_mana_maximum(query))
             or query.controller is not None
             or query.exclude_ref is not None
             or query.known_to_actor is not None
@@ -1224,6 +1238,35 @@ def nonowner_control_quantity_capabilities(value: Any) -> tuple[str, ...]:
     return object_query_capabilities(value.query)
 
 
+OWNED_COMMANDER_AMOUNT_CAPABILITY = "quantity_expression.owned_commander_mana_value"
+
+
+def _player_quantity_capabilities(value: Mapping[str, Any]) -> tuple[str, ...]:
+    own: tuple[str, ...] = ()
+    if value.get("scope") == "controller_opponent_count":
+        own = (*own, "quantity_expression.public_player_count")
+    if type(value.get("scope")) is str and value["scope"] in DEFINING_LIFE_SCOPES:
+        CharacteristicQuantitySpec.from_dict(value)
+        own = (*own, "quantity_expression.current_player_value")
+    if value.get("scope") == CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT.value:
+        CharacteristicQuantitySpec.from_dict(value)
+        own = (*own, DEFINING_EXPERIENCE_COUNT_CAPABILITY)
+    if value.get("kind") == "unique_player_maximum" or value.get("fact") == "unique_player_maximum":
+        own = (*own, "condition.player.unique_maximum")
+    if value.get("fact") == "opponent_has_greater_metric":
+        own = (*own, "condition.player.opponent_greater_metric")
+    if value.get("fact") == "controller_unlocked_room_doors":
+        from .continuous_conditions import FixedPublicStateConditionSpec
+        from .shared_type_doors import ROOM_UNLOCKED_COUNT_CAPABILITY
+
+        FixedPublicStateConditionSpec.from_dict(value)
+        own = (*own, ROOM_UNLOCKED_COUNT_CAPABILITY)
+    if value.get("scope") == CharacteristicQuantityScope.OWNED_COMMANDERS.value:
+        CharacteristicQuantitySpec.from_dict(value)
+        own = (*own, OWNED_COMMANDER_AMOUNT_CAPABILITY)
+    return own
+
+
 def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
     """Derive producer authority from nested typed quantity descriptors."""
     if isinstance(value, CharacteristicQuantitySpec):
@@ -1302,22 +1345,7 @@ def characteristic_quantity_capabilities(value: Any) -> tuple[str, ...]:
             from .query_effect_amount_model import source_relative_count_capabilities
 
             own = (*own, *source_relative_count_capabilities(value))
-        if value.get('scope')=='controller_opponent_count':own=(*own,'quantity_expression.public_player_count')
-        if type(value.get("scope")) is str and value["scope"] in DEFINING_LIFE_SCOPES:
-            CharacteristicQuantitySpec.from_dict(value)
-            own = (*own, "quantity_expression.current_player_value")
-        if value.get("scope") == CharacteristicQuantityScope.DEFINING_EXPERIENCE_COUNT.value:
-            CharacteristicQuantitySpec.from_dict(value)
-            own = (*own, DEFINING_EXPERIENCE_COUNT_CAPABILITY)
-        if value.get('kind')=='unique_player_maximum' or value.get('fact')=='unique_player_maximum':
-            own=(*own,'condition.player.unique_maximum')
-        if value.get('fact')=='opponent_has_greater_metric':own=(*own,'condition.player.opponent_greater_metric')
-        if value.get("fact") == "controller_unlocked_room_doors":
-            from .continuous_conditions import FixedPublicStateConditionSpec
-            from .shared_type_doors import ROOM_UNLOCKED_COUNT_CAPABILITY
-
-            FixedPublicStateConditionSpec.from_dict(value)
-            own=(*own,ROOM_UNLOCKED_COUNT_CAPABILITY)
+        own = (*own, *_player_quantity_capabilities(value))
         if (value.get('schema_version')==4 and {'scope','query','counter_name','exclude_source'}<=set(value)
                 and type(value['scope']) is str
                 and value['scope'] in {'controller_life_total','opponent_poison_counters','attached_object'}):

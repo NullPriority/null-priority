@@ -26,6 +26,43 @@ from quorune.rules.evidence_storage import read_evidence_document
 
 
 class LiveModifierQuantityModelTests(unittest.TestCase):
+    def test_owned_commander_maximum_follows_copies_zones_and_equipment_controller(self):
+        from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
+        from quorune.continuous_effects import Layer
+
+        line = "Equipped creature gets +X/+X, where X is the greatest mana value among your commanders."
+        wire = attached_fixed_characteristics_handler(line)[1]["modifier"]["quantity"]
+        self.assertIsNone(attached_fixed_characteristics_handler(line.replace("your commanders", "all commanders")))
+        quantity = CharacteristicQuantitySpec.from_dict(wire)
+        self.assertEqual(wire, quantity.to_dict())
+        self.assertIn("quantity_expression.owned_commander_mana_value", characteristic_quantity_capabilities(wire))
+        for change in ({"offset": 1}, {"reduction": "total_mana_value"}, {"schema_version": 2}):
+            with self.assertRaises(ValueError):
+                CharacteristicQuantitySpec.from_dict({**wire, **change})
+
+        def current(card, *, maximum_layer):
+            self.assertEqual(Layer.COPY, maximum_layer)
+            self.assertTrue(card.is_commander)
+            return {"mana_value": card.value}
+
+        source = SimpleNamespace(controller="A", owner="B")
+        cards = {
+            "first": SimpleNamespace(owner="A", controller="C", is_commander=True, zone="battlefield", value=6),
+            "partner": SimpleNamespace(owner="A", controller="A", is_commander=True, zone="command", value=3),
+            "other": SimpleNamespace(owner="B", controller="A", is_commander=True, zone="battlefield", value=9),
+            "copy": SimpleNamespace(owner="A", controller="A", is_commander=False, zone="battlefield", value=12),
+        }
+        host = SimpleNamespace(state=SimpleNamespace(cards=cards), _effective_card_data=current)
+        self.assertEqual(6, query_characteristic_count(host, source, quantity))
+        cards["first"].value = 1
+        for zone in ("command", "hand", "library", "graveyard", "exile", "stack", "battlefield"):
+            cards["partner"].zone = zone
+            self.assertEqual(3, query_characteristic_count(host, source, quantity))
+        source.controller = "B"
+        self.assertEqual(9, query_characteristic_count(host, source, quantity))
+        source.controller = "D"
+        self.assertEqual(0, query_characteristic_count(host, source, quantity))
+
     def test_current_value_models_are_closed_and_legacy_wire_is_unchanged(self):
         original=CharacteristicQuantitySpec(Scope.CONTROLLER_ZONE,ObjectQuerySpec(zones=('battlefield',),types_all=('land',)))
         self.assertEqual({'schema_version':1,'scope':'controller_zone','query':original.query.to_dict(),
@@ -247,6 +284,7 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'live-modifiers.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-qualified-zone-cards.json',
+            ROOT/'tests/fixtures/armor-commander-quantity.json',
             ROOT/'tests/fixtures/live-modifier-quantity-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Live modifier quantities',[DeckEntry('Generic Bound Commander',1,'commander'),
@@ -372,6 +410,25 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
                     'test_actual_champion_counts_aura_equipment_union_and_retains_trample')):
             with patch(path,value):
                 with self.assertRaises(AssertionError,msg=path):getattr(type(self)(method),method)()
+
+    def test_actual_tangleweave_living_weapon_and_equip_survive_replay(self):
+        s = self.session(763115)
+        armor = self.add(s.engine, "Tangleweave Armor", zone="hand")
+        body = self.add(s.engine, "Generic Bound Body")
+        self.prepare(s, mana={"C": 6, "G": 2})
+        self.checkpoint(s)
+        self.cast(s, armor, {"C": 2, "G": 2})
+        self.assertIsNone(self.resolve(s))
+        germ = s.state.cards[armor.attached_to]
+        self.assertEqual("Phyrexian Germ Token", germ.printed_name)
+        self.assertEqual((1, 1), self.stats(s, germ))
+        self.equip(s, armor, body, 4)
+        s = self.replay(s, load=True)
+        self.assertIsNone(self.resolve(s))
+        self.assertEqual(body.object_id, s.state.cards[armor.object_id].attached_to)
+        self.assertEqual((3, 7), self.stats(s, s.state.cards[body.object_id]))
+        self.assertFalse(any(card.is_token and card.zone == "battlefield" for card in s.state.cards.values()))
+        self.replay(s)
 
     def test_actual_civic_saber_moves_between_five_color_red_and_colorless_recipients(self):
         s=self.session(763110);source=self.add(s.engine,'Civic Saber',zone='hand')

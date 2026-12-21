@@ -69,6 +69,41 @@ class PermanentTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
         result = game.act("pilot:A", {"action_id": row["id"], **details})
         self.assertTrue(result.ok, result.summary)
 
+    def test_production_preflight_requires_the_cores_own_mana_program(self):
+        from dataclasses import replace
+        from quorune.preflight import card_semantic_status, semantic_preflight
+        from quorune.semantics import SemanticRegistry
+
+        card = self.db.lookup(NAME, fuzzy=False)
+        registry = SemanticRegistry()
+        report = semantic_preflight(
+            self.db, DeckDefinition("Face-local mana", [DeckEntry(NAME)], []),
+            registry=registry, collect_source_diagnostics=True, capability_profile="commander_review",
+        )
+        row, = report["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]))
+        front, back = card.faces
+        activations = registry.programs_for_oracle(card.oracle_id, event="activate")
+        mana, = [p for p in activations if p.provenance["face_id"] == back["name"]]
+        self.assertEqual(2, mana.provenance["source_span"]["line"])
+        self.assertTrue(any(p.provenance["face_id"] == front["name"]
+                            and p.provenance["source_span"]["line"] == 2 for p in activations))
+
+        def unresolved():
+            return card_semantic_status(card, registry, db=self.db, capability_registry=self.registry)["unresolved"]
+
+        registry.remove(mana.key)
+        self.assertIn("mana_ability", unresolved())
+        # Neither the flattened deck ID nor a program for another face proves the printed cost.
+        for altered in (replace(mana, ability_id="ability:ab5"),
+                        replace(mana, provenance={**mana.provenance, "face_id": front["name"]}),
+                        replace(mana, trust_level="provisional")):
+            registry.put(altered)
+            self.assertIn("mana_ability", unresolved())
+            registry.remove(altered.key)
+        registry.put(mana)
+        self.assertEqual([], unresolved())
+
     def test_native_loot_unlocks_transform_once_and_back_mana_counts_cards(self):
         game = self.session(11046201)
         source = self.source(game)
@@ -131,12 +166,16 @@ class PermanentTypeActivationTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_for(game, "A", untap, [source.ref])
         self.assertIsNone(self.resolve(game))
         mana, = self.offered(game, source)
+        # 2023-11-10 rulings. The Core counts permanent cards, not types, and
+        # produces mana immediately without passing priority to a responder.
         self.assertTrue(mana["mana_ability"])
         self.assertEqual(2, mana["choice_schema"]["mana_output"]["total"])
         self.assertEqual(set("WUBRG"), set(mana["choice_schema"]["mana_output"]["allowed_colors"]))
         self.reject(game, "A", {"action_id": transform["id"], "pay": "auto"})
         self.reject(game, "A", {"action_id": mana["id"], "mana_choice": "C"})
+        priority_before = game.state.priority_player
         self.announce(game, mana, mana_choice="U")
+        self.assertEqual(priority_before, game.state.priority_player)
         self.assertEqual(2, game.state.players["A"].mana_pool.get("U"))
         self.assertFalse(game.state.stack)
         self.assertTrue(game.state.cards[source.object_id].tapped)

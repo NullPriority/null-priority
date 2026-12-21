@@ -8,6 +8,7 @@ from .continuous_components import (ContinuousEffectComponentRegistry, FixedPowe
     FixedQueryCharacteristicProtectionGrantHandler, LevelerBandsHandler)
 
 def _recipient_anthem_components():
+    from .combat_metadata import SubtypeGoadAnthemHandler
     from .quantified_anthems import QuantifiedAnthemHandler
     from .recipient_anthems import RecipientAnthemHandler
     from .shared_type_anthems import SharedNameAnthemHandler, SharedTypeAnthemHandler
@@ -16,6 +17,7 @@ def _recipient_anthem_components():
     from .draw_library_04_runtime import KnowledgeIsPowerAnthemHandler
 
     return (
+        SubtypeGoadAnthemHandler(),
         QuantifiedAnthemHandler(),
         RecipientAnthemHandler(),
         SharedTypeAnthemHandler(),

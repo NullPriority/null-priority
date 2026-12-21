@@ -20,6 +20,26 @@ import test_counter_placement_events as counter_witnesses
 
 
 class TargetCharacteristicSetCompilerTests(unittest.TestCase):
+    def test_seven_is_scoped_to_attacking_creature_flight(self):
+        from quorune.compiler.target_characteristic_sets import target_characteristic_set_template
+        from quorune.rules.target_characteristic_sets import target_characteristic_set_capabilities
+
+        text = "Up to seven target attacking creatures gain flying until end of turn."
+        _, effects, schema, mechanics = target_characteristic_set_template(text)
+        self.assertEqual(7, schema["up_to"])
+        self.assertEqual("attacking", schema["combat_state"])
+        self.assertTrue(target_characteristic_set_capabilities(
+            effects=effects, target_schema=schema, mechanic_ids=mechanics))
+        for replacement in ("blocking", "untapped", ""):
+            self.assertIsNone(target_characteristic_set_template(text.replace("attacking", replacement)))
+        for edited in (text.replace("seven", "eight"), text.replace("flying", "trample")):
+            self.assertIsNone(target_characteristic_set_template(edited))
+        for forged in ({**schema, "combat_state": "blocking"}, {**schema, "up_to": 6}):
+            self.assertFalse(target_characteristic_set_capabilities(
+                effects=effects, target_schema=forged, mechanic_ids=mechanics))
+        with self.assertRaises(ValueError):
+            decode_target_characteristics({**effects[0], "keywords": ["Trample"]})
+
     def test_fixed_target_sets_keep_count_range_modifier_and_source_span(self):
         for text,count in [('Up to two target creatures each get +2/+0 until end of turn.',('up_to',2)),
                            ('Two target creatures each get -1/-1 until end of turn.',('count',2)),

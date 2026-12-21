@@ -9,6 +9,7 @@ from typing import Any, Mapping
 
 from .context import card_has_semantic_capability, ReadOnlyHandlerContext, SemanticNodeError
 from .intents import IntentPlan
+from . import parley
 from ..characteristic_evaluation import type_parts
 from .semantic_runtime_helpers_01 import shared_resolve_state_87928090 as _resolve_state
 from .semantic_runtime_helpers_02 import shared_current_turn_sequence_d6fcaa9f as _current_turn_sequence
@@ -100,6 +101,7 @@ P2_B2_04_ORACLE_IDS: dict[str, str] = {
 }
 
 P2_B2_04_OPS: frozenset[str] = frozenset({
+    parley.COUNTER_OP,
     IMMORTAL_OBLIGATION_OP,
     INNOCUOUS_PARLEY_OP,
     INNOCUOUS_END_STEP_OP,
@@ -200,6 +202,8 @@ def bind_p2_b2_04_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     op = raw_effect.get("op")
     if op == IMMORTAL_OBLIGATION_OP:
         return bind_immortal_obligation(host, item, raw_effect)
+    if op == parley.COUNTER_OP:
+        return parley.bind_counter_trigger(item, raw_effect)
     if op == INNOCUOUS_PARLEY_OP:
         return bind_innocuous_researcher_parley(host, item, raw_effect)
     if op == INNOCUOUS_END_STEP_OP:
@@ -529,44 +533,9 @@ def execute_innocuous_researcher_parley_intent(
     ):
         raise SemanticNodeError("Innocuous Researcher parley requires its current resolving stack trigger")
 
-    seats = _apnap_active_seats(sink)
-    revealed: list[dict[str, Any]] = []
-    nonland_count = 0
+    from .parley import reveal_top_cards, draw_for_players
 
-    for seat in seats:
-        library = sink.state.players[seat].zones.get("library", [])
-        if not library:
-            continue
-        top_card = sink.state.cards.get(library[-1])
-        if top_card is None:
-            continue
-        for viewer in sink.seats:
-            if viewer not in top_card.revealed_to:
-                top_card.revealed_to.append(viewer)
-            if viewer not in top_card.known_to:
-                top_card.known_to.append(viewer)
-        data = sink._effective_card_data(top_card)
-        types, _, _ = sink._type_parts(str(data.get("type_line") or ""))
-        is_land = "land" in types
-        if not is_land:
-            nonland_count += 1
-        revealed.append({
-            "player": seat,
-            "card": top_card.ref,
-            "name": top_card.printed_name,
-            "oracle_id": top_card.oracle_id,
-            "is_land": is_land,
-        })
-        sink._log(
-            seat,
-            "library.reveal_top",
-            f"{seat} revealed {top_card.printed_name} from the top of their library.",
-            {"player": seat, "card": top_card.ref, "name": top_card.printed_name, "is_land": is_land},
-            importance=1,
-            changed_objects=[top_card.object_id],
-            changed_players=[seat],
-        )
-
+    seats, revealed, nonland_count = reveal_top_cards(sink)
     clues_created: list[str] = []
     if nonland_count > 0:
         clue = clue_token_effect(1)
@@ -582,12 +551,7 @@ def execute_innocuous_researcher_parley_intent(
             )
             clues_created.extend(created)
 
-    drawn_players: list[str] = []
-    for seat in seats:
-        if sink.state.players[seat].in_game:
-            sink.draw(seat, 1, reason=f"{intent.reason} (parley)")
-            drawn_players.append(seat)
-
+    drawn_players = draw_for_players(sink, seats, intent.reason)
     return {
         "revealed": tuple(revealed),
         "nonland_count": nonland_count,
@@ -802,6 +766,7 @@ def execute_kaust_turn_face_up_intent(sink: Any, intent: KaustTurnFaceUpIntent) 
 # ---------------------------------------------------------------------------
 
 P2_B2_04_HANDLERS = (
+    parley.CounterParleyHandler(),
     ImmortalObligationHandler(),
     InnocuousResearcherParleyHandler(),
     KaustCombatDamageDrawHandler(),
@@ -809,6 +774,7 @@ P2_B2_04_HANDLERS = (
 )
 
 P2_B2_04_INTENT_TYPES = (
+    parley.CounterParleyIntent,
     ImmortalObligationIntent,
     InnocuousResearcherParleyIntent,
     InnocuousResearcherEndStepIntent,
@@ -820,6 +786,8 @@ P2_B2_04_INTENT_TYPES = (
 def execute_p2_b2_04_intent(sink: Any, intent: Any) -> tuple[str, Any]:
     if isinstance(intent, ImmortalObligationIntent):
         return intent.actor, execute_immortal_obligation_intent(sink, intent)
+    if isinstance(intent, parley.CounterParleyIntent):
+        return intent.actor, parley.execute_counter_trigger(sink, intent)
     if isinstance(intent, InnocuousResearcherParleyIntent):
         return intent.actor, execute_innocuous_researcher_parley_intent(sink, intent)
     if isinstance(intent, InnocuousResearcherEndStepIntent):

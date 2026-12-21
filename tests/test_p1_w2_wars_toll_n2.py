@@ -73,7 +73,7 @@ def _stub_card(ref: str, controller: str, *, zone: str = "battlefield", phased_o
 def _stub_host(cards, *, trusted_program_oracle_id: str = "oid-wars-toll", trusted: bool = True,
                ledger: TeamLedger | None = None):
     prog = SimpleNamespace(
-        event=WARS_TOLL_ATTACK_EVENT,
+        key="stub:attack", event=WARS_TOLL_ATTACK_EVENT,
         active_zone="battlefield",
         capability_dependencies=(WARS_TOLL_ATTACK_CAPABILITY,),
     )
@@ -88,6 +88,7 @@ def _stub_host(cards, *, trusted_program_oracle_id: str = "oid-wars-toll", trust
             programs_for_oracle=lambda oid: (prog,) if oid == trusted_program_oracle_id else ()
         ),
         semantic_program_is_current_trusted=lambda candidate: bool(trusted and candidate is prog),
+        _effective_static_component_keys=lambda card: (prog.key,),
     )
     return host, prog, ledger
 
@@ -182,7 +183,8 @@ class P1W2WarsTollN2Tests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(exact_node.exact)
         self.assertEqual([], exact_residuals)
         self.assertEqual(WARS_TOLL_ATTACK_EVENT, exact_node.event)
-        self.assertEqual((WARS_TOLL_ATTACK_EFFECT,), exact_node.effects)
+        self.assertFalse(exact_node.effects)
+        self.assertIn("combat.requirement.opponent_all_or_nothing_attack.v1", exact_node.runtime_coverage)
         self.assertEqual(set(WARS_TOLL_ATTACK_DEPENDENCIES), set(exact_node.capability_dependencies))
 
         self.assertIsNone(
@@ -241,20 +243,10 @@ class P1W2WarsTollN2Tests(InheritedNativeFixture, unittest.TestCase):
         # Only b_ready is eligible to attack; sick, tapped, and defender creatures are excluded from domains.
         self.assertEqual({b_ready.ref: ("A", "C", "D")}, dict(problem.domains))
 
-        prog = SimpleNamespace(
-            event=WARS_TOLL_ATTACK_EVENT,
-            active_zone="battlefield",
-            capability_dependencies=(WARS_TOLL_ATTACK_CAPABILITY,),
+        self.assert_closed(game, source)
+        groups = wars_toll_attack_groups(
+            game.engine, ("B",), domains=problem.domains, active_seats=game.engine.active_seats,
         )
-        with (
-            patch.object(game.engine.semantics, "programs_for_oracle",
-                         side_effect=lambda oid: (prog,) if oid == source.oracle_id else ()),
-            patch.object(game.engine, "semantic_program_is_current_trusted",
-                         side_effect=lambda candidate: candidate is prog),
-        ):
-            groups = wars_toll_attack_groups(
-                game.engine, ("B",), domains=problem.domains, active_seats=game.engine.active_seats,
-            )
         self.assertEqual((), groups)
         self.assertEqual((), evaluate_conditional_all_or_nothing_attack(problem, {b_ready.ref: "A"}, groups))
 

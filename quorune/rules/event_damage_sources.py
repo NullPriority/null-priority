@@ -689,6 +689,24 @@ def _controlled_permanent_receiving_damage_dependencies(program):
     return (*ordinary_damage, RECEIVED_DAMAGE_CAPABILITY, SCALAR_AMOUNT_CAPABILITY)
 
 
+def _goaded_attack_dependencies(program):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+
+    if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
+            or thaw_value(program.event_condition) != goaded_attack_condition()
+            or program.event_condition.get("value") is not True
+            or len(program.effects) != 1 or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
+        raise ValueError("Goaded damage needs its original declared attacker and controller")
+    from .temporary_declaration_restrictions import ATTACK_TEMPLATE, controlled_goad_dependencies
+    if program.provenance.get("template_id") == ATTACK_TEMPLATE and GOADED_ATTACK_DAMAGE_CAPABILITY not in program.capability_dependencies:
+        return controlled_goad_dependencies(program)
+    required = _goaded_damage_capabilities(program.effects[0], program.target_schema)
+    if not required:
+        raise ValueError("Goaded damage requires its original fixed result")
+    return required
+
+
 def event_damage_source_runtime_dependencies(program):
     from .declared_attacks_damage import program_dependencies as attack_recipient_damage_dependencies
 
@@ -711,18 +729,7 @@ def event_damage_source_runtime_dependencies(program):
     if (GOADED_ATTACK_DAMAGE_CAPABILITY in program.capability_dependencies
             or any(leaf.get("target") == _GOAD_CONTROLLER for leaf in leaves)
             or thaw_value(program.event_condition) == goaded_attack_condition()):
-        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-
-        if ((program.event, program.active_zone) != ("creature.attacks", "battlefield")
-                or thaw_value(program.event_condition) != goaded_attack_condition()
-                or program.event_condition.get("value") is not True
-                or len(program.effects) != 1 or program.cost_schema is not None or program.handlers
-                or program.trigger_limit is not None or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage):
-            raise ValueError("Goaded damage needs its original declared attacker and controller")
-        required = _goaded_damage_capabilities(program.effects[0], program.target_schema)
-        if not required:
-            raise ValueError("Goaded damage requires its original fixed result")
-        return required
+        return _goaded_attack_dependencies(program)
     raw_template = str(getattr(program, "provenance", {}).get("template_id", ""))
     templates = raw_template.split("+")
     enchanted = (_ATTACHED_COMBAT_DAMAGE_TEMPLATE in templates

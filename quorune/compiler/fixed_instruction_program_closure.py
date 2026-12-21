@@ -160,8 +160,7 @@ def is_closed_fixed_instruction_program(program):
     return _is_closed_typed_instruction_family(program)
 
 
-def _is_closed_typed_instruction_family(program):
-    """Check independently owned instruction shapes with their existing precedence."""
+def _declared_instruction_closure(program) -> bool | None:
     from ..rules.sacrifice_lesser_return import CAPABILITY as SACRIFICE_RETURN, original_sacrifice_return_program
     from ..rules.opponent_land_prefix import CAPABILITY as OPPONENT_PREFIX, opponent_land_prefix_dependencies
     from ..rules.convoked_connive import CAPABILITY as CONVOKED_CONNIVE, program_dependencies as convoked_connive_dependencies
@@ -172,11 +171,13 @@ def _is_closed_typed_instruction_family(program):
 
     from ..rules.departing_attacking_token import CAPABILITY as DEPARTING_TOKEN, departing_attacking_token_dependencies
     from ..rules.first_tap_untap import CAPABILITY as FIRST_TAP_UNTAP, first_tap_untap_dependencies
+    from ..rules.possibility_storm import POSSIBILITY_STORM_CAPABILITY, storm_dependencies
     from ..rules.legendary_hand_reveal import CAPABILITY as LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies
     from ..rules.opposing_token_copy import CAPABILITY as OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies
 
     for capability, closes in ((SOURCE_POWER_SACRIFICE, sacrifice_source_power_dependencies),
             (DEPARTING_TOKEN, departing_attacking_token_dependencies), (FIRST_TAP_UNTAP, first_tap_untap_dependencies),
+            (POSSIBILITY_STORM_CAPABILITY, storm_dependencies),
             (LEGENDARY_HAND_REVEAL, legendary_hand_reveal_dependencies), (OPPOSING_TOKEN_COPY, opposing_token_copy_dependencies),
             (SACRIFICE_RETURN, original_sacrifice_return_program),
             (OPPONENT_PREFIX, opponent_land_prefix_dependencies), (CONVOKED_CONNIVE, convoked_connive_dependencies)):
@@ -185,6 +186,13 @@ def _is_closed_typed_instruction_family(program):
                 return bool(closes(program))
             except (TypeError, ValueError, KeyError):
                 return False
+
+
+def _is_closed_typed_instruction_family(program):
+    """Check independently owned instruction shapes with their existing precedence."""
+    declared = _declared_instruction_closure(program)
+    if declared is not None:
+        return declared
     from ..rules.departing_x_reflexive import is_closed_program as is_closed_departure_x_program
     from ..rules.name_stickers import is_closed_program as is_closed_name_sticker_program
     from ..resolving_cast_budget_model import is_closed_body as is_closed_budgeted_cast_body

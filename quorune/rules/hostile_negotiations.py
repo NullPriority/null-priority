@@ -24,6 +24,7 @@ DEPENDENCIES = (
     "permanent.exile.effect",
     "life.change.effect",
     "zone.change.destination_replacement",
+    "zone.graveyard.ordered_simultaneous_arrival",
 )
 
 
@@ -37,6 +38,22 @@ def effect_spec(*, pile_size: int = 3, life_loss: int = 3) -> dict[str, object]:
         "life_loss": life_loss,
         "stage": "start",
     }
+
+
+def is_closed_opponent_exile_piles_program(program) -> bool:
+    if (len(program.effects) != 1 or program.effects[0].get("op") != OPERATION
+            or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers
+            or program.target_schema is not None or program.event_condition is not None
+            or program.cost_schema is not None or MECHANIC not in program.coverage
+            or not set(DEPENDENCIES).issubset(program.capability_dependencies)):
+        return False
+    effect = program.effects[0]
+    if type(effect.get("schema_version")) is not int:
+        return False
+    loss = effect.get("life_loss")
+    return (type(effect.get("pile_size")) is int and type(loss) is int and loss > 0
+            and effect == effect_spec(life_loss=loss))
 
 
 def opponents_list(query, controller: str) -> tuple[str, ...]:

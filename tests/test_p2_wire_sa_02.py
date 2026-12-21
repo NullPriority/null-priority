@@ -9,19 +9,12 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 BORG_INCURSION_CAPABILITY = 'spell.tokens_and_artifact_creature_protection_choice'
-BORG_INCURSION_CAPS = ('continuous.ability.temporary_each_color_protection', 'spell.tokens_and_artifact_creature_protection_choice', 'token.creation.fixed_definition')
 CAPTAIN_KIRK_ANTHEM_CAPABILITY = 'static.anthem.spacecraft_creatures_plus_three'
-CAPTAIN_KIRK_ANTHEM_CAPS = ('continuous.power_toughness.fixed_anthem', 'static.anthem.spacecraft_creatures_plus_three')
 CAPTAIN_KIRK_SEARCH_CAPABILITY = 'trigger.etb_or_attack.search_basic_land_or_named_card_to_hand'
-CAPTAIN_KIRK_SEARCH_CAPS = ('library.search.basic_land_after_shuffle_untap', 'trigger.etb_or_attack.search_basic_land_or_named_card_to_hand', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
 CHIEF_MONTGOMERY_SCOTT_CAPABILITY = 'activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters'
-CHIEF_MONTGOMERY_SCOTT_CAPS = ('activation.condition.shared_land_name', 'activation.hand_to_battlefield.creature_or_spacecraft_distinct_land_counters', 'zone.reanimate.entry_counters')
 CHRONOMANTIC_ESCAPE_CAPABILITY = 'spell.prevent_attacks_until_next_turn_and_exile_with_time_counters'
-CHRONOMANTIC_ESCAPE_CAPS = ('combat.attack.chosen_set_next_turn', 'spell.prevent_attacks_until_next_turn_and_exile_with_time_counters', 'stack.exile.resolving_spell_suspend')
 CMDR_TROI_CAPABILITY = 'activation.target_active_opponent_free_hand_cast_copy_or_draw'
-CMDR_TROI_CAPS = ('activation.target_active_opponent_free_hand_cast_copy_or_draw', 'casting.permission.one_shot_exile_without_mana', 'stack.copy.cast_event_spell')
 COLOSSAL_CLONE_MASTER_CAPABILITY = 'replacement.entry.copy_creature_nonlegendary_distinct_lands_pt'
-COLOSSAL_CLONE_MASTER_CAPS = ('activation.condition.shared_land_name', 'continuous.characteristics.composition_copiable_values', 'replacement.entry.copy_creature_nonlegendary_distinct_lands_pt', 'zone.change.destination_replacement')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_02 import (
@@ -40,101 +33,46 @@ from quorune.rules.p2_sa_02 import (
     resolve_cmdr_troi,
 )
 from common import resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
+from quorune.deck import DeckDefinition, DeckEntry
+from quorune.record import authoritative_state_hash
+from quorune.suspend import SUSPEND_UPKEEP_SEMANTIC_KEY
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
     Path(__file__).resolve().parent.parent / "quorune" / "rules" / "capability-registry.json"
 )
 
-_WIRED_CAP_SPECS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
+_WIRED_CAP_SPECS: tuple[tuple[str, str], ...] = (
     (
         "Borg Incursion",
         BORG_INCURSION_CAPABILITY,
-        tuple(c for c in BORG_INCURSION_CAPS if c != BORG_INCURSION_CAPABILITY),
     ),
     (
         "Captain Kirk, Boldly Going",
         CAPTAIN_KIRK_ANTHEM_CAPABILITY,
-        tuple(c for c in CAPTAIN_KIRK_ANTHEM_CAPS if c != CAPTAIN_KIRK_ANTHEM_CAPABILITY),
     ),
     (
         "Captain Kirk, Boldly Going",
         CAPTAIN_KIRK_SEARCH_CAPABILITY,
-        tuple(c for c in CAPTAIN_KIRK_SEARCH_CAPS if c != CAPTAIN_KIRK_SEARCH_CAPABILITY),
     ),
     (
         "Chief Montgomery Scott",
         CHIEF_MONTGOMERY_SCOTT_CAPABILITY,
-        tuple(c for c in CHIEF_MONTGOMERY_SCOTT_CAPS if c != CHIEF_MONTGOMERY_SCOTT_CAPABILITY),
     ),
     (
         "Chronomantic Escape",
         CHRONOMANTIC_ESCAPE_CAPABILITY,
-        tuple(c for c in CHRONOMANTIC_ESCAPE_CAPS if c != CHRONOMANTIC_ESCAPE_CAPABILITY),
     ),
     (
         "Cmdr. Troi, Outgoing Empath",
         CMDR_TROI_CAPABILITY,
-        tuple(c for c in CMDR_TROI_CAPS if c != CMDR_TROI_CAPABILITY),
     ),
     (
         "Colossal Clone Master",
         COLOSSAL_CLONE_MASTER_CAPABILITY,
-        tuple(c for c in COLOSSAL_CLONE_MASTER_CAPS if c != COLOSSAL_CLONE_MASTER_CAPABILITY),
     ),
 )
-
-
-def _registry_with_fragment_caps() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    caps = list(raw["capabilities"])
-    existing_ids = {entry["id"] for entry in caps}
-    for card_name, cap_id, deps in _WIRED_CAP_SPECS:
-        if cap_id in existing_ids:
-            continue
-        caps.append(
-            {
-                "id": cap_id,
-                "version": 1,
-                "status": "trusted",
-                "official_rules": ["608.2", "614.1"],
-                "supported_profiles": ["traditional", "commander_duel", "commander_review"],
-                "dependencies": list(deps),
-                "implementation_components": [
-                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
-                    "quorune.rules.p2_sa_02",
-                ],
-                "applicability": {
-                    "summary": f"Dedicated sa-02 lowering for {card_name}.",
-                    "inputs": ["oracle text matching canonical sa-02 clause"],
-                    "outputs": ["exact non-lowerable OracleNode gated on capability closure"],
-                    "exclusions": ["non-matching oracle text or untrusted capability"],
-                },
-                "required_evidence": [
-                    "positive",
-                    "negative",
-                    "interaction",
-                    "multiplayer",
-                    "privacy",
-                    "replay",
-                ],
-                "positive_tests": ["test_p2_wire_sa_02_all_cards_exact_with_caps"],
-                "negative_tests": ["test_p2_wire_sa_02_fail_closed_without_caps_or_none"],
-                "interaction_tests": ["test_p2_wire_sa_02_preserves_exact_nodes_untouched"],
-                "multiplayer_tests": ["test_p2_wire_sa_02_ruling_chronomantic_escape_and_troi"],
-                "privacy_tests": ["test_p2_wire_sa_02_ruling_captain_kirk_and_scott"],
-                "replay_tests": ["test_p2_wire_sa_02_all_cards_exact_with_caps"],
-                "blockers": [],
-                "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
-                "implementation_mutation_status": "killed",
-                "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
-            }
-        )
-    raw["capabilities"] = caps
-    registry = CapabilityRegistry(raw, _owns_document=True)
-    registry.mark_evidence_verified(load_default_capability_registry()._evidence_fingerprint)
-    return registry
 
 
 def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
@@ -145,11 +83,163 @@ def _registry_without_cap(cap_id: str) -> CapabilityRegistry:
     return registry
 
 
+class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Escape", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_restriction_journal_preserves_legacy_scopes_and_rejects_conflicting_scope(self):
+        from quorune.next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction as Restriction
+
+        for version, turn, player_only in ((1, 2, False), (2, None, False), (3, None, True)):
+            original = Restriction("CE1", "stack", 1, "B", "A", turn, player_only=player_only)
+            raw = original.to_dict()
+            self.assertEqual(version, raw["schema_version"])
+            self.assertEqual(original, Restriction.from_dict(raw))
+            with self.assertRaises(ValueError):
+                Restriction.from_dict({**raw, "scope": "all"})
+        with self.assertRaises(ValueError):
+            Restriction("CE1", "stack", 1, "B", "A", 1, player_only=True)
+
+    def _game(self, *, copy=False, suspend=False):
+        game = self.session(621123 + copy + 2 * suspend)
+        game.state.config.semantic_policy = "trusted_only"
+        card = self.add(game.engine, "Chronomantic Escape", zone="hand", ref="escape")
+        self.assert_closed(game, card)
+        self.add(game.engine, "Grizzly Bears", seat="B", ref="bear")
+        if not copy and not suspend:
+            self.add(game.engine, "Raging Goblin", seat="B", zone="hand", ref="late")
+            self.add(game.engine, "Mountain", seat="B", ref="red")
+        walker = self.add(game.engine, "Jace Beleren", ref="jace")
+        walker.counters["loyalty"] = 3
+        other = self.add(game.engine, "Reverberate", seat="B", zone="hand") if copy else None
+        if copy:
+            self.add(game.engine, "Savannah Lions", ref="lion")
+        self.prepare(game, mana={"C": 2 if suspend else 4, "W": 1 if suspend else 2})
+        if copy:
+            game.state.players["B"].mana_pool["R"] = 2
+        self.checkpoint(game)
+        if suspend:
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            action = next(x for x in actions if x["id"].startswith("suspend:escape:"))
+            result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertFalse(game.state.stack)
+        else:
+            self.cast(game, "A", card)
+        return game, card.object_id, other
+
+    def _advance(self, game, ready):
+        for _ in range(800):
+            if ready(game.state):
+                return
+            actor, = game.pending_principals()
+            kind = game.state.pending_decision.kind
+            if kind == "cleanup.discard":
+                ctx = game.packet(actor, full=True)["decision"]["ctx"]
+                command = {"action_id": "discard", "cards": [r["id"] for r in ctx["hand"][:ctx["count"]]]}
+            elif kind == "combat.attackers":
+                command = {"action_id": "attack", "attackers": {}}
+            else:
+                self.assertEqual("priority", kind)
+                command = {"action_id": "pass"}
+            result = game.act(actor, command)
+            self.assertTrue(result.ok, result.summary)
+        self.fail("Expected suspend or combat window")
+
+    def test_restrict_player_only_and_allow_attack_on_their_planeswalker(self):
+        game, oid, _ = self._game()
+        self.assertIsNone(self.resolve(game))
+        game = self.replay(game, load=True)
+        spell = game.state.cards[oid]
+        self.assertEqual(("exile", 3), (spell.zone, spell.counters.get("time")))
+        # The ruling applies the restriction at declaration, even for a
+        # creature with haste that entered after the spell resolved.
+        self._advance(game, lambda s: s.active_player == "B" and s.step == "main"
+                      and s.pending_decision.kind == "priority")
+        late = next(c for c in game.state.cards.values() if c.ref == "late")
+        self.cast_for(game, "B", late, [])
+        self.assertIsNone(self.resolve(game))
+        self._advance(game, lambda s: s.active_player == "B" and s.pending_decision.kind == "combat.attackers")
+        ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
+        self.assertEqual({"C", "D", "jace"}, set(ctx["defenders"]))
+        before = authoritative_state_hash(game.state)
+        for ref in ("bear", "late"):
+            self.assertFalse(game.act("pilot:B", {"action_id": "attack", "attackers": {ref: "A"}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:B", {"action_id": "attack", "attackers": {"bear": "jace", "late": "C"}})
+        self.assertTrue(result.ok, result.summary)
+        self.replay(game)
+
+    def test_self_exile_expires_on_controller_turn_then_removes_one_time_counter(self):
+        game, oid, _ = self._game()
+        self.assertIsNone(self.resolve(game))
+        def upkeep(s):
+            return s.active_player == "A" and any(t.semantic_key == SUSPEND_UPKEEP_SEMANTIC_KEY for t in s.stack)
+        self._advance(game, upkeep)
+        self.resolve_top(game)
+        self.assertEqual(2, game.state.cards[oid].counters["time"])
+        self._advance(game, lambda s: s.active_player == "B" and s.pending_decision.kind == "combat.attackers")
+        defenders = game.packet("pilot:B", full=True)["decision"]["ctx"]["defenders"]
+        self.assertIn("A", defenders)
+        self.replay(game)
+
+    def test_special_action_and_three_upkeeps_offer_a_private_free_cast(self):
+        game, oid, _ = self._game(suspend=True)
+        self.assertEqual(3, game.state.cards[oid].counters["time"])
+        self._advance(game, lambda s: s.active_player == "B" and s.pending_decision.kind == "combat.attackers")
+        self.assertIn("A", game.packet("pilot:B", full=True)["decision"]["ctx"]["defenders"])
+        self._advance(game, lambda s: s.pending_decision.kind == "selection.exile_cast")
+        self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
+        self.assertEqual(0, game.state.cards[oid].counters.get("time", 0))
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        declined = self.replay(game, load=True)
+        result = declined.act("pilot:A", {"action_id": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", declined.state.cards[oid].zone)
+        self.assertEqual(0, declined.state.cards[oid].counters.get("time", 0))
+        self.assertFalse(declined.state.stack)
+        self.replay(declined)
+        result = game.act("pilot:A", {"action_id": "cast"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", game.state.cards[oid].zone)
+        self.assertIsNone(self.resolve(game))
+        live = game.state.cards[oid]
+        self.assertEqual(("exile", 3), (live.zone, live.counters.get("time")))
+        self.replay(game)
+
+    def test_spell_copy_protects_its_controller_without_moving_original(self):
+        game, oid, other = self._game(copy=True)
+        original = game.state.stack[-1].ref
+        self.cast_for(game, "B", other, [original])
+        self.resolve_top(game)
+        self.assertEqual("spell_copy", game.state.stack[-1].kind)
+        self.resolve_top(game)
+        self.assertEqual("stack", game.state.cards[oid].zone)
+        self.assertNotIn("time", game.state.cards[oid].counters)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(3, game.state.cards[oid].counters.get("time"))
+        self._advance(game, lambda s: s.active_player == "A" and s.pending_decision.kind == "combat.attackers")
+        self.assertNotIn("B", game.packet("pilot:A", full=True)["decision"]["ctx"]["defenders"])
+        self.replay(game)
+
+
 class TestP2WireSa02(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(_PINNED_DB)
-        cls.reg_with_caps = _registry_with_fragment_caps()
+        cls.reg_with_caps = load_default_capability_registry()
 
     def test_p2_wire_sa_02_handlers_discovered(self) -> None:
         discovered = {
@@ -171,7 +261,7 @@ class TestP2WireSa02(unittest.TestCase):
                 for node in face.nodes:
                     self.assertTrue(node.exact)
                     if node.template_id and node.template_id.startswith("p2-sa-02-"):
-                        self.assertFalse(node.lowerable)
+                        self.assertEqual(name == "Chronomantic Escape", node.lowerable)
 
     def test_p2_wire_sa_02_preserves_exact_nodes_untouched(self) -> None:
         kirk = self.db.lookup("Captain Kirk, Boldly Going")
@@ -190,7 +280,7 @@ class TestP2WireSa02(unittest.TestCase):
         self.assertTrue(troi_ir.faces[0].nodes[0].lowerable)
 
     def test_p2_wire_sa_02_fail_closed_without_caps_or_none(self) -> None:
-        for card_name, cap_id, _deps in _WIRED_CAP_SPECS:
+        for card_name, cap_id in _WIRED_CAP_SPECS:
             card = self.db.lookup(card_name)
             reg_missing = _registry_without_cap(cap_id)
             ir_missing = compile_oracle_card(card, capability_registry=reg_missing, capability_profile="commander_review")
@@ -216,7 +306,7 @@ class TestP2WireSa02(unittest.TestCase):
             "Borg Incursion": 0,
             "Captain Kirk, Boldly Going": 1,
             "Chief Montgomery Scott": 1,
-            "Chronomantic Escape": 1,
+            "Chronomantic Escape": 2,
             "Cmdr. Troi, Outgoing Empath": 2,
             "Colossal Clone Master": 0,
         }

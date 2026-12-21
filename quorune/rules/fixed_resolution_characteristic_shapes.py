@@ -448,6 +448,9 @@ def fixed_resolution_characteristics_runtime_dependencies(program):
         return required
     if share := combat_keyword_share_program_dependencies(program):
         return share
+    from .p2_sa_12 import entry_form_dependencies
+    if required := entry_form_dependencies(program):
+        return required
     from .source_subtype_progression import progression_program_dependencies
     if progression := progression_program_dependencies(program):
         return progression

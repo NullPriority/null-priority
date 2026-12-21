@@ -124,6 +124,8 @@ def apply_temporary_ability_bundle(host,effect,*,actor,reason):
             activation = host.semantics.get(stack_item.semantic_key) if stack_item is not None else None
             from ..rules.temporary_ability_grant import validate_indestructible_damage_counter_child
 
+            from ..rules.p2_sa_04 import validate_entry_control_child
+            validate_entry_control_child(activation, host.semantics.get)
             validate_indestructible_damage_counter_child(activation, host.semantics.get)
             validate_temporary_combat_draw_unblockable_child(activation, host.semantics.get)
             validate_power_bounded_combat_draw_child(activation, host.semantics.get)

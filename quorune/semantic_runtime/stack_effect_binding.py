@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
-from ..combat_removal import unavailable_optional_combat_removal
+from .optional_effect_availability import _prepare_available_optional_effect
 from ..rules.announced_x_player_rounds import is_zero_announced_x_player_round
 from ..rules.counter_scaled_annihilator import bind_counter_scaled_annihilator
 from ..rules.experience_results import bind_experience_graveyard_return
@@ -62,40 +62,6 @@ def _can_choose_limited_optional_result(host, item, effect: Mapping[str, Any]) -
     if operation == 'offer_optional_mana_payment':
         return bool(host.state.players[actor].zones['hand'])
     return True
-
-
-def _prepare_available_optional_effect(host, item, raw_effect, effect):
-    """Filter impossible choices using each represented result owner."""
-    from ..combat_removal import prepare_optional_blocked_attacker_return
-    from ..event_card_return import unavailable_optional_event_library_move
-    from ..effect_runtime.linked_library_imprint import unavailable_optional_linked_artifact_return
-    from ..permanent_transform import prepare_optional_counter_source_flip, prepare_optional_source_transform
-    from ..rules.attachment_actions import unavailable_optional_attachment
-    from ..rules.graveyard_aura_entry import prepare_optional_graveyard_aura_entry
-    from ..rules.graveyard_threshold_transform import bind_optional_transform_gate
-    from ..rules.noncombat_damage_impulse import bind_noncombat_impulse
-
-    if unavailable_optional_combat_removal(host, raw_effect, effect):
-        return None
-    try:
-        raw_effect, effect = bind_optional_transform_gate(host, item, raw_effect, effect)
-        if effect is None:
-            return None
-        raw_effect, effect = bind_noncombat_impulse(host, item, raw_effect, effect)
-        effect = prepare_optional_counter_source_flip(host, item, raw_effect, effect)
-        if effect is not None:
-            effect = prepare_optional_source_transform(host, item, raw_effect, effect)
-        if effect is not None:
-            effect = prepare_optional_blocked_attacker_return(host, item, raw_effect, effect)
-        if effect is None:
-            return None
-        if (unavailable_optional_attachment(host, raw_effect, effect)
-            or unavailable_optional_event_library_move(host, raw_effect, effect)
-            or unavailable_optional_linked_artifact_return(host, item, effect)):
-            return None
-        return prepare_optional_graveyard_aura_entry(host, item, raw_effect, effect)
-    except (TypeError, ValueError) as exc:
-        raise SemanticNodeError(str(exc)) from exc
 
 
 def _is_zero_cast_mana_value_haste(host, effect, raw_effect, item):
@@ -189,6 +155,41 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
     )
 
 
+def _bind_combat_and_chapter_effect(host, item, raw_effect):
+    """Bind the original occurrence before any optional decision is opened."""
+    from .draw_library_01_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
+    from .static_control_09_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
+    from .tokens_counters_13_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
+
+    from .tokens_counters_01_runtime import P2_B2_17_OPS, bind_p2_b2_17_effect
+    from .static_control_06_runtime import P2_B2_26_OPS, bind_p2_b2_26_effect
+    from .tokens_counters_06_runtime import P2_B2_28_OPS, bind_p2_b2_28_effect
+    for operations, bind in (
+        (P2_B2_08_OPS, bind_p2_b2_08_effect),
+        (P2_B2_22_OPS, bind_p2_b2_22_effect),
+        (P2_B2_17_OPS, bind_p2_b2_17_effect),
+        (P2_B2_26_OPS, bind_p2_b2_26_effect),
+        (P2_B2_28_OPS, bind_p2_b2_28_effect),
+        (P2_B2_30_OPS, bind_p2_b2_30_effect),
+    ):
+        if raw_effect.get("op") in operations:
+            return bind(host, item, raw_effect)
+    return None
+
+
+def _bind_combat_occurrence(host, item, raw_effect):
+    if "destroy_combat_damage_source" in raw_effect:
+        from ..rules.combat_damage_controller_reflection import bind_damage_source_destroy
+        return item, bind_damage_source_destroy(host, item, raw_effect)
+    bound = _bind_combat_and_chapter_effect(host, item, raw_effect)
+    if bound is not None:
+        return item, bound
+    from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
+    if HIT_FIELD in raw_effect:
+        return item, bind_hit(host, item, raw_effect)
+    return None
+
+
 def _bind_original_occurrence_result(host, item, raw_effect):
     from ..rules.minus_counter_death import FIELD as MINUS_DEATH_RESULT, bind as bind_minus_death
     from ..rules.source_death_power_rad import FIELD as DEATH_POWER_RAD, bind as bind_death_power_rad
@@ -205,9 +206,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
     )
 
     try:
-        from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
-        if HIT_FIELD in raw_effect:
-            return item, bind_hit(host, item, raw_effect)
+        combat = _bind_combat_occurrence(host, item, raw_effect)
+        if combat is not None:
+            return combat
         if MINUS_DEATH_RESULT in raw_effect:
             return item, bind_minus_death(host, item, raw_effect)
         if DEATH_POWER_RAD in raw_effect:
@@ -471,12 +472,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .draw_library_04_runtime import P2_B2_05_OPS, bind_p2_b2_05_effect
         if raw_effect.get("op") in P2_B2_05_OPS:
             bound = bind_p2_b2_05_effect(host, item, raw_effect)
-        from .draw_library_01_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
-        if raw_effect.get("op") in P2_B2_08_OPS:
-            bound = bind_p2_b2_08_effect(host, item, raw_effect)
-        from .tokens_counters_01_runtime import P2_B2_17_OPS, bind_p2_b2_17_effect
-        if raw_effect.get("op") in P2_B2_17_OPS:
-            bound = bind_p2_b2_17_effect(host, item, raw_effect)
         from .tokens_counters_07_runtime import P2_B2_23_OPS, bind_p2_b2_23_effect
         if raw_effect.get("op") in P2_B2_23_OPS:
             bound = bind_p2_b2_23_effect(host, item, raw_effect)
@@ -550,20 +545,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_21 = bind_p2_b2_21_effect(host, item, raw_effect)
             if bound_b2_21 is not None:
                 return item, bound_b2_21
-        from .tokens_counters_06_runtime import P2_B2_28_OPS, bind_p2_b2_28_effect
-        if raw_effect.get("op") in P2_B2_28_OPS:
-            bound = bind_p2_b2_28_effect(host, item, raw_effect)
-        from .tokens_counters_13_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
-        if raw_effect.get("op") in P2_B2_30_OPS:
-            bound = bind_p2_b2_30_effect(host, item, raw_effect)
         from .mana_casting_02_runtime import P2_B2_34_OPS, bind_p2_b2_34_effect
         if raw_effect.get("op") in P2_B2_34_OPS:
             bound_b2_34 = bind_p2_b2_34_effect(host, item, raw_effect)
             if bound_b2_34 is not None:
                 return item, bound_b2_34
-        from .static_control_06_runtime import P2_B2_26_OPS, bind_p2_b2_26_effect
-        if raw_effect.get("op") in P2_B2_26_OPS:
-            bound = bind_p2_b2_26_effect(host, item, raw_effect)
         from .combat_triggers_04_runtime import P2_B2_31_OPS, bind_p2_b2_31_effect
         if raw_effect.get("op") in P2_B2_31_OPS:
             bound = bind_p2_b2_31_effect(host, item, raw_effect)
@@ -588,9 +574,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_43 = bind_p2_b2_43_effect(host, item, raw_effect)
             if bound_b2_43 is not None:
                 return item, bound_b2_43
-        from .static_control_09_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
-        if raw_effect.get("op") in P2_B2_22_OPS:
-            bound = bind_p2_b2_22_effect(host, item, raw_effect)
         from .static_control_07_runtime import P2_B2_36_OPS, bind_p2_b2_36_effect
         if raw_effect.get("op") in P2_B2_36_OPS:
             bound = bind_p2_b2_36_effect(host, item, raw_effect)
@@ -2454,6 +2437,15 @@ def _bind_event_resolution_results(host, item, raw_effect):
     return _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction)
 
 
+def _bind_scheduled_and_attack_results(host, scoped_item, raw_effect):
+    raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
+    raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    from ..rules.attacking_token_results import bind_attack_history_tokens
+    return bind_attack_history_tokens(host, scoped_item, raw_effect)
+
+
 def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction):
     from ..rules.fractional_player_result_shapes import bind_half_library_draw
     from ..rules.other_spell_history_shapes import bind_other_spell_draw
@@ -2597,8 +2589,7 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
                 if saddled
                 else revealed_top_hand_life_effect()
             )
-        raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
-        raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
+        raw_effect = _bind_scheduled_and_attack_results(host, scoped_item, raw_effect)
         if raw_effect is None:
             return scoped_item, None
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)
@@ -2742,7 +2733,9 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
         if effect is None:
             return None
     if raw_effect.get("players") == "$targets":
-        if effect.get("players") == []:
+        # Choosing zero players skips the mill, but the controller still gets the evidence offer.
+        from ..semantic_choices.memory_evidence import OPERATION as EVIDENCE_AFTER_MILL
+        if effect.get("players") == [] and effect.get("op") != EVIDENCE_AFTER_MILL:
             return None
         amount_field = {"life": "delta", "choose_cards_apnap": "count"}.get(effect.get("op"))
         amount = raw_effect.get(amount_field)

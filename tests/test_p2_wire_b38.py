@@ -272,6 +272,120 @@ class P2WireB38CompilerTests(unittest.TestCase):
                 self.assertIn(f"capability:{cap_id}", none_blockers)
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class OptionalCombatEndingTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Combat ending", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_untap_and_optional_ending_require_both_bound_owners(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.rules.p2_b38 import combat_ending_dependencies, COMBAT_ENDING_TEMPLATE
+
+        game = self.session(12213801)
+        card = self.add(game.engine, "Merciful Mandate", zone="hand")
+        self.assert_closed(game, card)
+        program, = game.engine.semantics.programs_for_oracle(card.oracle_id, event="resolve")
+        self.assertEqual(COMBAT_ENDING_TEMPLATE, program.provenance["template_id"])
+        untap, choice = program.effects
+        self.assertEqual("actor", untap["set"]["controller_relation"])
+        self.assertEqual([{"op": "end_combat"}], choice["effects"])
+        for cap in ("turn.end_combat", "effect.choice.optional_fixed", "permanent.tap_state.fixed_set"):
+            self.assertIn(cap, combat_ending_dependencies(program))
+            deps = [key for key in program.capability_dependencies if key != cap]
+            changed = replace(program, capability_dependencies=deps,
+                              capability_closure=self.registry.closure(deps, profile="commander_review").to_dict())
+            binding = bind_semantic_program_runtime(changed, capability_registry=self.registry, profile="commander_review")
+            self.assertFalse(binding["strict"])
+            self.assertIn("capability:undeclared_runtime_dependency:" + cap, binding["blockers"])
+        for effects in ([choice], [{**untap, "tapped": True}, choice], [untap, {**choice, "player": "B"}],
+                        [untap, {**choice, "effects": [{"op": "end_turn"}]}]):
+            with self.assertRaises(ValueError):
+                combat_ending_dependencies(replace(program, effects=effects))
+
+    def test_outside_combat_only_untaps_controlled_creatures(self):
+        game = self.session(12213802)
+        spell = self.add(game.engine, "Merciful Mandate", zone="hand")
+        body = self.add(game.engine, "Grizzly Bears")
+        other = self.add(game.engine, "Hill Giant", seat="B")
+        land = self.add(game.engine, "Island")
+        body.tapped = other.tapped = land.tapped = True
+        self.prepare(game, mana={"W": 1, "C": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(game.state.cards[body.object_id].tapped)
+        self.assertTrue(game.state.cards[other.object_id].tapped)
+        self.assertTrue(game.state.cards[land.object_id].tapped)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.replay(game)
+
+    def test_untap_precedes_choice_ending_exiles_whole_stack_and_skips_end_step(self):
+        from quorune.record import authoritative_state_hash
+
+        # WotC 2026-10-07. Exiling the stack does not counter the pending spells.
+        for choice in ("apply", "decline"):
+            with self.subTest(choice=choice):
+                game = self.session(12213803)
+                attacker = self.add(game.engine, "Grizzly Bears")
+                attacker.acquired_control_turn_count = -1
+                spell = self.add(game.engine, "Merciful Mandate", zone="hand")
+                response = self.add(game.engine, "Lightning Bolt", seat="B", zone="hand")
+                secret = self.add(game.engine, "Opt", seat="B", zone="hand", ref="private-ending-card")
+                self.add(game.engine, "Mountain", seat="B")
+                for i in range(2):
+                    self.add(game.engine, "Plains", ref=f"ending-land-{i}")
+                self.assert_closed(game, spell)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(attacker, "C")])
+                self.assertTrue(game.state.cards[attacker.object_id].tapped)
+                self.cast_for(game, "B", response, ["A"])
+                self.cast_for(game, "A", spell)
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                self.assertFalse(game.state.cards[attacker.object_id].tapped)
+                self.assertIn(attacker.object_id, game.state.combat.attackers)
+                self.assertEqual(2, len(game.state.stack))
+                game = self.replay(game, load=True)
+                command = {"action_id": "choose", "choice": choice}
+                for seat, value in (("D", command), ("A", {**command, "choice": "end_turn"})):
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:" + seat, value).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                if choice == "apply":
+                    self.assertEqual(("postcombat_main", "main"), (game.state.phase, game.state.step))
+                    self.assertFalse(game.state.combat.attackers)
+                    self.assertFalse(game.state.stack)
+                    self.assertEqual(40, game.state.players["A"].life)
+                    self.assertTrue(any(e.code == "combat.ended" for e in game.state.events))
+                else:
+                    self.assertEqual("combat", game.state.phase)
+                    self.assertIn(attacker.object_id, game.state.combat.attackers)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(37, game.state.players["A"].life)
+                for card in (spell, response):
+                    self.assertEqual("exile" if choice == "apply" else "graveyard", game.state.cards[card.object_id].zone)
+                for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(secret.ref, json.dumps(game.packet(principal, full=True)))
+                self.replay(game)
+
+
 class P2WireB38RulesTests(unittest.TestCase):
     def test_p2_wire_b38_ruling_merciful_mandate_and_mirror_match(self) -> None:
         mandate = resolve_merciful_mandate(

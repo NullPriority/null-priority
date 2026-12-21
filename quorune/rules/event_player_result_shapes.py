@@ -515,6 +515,14 @@ def _bind_sacrificed_noncreature_token_poison(state, item, effect):
 
 
 def bind_event_player_count_effect(state, item, effect):
+    if effect.get("op") == "memory_vampire_reflexive_cast":
+        from ..semantic_choices.memory_evidence import bind_memory_damage
+        return bind_memory_damage(item, effect)
+    from ..fixed_token_production import SEQUENTIAL_INVESTIGATE_OPERATION, larger_hand_investigate_amount
+
+    if effect.get("op") == SEQUENTIAL_INVESTIGATE_OPERATION and larger_hand_investigate_amount(effect.get("count")):
+        from .opponent_hand_investigation import bind_upkeep_investigation
+        return bind_upkeep_investigation(state, item, effect)
     if uses_sacrificed_noncreature_token_poison(effect):
         return _bind_sacrificed_noncreature_token_poison(state, item, effect)
     from .artifact_mana_tap_control import bind_artifact_mana_tap_control, uses_artifact_mana_tap_control
@@ -725,9 +733,9 @@ def is_closed_fixed_event_player_result_program(program):
                 and native.native_opponent_land_counter_scope(
                     program.event, program.active_zone, program.event_condition,
                 ))
-    from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, program_dependencies
+    from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, LAND_COUNTER_CAPABILITY, program_dependencies
 
-    if METRIC_CAPABILITY in required:
+    if METRIC_CAPABILITY in required or LAND_COUNTER_CAPABILITY in required:
         return _program_dependencies_satisfied(program, program_dependencies)
     if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY in required:
         return _program_dependencies_satisfied(program, damaged_player_artifact_treasure_runtime_dependencies)

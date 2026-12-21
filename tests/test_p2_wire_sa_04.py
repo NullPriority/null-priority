@@ -4,6 +4,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 import json
 from pathlib import Path
 import unittest
+from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
@@ -156,7 +157,7 @@ class P2WireSa04CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-04-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"Grilka, Widowed Warrior"})
         for exact_card in ALREADY_EXACT_CARDS:
             self.assertNotIn(exact_card, claimed)
 
@@ -203,7 +204,11 @@ class P2WireSa04CompilerTests(unittest.TestCase):
                 )
                 self.assertNotEqual(ir.status, "exact")
                 blockers = {b for r in ir.material_residuals for b in r.blockers}
-                self.assertIn(f"capability:{cap_id}", blockers)
+                if cap_id == GRILKA_CAPABILITY:
+                    self.assertIn("mechanic:cr-603-handling-triggered-abilities", blockers)
+                    self.assertIn("mechanic:trigger-event-normalized-damage", blockers)
+                else:
+                    self.assertIn(f"capability:{cap_id}", blockers)
 
     def test_p2_wire_sa_04_preserves_exact_nodes_untouched(self) -> None:
         geordi = self.db.lookup("Geordi La Forge, Innovator")
@@ -372,6 +377,64 @@ class P2WireSa04RulingsAndHelpersTests(unittest.TestCase):
         self.assertEqual(res2.recipient_ids, ("c1", "c4"))
         self.assertEqual(res2.counters_placed, 2)
         self.assertEqual(res2.cards_drawn, 1)
+
+
+class EntryControlRewardTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        leader = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Control witness", [
+            DeckEntry(leader, 1, "commander"), DeckEntry("Plains", 30),
+        ], [leader])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_control_untap_attack_tapped_treasure_and_expiry(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.record import authoritative_state_hash
+        name = "Grilka, Widowed Warrior"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name, 1, "commander")], [name]))["cards"]
+        self.assertEqual(("fully_playable", "trusted", True),
+                         (row["status"], row["trust_level"], row["source_hash_match"]))
+        game = self.session(61121221)
+        engine = game.engine
+        source = self.add(engine, name, zone="hand", ref="widow")
+        chosen = self.add(engine, "Grizzly Bears", seat="B", ref="recipient")
+        chosen.tapped = True
+        own = self.add(engine, "Memnite", ref="own")
+        secret = self.add(engine, "Lightning Bolt", seat="C", zone="hand", ref="secret-bolt")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 6})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.until(game, lambda s: s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "semantic.target")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [own.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [chosen.ref])
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[chosen.object_id]
+        self.assertEqual(("A", False), (current.controller, current.tapped))
+        self.assertTrue({"Haste", "Trample"} <= set(engine._effective_card_data(current)["keywords"]))
+        self.assertNotIn(secret.ref, json.dumps(game.packet("spectator", full=True)))
+        self.attack(game, [(current, "D")])
+        self.until(game, lambda s: s.state.phase == "postcombat_main")
+        self.assertEqual(38, game.state.players["D"].life)
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual([("A", "Treasure Token", True)] * 2,
+                         [(c.controller, c.printed_name, c.tapped) for c in tokens])
+        self.until(game, lambda s: s.state.active_player == "B")
+        current = game.state.cards[chosen.object_id]
+        self.assertEqual("B", current.controller)
+        self.assertFalse({"Haste", "Trample"} & set(engine._effective_card_data(current)["keywords"]))
+        self.replay(game)
 
 
 if __name__ == "__main__":

@@ -29,6 +29,9 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         database = folder / "land-count-library.sqlite3"
         fixtures = ROOT / "tests/fixtures"
         selections = {
+            "pinned-ci-backfill-part-02-cards.json": {"The Sword of Kahless"},
+            "spacecraft-flight-cards.json": {"Oreskos Swiftclaw"},
+            "klingon-equipment.json": {"Battle-Scarred Survivalist"},
             "precons-finish-cards.json": {"Aethermage's Touch"},
             "battlefield-library-selection-cards.json": {"Loot, Exuberant Explorer", "Kinnan, Bonder Prodigy"},
             "graveyard-exile-replacement-cards.json": {"Murder", "Forest", "Island", "Grizzly Bears", "Isamaru, Hound of Konda", "Plains"},
@@ -56,6 +59,90 @@ class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Land-count library choice", [
             DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
         ], [commander])
+
+    def test_sword_reequip_charges_each_activation_and_moves_grant(self):
+        game = self.session(70302168)
+        equipment = self.add(game.engine, "The Sword of Kahless", zone="hand", ref="sword")
+        first, second = [
+            self.add(game.engine, "Grizzly Bears", ref=ref) for ref in ("first", "second")
+        ]
+        self.prepare(game, mana={"C": 8})
+        self.checkpoint(game)
+        self.cast(game, "A", equipment)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(4, game.state.players["A"].mana_pool["C"])
+        for target, other, remaining in ((first, second, 2), (second, first, 0)):
+            self.priority(game, "A")
+            actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+            equip, = (action for action in actions if action["id"].startswith("activate:" + equipment.ref + ":"))
+            result = game.act("pilot:A", {"action_id": equip["id"], "targets": [target.ref], "pay": "auto"})
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual(remaining, game.state.players["A"].mana_pool.get("C", 0))
+            self.assertIsNone(self.resolve(game))
+            for card, expected in ((target, 4), (other, 2)):
+                self.assertEqual((expected, expected), tuple(
+                    game.engine._numeric_stat(card.object_id, key) for key in ("power", "toughness")
+                ))
+        self.replay(game, load=True)
+
+    def test_sword_private_selection_after_cast_equip_and_attack(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+
+        name = "The Sword of Kahless"
+        row, = semantic_preflight(self.db, DeckDefinition("Sword", [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        for index, pick in enumerate((0, 1, None)):
+            with self.subTest(pick=pick):
+                game = self.session(70302161 + index)
+                equipment = self.add(game.engine, name, zone="hand", ref="sword")
+                creature = self.add(game.engine, "Grizzly Bears", ref="attacker")
+                creature.acquired_control_turn_count = -1
+                names = ("Battle-Scarred Survivalist", "Oreskos Swiftclaw", "Grizzly Bears", "Island", "Sol Ring",
+                         "Oreskos Swiftclaw")
+                cards = [self.add(game.engine, card, zone="library", ref=f"private-{i}") for i, card in enumerate(names)]
+                for card in cards:
+                    card.known_to = []
+                    card.revealed_to = []
+                game.state.players["A"].zones["library"][-6:] = [card.object_id for card in reversed(cards)]
+                self.assert_closed(game, equipment)
+                self.prepare(game, mana={"C": 6})
+                self.checkpoint(game)
+                self.cast(game, "A", equipment)
+                self.assertIsNone(self.resolve(game))
+                self.priority(game, "A")
+                actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                equip, = (action for action in actions if action["id"].startswith("activate:" + equipment.ref + ":"))
+                result = game.act("pilot:A", {"action_id": equip["id"], "targets": [creature.ref], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual((4, 4), tuple(game.engine._numeric_stat(creature.object_id, key)
+                                               for key in ("power", "toughness")))
+                self.attack(game, [(creature, "B")])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                action, = game.packet("pilot:A", full=True)["decision"]["legal_actions"]
+                self.assertEqual({cards[0].ref, cards[1].ref}, set(action["choice_schema"]["legal_refs"]))
+                for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    packet = json.dumps(game.packet(viewer, full=True))
+                    for card in cards:
+                        self.assertNotIn(card.ref, packet)
+                before = authoritative_state_hash(game.state)
+                for seat, selection in (("B", [0]), ("A", [2]), ("A", [5]), ("A", [0, 1])):
+                    self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose",
+                                                                "cards": [cards[i].ref for i in selection]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:A", {"action_id": "choose", "cards": [] if pick is None else [cards[pick].ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                library = game.state.players["A"].zones["library"]
+                self.assertEqual(cards[5].object_id, library[-1])
+                bottom = [card.object_id for i, card in enumerate(cards[:5]) if i != pick]
+                self.assertCountEqual(bottom, library[:len(bottom)])
+                if pick is not None:
+                    self.assertEqual("battlefield", game.state.cards[cards[pick].object_id].zone)
+                self.replay(game, load=True)
 
     def test_revealed_return_binding_and_withdrawal(self):
         from common import ROOT

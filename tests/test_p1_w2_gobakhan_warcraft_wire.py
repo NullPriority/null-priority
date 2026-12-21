@@ -193,48 +193,24 @@ class TestP1W2GobakhanWarcraftWire(unittest.TestCase):
         self.assertEqual(options[0]["requirements"]["W"], 2)
 
     def test_p1_14_wire_master_warcraft_cast_gate_steps(self) -> None:
-        card = _StubCard(
-            owner="p1",
-            zone="hand",
-            logical_object_id="mw-1",
-            oracle_text=MASTER_WARCRAFT_ORACLE,
-        )
-        for allowed_step in ("upkeep", "draw", "main1", "beginning_of_combat"):
-            host = _StubHost(step=allowed_step)
-            options = _zone_cast_base_options(
-                host,
-                "p1",
-                card,
-                _printed_option(generic=2, white=2),
-                cast_without_mana=False,
-                force_without_mana_cost=False,
-                alternative_base=None,
-                suppress_source_costs=False,
-            )
-            self.assertEqual(len(options), 1, f"expected cast allowed in {allowed_step}")
+        from quorune.rules.master_warcraft import can_cast_before_attackers_declared
+        from quorune.turn_history_model import TurnHistory
 
-        for blocked_step in (
-            "declare_attackers",
-            "declare_blockers",
-            "combat_damage",
-            "end_of_combat",
-            "main2",
-            "end",
-            "cleanup",
-            "",
+        state = _StubHost().state
+        state.turn_history = TurnHistory(turn_sequence=1, combat_phase_history_version=1,
+                                         combat_phases_begun=0, first_combat_progress="pending")
+        for phase, step, combat_number, expected in (
+            ("beginning", "upkeep", 0, True), ("beginning", "draw", 0, True),
+            ("precombat_main", "main", 0, True), ("combat", "beginning_combat", 1, True),
+            ("combat", "declare_attackers", 1, False), ("combat", "declare_blockers", 1, False),
+            ("combat", "combat_damage", 1, False), ("combat", "end_combat", 1, False),
+            ("postcombat_main", "main", 1, False), ("ending", "cleanup", 1, False),
+            ("combat", "beginning_combat", 2, False),
         ):
-            host = _StubHost(step=blocked_step)
-            options = _zone_cast_base_options(
-                host,
-                "p1",
-                card,
-                _printed_option(generic=2, white=2),
-                cast_without_mana=False,
-                force_without_mana_cost=False,
-                alternative_base=None,
-                suppress_source_costs=False,
-            )
-            self.assertEqual(options, [], f"expected cast blocked in {blocked_step!r}")
+            with self.subTest(step=step, number=combat_number):
+                state.phase, state.step = phase, step
+                state.turn_history.combat_phases_begun = combat_number
+                self.assertEqual(expected, can_cast_before_attackers_declared(state))
 
     def test_p1_14_wire_unrestricted_instant_unaffected_by_warcraft_gate(self) -> None:
         plain = _StubCard(
@@ -281,19 +257,10 @@ class TestP1W2GobakhanWarcraftWire(unittest.TestCase):
         self.assertEqual(len(early_options), 1)
         self.assertEqual(early_options[0]["requirements"]["GENERIC"], 2 + GENERIC_TAX)
 
-        # After attackers declared: blocked even with Gobakhan exile permission
-        late_host = _StubHost(step="declare_attackers")
-        late_options = _zone_cast_base_options(
-            late_host,
-            "p1",
-            card,
-            _printed_option(generic=2, white=2),
-            cast_without_mana=False,
-            force_without_mana_cost=False,
-            alternative_base=None,
-            suppress_source_costs=False,
-        )
-        self.assertEqual(late_options, [])
+        # An exile price cannot bypass the independent first-combat restriction.
+        from quorune.rules.master_warcraft import can_cast_before_attackers_declared
+        self.assertTrue(can_cast_before_attackers_declared(early_host.state))
+        self.assertFalse(can_cast_before_attackers_declared(_StubHost(step="declare_attackers").state))
 
 
 if __name__ == "__main__":

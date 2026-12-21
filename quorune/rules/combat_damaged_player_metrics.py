@@ -17,6 +17,17 @@ TEMPLATE = "combat-damaged-player-metric-rewards-v1"
 FIELD = "combat_damaged_player_maximum"
 OBSERVATION = "combat_damaged_player_metrics"
 METRICS = ("hand_count", "land_count", "life")
+LAND_COUNTER_CAPABILITY = "trigger.combat_damage.player_self_plus_one_counters_per_land_controlled"
+LAND_COUNTER_TEMPLATE = "combat-damaged-player-land-counters-v1"
+
+
+def land_counter_effect():
+    return {"op": "place_counters", "card": "$source.zone_object", "source": "$source",
+            "counter": "+1/+1", "amount": 1, FIELD: "per_land"}
+
+
+def _land_counter(effect):
+    return (type(effect.get("amount")) is int and FrozenMap(effect) == FrozenMap(land_counter_effect()))
 
 
 def _ordinary_effect(metric):
@@ -47,6 +58,9 @@ def _effect_metric(effect):
 def node_dependencies(values, target_schema):
     from .token_creation_capability_shapes import fixed_token_creation_node_capabilities
 
+    if target_schema is None and len(values) == 1 and _land_counter(values[0]):
+        return (LAND_COUNTER_CAPABILITY, "counter.producer.fixed_effect", "trigger.event.normalized_damage",
+                "trigger.event.normalized_public_action", "trigger.placement.apnap")
     if target_schema is not None or len(values) != len(METRICS):
         return ()
     try:
@@ -66,15 +80,16 @@ def node_dependencies(values, target_schema):
 def program_dependencies(program):
     from .event_player_targets import is_source_combat_damage_player_binding
 
-    if (CAPABILITY not in program.capability_dependencies
+    if (LAND_COUNTER_CAPABILITY not in program.capability_dependencies and CAPABILITY not in program.capability_dependencies
             and not contains_nested_key((program.effects, program.handlers), FIELD)):
         return ()
     required = node_dependencies(program.effects, program.target_schema)
-    if (not required or not is_source_combat_damage_player_binding(program.event, program.event_condition)
+    if (not required or set(program.capability_dependencies).intersection(
+            {CAPABILITY, LAND_COUNTER_CAPABILITY}) != {required[0]} or not is_source_combat_damage_player_binding(program.event, program.event_condition)
             or program.active_zone != "battlefield" or CURRENT_ABILITY_FRAGMENT_COVERAGE not in program.coverage
             or "intervening_condition" in program.coverage or program.cost_schema is not None
             or program.handlers or program.trigger_limit is not None):
-        raise ValueError("The metrics require one actual source combat damage to a player and three ordered results")
+        raise ValueError("The metrics require one actual source combat damage to a player and its corresponding result")
     return required
 
 
@@ -119,7 +134,7 @@ def _from_occurrence(event, context):
 
 
 def trigger_context(program, event, context):
-    if CAPABILITY not in program.capability_dependencies:
+    if not {CAPABILITY, LAND_COUNTER_CAPABILITY}.intersection(program.capability_dependencies):
         return {}
     program_dependencies(program)
     return {OBSERVATION: _from_occurrence(event, context).to_dict()}
@@ -160,12 +175,13 @@ def pin_departing_players(host, departing):
 def bind_combat_damaged_player_metric(host, item, effect):
     if effect is None or FIELD not in effect:
         return effect
-    metric = _effect_metric(effect)
+    per_land = _land_counter(effect)
+    metric = "land_count" if per_land else _effect_metric(effect)
     program = host.semantics.get(item.semantic_key) if item.semantic_key else None
     if (program is None or item.kind != "triggered_ability" or item.context.get("currently_resolving") is not True
             or not host.semantic_program_is_current_trusted(program)
             or not set(program_dependencies(program)) <= set(program.capability_dependencies)
-            or CAPABILITY not in program.capability_dependencies):
+            or (LAND_COUNTER_CAPABILITY if per_land else CAPABILITY) not in program.capability_dependencies):
         raise ValueError("The metric comparison lost its original resolving combat trigger")
     observation = _observation(item.context)
     values = _metric_values(host, metric)
@@ -174,6 +190,8 @@ def bind_combat_damaged_player_metric(host, item, effect):
         raise ValueError("The combat-damaged player's current or departure metrics are unavailable")
     subject = (values[observation.player] if observation.departed is None
                else observation.departed[METRICS.index(metric)])
+    if per_land:
+        return {**{key: value for key, value in effect.items() if key != FIELD}, "amount": subject} if subject else None
     if all(subject > value for player, value in values.items() if player != observation.player):
         return _ordinary_effect(metric)
     return None
