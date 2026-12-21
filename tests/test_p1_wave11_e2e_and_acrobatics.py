@@ -410,5 +410,392 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
                     engine.card_db = orig_db
 
 
+class MassExileRollTests(InheritedNativeFixture, unittest.TestCase):
+    name = "Lae'zel's Acrobatics"
+
+    @classmethod
+    def setUpClass(cls):
+        from scripts.build_test_database import build_fixture_database, read_card_fixture
+
+        cls.temporary = tempfile.TemporaryDirectory()
+        folder = Path(cls.temporary.name)
+        fixtures = ROOT / "tests/fixtures"
+        pinned = json.loads((fixtures / "pinned-ci-backfill-part-01-cards.json").read_bytes())
+        selected = [c for c in pinned["cards"] if c["name"] in {cls.name, "Containment Priest"}]
+        for file, names in (("delayed-public-exile-return-sets-cards.json", {"Raise the Alarm", "Pull from Eternity"}),
+                            ("targeted-graveyard-exile-cards.json", {"Cremate", "Swamp"}),
+                            ("mutate-casting-cards.json", {"Sea-Dasher Octopus"}),
+                            ("awakened-land-type-cards.json", {"Invasion of Zendikar // Awakened Skyclave"}),
+                            ("equipped-attack-die-cards.json", {"Pixie Guide", "Strength-Testing Hammer"})):
+            selected.extend(row for row in read_card_fixture(fixtures / file)["cards"] if row["name"] in names)
+        fixture = folder / "mass-exile.json"
+        fixture.write_text(json.dumps({"schema_version": 1, "cards": selected, "rulings": [
+            r for r in pinned["rulings"] if r["oracle_id"] == "3efe6ac8-f92e-4108-913b-077e41c0a841"
+        ]}), encoding="utf8")
+        db = folder / "mass-exile.sqlite3"
+        build_fixture_database([fixtures / "bound-effect-program-cards.json",
+                                fixtures / "barbarian-class-cards.json",
+                                fixtures / "scroll-of-fate-cards.json", fixture], db)
+        cls.db = CardDatabase(db)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition(cls.name, [
+            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
+        ], ["Generic Bound Commander"])
+
+    def test_mass_exile_preflight(self):
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition(self.name, [DeckEntry(self.name, 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+
+    def test_production_binding_rejects_omitted_and_substituted_instructions(self):
+        from dataclasses import replace
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.linked_exile_return_model import LINKED_EXILE_RETURN_CAPABILITY
+
+        game = self.session(711031)
+        spell = self.add(game.engine, self.name, zone="hand")
+        program, = game.engine.semantics.programs_for_oracle(spell.oracle_id)
+        profile = "commander_review"
+
+        def bind(ability):
+            return bind_semantic_program_runtime(ability, capability_registry=self.registry, profile=profile)
+
+        self.assertTrue(bind(program)["strict"])
+        effect, = program.effects
+        for effects in ([], [{**effect, "op": "draw"}], [{**effect, "card": "$target.0"}]):
+            result = bind(replace(program, effects=effects))
+            self.assertFalse(result["strict"], result)
+            self.assertTrue(any("runtime_linked_ability_exile:invalid" in blocker
+                                for blocker in result["blockers"]), result)
+        dependencies = [cap for cap in program.capability_dependencies if cap != LINKED_EXILE_RETURN_CAPABILITY]
+        result = bind(replace(program, capability_dependencies=dependencies,
+                              capability_closure=self.registry.closure(dependencies, profile=profile).to_dict()))
+        self.assertFalse(result["strict"], result)
+        self.assertIn(f"capability:undeclared_runtime_dependency:{LINKED_EXILE_RETURN_CAPABILITY}", result["blockers"])
+
+    def test_retained_die_tie_resumes_original_exile_incarnation_once(self):
+        game = self.session(711023)
+        spell = self.add(game.engine, self.name, zone="hand")
+        barbarian = self.add(game.engine, "Barbarian Class")
+        creature = self.add(game.engine, "Generic Bound Body")
+        self.assert_closed(game, barbarian)
+        self.prepare(game, mana={"W": 1, "C": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        decision = self.resolve(game)
+        self.assertEqual("semantic.choice", decision.kind)
+        self.assertEqual("exile", game.state.cards[creature.object_id].zone)
+        self.assertEqual(1, game.state.cards[creature.object_id].zone_change_counter)
+        self.assertFalse(any(event.code == "die.roll" for event in game.state.events))
+        game = self.replay(game, load=True)
+        choice = {"action_id": "choose", "choice": "die:2"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", choice).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", choice)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        roll, = (event for event in game.state.events if event.code == "die.roll")
+        self.assertEqual(18, roll.details["result"])
+        self.assertEqual(3, game.state.cards[creature.object_id].zone_change_counter)
+        self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[creature.object_id].zone)
+        self.assertEqual(4, game.state.cards[creature.object_id].zone_change_counter)
+        self.replay(game, load=True)
+
+    def test_high_roll_resumes_owner_return_after_destination_replacement(self):
+        game = self.session(711029)
+        spell = self.add(game.engine, self.name, zone="hand")
+        for ref in ("entry-replacement-first", "entry-replacement-second"):
+            priest = self.add(game.engine, "Containment Priest", seat="B", ref=ref)
+            self.assert_closed(game, priest)
+        creature = self.add(game.engine, "Generic Bound Body")
+        self.prepare(game, mana={"W": 1, "C": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        decision = self.resolve(game)
+        self.assertEqual("replacement.order", decision.kind)
+        self.assertEqual(1, game.state.cards[creature.object_id].zone_change_counter)
+        game = self.replay(game, load=True)
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]
+        replacement = legal["options"][0]["id"]
+        result = game.act("pilot:A", {"action_id": "choose", "replacement": replacement})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))
+        self.assertEqual("exile", game.state.cards[creature.object_id].zone)
+        # The entry replacement exiles the card again, creating an exile incarnation.
+        self.assertEqual(2, game.state.cards[creature.object_id].zone_change_counter)
+        delayed, = (row for row in game.state.delayed_triggers if row.active)
+        self.assertEqual((), tuple(delayed.referred_object_ids))
+        self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[creature.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_mixed_composed_and_ordinary_exile_resumes_one_physical_batch(self):
+        game = self.session(711052)
+        spell = self.add(game.engine, self.name, zone="hand")
+        root = self.add(game.engine, "Grizzly Bears", ref="mutate-root")
+        ordinary = self.add(game.engine, "Generic Bound Body", ref="ordinary-creature")
+        octopus = self.add(game.engine, "Sea-Dasher Octopus", zone="hand", ref="mutate-part")
+        self.assert_closed(game, octopus)
+        self.prepare(game, mana={"W": 1, "U": 1, "C": 4})
+        self.checkpoint(game)
+        self.priority(game, "A")
+        action = self.action(game, "A", octopus)
+        option, = (row["id"] for row in action["cost_options"] if row["id"].startswith("mutate"))
+        result = game.act("pilot:A", {"action_id": action["id"], "cost_option": option,
+                                     "targets": [root.ref], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "choice": "bottom"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertIsNotNone(game.state.cards[root.object_id].permanent_composition)
+        self.cast_for(game, "A", spell)
+        decision = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+        self.assertEqual("battlefield", game.state.cards[ordinary.object_id].zone)
+        self.assertFalse(any(event.code == "die.roll" for event in game.state.events))
+        game = self.replay(game, load=True)
+        order = [octopus.ref, ordinary.ref, root.ref]
+        before = authoritative_state_hash(game.state)
+        for principal, cards in (("pilot:B", order), ("pilot:A", order[:-1]), ("pilot:A", order[:2] + order[:1])):
+            self.assertFalse(game.act(principal, {"action_id": "choose", "cards": cards}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "cards": order})
+        self.assertTrue(result.ok, result.summary)
+        pending = self.resolve(game)
+        if pending is not None and pending.kind == "semantic.choice":
+            # A high roll needs the same controller's entry order before re-exile.
+            self.assertEqual(["A"], pending.actors)
+            current_refs = [game.state.cards[subject.object_id].ref for subject in (ordinary, octopus, root)]
+            result = game.act("pilot:A", {"action_id": "choose", "cards": current_refs})
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        active, = (row for row in game.state.delayed_triggers if row.active)
+        self.assertEqual({octopus.object_id, ordinary.object_id, root.object_id}, set(active.referred_object_ids))
+        for subject in (root, octopus, ordinary):
+            current = game.state.cards[subject.object_id]
+            self.assertEqual("exile", current.zone)
+            self.assertIsNone(current.permanent_composition)
+        self.assertEqual(1, sum(event.code == "die.roll" for event in game.state.events))
+        self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        game = self.replay(game, load=True)
+        timestamp_order = (ordinary, octopus, root)
+        refs = [game.state.cards[subject.object_id].ref for subject in timestamp_order]
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "cards": refs}).ok)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": refs[:2]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        arrived = [game.state.cards[subject.object_id] for subject in timestamp_order]
+        self.assertTrue(all(card.zone == "battlefield" for card in arrived))
+        self.assertEqual(list(range(arrived[0].zone_timestamp, arrived[0].zone_timestamp + 3)),
+                         [card.zone_timestamp for card in arrived])
+        stamps = [event for event in game.state.events if event.code == "zone.entry_timestamps"]
+        self.assertEqual([card.logical_object_id for card in arrived],
+                         [row["logical_object_id"] for row in stamps[-1].details["entries"]])
+        self.replay(game, load=True)
+
+    def test_manifested_aura_choices_resume_immediate_and_delayed_batches(self):
+        game = self.session(711001)
+        left = self.add(game.engine, "Generic Bound Body", seat="B", ref="first-aura-recipient")
+        right = self.add(game.engine, "Generic Bound Body", seat="C", ref="second-aura-recipient")
+        aura = self._cast_acrobatics_with_manifested_card(game, "Control Magic")
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "attachment": left.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("exile", game.state.cards[aura.object_id].zone)
+        self.assertEqual("B", game.state.cards[left.object_id].controller)
+        self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "attachment": right.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[aura.object_id].zone)
+        self.assertEqual("A", game.state.cards[right.object_id].controller)
+        self.replay(game, load=True)
+
+    def test_manifested_siege_returns_with_its_chosen_protector(self):
+        game = self.session(711002)
+        battle = self._cast_acrobatics_with_manifested_card(game, "Invasion of Zendikar")
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+        pending = self.resolve(game)
+        self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+        game = self.replay(game, load=True)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "protector": "A"}).ok)
+        self.assertFalse(game.act("pilot:B", {"action_id": "choose", "protector": "C"}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "protector": "C"})
+        self.assertTrue(result.ok, result.summary)
+        current = game.state.cards[battle.object_id]
+        self.assertEqual(("battlefield", "C", 3), (current.zone, current.battle_protector, current.counters["defense"]))
+        self.replay(game, load=True)
+
+    def _cast_acrobatics_with_manifested_card(self, game, name):
+        spell = self.add(game.engine, self.name, zone="hand")
+        scroll = self.add(game.engine, "Scroll of Fate")
+        card = self.add(game.engine, name, zone="hand")
+        self.assert_closed(game, scroll)
+        self.assert_closed(game, card)
+        self.prepare(game, mana={"W": 1, "C": 3})
+        self.checkpoint(game)
+        actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        activate, = (row["id"] for row in actions if row["id"].startswith(f"activate:{scroll.ref}:"))
+        result = game.act("pilot:A", {"action_id": activate, "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "card": card.ref})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[card.object_id].face_down)
+        self.cast_for(game, "A", spell)
+        return card
+
+    def test_high_roll_queues_owner_entry_triggers_after_reexile_in_apnap_order(self):
+        game = self.session(711029)
+        spell = self.add(game.engine, self.name, zone="hand")
+        own = self.add(game.engine, "Frost Lynx", ref="own-lynx")
+        borrowed = self.add(game.engine, "Frost Lynx", seat="B", ref="borrowed-lynx")
+        game.engine.change_control(borrowed.object_id, "A", reason="Borrow before the mass exile")
+        target_c = self.add(game.engine, "Generic Bound Body", seat="C", ref="c-target")
+        target_d = self.add(game.engine, "Generic Bound Body", seat="D", ref="d-target")
+        for source in (spell, own, borrowed):
+            self.assert_closed(game, source)
+        self.prepare(game, mana={"W": 1, "C": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        decision = self.resolve(game)
+        self.assertEqual("semantic.target", decision.kind)
+        self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+        self.assertTrue(all(game.state.cards[c.object_id].zone == "exile" for c in (own, borrowed)))
+        for seat, target in (("A", target_c), ("B", target_d)):
+            self.assertEqual([seat], game.state.pending_decision.actors)
+            self.target(game, seat, [target.ref])
+        self.assertEqual(["A", "B"], [item.controller for item in game.state.stack])
+        game = self.replay(game, load=True)
+        self.resolve_top(game)
+        self.assertTrue(game.state.cards[target_d.object_id].tapped)
+        self.assertFalse(game.state.cards[target_c.object_id].tapped)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(game.state.cards[target_c.object_id].tapped)
+        self.replay(game, load=True)
+
+    def test_exiled_die_modifier_does_not_apply_to_its_own_blink(self):
+        game = self.session(711002)
+        spell = self.add(game.engine, self.name, zone="hand")
+        guide = self.add(game.engine, "Pixie Guide")
+        self.assert_closed(game, guide)
+        self.prepare(game, mana={"W": 1, "C": 3})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        event, = (e for e in game.state.events if e.code == "die.roll")
+        # This seed rolls 9. The extra die would be 13 and change the result.
+        self.assertEqual(9, event.details["result"])
+        self.assertEqual("exile", game.state.cards[guide.object_id].zone)
+        self.assertEqual(1, game.state.cards[guide.object_id].zone_change_counter)
+        self.replay(game, load=True)
+
+    def test_both_rolls_exile_then_return_survivors_once_under_owners_control(self):
+        from quorune.attachments import attach_objects
+
+        for seed, transitions in ((711007, 1), (711010, 3)):
+            with self.subTest(seed=seed):
+                game = self.session(seed)
+                source = self.add(game.engine, self.name, zone="hand")
+                self.assert_closed(game, source)
+                alarm = self.add(game.engine, "Raise the Alarm", zone="hand")
+                pull = self.add(game.engine, "Pull from Eternity", seat="B", zone="hand")
+                cremate = self.add(game.engine, "Cremate", seat="B", zone="hand")
+                self.add(game.engine, "Generic Bound Plains", seat="B")
+                self.add(game.engine, "Swamp", seat="B")
+                own = self.add(game.engine, "Generic Bound Body", ref="own")
+                borrowed = self.add(game.engine, "Generic Bound Body", ref="borrowed")
+                borrowed.owner = "B"
+                lost = self.add(game.engine, "Generic Bound Body", ref="lost")
+                other = self.add(game.engine, "Generic Bound Body", seat="C")
+                hidden = self.add(game.engine, "Unsummon", seat="D", zone="hand", ref="private-other")
+                aura = self.add(game.engine, "Control Magic")
+                equipment = self.add(game.engine, "Strength-Testing Hammer")
+                for attachment, recipient in ((aura, borrowed), (equipment, own)):
+                    attach_objects(game.state.cards, attachment, recipient, source_timestamp=attachment.zone_timestamp)
+                own.counters["+1/+1"] = 2
+                batch = (own, borrowed, lost)
+                prior = {c.object_id: c.zone_change_counter for c in batch}
+                self.prepare(game, mana={"W": 2, "C": 4})
+                self.checkpoint(game)
+                self.cast_for(game, "A", alarm, reserve={"W": 1, "C": 3})
+                self.assertIsNone(self.resolve(game))
+                tokens = {c.object_id for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"}
+                self.assertEqual(2, len(tokens))
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", {"action_id": "cast:" + source.ref, "pay": "auto"}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.cast_for(game, "A", source)
+                decision = self.resolve(game)
+                if transitions == 3:
+                    self.assertEqual(("semantic.choice", ["A"]), (decision.kind, decision.actors))
+                    refs = [game.state.cards[card.object_id].ref for card in (own, lost)]
+                    result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                else:
+                    self.assertIsNone(decision)
+                self.assertEqual(1, sum(e.code == "die.roll" for e in game.state.events))
+                for card in batch:
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual("exile", current.zone)
+                    self.assertEqual(prior[card.object_id] + transitions, current.zone_change_counter)
+                self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
+                self.assertEqual("battlefield", game.state.cards[equipment.object_id].zone)
+                self.assertIsNone(game.state.cards[equipment.object_id].attached_to)
+                self.assertFalse(game.state.cards[own.object_id].counters)
+                self.assertTrue(all(game.state.cards[oid].zone == "battlefield" for oid in tokens | {other.object_id}))
+                delayed, = (row for row in game.state.delayed_triggers if row.active)
+                self.assertEqual(set(prior), set(delayed.referred_object_ids))
+                self.cast_for(game, "B", pull, [game.state.cards[lost.object_id].ref])
+                self.assertIsNone(self.resolve(game))
+                self.cast_for(game, "B", cremate, [game.state.cards[lost.object_id].ref])
+                self.assertIsNone(self.resolve(game))
+                new_exile = game.state.cards[lost.object_id].logical_object_id
+                game = self.replay(game, load=True)
+                self.until(game, lambda s: s.state.step == "end_step" and bool(s.state.stack))
+                self.assertEqual("A", game.state.active_player)
+                self.assertEqual("exile", game.state.cards[own.object_id].zone)
+                self.assertIsNone(self.resolve(game))
+                first, second = (game.state.cards[c.object_id] for c in (own, borrowed))
+                self.assertEqual(("battlefield", "A", "battlefield", "B"),
+                                 (first.zone, first.controller, second.zone, second.controller))
+                # CR 613.7m assigns distinct APNAP timestamps within one simultaneous entry batch.
+                self.assertEqual(first.zone_timestamp + 1, second.zone_timestamp)
+                arrivals = [e.details["entries"] for e in game.state.events if e.code == "zone.entry_timestamps"]
+                self.assertEqual([(first.logical_object_id, "A"), (second.logical_object_id, "B")],
+                                 [(row["logical_object_id"], row["controller"]) for row in arrivals[-1]])
+                self.assertEqual(("exile", new_exile),
+                                 (game.state.cards[lost.object_id].zone, game.state.cards[lost.object_id].logical_object_id))
+                self.assertFalse(any(row.active for row in game.state.delayed_triggers))
+                for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
+                    self.assertNotIn(hidden.ref, json.dumps(game.packet(principal, full=True)))
+                self.replay(game, load=True)
+
+
 if __name__ == "__main__":
     unittest.main()

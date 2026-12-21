@@ -179,9 +179,9 @@ class CastTriggerSacrificeCounterTests(InheritedNativeFixture, unittest.TestCase
         self.replay(game, load=True)
 
     def test_native_witness_kills_counter_gated_on_original_source(self):
-        from quorune import engine
+        from quorune.semantic_runtime import executor
 
-        prepare = engine.prepare_stack_resolution_effect
+        prepare = executor.prepare_stack_resolution_effect
 
         def require_living_original(host, item, effect, **preparation):
             if effect.get("op") == "counter_stack_target" and effect.get("stack") == "$context.stack":
@@ -191,6 +191,6 @@ class CastTriggerSacrificeCounterTests(InheritedNativeFixture, unittest.TestCase
                     return None
             return prepare(host, item, effect, **preparation)
 
-        with patch.object(engine, "prepare_stack_resolution_effect", side_effect=require_living_original):
+        with patch.object(executor, "prepare_stack_resolution_effect", side_effect=require_living_original):
             with self.assertRaisesRegex(AssertionError, "40 != 37"):
                 self.test_actual_lunar_counter_survives_source_blink_and_own_response_does_not_trigger()

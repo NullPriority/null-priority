@@ -490,7 +490,9 @@ def complete_aura_entry_choice(
         LINKED_ABILITY_TIMING, LINKED_EXILE_RETURN_OPERATION, is_public_linked_return, is_exiled_target_search_return,
     )
     from ..public_zone_moves import PUBLIC_AURA_ENTRY_VERSIONS
+    from ..rules.laezels_acrobatics import MARKER_FIELD as ACROBATICS_MARKER
     if (effect.get("op") == SELECTED_HAND_ENTRY_OPERATION
+            or ACROBATICS_MARKER in effect
             or is_public_linked_return(effect)
             or is_exiled_target_search_return(effect)
             or is_death_battlefield_return(effect)

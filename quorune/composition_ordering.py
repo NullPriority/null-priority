@@ -6,7 +6,8 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import replace
 from .composition_order_model import (
-    ORDERED_SACRIFICE_REQUEST_VERSION, CompositionOrderRequest, CompositionOrderChoiceRequired,
+    ORDERED_EXILE_REQUEST_VERSION, ORDERED_SACRIFICE_REQUEST_VERSION,
+    CompositionOrderRequest, CompositionOrderChoiceRequired,
 )
 from .errors import GameRuleError
 from .replacement.immutable import FrozenMap
@@ -157,6 +158,44 @@ def resolve_ordered_sacrifice_batch(owner, object_ids, *, actor, reason, replace
     return commit_prepared_composition_departures(owner, batch.with_responses(orders))
 
 
+def resolve_ordered_exile_batch(owner, object_ids, *, actor, reason, replacement_selections=()):
+    """Commit one composed and ordinary exile batch after its physical order choices."""
+    from .composition_departure_batch import prepare_composition_departure_batch
+    from .composition_departure_commit import commit_prepared_composition_departures
+    from .semantic_runtime.zone_replacements import prepare_zone_change_replacement_batch
+
+    changes = tuple((oid, "exile") for oid in object_ids)
+    prepared = prepare_zone_change_replacement_batch(
+        owner.host, changes, selections=replacement_selections, error_type=GameRuleError,
+    )
+    batch = prepare_composition_departure_batch(
+        owner, changes, actor=actor, reason=reason, prepared_replacements=prepared,
+    )
+    choices = batch.request.decisions
+    selection = _SELECTION.get()
+    if not choices:
+        if selection is not None:
+            raise GameRuleError("The ordered exile no longer matches the offered departure")
+        return commit_prepared_composition_departures(owner, batch.with_orders(()))
+    anchor = batch.request.subjects[0]
+    chooser = choices[0][0][0]
+    request = CompositionOrderRequest(
+        anchor.card_state, anchor.requested_destination, actor, chooser, reason, anchor.position,
+        anchor.transition_kind, ORDERED_EXILE_REQUEST_VERSION, anchor.destination, chooser,
+        batch_request=batch.request,
+    )
+    if selection is None:
+        raise CompositionOrderChoiceRequired(request)
+    saved, refs = selection
+    if replace(saved, chooser=chooser, ordering_actor=chooser, orders=()) != request:
+        raise GameRuleError("The ordered exile no longer matches the offered departure")
+    orders = (*saved.orders, tuple(refs))
+    if len(orders) < len(choices):
+        chooser = choices[len(orders)][0][0]
+        raise CompositionOrderChoiceRequired(replace(request, chooser=chooser, ordering_actor=chooser, orders=orders))
+    return commit_prepared_composition_departures(owner, batch.with_responses(orders))
+
+
 def _matches_chosen_owner_library_move(host, item, program, retained, instruction_pointer, request):
     from .public_zone_moves import OWNER_LIBRARY_POSITION_OPERATION
     from .rules.owner_library_position_shapes import owner_library_position_node_capabilities
@@ -207,6 +246,11 @@ def validate_original_composition_effect(host,item,effect,instruction_pointer,re
     if (program is None or not host.semantic_program_is_current_trusted(program)
             or type(instruction_pointer) is not int or instruction_pointer<0):
         raise GameRuleError('Composition ordering requires its current trusted parent instruction')
+    if request.schema_version == ORDERED_EXILE_REQUEST_VERSION:
+        from .rules.laezels_acrobatics import validate_composed_exile_order
+
+        validate_composed_exile_order(host, item, program, effect, instruction_pointer, request)
+        return
     retained={key:value for key,value in effect.items() if key!='_replacement_selections'}
     if instruction_pointer < len(program.effects):
         expected=normalize_game_record_v3_effect(host._semantic_value(program.effects[instruction_pointer],item))
@@ -247,6 +291,10 @@ def resume_composition_order(host,intent):
     host._validate_semantic_frame(frame,item)
     validate_original_composition_effect(host,item,intent.original_effect,frame['instruction_pointer'],request)
     with composition_resolution_actor(request.actor),selected_composition_order(request,intent.ordered_refs):
+        if request.schema_version == ORDERED_EXILE_REQUEST_VERSION:
+            from .rules.laezels_acrobatics import commit_composed_exile_order
+
+            return commit_composed_exile_order(host, item, intent.original_effect, frame["instruction_pointer"])
         plan=default_semantic_interpreter().lower_for_seats(intent.original_effect,actor=item.controller,
             default_reason=item.label,seats=host.seats,active_seats=host.active_seats,apnap_order=host.apnap_order(),
             source=semantic_source_context(item,host.state.cards,instruction_pointer=frame['instruction_pointer']))

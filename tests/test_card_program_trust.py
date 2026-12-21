@@ -1049,6 +1049,7 @@ class CardProgramTrustTests(unittest.TestCase):
                 "casting.additional_cost.per_target_fixed_mana",
                 "casting.alternative_cost.emerge_fixed_mana",
                 "casting.additional_cost.offering",
+                "casting.evoke.granted_from_hand_type_filter",
                 "casting.lifecycle.battlefield_blitz_grant",
                 "casting.lifecycle.disturb_fixed_mana",
                 "casting.lifecycle.more_than_meets_the_eye_fixed_mana",

@@ -26,6 +26,7 @@ from ..rules.capabilities import load_default_capability_registry
 from ..static_player_restriction_model import StaticPlayerRestrictionSpec, StaticPlayerRestrictionKind
 from .battlefield_blitz import BattlefieldBlitzHandler, BattlefieldBlitzKind, BattlefieldBlitzSpec
 from .battlefield_cascade_grants import BattlefieldCascadeGrantHandler, BattlefieldCascadeGrantSpec
+from .battlefield_evoke_grants import BattlefieldEvokeGrantHandler, ElementalEvokeGrant
 from .battlefield_ripple_grants import BattlefieldRippleGrantHandler, BattlefieldRippleGrantSpec
 from .component_registry import RuntimeComponentRegistry, exact_fields
 from .context import SemanticNodeError
@@ -360,7 +361,7 @@ class SplitSecondHandler:
 
 
 class StaticCastRuleRegistry(
-    RuntimeComponentRegistry[StaticCastRuleSourceContext, StaticCastRule | BattlefieldBlitzSpec | BattlefieldCascadeGrantSpec | BattlefieldRippleGrantSpec]
+    RuntimeComponentRegistry[StaticCastRuleSourceContext, StaticCastRule | BattlefieldBlitzSpec | BattlefieldCascadeGrantSpec | BattlefieldRippleGrantSpec | ElementalEvokeGrant]
 ):
     pass
 
@@ -380,6 +381,7 @@ def default_static_cast_rule_registry() -> StaticCastRuleRegistry:
             BattlefieldBlitzHandler(BattlefieldBlitzKind.COMMANDER_HISTORY_REDUCTION),
             BattlefieldCascadeGrantHandler(),
             BattlefieldRippleGrantHandler(),
+            BattlefieldEvokeGrantHandler(),
             LinkedExileNameCastHandler(),
             StaticCastRuleHandler(
                 STATIC_CAST_TIMING_HANDLER_ID,

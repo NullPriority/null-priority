@@ -925,9 +925,8 @@ def _shared_evoke_trigger_item(
 ) -> StackItem | None:
     """Materialize Evoke's universal sacrifice trigger from its cast marker."""
 
-    from .evoke import is_evoked_annotation
+    from .evoke import evoke_ability_applies_on_entry, is_evoked_annotation
     from .model import evoke_resolution_fields
-    from .keyword_abilities import normalized_characteristic_keywords
 
     if (
         event != "permanent.enter"
@@ -937,7 +936,7 @@ def _shared_evoke_trigger_item(
     ):
         return None
     evoked = source.annotations.pop("evoked", None)
-    if isinstance(evoked, Mapping) and "evoke" not in normalized_characteristic_keywords(characteristics):
+    if not evoke_ability_applies_on_entry(evoked, characteristics):
         return None
     ref = host._next_ref("S")
     return StackItem(

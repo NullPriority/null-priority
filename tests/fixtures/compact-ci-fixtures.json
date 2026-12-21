@@ -10885,6 +10885,7 @@
     "tests/fixtures/public-value-cost-cards.json",
     "tests/fixtures/public-zone-condition-cards.json",
     "tests/fixtures/public-zone-quantity-cards.json",
+    "tests/fixtures/pursue-the-past.json",
     "tests/fixtures/qualified-attached-setting-cards.json",
     "tests/fixtures/qualified-attack-batch-cards.json",
     "tests/fixtures/qualified-attack-cards.json",

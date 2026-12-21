@@ -14,7 +14,6 @@ from ..evoke import (
 )
 from .p2_common import PERMANENT_TYPES
 from .rdup_2_common import (
-    active_named_battlefield_sources,
     effective_card_name,
     effective_type_line,
     split_host_type_parts,
@@ -100,7 +99,7 @@ def trigger_event_condition() -> dict[str, Any]:
             {"field": "token", "op": "eq", "value": False},
             {"field": "subtypes", "op": "contains_any", "value": ["elemental"]},
             {"field": "controller", "op": "eq", "value": "$source.controller"},
-            {"field": "cause", "op": "eq", "value": "sacrifice"},
+            # The typed permanent.sacrificed event owns the distinction. Its cause is a display label.
         ]
     }
 
@@ -122,7 +121,9 @@ def is_elemental_permanent_type(host: Any, type_line: str) -> bool:
 
 def active_ashling_sources(host: Any, seat: str) -> list[Any]:
     """Return active Ashling, the Limitless permanents controlled by `seat`."""
-    return active_named_battlefield_sources(host, seat, ASHLING_NAME)
+    from ..semantic_runtime.battlefield_evoke_grants import current_elemental_evoke_sources
+
+    return current_elemental_evoke_sources(host, seat)
 
 
 def eligible_for_ashling_evoke(
@@ -192,11 +193,13 @@ def validate_ashling_granted_evoke_option(
     if not is_ashling_granted_evoke_option(selected_option):
         return False
     marker = selected_option.get(EVOKE_PAYMENT_FIELD)
-    if not validate_evoke_payment_marker(marker):
+    if not validate_evoke_payment_marker(marker) or marker["schema_version"] != 2:
         raise GameRuleError("The Ashling Evoke payment marker is malformed")
     if selected_option.get("id") != GRANTED_EVOKE_OPTION_ID:
         raise GameRuleError("The Ashling Evoke option id does not match contract")
-    if dict(selected_option.get("requirements") or {}) != GRANTED_EVOKE_REQUIREMENTS:
+    price = selected_option.get("requirements")
+    if (not isinstance(price, Mapping) or price != GRANTED_EVOKE_REQUIREMENTS
+            or type(price["GENERIC"]) is not int):
         raise GameRuleError("The Ashling Evoke cost requirements do not match {4}")
     source_ref = selected_option.get(GRANTED_EVOKE_SOURCE_FIELD)
     if type(source_ref) is not str or not source_ref:
@@ -298,74 +301,73 @@ def apply_ashling_token_copy_effect(
         controller_error="Ashling token copy controller does not match actor",
     )
 
-    copied_object_id = effect.get("copied_object_id")
-    copied_ref = effect.get("copied_ref")
-    sacrificed_card = None
-    if isinstance(copied_object_id, str) and copied_object_id:
-        sacrificed_card = host.state.cards.get(copied_object_id)
-    elif isinstance(copied_ref, str) and copied_ref:
-        sacrificed_card = next(
-            (card for card in host.state.cards.values() if card.ref == copied_ref),
-            None,
-        )
-    if sacrificed_card is None:
-        raise GameRuleError("Ashling token copy requires a valid sacrificed Elemental object")
-    if getattr(sacrificed_card, "is_token", False):
-        raise GameRuleError("Ashling, the Limitless only copies nontoken Elementals")
+    if COPY_TRIGGER_MARKER_FIELD in effect:
+        from ..replacement.immutable import thaw_value
 
-    copy_source_zone = (
-        sacrificed_card.zone
-        if sacrificed_card.zone in {"battlefield", "exile", "graveyard", "stack"}
-        else "graveyard"
-    )
-    snapshot = token_copy_snapshot(host, sacrificed_card)
-    snapshot.setdefault("annotations", {})[COPY_TRIGGER_MARKER_FIELD] = 1
+        item = host.state.stack[-1] if host.state.stack else None
+        if (item is None or item.kind != "triggered_ability" or item.controller != actor
+                or item.context.get("event") != "permanent.sacrificed"
+                or item.context.get("currently_resolving") is not True
+                or item.context.get("token") is not False or item.context.get("controller") != actor
+                or "elemental" not in item.context.get("subtypes", ())):
+            raise GameRuleError("Expected the resolving nontoken Elemental sacrifice trigger")
+        snapshot = thaw_value(item.context.get("copiable_snapshot"))
+        copied_ref = item.context.get("card")
+        if not isinstance(snapshot, dict) or not copied_ref:
+            raise GameRuleError("Missing pre-sacrifice copiable values")
+        copy_source_zone = "battlefield"
+    else:
+        # Direct effect callers supply the object explicitly.
+        copied_object_id = effect.get("copied_object_id")
+        copied_ref = effect.get("copied_ref")
+        sacrificed_card = None
+        if isinstance(copied_object_id, str) and copied_object_id:
+            sacrificed_card = host.state.cards.get(copied_object_id)
+        elif isinstance(copied_ref, str) and copied_ref:
+            sacrificed_card = next((c for c in host.state.cards.values() if c.ref == copied_ref), None)
+        if sacrificed_card is None or sacrificed_card.is_token:
+            raise GameRuleError("Ashling token copy requires a sacrificed nontoken Elemental")
+        copied_ref = sacrificed_card.ref
+        copy_source_zone = sacrificed_card.zone
+        snapshot = token_copy_snapshot(host, sacrificed_card)
     created_refs = create_tokens(
         host,
         actor,
         name="",
         quantity=1,
-        copy_of=sacrificed_card.ref,
+        copy_of=copied_ref,
         copy_source_zone=copy_source_zone,
         copy_snapshot=snapshot,
         temporary_keywords=("Haste",),
         reason=reason,
     )
     delayed_trigger_ids: list[str] = []
-    if created_refs:
+    tokens_by_ref = {card.ref: card for card in host.state.cards.values() if card.zone == "battlefield"}
+    tokens = [tokens_by_ref[ref] for ref in created_refs if ref in tokens_by_ref]
+    if tokens:
         from ..trigger_processing import schedule_delayed_trigger
 
-        for token_ref in created_refs:
-            token_card = next(
-                (card for card in host.state.cards.values() if card.ref == token_ref),
-                None,
-            )
-            token_oid = getattr(token_card, "object_id", None)
-            token_name = str(
-                (getattr(token_card, "printed_name", None) if token_card is not None else "")
-                or snapshot.get("printed_name")
-                or ""
-            )
-            delayed = schedule_delayed_trigger(
-                host,
-                controller=actor,
-                label=f"{ASHLING_NAME} — sacrifice {token_name or 'token'} unless you pay {END_STEP_PAYMENT_COST_TEXT}",
-                event_kind="step.begin",
-                condition={"step": "end", "active_player": actor},
-                stack_template={
-                    "op": END_STEP_PAYMENT_OPERATION,
-                    "controller": actor,
-                    "token_ref": token_ref,
-                    "token_name": token_name,
-                    "pay_cost": END_STEP_PAYMENT_COST_TEXT,
-                    COPY_TRIGGER_MARKER_FIELD: 1,
-                },
-                source_object_id=token_oid,
-                source_logical_object_id=getattr(token_card, "logical_object_id", None),
-                once=True,
-                referred_object_ids=[token_oid] if token_oid else [],
-            )
-            delayed_trigger_ids.append(delayed.trigger_id)
+        token_name = tokens[0].printed_name
+        subject = token_name if len(tokens) == 1 else f"{len(tokens)} {token_name} tokens"
+        label = f"{ASHLING_NAME} \u2014 sacrifice {subject} unless you pay {END_STEP_PAYMENT_COST_TEXT}"
+        instruction = {
+            "op": END_STEP_PAYMENT_OPERATION,
+            "schema_version": 3,
+            "player": actor,
+            "token_name": token_name,
+            "tokens": [
+                {"ref": token.ref, "identity": token.logical_object_id} for token in tokens
+            ],
+            "pay_cost": END_STEP_PAYMENT_COST_TEXT,
+            "cost": dict(END_STEP_PAYMENT_REQUIREMENTS),
+        }
+        delayed = schedule_delayed_trigger(
+            host, controller=actor, label=label, event_kind="step.begin",
+            condition={"step": "end_step", "player": actor},
+            stack_template={"label": label, "context": {"dynamic_effects": [instruction]}},
+            once=True, referred_object_ids=[token.object_id for token in tokens],
+        )
+        delayed_trigger_ids.append(delayed.trigger_id)
     return {
         "created_refs": list(created_refs),
         "delayed_trigger_ids": delayed_trigger_ids,

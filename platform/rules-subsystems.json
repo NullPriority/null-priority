@@ -11023,14 +11023,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1270-runtime-reconciliation",
-      "compiler_version": "oracle-ir-v1270",
+      "transition_id": "oracle-ir-v1272-evoke-and-linked-return",
+      "compiler_version": "oracle-ir-v1272",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "Repair registration and execution of previously recognized abilities, source-bound effects, and interaction recovery. No scheduler harvest bundle or forecast is claimed."
+      "non_harvest_reason": "Repair live Elemental evoke grants, sacrifice-copy payments, and ordered returns from mass exile. No scheduler harvest bundle or forecast is claimed."
     },
     "forecast_corrections": [
       {

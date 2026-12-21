@@ -169,14 +169,54 @@ def validate_evoke_payment_marker(value: Any) -> bool:
     )
 
 
-def evoke_payment_annotation(marker: Mapping[str, Any]) -> bool | dict[str, Any]:
+def evoke_payment_annotation(
+    marker: Mapping[str, Any], *, cost_option: str | None = None,
+) -> bool | dict[str, Any]:
     if not validate_evoke_payment_marker(marker):
         raise EvokeError("Malformed Evoke payment marker")
-    return True if marker["schema_version"] == 1 else dict(marker)
+    if marker["schema_version"] == 1:
+        return True
+    from .rules.ashling_the_limitless import GRANTED_EVOKE_OPTION_ID
+
+    # The committed option identifies the ability granted to the spell.
+    # Under CR 400.7a it follows the spell onto the battlefield.
+    if cost_option == GRANTED_EVOKE_OPTION_ID:
+        return {"granted_evoke": dict(marker)}
+    return dict(marker)
+
+
+def paid_evoke_annotation(context: Mapping[str, Any]):
+    """Translate the committed cast context into its battlefield entry receipt."""
+    marker = context.get(EVOKE_PAYMENT_FIELD)
+    if not validate_evoke_payment_marker(marker):
+        return None
+    return evoke_payment_annotation(marker, cost_option=context.get("cost_option"))
+
+
+def is_granted_evoked_annotation(value: Any) -> bool:
+    if not isinstance(value, Mapping) or set(value) != {"granted_evoke"}:
+        return False
+    marker = value["granted_evoke"]
+    return validate_evoke_payment_marker(marker) and marker["schema_version"] == 2
 
 
 def is_evoked_annotation(value: Any) -> bool:
-    return value is True or (validate_evoke_payment_marker(value) and value["schema_version"] == 2)
+    return (
+        value is True
+        or (validate_evoke_payment_marker(value) and value["schema_version"] == 2)
+        or is_granted_evoked_annotation(value)
+    )
+
+
+def evoke_ability_applies_on_entry(value: Any, characteristics: Mapping[str, Any]) -> bool:
+    from .ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED
+    from .keyword_abilities import normalized_characteristic_keywords
+
+    if value is True:
+        return True
+    if is_granted_evoked_annotation(value):
+        return characteristics.get(INTRINSIC_ABILITIES_REMOVED) is not True
+    return is_evoked_annotation(value) and "evoke" in normalized_characteristic_keywords(characteristics)
 
 
 def evoke_sacrifice_source_reference(context: Mapping[str, Any]) -> str:

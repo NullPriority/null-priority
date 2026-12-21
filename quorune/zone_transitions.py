@@ -1554,7 +1554,7 @@ class ZoneTransitionOwner:
                 **({"discard_was_revealed": True} if committed_discard_was_revealed(
                     committed_reveals, object_id=card.object_id, departure=departure, transition_kind=transition_kind,
                 ) else {}),
-                **death_copy_dispatch_facts(self.host, departure, plan.destination),
+                **death_copy_dispatch_facts(self.host, departure, plan.destination, transition_kind=transition_kind),
                 **{key: value for key, value in _entry_facts(departure, card.zone).items()
                    if key != "putting_player" or value is not None},
                 committed_reveals=committed_reveals,

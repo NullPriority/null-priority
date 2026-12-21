@@ -2006,19 +2006,20 @@ def _revalidate_cast_contracts(
         if is_ashling_granted_evoke_option(selected_option):
             from ...errors import GameRuleError
 
-            raw_reqs = selected_option.get("requirements")
-            normalized_option = selected_option
-            if isinstance(raw_reqs, Mapping):
-                stripped = {
-                    k: v for k, v in raw_reqs.items()
-                    if not (type(v) is int and v == 0)
-                }
-                normalized_option = {**selected_option, "requirements": stripped}
+            # The sealed proposal carries the total after taxes, reductions and floors.
+            # Only the alternate cost itself is fixed at four generic mana.
+            total = selected_option.get("requirements")
+            base = selected_option.get("base_requirements")
+            if (not isinstance(total, Mapping) or total != thaw_json(proposal.requirements)
+                    or any(type(n) is not int or n < 0 for n in total.values())
+                    or not isinstance(base, Mapping) or set(base) != set(total)
+                    or any(type(n) is not int or n < 0 for n in base.values())):
+                raise CastProposalError("The granted Evoke price changed", reason="stale_evoke_contract")
             try:
                 validate_ashling_granted_evoke_option(
                     host,
                     proposal.seat,
-                    normalized_option,
+                    {**selected_option, "requirements": {k: v for k, v in base.items() if v}},
                     origin=proposal.origin,
                     type_line=proposal.type_line,
                 )

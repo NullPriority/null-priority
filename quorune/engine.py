@@ -184,11 +184,8 @@ from .selection.targeting import TargetSelectionOwnerMixin
 from .selection import copy_targets as copy_target_selection
 from .selection.searching import HiddenSearchOwnerMixin
 from .selection.apnap import (
-    AffectedActionSubject,
     ApnapChoiceOwnerMixin,
-    MultiObjectProcessingMode,
     RESOLVED_RELATIVE_ORDER_CONTEXT,
-    declare_action_processing,
     read_resolved_relative_action_order,
 )
 from .selection.storm import SPELL_COPY_TRIGGER_KEYS, StormTargetChoiceOwnerMixin
@@ -366,8 +363,10 @@ from .semantic_runtime import (
     draw_resolution_batch,
     PreparedZoneChange,
     prepare_draw_resolution,
-    prepare_stack_resolution_effect,
     typed_entry_life_payment_amount,
+)
+from .semantic_runtime.stack_instruction_preparation import (
+    RESOLUTION_SUSPENDED, individual_resolution_subjects, prepare_resolution_instruction,
 )
 from .semantic_choices import (
     ChoiceObjectView,
@@ -4248,21 +4247,15 @@ class CommanderEngine(
         item.context["currently_resolving"] = True
         index = 0
         while index < len(effects):
-            effect = prepare_stack_resolution_effect(self, item, effects[index], instruction_pointer=instruction_pointer + index)
+            effect = prepare_resolution_instruction(self, item, effects, index=index,
+                                                    instruction_pointer=instruction_pointer, destination=destination, note=note)
+            if effect is RESOLUTION_SUSPENDED:
+                return
             if effect is None:
                 index += 1
                 continue
-            if (
-                declare_action_processing(effect).mode is MultiObjectProcessingMode.INDIVIDUAL
-                and "subjects" in effect
-            ):
-                raw_subjects = effect["subjects"]
-                if not isinstance(raw_subjects, (list, tuple)):
-                    raise GameRuleError("Individual action processing subjects must be a sequence")
-                subjects = tuple(
-                    entry if isinstance(entry, AffectedActionSubject) else AffectedActionSubject.from_dict(entry)
-                    for entry in raw_subjects
-                )
+            subjects = individual_resolution_subjects(effect)
+            if subjects is not None:
                 expected_refs = {
                     entry.ref
                     for entry in subjects

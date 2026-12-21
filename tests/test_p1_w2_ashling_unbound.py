@@ -129,12 +129,17 @@ class TestP1W2AshlingAndUnbound(unittest.TestCase):
         self.assertFalse(is_elemental_permanent_type(host, "Creature — Goblin"))
 
     def test_p1_w2_ashling_evoke_offer_and_revalidation(self):
-        ashling = _make_card("ash1", ASHLING_NAME, "Legendary Creature — Elemental Sorcerer")
-        host = _make_host([ashling])
+        from test_p1_w2_ashling_unbound_e2e import PINNED_DB, _make_session, _place_card
+        from quorune.carddb import CardDatabase
+
+        database = CardDatabase(PINNED_DB)
+        self.addCleanup(database.close)
+        host = _make_session(database, 15622).engine
+        ashling = _place_card(host, database, ASHLING_NAME, seat="A", zone="battlefield", ref="ash1")
 
         opts = ashling_evoke_offer_options(
             host,
-            "p1",
+            "A",
             origin="hand",
             type_line="Creature — Elemental",
         )
@@ -147,34 +152,41 @@ class TestP1W2AshlingAndUnbound(unittest.TestCase):
         self.assertTrue(
             validate_ashling_granted_evoke_option(
                 host,
-                "p1",
+                "A",
                 opt,
                 origin="hand",
                 type_line="Creature — Elemental",
             )
         )
 
+        for mutation in ({"requirements": {"GENERIC": 4.0}},
+                         {EVOKE_PAYMENT_FIELD: {**opt[EVOKE_PAYMENT_FIELD], "schema_version": 1}}):
+            with self.subTest(mutation=mutation), self.assertRaises(GameRuleError):
+                validate_ashling_granted_evoke_option(
+                    host, "A", {**opt, **mutation}, origin="hand", type_line="Creature — Elemental",
+                )
+
         # Casting from graveyard or non-elemental offers nothing.
         self.assertEqual(
-            ashling_evoke_offer_options(host, "p1", origin="graveyard", type_line="Creature — Elemental"),
+            ashling_evoke_offer_options(host, "A", origin="graveyard", type_line="Creature — Elemental"),
             (),
         )
         self.assertEqual(
-            ashling_evoke_offer_options(host, "p1", origin="hand", type_line="Creature — Human"),
+            ashling_evoke_offer_options(host, "A", origin="hand", type_line="Creature — Human"),
             (),
         )
         # Opponent does not receive Ashling's grant.
         self.assertEqual(
-            ashling_evoke_offer_options(host, "p2", origin="hand", type_line="Creature — Elemental"),
+            ashling_evoke_offer_options(host, "B", origin="hand", type_line="Creature — Elemental"),
             (),
         )
 
         # Removing Ashling invalidates the stale granted evoke option.
-        ashling.zone = "graveyard"
+        host.move_card(ashling.object_id, "graveyard")
         with self.assertRaises(GameRuleError):
             validate_ashling_granted_evoke_option(
                 host,
-                "p1",
+                "A",
                 opt,
                 origin="hand",
                 type_line="Creature — Elemental",
@@ -279,6 +291,69 @@ class TestP1W2AshlingAndUnbound(unittest.TestCase):
 
         with self.assertRaises(SemanticChoiceError):
             handler.complete(_fake_continuation(prep.continuation_effect), {"decision": "invalid"}, None)
+
+    def test_ashling_grant_needs_a_current_source_ability(self):
+        from test_p1_w2_ashling_unbound_e2e import PINNED_DB, _make_session, _place_card
+        from quorune.carddb import CardDatabase
+
+        with CardDatabase(PINNED_DB) as db:
+            engine = _make_session(db, 15623, extra_cards=("Dress Down",)).engine
+            _place_card(engine, db, ASHLING_NAME, seat="A", zone="battlefield", ref="phased", phased_out=True)
+            query = {"origin": "hand", "type_line": "Creature — Elemental"}
+            self.assertFalse(ashling_evoke_offer_options(engine, "A", **query))
+            _place_card(engine, db, ASHLING_NAME, seat="A", zone="battlefield", ref="active")
+            option, = ashling_evoke_offer_options(engine, "A", **query)
+            self.assertEqual("active", option[GRANTED_EVOKE_SOURCE_FIELD])
+            _place_card(engine, db, "Dress Down", seat="B", zone="battlefield", ref="loss")
+            self.assertFalse(ashling_evoke_offer_options(engine, "A", **query))
+            with self.assertRaises(GameRuleError):
+                validate_ashling_granted_evoke_option(engine, "A", option, **query)
+
+    def test_granted_evoke_pays_modified_cost_without_changing_mana_value(self):
+        from test_p1_w2_ashling_unbound_e2e import PINNED_DB, _make_session, _place_card
+        from quorune.carddb import CardDatabase
+
+        with CardDatabase(PINNED_DB) as db:
+            session = _make_session(db, 166221, seats="ABCD", extra_cards=("Lodestone Golem",))
+            engine = session.engine
+            _place_card(engine, db, ASHLING_NAME, seat="A", zone="battlefield", ref="ASH-GRANT")
+            _place_card(engine, db, "Lodestone Golem", seat="B", zone="battlefield", ref="TAX")
+            card = _place_card(engine, db, "Flamekin Harbinger", seat="A", zone="hand", ref="FIRE")
+            engine.state.players["A"].mana_pool.update({"C": 5})
+            engine.state.priority_player = None
+            engine.state.priority_passes = []
+            engine._grant_priority("A")
+            engine.pump()
+            result = session.act("pilot:A", {
+                "a": "cast", "card": card.ref, "cost_option": GRANTED_EVOKE_OPTION_ID, "pay": "auto",
+            })
+            self.assertTrue(result.ok, result.summary)
+            self.assertEqual("stack", card.zone)
+            self.assertEqual(5, engine.state.stack[-1].context["mana_spent_total"])
+            self.assertEqual(1, engine._effective_card_data(card)["mana_value"])
+
+    def test_grant_descriptor_rejects_malformed_payment_and_withdrawn_capability(self):
+        from quorune.semantic_runtime.battlefield_evoke_grants import BattlefieldEvokeGrantHandler
+        from quorune.semantic_runtime.context import SemanticNodeError
+
+        handler = BattlefieldEvokeGrantHandler()
+        descriptor = handler.descriptor()
+        self.assertEqual(4, handler.validate(descriptor).generic_mana)
+        for changes in ({"origin": "graveyard"}, {"permanent_only": 1}, {"schema_version": True},
+                        {"requirements": {"GENERIC": 4.0}}, {"subtype_filter": "elf"}):
+            with self.subTest(changes=changes), self.assertRaises(SemanticNodeError):
+                handler.validate({**descriptor, "grant": {**descriptor["grant"], **changes}})
+        with self.assertRaises(SemanticNodeError):
+            handler.validate({**descriptor, "requires_complete_card_program": False})
+        for dependency in handler.capability_dependencies:
+            registry = _fake_registry(set(handler.capability_dependencies) - {dependency})
+            face = _make_face(ASHLING_NAME, ASHLING_GRANT_LINE_WITH_REMINDER, ASHLING_TRIGGER_LINE)
+            denied, = compile_ashling_the_limitless_faces(
+                (face,), material_line_for=lambda s: s, capability_registry=registry,
+                capability_profile="commander_review",
+            )
+            self.assertFalse(denied.nodes[0].exact)
+            self.assertTrue(denied.nodes[0].residual_ids)
 
     def test_p1_w2_ashling_compiler_face_lowering(self):
         face = _make_face(ASHLING_NAME, ASHLING_GRANT_LINE_WITH_REMINDER, ASHLING_TRIGGER_LINE)

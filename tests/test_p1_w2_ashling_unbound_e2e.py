@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 from pathlib import Path
+import tempfile
 from types import SimpleNamespace
 import unittest
 
-from common import keep_all, resolve_pinned_card_db
+from common import keep_all, pass_current, resolve_pinned_card_db
 from quorune import CommanderSession, GameConfig
 from quorune.abilities import parse_activated_abilities
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
+from quorune.engine import CommanderEngine
 from quorune.evoke import EVOKE_PAYMENT_FIELD, validate_evoke_payment_marker
-from quorune.model import CardInstance, StackItem
+from quorune.model import CardInstance, GameState, StackItem
 from quorune.oracle_ir import compile_oracle_card
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.action_proposals import freeze_json, thaw_json
 from quorune.rules.activation.commit import _dispatch_completed_activation_triggers
 from quorune.rules.ashling_the_limitless import (
@@ -47,7 +51,7 @@ from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticC
 PINNED_DB = resolve_pinned_card_db()
 
 
-def _make_five_color_deck(name: str) -> DeckDefinition:
+def _make_five_color_deck(name: str, extra_cards: tuple[str, ...] = ()) -> DeckDefinition:
     return DeckDefinition(
         name,
         [
@@ -66,22 +70,23 @@ def _make_five_color_deck(name: str) -> DeckDefinition:
             DeckEntry("Mountain", 10),
             DeckEntry("Plains", 10),
             DeckEntry("Swamp", 10),
+            *(DeckEntry(card, 1) for card in extra_cards),
         ],
         ["Kenrith, the Returned King"],
     )
 
 
-def _make_session(db: CardDatabase, seed: int) -> CommanderSession:
-    deck_a = _make_five_color_deck("P115-A")
-    deck_b = _make_five_color_deck("P115-B")
+def _make_session(
+    db: CardDatabase, seed: int, *, seats: str = "AB", extra_cards: tuple[str, ...] = (),
+) -> CommanderSession:
     session = CommanderSession.create(
         db,
-        {"A": deck_a, "B": deck_b},
+        {seat: _make_five_color_deck(f"P115-{seat}", extra_cards) for seat in seats},
         first_player="A",
         seed=seed,
         config=GameConfig(
             seed=seed,
-            profile="commander_duel",
+            **({"profile": "commander_duel"} if len(seats) == 2 else {}),
             auto_pass_empty_priority=False,
         ),
     )
@@ -366,7 +371,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
 
         ashling = _place_card(engine, self.db, ASHLING_NAME, seat="A", zone="battlefield", ref="ASH2")
         harbinger = _place_card(engine, self.db, "Flamekin Harbinger", seat="A", zone="hand", ref="FH2")
-        engine.state.players["A"].mana_pool = {"C": 4}
+        engine.state.players["A"].mana_pool.update({"C": 4})
 
         req = CastProposalRequest(
             actor="A",
@@ -393,7 +398,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         engine.state.stack.clear()
         prog = _spell_program(engine, harbinger)
         harbinger2 = _place_card(engine, self.db, "Flamekin Harbinger", seat="A", zone="hand", ref="FH2B")
-        engine.state.players["A"].mana_pool = {"C": 4}
+        engine.state.players["A"].mana_pool.update({"C": 4})
         prop2 = build_cast_proposal(
             engine,
             CastProposalRequest(
@@ -436,6 +441,375 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
                 {"cost_option": GRANTED_EVOKE_OPTION_ID},
             )
         self.assertEqual(ctx_gone.exception.reason, "stale_evoke_contract")
+
+    def _play_granted_evoke(self, *, blink: bool = False, ability_loss: bool = False):
+        session = _make_session(
+            self.db, 20261510 + blink + 2 * ability_loss, seats="ABCD",
+            extra_cards=("Fire Elemental", "Unsummon", "Cloudshift", "Dress Down"),
+        )
+        engine = session.engine
+        ashling = _place_card(engine, self.db, ASHLING_NAME, seat="A", zone="battlefield", ref="ASH-GRANT")
+        creature = _place_card(engine, self.db, "Fire Elemental", seat="A", zone="hand", ref="GRANT-CREATURE")
+        other = _place_card(engine, self.db, "Fire Elemental", seat="A", zone="hand", ref="NO-GRANT")
+        bounce = _place_card(engine, self.db, "Unsummon", seat="B", zone="hand", ref="BOUNCE-ASH")
+        flicker = _place_card(engine, self.db, "Cloudshift", seat="A", zone="hand", ref="BLINK-ENTRY")
+        dress_down = _place_card(engine, self.db, "Dress Down", seat="B", zone="hand", ref="LOSE-ABILITIES")
+        engine.state.players["A"].mana_pool.update({"C": 8, "W": 1, "R": 2})
+        engine.state.players["B"].mana_pool.update({"U": 2, "C": 1})
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine._grant_priority("A")
+        engine.pump()
+        session.commands.clear()
+        session.decisions.clear()
+
+        def pass_until(predicate):
+            for _ in range(len(engine.seats) * 4):
+                if predicate():
+                    return
+                pass_current(session)
+            self.assertTrue(predicate(), "The expected priority window did not open")
+
+        def cast(seat, card, **choices):
+            result = session.act(f"pilot:{seat}", {"a": "cast", "card": card.ref, **choices})
+            self.assertTrue(result.ok, result.summary)
+
+        before_packets = authoritative_state_hash(engine.state)
+        for seat in "BCD":
+            packet = json.dumps(session.packet(f"pilot:{seat}", full=True), sort_keys=True)
+            self.assertNotIn(creature.ref, packet)
+            self.assertNotIn(other.ref, packet)
+        self.assertEqual(before_packets, authoritative_state_hash(engine.state))
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        encoded = json.dumps(session.initial_checkpoint["state"])
+        restored = CommanderEngine(self.db, GameState.from_dict(json.loads(encoded)), engine.semantics)
+        restored.permissions.reissue_pending()
+        self.assertEqual(
+            session.initial_checkpoint["state_hash"], authoritative_state_hash(restored.state),
+        )
+        cast("A", creature, cost_option=GRANTED_EVOKE_OPTION_ID)
+        self.assertEqual("stack", creature.zone)
+        pass_until(lambda: "pilot:B" in session.pending_principals())
+        cast("B", bounce, targets=[ashling.ref])
+        pass_until(lambda: ashling.zone == "hand")
+        self.assertEqual("stack", creature.zone)
+        self.assertIn("pilot:A", session.pending_principals())
+
+        before_denial = authoritative_state_hash(engine.state)
+        denied = session.act("pilot:A", {
+            "a": "cast", "card": other.ref, "cost_option": GRANTED_EVOKE_OPTION_ID,
+        })
+        self.assertFalse(denied.ok, denied.summary)
+        self.assertEqual(before_denial, authoritative_state_hash(engine.state))
+        self.assertEqual("hand", engine.state.cards[other.object_id].zone)
+        creature = engine.state.cards[creature.object_id]
+
+        if ability_loss:
+            pass_until(lambda: "pilot:B" in session.pending_principals())
+            cast("B", dress_down)
+        pass_until(lambda: creature.zone == "battlefield")
+        entered_identity = creature.logical_object_id
+        triggers = _enqueued_triggers(engine, "builtin:sacrifice-source")
+        if ability_loss:
+            self.assertEqual([], triggers)
+            self.assertEqual("battlefield", engine.state.cards[dress_down.object_id].zone)
+        else:
+            trigger, = triggers
+            self.assertEqual("A", trigger["controller"])
+            self.assertEqual(creature.object_id, trigger["source_object_id"])
+            self.assertEqual(entered_identity, trigger["context"]["source_logical_object_id"])
+            self.assertEqual(set(engine.seats), set(trigger["visibility"]))
+
+        if blink:
+            cast("A", flicker, targets=[creature.ref])
+            pass_until(lambda: creature.logical_object_id != entered_identity)
+            self.assertEqual("battlefield", creature.zone)
+        pass_until(lambda: not _enqueued_triggers(engine, "builtin:sacrifice-source"))
+        self.assertEqual("battlefield" if blink or ability_loss else "graveyard", creature.zone)
+        self.assertNotIn("evoked", creature.annotations)
+
+        expected_hash = authoritative_state_hash(engine.state)
+        with tempfile.TemporaryDirectory() as temporary:
+            game_dir = Path(temporary) / "granted-evoke"
+            session.save(game_dir)
+            replay = replay_record(game_dir, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(expected_hash, replay["final_state_hash"])
+
+    def test_granted_evoke_survives_ashling_departure(self):
+        self._play_granted_evoke()
+
+    def test_granted_evoke_cannot_sacrifice_returned_incarnation(self):
+        self._play_granted_evoke(blink=True)
+
+    def test_granted_evoke_respects_ability_loss_before_entry(self):
+        self._play_granted_evoke(ability_loss=True)
+
+    def test_granted_evoke_copies_fire_elemental_and_settles_at_end_step(self):
+        for outcome in ("pay", "decline", "missing"):
+            with self.subTest(outcome=outcome):
+                self._play_ashling_copy(outcome)
+
+    def test_ashling_parallel_lives_copies_share_one_end_step_payment(self):
+        for outcome in ("pay", "decline", "missing"):
+            with self.subTest(outcome=outcome):
+                self._play_ashling_copy(outcome, doubled=True)
+
+    def _play_ashling_copy(self, outcome, *, doubled=False):
+        session = _make_session(self.db, 20261516, seats="ABCD", extra_cards=("Fire Elemental", "Unsummon", "Parallel Lives"))
+        engine = session.engine
+
+        def place(name, ref, zone="battlefield"):
+            return _place_card(engine, self.db, name, seat="A", zone=zone, ref=ref)
+
+        if doubled:
+            place("Parallel Lives", "DOUBLE-COPY")
+        ashling = place(ASHLING_NAME, "ASH-COPY")
+        creature = place("Fire Elemental", "FIRE-ORIGINAL", "hand")
+        bounce = place("Unsummon", "REMOVE-COPY", "hand") if outcome == "missing" else None
+        lands = [
+            place(name, f"MANA-{name}")
+            for name in ("Plains", "Island", "Swamp", "Mountain", "Forest")
+            if outcome == "pay" or name == "Island" and outcome == "missing"
+        ]
+        engine.state.players["A"].mana_pool.update({"C": 4})
+        if bounce is not None:
+            hand = engine.state.players["A"].zones["hand"]
+            while len(hand) > 7:
+                spare = next(oid for oid in hand if oid not in {creature.object_id, bounce.object_id})
+                _move_card_zone(engine, engine.state.cards[spare], "library")
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine._grant_priority("A")
+        engine.pump()
+        session.commands.clear()
+        session.decisions.clear()
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        restored = GameState.from_dict(json.loads(json.dumps(session.initial_checkpoint["state"])))
+        self.assertEqual(session.initial_checkpoint["state_hash"], authoritative_state_hash(restored))
+
+        def act(seat, action):
+            result = session.act(f"pilot:{seat}", action)
+            self.assertTrue(result.ok, result.summary)
+
+        def pass_stack():
+            for _ in range(24):
+                if not engine.state.stack:
+                    return
+                self.assertEqual("priority", engine.state.pending_decision.kind)
+                pass_current(session)
+            self.fail("The cast and triggered abilities did not resolve")
+
+        act("A", {"a": "cast", "card": creature.ref, "cost_option": GRANTED_EVOKE_OPTION_ID})
+        pass_stack()
+        self.assertEqual("battlefield", engine.state.cards[ashling.object_id].zone)
+        self.assertEqual("graveyard", engine.state.cards[creature.object_id].zone)
+        tokens = [card for card in engine.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(2 if doubled else 1, len(tokens))
+        for token in tokens:
+            self.assertEqual("Fire Elemental", token.printed_name)
+            self.assertEqual(creature.oracle_id, token.oracle_id)
+            self.assertIn("haste", engine._combat_keywords(token))
+        delayed, = engine.state.delayed_triggers
+        self.assertEqual("A", delayed.controller)
+        self.assertEqual({"step": "end_step", "player": "A"}, delayed.condition)
+        if bounce is not None:
+            act("A", {"a": "cast", "card": bounce.ref, "targets": [token.ref]})
+            pass_stack()
+
+        for _ in range(100):
+            decision = engine.state.pending_decision
+            if decision.kind == "semantic.choice" or engine.state.active_player != "A":
+                break
+            if decision.kind == "combat.attackers":
+                seat = session.pending_principals()[0].split(":")[-1]
+                act(seat, {"action_id": "attack", "attackers": {}})
+            else:
+                self.assertEqual("priority", decision.kind)
+                pass_current(session)
+        else:
+            self.fail("The delayed trigger did not settle")
+
+        if outcome == "missing" and not doubled:
+            self.assertEqual("B", engine.state.active_player)
+        else:
+            self.assertEqual("end_step", engine.state.step)
+            self.assertEqual(["pilot:A"], list(session.pending_principals()))
+            before_denial = authoritative_state_hash(engine.state)
+            for principal, choice in (("pilot:B", False), ("pilot:A", "yes")):
+                denied = session.act(principal, {"action_id": "choose", "pay": choice})
+                self.assertFalse(denied.ok, denied.summary)
+                self.assertEqual(before_denial, authoritative_state_hash(engine.state))
+            if outcome == "decline":
+                denied = session.act("pilot:A", {"action_id": "choose", "pay": True})
+                self.assertFalse(denied.ok, denied.summary)
+                self.assertEqual(before_denial, authoritative_state_hash(engine.state))
+            act("A", {"action_id": "choose", "pay": outcome == "pay"})
+            if outcome == "pay":
+                self.assertTrue(all(engine.state.cards[land.object_id].tapped for land in lands))
+
+        self.assertFalse(any(delay.active for delay in engine.state.delayed_triggers))
+        live_tokens = [card for card in engine.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertCountEqual(
+            [token.object_id for token in tokens] if outcome == "pay" else [],
+            [card.object_id for card in live_tokens],
+        )
+        expected_hash = authoritative_state_hash(engine.state)
+        with tempfile.TemporaryDirectory() as temporary:
+            game_dir = Path(temporary) / "ashling-copy"
+            session.save(game_dir)
+            replay = replay_record(game_dir, self.db, verify=True)
+            self.assertTrue(replay["ok"], replay)
+            self.assertEqual(expected_hash, replay["final_state_hash"])
+
+    def test_ashling_copies_cloudthresher_etb_and_waits_for_its_controllers_end_step(self):
+        self._play_ashling_cloudthresher(respond_after_entry=False)
+
+    def test_ashling_granted_evoke_allows_a_response_after_cloudthresher_etb(self):
+        self._play_ashling_cloudthresher(respond_after_entry=True)
+
+    def _play_ashling_cloudthresher(self, *, respond_after_entry):
+        extras = ("Cloudthresher", "Unsummon") if respond_after_entry else ("Cloudthresher",)
+        session = _make_session(self.db, 20261517, extra_cards=extras)
+        engine = session.engine
+        _place_card(engine, self.db, ASHLING_NAME, seat="A", zone="battlefield", ref="ASH-CLOUD")
+        cloud = _place_card(engine, self.db, "Cloudthresher", seat="A", zone="hand", ref="CLOUD")
+        hand = engine.state.players["B"].zones["hand"]
+        while len(hand) > 7:
+            _move_card_zone(engine, engine.state.cards[hand[-1]], "library")
+        if respond_after_entry:
+            bounce = _place_card(engine, self.db, "Unsummon", seat="B", zone="hand", ref="CLOUD-BOUNCE")
+            engine.state.players["B"].mana_pool.update({"U": 1})
+        engine.state.active_player = "B"
+        engine.state.players["A"].mana_pool.update({"C": 4})
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine._grant_priority("A")
+        engine.pump()
+        session.commands.clear()
+        session.decisions.clear()
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        restored = GameState.from_dict(json.loads(json.dumps(session.initial_checkpoint["state"])))
+        self.assertEqual(session.initial_checkpoint["state_hash"], authoritative_state_hash(restored))
+        initial_life = {seat: engine.state.players[seat].life for seat in engine.seats}
+
+        def act(principal, action):
+            result = session.act(principal, action)
+            self.assertTrue(result.ok, result.summary)
+
+        def advance():
+            decision = engine.state.pending_decision
+            principal = session.pending_principals()[0]
+            if decision.kind == "combat.attackers":
+                act(principal, {"action_id": "attack", "attackers": {}})
+            elif decision.kind == "cleanup.discard":
+                ctx = session.packet(principal, full=True)["decision"]["ctx"]
+                act(principal, {"a": "discard", "cards": [row["id"] for row in ctx["hand"][:ctx["count"]]]})
+            else:
+                self.assertEqual("priority", decision.kind)
+                pass_current(session)
+
+        def until(predicate):
+            for _ in range(100):
+                if predicate():
+                    return
+                advance()
+            self.fail("The expected trigger or priority window did not open")
+
+        act("pilot:A", {"a": "cast", "card": cloud.ref, "cost_option": GRANTED_EVOKE_OPTION_ID})
+        until(lambda: engine.state.pending_decision.kind == "trigger.order")
+        rows = session.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
+        self.assertEqual(2, len(rows))
+        evoke = next(row["id"] for row in rows if "evoke sacrifice" in row["label"])
+        damage = next(row["id"] for row in rows if row["id"] != evoke)
+        order = [evoke, damage] if respond_after_entry else [damage, evoke]
+        act("pilot:A", {"action_id": "order", "order": order})
+        if respond_after_entry:
+            until(lambda: len(engine.state.stack) == 1 and "pilot:B" in session.pending_principals())
+            self.assertEqual("battlefield", engine.state.cards[cloud.object_id].zone)
+            self.assertEqual({seat: life - 2 for seat, life in initial_life.items()},
+                             {seat: engine.state.players[seat].life for seat in engine.seats})
+            act("pilot:B", {"a": "cast", "card": bounce.ref, "targets": [cloud.ref]})
+            until(lambda: not engine.state.stack)
+            self.assertEqual("hand", engine.state.cards[cloud.object_id].zone)
+            self.assertFalse(any(card.is_token for card in engine.state.cards.values()))
+            self.assertFalse(any(delay.active for delay in engine.state.delayed_triggers))
+            return
+        until(lambda: engine.state.cards[cloud.object_id].zone == "graveyard")
+        self.assertEqual(initial_life, {seat: engine.state.players[seat].life for seat in engine.seats})
+        until(lambda: not engine.state.stack)
+        token, = [card for card in engine.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual("Cloudthresher", token.printed_name)
+        self.assertEqual({seat: life - 4 for seat, life in initial_life.items()},
+                         {seat: engine.state.players[seat].life for seat in engine.seats})
+        self.assertIn("haste", engine._combat_keywords(token))
+
+        until(lambda: engine.state.step == "end_step")
+        self.assertEqual("B", engine.state.active_player)
+        self.assertTrue(any(delay.active for delay in engine.state.delayed_triggers))
+        until(lambda: engine.state.active_player == "A")
+        self.assertEqual("battlefield", engine.state.cards[token.object_id].zone)
+        self.assertNotIn("haste", engine._combat_keywords(engine.state.cards[token.object_id]))
+        until(lambda: engine.state.pending_decision.kind == "semantic.choice")
+        self.assertEqual(("A", "end_step"), (engine.state.active_player, engine.state.step))
+        act("pilot:A", {"action_id": "choose", "pay": False})
+        self.assertFalse(any(card.is_token and card.zone == "battlefield" for card in engine.state.cards.values()))
+
+    def test_ashling_copies_batch_sacrifices_using_predeparture_subtypes_and_controller(self):
+        session = _make_session(
+            self.db, 20261518, seats="ABCD",
+            extra_cards=("Barter in Blood", "Fire Elemental", "Maskwood Nexus", "Rest in Peace"),
+        )
+        engine = session.engine
+
+        def place(name, ref, seat="A", zone="battlefield"):
+            return _place_card(engine, self.db, name, seat=seat, zone=zone, ref=ref)
+
+        ashling = place(ASHLING_NAME, "ASH-BATCH")
+        bear = place("Grizzly Bears", "ELEMENTAL-BEAR")
+        opponent_elemental = place("Fire Elemental", "BATCH-OPPONENT", "B")
+        opponent_bear = place("Grizzly Bears", "BATCH-OTHER", "B")
+        place("Maskwood Nexus", "TYPE-GRANT")
+        place("Rest in Peace", "EXILE-REPLACEMENT", "B")
+        barter = place("Barter in Blood", "SACRIFICE-BATCH", zone="hand")
+        engine.state.players["A"].mana_pool.update({"B": 2, "C": 2})
+        engine.state.priority_player = None
+        engine.state.priority_passes = []
+        engine._grant_priority("A")
+        engine.pump()
+
+        def act(seat, action):
+            result = session.act(f"pilot:{seat}", action)
+            self.assertTrue(result.ok, result.summary)
+
+        act("A", {"a": "cast", "card": barter.ref})
+        for _ in range(32):
+            decision = engine.state.pending_decision
+            if not engine.state.stack and decision.kind == "priority":
+                break
+            principal = session.pending_principals()[0]
+            seat = principal.split(":")[-1]
+            if decision.kind == "priority":
+                pass_current(session)
+            elif decision.kind == "choice.apnap":
+                choices = {"A": (ashling, bear), "B": (opponent_elemental, opponent_bear)}
+                act(seat, {"action_id": "choose", "cards": [card.ref for card in choices.get(seat, ())]})
+            elif decision.kind == "trigger.order":
+                self.assertEqual("A", seat)
+                rows = session.packet(principal, full=True)["decision"]["ctx"]["triggers"]
+                self.assertEqual(2, len(rows))
+                act(seat, {"action_id": "order", "order": [row["id"] for row in rows]})
+            else:
+                self.fail(f"Unexpected decision during Barter in Blood: {decision.kind}")
+        else:
+            self.fail("The sacrifice batch and copy triggers did not resolve")
+
+        for departed in (ashling, bear, opponent_elemental, opponent_bear):
+            self.assertEqual("exile", engine.state.cards[departed.object_id].zone)
+        tokens = [card for card in engine.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertCountEqual([ASHLING_NAME, "Grizzly Bears"], [token.printed_name for token in tokens])
+        copied_bear = next(token for token in tokens if token.printed_name == "Grizzly Bears")
+        self.assertEqual("Creature \u2014 Bear", engine._copyable_characteristics(copied_bear)["type_line"])
 
     # ------------------------------------------------------------------
     # Unbound Flourishing live cast & activation triggers

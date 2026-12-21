@@ -8,7 +8,6 @@ from ..rules.ashling_the_limitless import (
     CAPABILITY_TRIGGER,
     DEPENDENCIES,
     MECHANIC,
-    grant_static_spec,
     trigger_effect_spec,
     trigger_event_condition,
 )
@@ -75,17 +74,22 @@ def compile_ashling_the_limitless_faces(
             ),
         ) if grant_gate.blockers else ()
         closure0 = grant_gate.closure
+        from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+        from ..semantic_runtime.battlefield_evoke_grants import BattlefieldEvokeGrantHandler
+
+        grant = BattlefieldEvokeGrantHandler()
         grant_node = OracleNode(
             node_id=f"{face.face_id}:n1",
             kind="static_ability",
             text=text0,
             span=span0,
             active_zone="battlefield",
-            event=None,
+            event=grant.event,
             lowerable=True,
             exact=not blocked0,
             template_id="ashling-the-limitless-evoke-grant-v1",
-            effects=(grant_static_spec(),),
+            handlers=(grant.descriptor(),),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
             mechanics=(
                 MECHANIC,
                 "evoke",

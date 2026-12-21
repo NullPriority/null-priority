@@ -1151,9 +1151,16 @@ def _render_layered_evaluation(card, result, evaluated, effects, *, include_base
 
         if is_bestowed_aura(card):
             characteristics["oracle_text"] = "Enchant creature\n" + characteristics["oracle_text"]
-    if "saga" in values["subtypes"] and any(
+    from .evoke import is_granted_evoked_annotation
+
+    is_saga = "saga" in values["subtypes"]
+    granted_evoke = is_granted_evoked_annotation(card.annotations.get("evoked"))
+    if (is_saga or granted_evoke) and any(
         effect.effect_id in applied
-        and any(operation.op in {"set_basic_land_types", "remove_all_abilities"} for operation in effect.operations)
+        and any(
+            operation.op == "remove_all_abilities" or (is_saga and operation.op == "set_basic_land_types")
+            for operation in effect.operations
+        )
         for effect in effects
     ):
         from .ability_fragment_primitives import INTRINSIC_ABILITIES_REMOVED

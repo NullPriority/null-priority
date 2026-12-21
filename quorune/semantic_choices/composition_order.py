@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from ..composition_order_model import ORDERED_SACRIFICE_REQUEST_VERSION, CompositionOrderRequest
+from ..composition_order_model import (
+    ORDERED_EXILE_REQUEST_VERSION, ORDERED_SACRIFICE_REQUEST_VERSION, CompositionOrderRequest,
+)
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.composition_intent import ResumeCompositionOrderIntent
 from .physical_ordering import sticker_choice
@@ -40,8 +42,8 @@ class CompositionOrderHandler:
         root=context.query.object(request.root_state['ref'],zones=('battlefield',))
         if root is None or root.logical_object_id!=request.root.logical_object_id:
             raise SemanticChoiceError('Composition ordering source changed')
-        ordered_sacrifice = request.schema_version == ORDERED_SACRIFICE_REQUEST_VERSION
-        if ordered_sacrifice:
+        ordered_batch = request.schema_version in (ORDERED_EXILE_REQUEST_VERSION, ORDERED_SACRIFICE_REQUEST_VERSION)
+        if ordered_batch:
             candidates = (state for subject in request.batch_request.subjects for state in subject.physical_states)
         else:
             candidates = (part.card_state for part in request.root.permanent_composition.parts)
@@ -49,7 +51,7 @@ class CompositionOrderHandler:
         for candidate in candidates:
             if candidate['ref'] not in request.refs:
                 continue
-            hidden = (ordered_sacrifice or request.current_destination in {'library', 'stickers'}) and candidate['face_down'] and (
+            hidden = (ordered_batch or request.current_destination in {'library', 'stickers'}) and candidate['face_down'] and (
                 request.chooser not in (*candidate['known_to'], *candidate['revealed_to'])
             )
             rows.append({'id': candidate['ref'],

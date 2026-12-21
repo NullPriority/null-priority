@@ -22,7 +22,7 @@ from .stack_resolution_authority_model import (
     stack_resolution_authority_version,
 )
 from .errors import GameRuleError, StateInvariantError
-from .evoke import EVOKE_PAYMENT_FIELD, validate_evoke_payment_marker, evoke_payment_annotation
+from .evoke import paid_evoke_annotation
 from .model import CardInstance, StackItem
 from .rules.casting.face_queries import prospective_cast_record
 from .rules.spell_self_exile import (
@@ -886,11 +886,9 @@ def _complete_stack_resolution(
         and prepared_replacement.event is not None
         else ()
     )
-    evoked = validate_evoke_payment_marker(
-        item.context.get(EVOKE_PAYMENT_FIELD)
-    )
-    if evoked:
-        card.annotations["evoked"] = evoke_payment_annotation(item.context[EVOKE_PAYMENT_FIELD])
+    evoked = paid_evoke_annotation(item.context)
+    if evoked is not None:
+        card.annotations["evoked"] = evoked
     from .rules.casting.blitz import granted_blitz_stack_grant_applies
 
     granted_blitz_cleanup = granted_blitz_stack_grant_applies(host, item, card)

@@ -273,6 +273,13 @@ def _linked_fading_activation_runtime_dependencies(program, *, mechanics):
 
 
 def is_closed_linked_fading_activation_program(program):
+    from .laezels_acrobatics import CAPABILITY as MASS_ROLL, mass_roll_dependencies
+
+    if MASS_ROLL in program.capability_dependencies:
+        try:
+            return set(mass_roll_dependencies(program)) <= set(program.capability_dependencies)
+        except (TypeError, ValueError):
+            return False
     from .named_artifact_echo import CAPABILITY, program_dependencies
 
     if CAPABILITY in program.capability_dependencies:
@@ -421,6 +428,10 @@ def _owner_next_end_step_runtime_dependencies(program):
 
 
 def linked_ability_exile_runtime_dependencies(program):
+    from .laezels_acrobatics import mass_roll_dependencies
+
+    if required := mass_roll_dependencies(program):
+        return required
     if owner_return := _owner_next_end_step_runtime_dependencies(program):
         return owner_return
     from .named_artifact_echo import program_dependencies

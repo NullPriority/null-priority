@@ -9,6 +9,8 @@ from .replacement.immutable import FrozenMap,thaw_value
 
 
 ORDERED_SACRIFICE_REQUEST_VERSION = 5
+ORDERED_EXILE_REQUEST_VERSION = 6
+_BATCH_VERSIONS = (4, ORDERED_SACRIFICE_REQUEST_VERSION, ORDERED_EXILE_REQUEST_VERSION)
 
 
 @dataclass(frozen=True,slots=True)
@@ -29,7 +31,7 @@ class CompositionOrderRequest:
 
     def __post_init__(self):
         from .model import CardInstance
-        if (not isinstance(self.root_state,Mapping) or type(self.schema_version) is not int or self.schema_version not in (1,2,3,4,ORDERED_SACRIFICE_REQUEST_VERSION)
+        if (not isinstance(self.root_state,Mapping) or type(self.schema_version) is not int or self.schema_version not in (1,2,3,*_BATCH_VERSIONS)
                 or self.destination not in ('graveyard','library','hand','exile','command','outside')
                 or self.transition_kind not in ('ordinary','sacrifice')
                 or any(type(value) is not str or not value for value in (self.actor,self.chooser,self.reason))
@@ -47,14 +49,15 @@ class CompositionOrderRequest:
         try:root=CardInstance.from_dict(thaw_value(state))
         except (TypeError,ValueError,KeyError) as exc:raise ValueError('Composition ordering root is malformed') from exc
         ordered_sacrifice = self.schema_version == ORDERED_SACRIFICE_REQUEST_VERSION
-        if root.zone != 'battlefield' or (not ordered_sacrifice and (
+        ordered_exile = self.schema_version == ORDERED_EXILE_REQUEST_VERSION
+        if root.zone != 'battlefield' or (not (ordered_sacrifice or ordered_exile) and (
             root.permanent_composition is None or len(root.permanent_composition.parts) < 2
         )):
             raise ValueError('Composition ordering requires a retained live physical store')
         if FrozenMap(root.to_dict())!=state:raise ValueError('Composition ordering root must be canonical')
         final=self.resolved_destination or self.destination
         expected=root.owner if final in ('graveyard','library','hand','command') else self.ordering_actor or self.actor
-        if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
+        if self.schema_version in _BATCH_VERSIONS:
             batch = self.batch_request
             if not isinstance(batch, CompositionDepartureBatchRequest):
                 raise ValueError('Physical ordering requires its prepared departure batch')
@@ -62,6 +65,12 @@ class CompositionOrderRequest:
             if ordered_sacrifice:
                 if batch.schema_version != 2:
                     raise ValueError('Ordered sacrifice requires the version-two physical batch')
+            elif ordered_exile:
+                if batch.schema_version != 1 or any(
+                    subject.requested_destination != "exile" or subject.transition_kind != "ordinary"
+                    for subject in batch.subjects
+                ):
+                    raise ValueError("Ordered exile requires its ordinary physical exile batch")
             elif batch.schema_version != 1 or len(batch.subjects) != 1 or (not anchor.component_ordering_actors and batch.decisions == batch.choices):
                 raise ValueError('Component ordering requires its exact single-subject departure batch')
             if (anchor.card_state != state or anchor.requested_destination != self.destination
@@ -94,14 +103,14 @@ class CompositionOrderRequest:
 
     @property
     def refs(self):
-        if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
+        if self.schema_version in _BATCH_VERSIONS:
             return self.batch_request.decisions[len(self.orders)][1]
         return tuple(part.card_state['ref'] for part in self.root.permanent_composition.parts
             if part.identity.object_id not in self.component_destinations)
 
     @property
     def current_destination(self):
-        if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
+        if self.schema_version in _BATCH_VERSIONS:
             return self.batch_request.decisions[len(self.orders)][0][1]
         return self.resolved_destination or self.destination
 
@@ -115,7 +124,7 @@ class CompositionOrderRequest:
 
     def ordered_ids(self,refs):
         self.validate_order(refs)
-        if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):
+        if self.schema_version in _BATCH_VERSIONS:
             orders, _ = self.batch_request.split_responses((*self.orders, tuple(refs)))
             return self.batch_request.ordered_ids(orders)
         by_ref={part.card_state['ref']:part.identity.object_id for part in self.root.permanent_composition.parts}
@@ -125,7 +134,8 @@ class CompositionOrderRequest:
 
     def validate_current(self,state):
         roots = (tuple(subject.card_state for subject in self.batch_request.subjects)
-                 if self.schema_version == ORDERED_SACRIFICE_REQUEST_VERSION else (self.root_state,))
+                 if self.schema_version in (ORDERED_SACRIFICE_REQUEST_VERSION, ORDERED_EXILE_REQUEST_VERSION)
+                 else (self.root_state,))
         for before in roots:
             root = state.cards.get(before['object_id'])
             if root is None or FrozenMap(root.to_dict()) != before:
@@ -135,20 +145,20 @@ class CompositionOrderRequest:
         result={'schema_version':self.schema_version,'root_state':thaw_value(self.root_state),
             'destination':self.destination,'actor':self.actor,'chooser':self.chooser,'reason':self.reason,
             'position':self.position,'transition_kind':self.transition_kind}
-        if self.schema_version in {2,3,4,ORDERED_SACRIFICE_REQUEST_VERSION}:result.update(resolved_destination=self.resolved_destination,ordering_actor=self.ordering_actor)
+        if self.schema_version in (2,3,*_BATCH_VERSIONS):result.update(resolved_destination=self.resolved_destination,ordering_actor=self.ordering_actor)
         if self.schema_version==3:result['component_destinations']=thaw_value(self.component_destinations)
-        if self.schema_version in (4, ORDERED_SACRIFICE_REQUEST_VERSION):result.update(batch_request=self.batch_request.to_dict(),orders=[list(row) for row in self.orders])
+        if self.schema_version in _BATCH_VERSIONS:result.update(batch_request=self.batch_request.to_dict(),orders=[list(row) for row in self.orders])
         return result
 
     @classmethod
     def from_dict(cls,value):
         fields={'schema_version','root_state','destination','actor','chooser','reason','position','transition_kind'}
-        if isinstance(value,Mapping) and value.get('schema_version') in {2,3,4,ORDERED_SACRIFICE_REQUEST_VERSION}:fields|={'resolved_destination','ordering_actor'}
+        if isinstance(value,Mapping) and value.get('schema_version') in (2,3,*_BATCH_VERSIONS):fields|={'resolved_destination','ordering_actor'}
         if isinstance(value,Mapping) and value.get('schema_version')==3:fields|={'component_destinations'}
-        if isinstance(value,Mapping) and value.get('schema_version') in (4, ORDERED_SACRIFICE_REQUEST_VERSION):fields|={'batch_request','orders'}
+        if isinstance(value,Mapping) and value.get('schema_version') in _BATCH_VERSIONS:fields|={'batch_request','orders'}
         if not isinstance(value,Mapping) or set(value)!=fields:
             raise ValueError('Composition ordering has a closed wire shape')
-        has_batch = value['schema_version'] in (4, ORDERED_SACRIFICE_REQUEST_VERSION)
+        has_batch = value['schema_version'] in _BATCH_VERSIONS
         if has_batch and (not isinstance(value['orders'],(list,tuple))
                 or any(not isinstance(row,(list,tuple)) for row in value['orders'])):
             raise ValueError('Component orders must be arrays of issued references')

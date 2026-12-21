@@ -7,10 +7,28 @@ from pathlib import Path
 import json, tempfile, unittest
 from unittest.mock import patch
 
-from common import ROOT
+import os
+from common import (
+    ROOT,
+    load_fixture_decks,
+    make_rules_fixture_session,
+    prepare_fixture_main_phase,
+    register_current_fixture_programs,
+)
+from quorune.compiler.fixed_effect_payment_templates import is_closed_fixed_effect_payment_program
+from quorune.flashback import FLASHBACK_CAST_OPTION_ID
+from quorune.model import CardInstance
+from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from quorune.rules.fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
+from quorune.rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
-from quorune.fixed_effect_payment import FixedEffectPaymentSpec, MANA_DISCARD_PAYMENT_CAPABILITY as PAYMENT
+from quorune.fixed_effect_payment import (
+    FixedEffectPaymentSpec,
+    MANDATORY_DISCARD_PAYMENT_CAPABILITY,
+    MANDATORY_DISCARD_PAYMENT_VERSION,
+    MANA_DISCARD_PAYMENT_CAPABILITY as PAYMENT,
+)
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_cast_grant_model import TURN_CAST_NONBATTLEFIELD_CAPABILITY as ARRIVAL
@@ -301,3 +319,224 @@ class ManaDiscardPaymentTests(unittest.TestCase):
         method='test_competing_discard_replacements_resume_paid_mana_and_draw_once'
         with patch.object(counter_coordination,'_issue_semantic_intent_replacement_choice',side_effect=omit_paid_prefix):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
+
+
+class PursueThePastTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        directory = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(directory.cleanup)
+        fixtures = ROOT / "tests" / "fixtures"
+        pinned_db = os.getenv("QUORUNE_PINNED_CARD_DB")
+        db_path = Path(pinned_db) if pinned_db else Path(directory.name) / "pursue-the-past.sqlite3"
+        if not pinned_db:
+            build_fixture_database(
+                [fixtures / "scryfall-exact-lists.json", fixtures / "pursue-the-past.json"],
+                db_path,
+            )
+        cls.db = CardDatabase(db_path)
+        cls.addClassCleanup(cls.db.close)
+        cls.record = cls.db.lookup("Pursue the Past")
+        cls.decks = load_fixture_decks(cls.db)
+
+    def setup_spell(self, zone):
+        session = make_rules_fixture_session(self.db, *self.decks, seed=4384996, players=4)
+        engine = session.engine
+        spell = CardInstance(
+            object_id="fixture:pursue-past",
+            ref="PURSUE",
+            oracle_id=self.record.oracle_id,
+            printed_name=self.record.name,
+            owner="A",
+            controller="A",
+            zone=zone,
+            zone_timestamp=engine._next_zone_timestamp(),
+            known_to=["A"] if zone == "hand" else list(engine.seats),
+            revealed_to=[] if zone == "hand" else list(engine.seats),
+        )
+        engine.state.cards[spell.object_id] = spell
+        engine.state.players["A"].zones[zone].append(spell.object_id)
+        register_current_fixture_programs(
+            self.db, engine.semantics, [self.record], profile=engine.state.config.review_profile,
+        )
+        programs = engine.semantics.programs_for_oracle(spell.oracle_id)
+        self.assertEqual(2, len(programs))
+        for program in programs:
+            self.assertTrue(engine.semantic_program_is_current_trusted(program), program)
+        return session, spell, next(program for program in programs if program.event == "resolve")
+
+    def cast_into_payment(self, *, flashback):
+        session, spell, _ = self.setup_spell("graveyard" if flashback else "hand")
+        engine = session.engine
+        player = engine.state.players["A"]
+        player.mana_pool.update({"R": 1, "W": 1, "C": 2} if flashback else {"R": 2, "W": 2, "C": 2})
+        prepare_fixture_main_phase(session, "A")
+        session.initial_checkpoint = checkpoint_envelope(engine.state)
+        session.commands.clear()
+        session.decisions.clear()
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        cast = next(action for action in actions if action.get("card") == spell.ref)
+        command = {"action_id": cast["id"], "pay": "auto"}
+        if flashback:
+            options = {option["id"]: option for option in cast["cost_options"]}
+            self.assertEqual({FLASHBACK_CAST_OPTION_ID}, set(options))
+            requirements = options[FLASHBACK_CAST_OPTION_ID]["requirements"]
+            self.assertEqual((2, 1, 1), tuple(requirements[mana] for mana in ("GENERIC", "R", "W")))
+            command["cost_option"] = FLASHBACK_CAST_OPTION_ID
+        starting_life = player.life
+        result = session.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("stack", spell.zone)
+        self.assertEqual(starting_life, player.life)
+        for _ in range(16):
+            if engine.state.pending_decision.kind != "priority":
+                break
+            result = session.act(session.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", engine.state.pending_decision.kind)
+        self.assertEqual(starting_life + 2, player.life)
+        self.assertEqual("stack", spell.zone)
+        return session, spell
+
+    def assert_replays(self, session):
+        expected = authoritative_state_hash(session.state)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "pursue-record"
+            session.save(path)
+            replay = replay_record(path, self.db, verify=True)
+        self.assertTrue(replay["ok"], replay)
+        self.assertEqual(expected, replay["final_state_hash"])
+
+    def test_current_normal_cast_declines_after_life_gain_and_replays(self):
+        session, spell = self.cast_into_payment(flashback=False)
+        player = session.state.players["A"]
+        life = player.life
+        hand = list(player.zones["hand"])
+        library = list(player.zones["library"])
+        result = session.act("pilot:A", {"action_id": "choose", "cards": []})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual(life, player.life)
+        self.assertEqual(hand, player.zones["hand"])
+        self.assertEqual(library, player.zones["library"])
+        self.assertEqual("graveyard", spell.zone)
+        self.assertEqual(["pilot:A"], list(session.pending_principals()))
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        flashback = next(action for action in actions if action.get("card") == spell.ref)
+        self.assertEqual({FLASHBACK_CAST_OPTION_ID}, {row["id"] for row in flashback["cost_options"]})
+        self.assert_replays(session)
+
+        session.state.phase = "beginning"
+        session.state.step = "upkeep"
+        actions = session.engine._priority_action_hints("A")["actions"]
+        self.assertFalse(any(action.get("card") == spell.ref for action in actions))
+
+    def test_current_flashback_private_payment_exiles_and_replays(self):
+        session, spell = self.cast_into_payment(flashback=True)
+        player = session.state.players["A"]
+        life = player.life
+        hand = list(player.zones["hand"])
+        library = list(player.zones["library"])
+        discard = session.state.cards[hand[0]]
+        other_player = session.state.players["B"]
+        opponent_card = session.state.cards[other_player.zones["hand"][0]]
+        decision = session.packet("pilot:A", full=True)["decision"]
+        choices = decision["ctx"]["legal_actions"][0]["choice_schema"]["legal_refs"]
+        self.assertEqual({session.state.cards[card_id].ref for card_id in hand}, set(choices))
+        for seat in ("B", "C", "D"):
+            self.assertIsNone(session.packet(f"pilot:{seat}", full=True)["decision"])
+        before = authoritative_state_hash(session.state)
+        for principal, refs in (("pilot:B", [discard.ref]), ("pilot:A", [opponent_card.ref]),
+                                ("pilot:A", [discard.ref, discard.ref])):
+            denied = session.act(principal, {"action_id": "choose", "cards": refs})
+            self.assertFalse(denied.ok, denied.summary)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        self.assert_replays(session)
+
+        result = session.act("pilot:A", {"action_id": "choose", "cards": [discard.ref]})
+        self.assertTrue(result.ok, result.summary)
+        player = session.state.players["A"]
+        self.assertEqual(life, player.life)
+        self.assertEqual("graveyard", session.state.cards[discard.object_id].zone)
+        self.assertEqual(len(hand) + 1, len(player.zones["hand"]))
+        self.assertEqual(len(library) - 2, len(player.zones["library"]))
+        self.assertEqual("exile", session.state.cards[spell.object_id].zone)
+        self.assert_replays(session)
+
+    def test_ordered_binding_rejects_missing_capabilities_and_bad_clauses(self):
+        _, _, program = self.setup_spell("hand")
+        self.assertFalse(program.requires_arbiter)
+        self.assertEqual(2, self.record.mana_value)
+        self.assertEqual(
+            self.record.oracle_text.splitlines()[0],
+            "You gain 2 life. You may discard a card. If you do, draw two cards.",
+        )
+        rulings = self.db.rulings(self.record)
+        self.assertTrue(any("whether it resolves, is countered" in ruling.comment for ruling in rulings))
+        self.assertTrue(any("must still follow any timing restrictions" in ruling.comment for ruling in rulings))
+        self.assertEqual({"op": "life", "player": "$controller", "delta": 2}, program.effects[0])
+        self.assertEqual(
+            [{"op": "draw", "player": "$controller", "count": 2, "private": True}],
+            program.effects[1]["effects"],
+        )
+        required = fixed_payment_event_player_runtime_dependencies(program)
+        self.assertEqual(
+            {
+                "choice.affected_player.fixed_discard",
+                "effect.choice.optional_fixed_mana_payment",
+                "life.change.effect",
+                "resolution.effect_sequence.fixed_clauses",
+                "zone.change.destination_replacement",
+                "zone.draw.library_to_hand",
+            },
+            set(required),
+        )
+        registry = load_default_capability_registry()
+        for capability in required:
+            with self.subTest(capability=capability):
+                dependencies = [
+                    item for item in program.capability_dependencies if item != capability
+                ]
+                with self.assertRaisesRegex(ValueError, "requested IDs must match"):
+                    replace(program, capability_dependencies=dependencies)
+                missing = replace(
+                    program,
+                    capability_dependencies=dependencies,
+                    capability_closure=registry.closure(dependencies, profile="commander_review").to_dict(),
+                )
+                self.assertFalse(is_closed_fixed_effect_payment_program(missing))
+        prefix, payment = program.effects
+        mandatory_discard = deepcopy(payment)
+        mandatory_discard["payment"]["schema_version"] = MANDATORY_DISCARD_PAYMENT_VERSION
+        mandatory_effects = [prefix, mandatory_discard]
+        mandatory_dependencies = list(fixed_effect_clause_sequence_node_capabilities(
+            effects=mandatory_effects, target_schema=None, mechanic_ids=program.coverage,
+        ))
+        self.assertIn(MANDATORY_DISCARD_PAYMENT_CAPABILITY, mandatory_dependencies)
+        mandatory_program = replace(
+            program,
+            effects=mandatory_effects,
+            capability_dependencies=mandatory_dependencies,
+            capability_closure=registry.closure(mandatory_dependencies, profile="commander_review").to_dict(),
+        )
+        self.assertFalse(is_closed_fixed_effect_payment_program(mandatory_program))
+        with self.assertRaisesRegex(ValueError, "before an optional discard"):
+            fixed_payment_event_player_runtime_dependencies(mandatory_program)
+
+        public_draw = deepcopy(payment)
+        public_draw["effects"][0]["private"] = False
+        for effects in (
+            [payment],
+            [payment, prefix],
+            [{**prefix, "delta": True}, payment],
+            [{**prefix, "unexpected": True}, payment],
+            [prefix, {**payment, "unexpected": True}],
+            [{**prefix, "player": "$target"}, payment],
+            [prefix, {**payment, "player": "$target"}],
+            [prefix, public_draw],
+            [prefix, payment, prefix],
+        ):
+            with self.subTest(effects=effects):
+                malformed = replace(program, effects=effects)
+                self.assertFalse(is_closed_fixed_effect_payment_program(malformed))
+                with self.assertRaises(ValueError):
+                    fixed_payment_event_player_runtime_dependencies(malformed)

@@ -707,7 +707,7 @@ def _dispatch_batch_zone_members(host, snapshots, occurrences, *, trigger_batch)
             history_pre_recorded=True,
             discard_batch_member=True,
             **({"discard_was_revealed": True} if occurrence.discard_was_revealed else {}),
-            **death_copy_dispatch_facts(host, departure, card.zone),
+            **death_copy_dispatch_facts(host, departure, card.zone, transition_kind=occurrence.transition_kind),
             **({"putting_player": occurrence.putting_player} if occurrence.putting_player is not None else {}),
             **({"discard_effect_origin": occurrence.discard_effect_origin} if occurrence.discard_effect_origin is not None else {}),
         )

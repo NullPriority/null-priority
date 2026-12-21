@@ -278,15 +278,25 @@ def fixed_effect_payment_with_mandatory_prefix(
     paid=fixed_effect_payment_template(match['payment'],compile_effect=compile_effect,
         source_is_permanent=source_is_permanent)
     if first[0] is None or len(first[1])!=1 or paid is None or first[2] is not None and paid[2] is not None:return None
-    identity = "fixed-effect-clause-sequence-v1" if energy_sequence else "fixed-payment-mandatory-prefix-v2"
+    from ..rules.fixed_effect_payment_shapes import FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE
+    identity = "fixed-effect-clause-sequence-v1" if energy_sequence else FIXED_PAYMENT_MANDATORY_PREFIX_TEMPLATE
     return (identity, (*first[1], *paid[1]), first[2] or paid[2],
             tuple(dict.fromkeys(('fixed-effect-clause-sequence',*first[3],*paid[3]))))
 
 
 def is_closed_fixed_effect_payment_program(program: Any) -> bool:
-    from ..rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
-    try:fixed_payment_event_player_runtime_dependencies(program)
-    except (TypeError,ValueError):return False
     from ..rules.fixed_effect_clause_shapes import fixed_optional_mana_payment_node_capabilities
-    required=set(fixed_optional_mana_payment_node_capabilities(effects=program.effects,target_schema=program.target_schema,mechanic_ids=program.coverage))
+    from ..rules.fixed_effect_payment_shapes import (
+        fixed_payment_event_player_runtime_dependencies,
+        is_fixed_payment_mandatory_prefix_spell,
+    )
+
+    try:
+        required = set(fixed_payment_event_player_runtime_dependencies(program))
+    except (TypeError, ValueError):
+        return False
+    if not is_fixed_payment_mandatory_prefix_spell(program):
+        required = set(fixed_optional_mana_payment_node_capabilities(
+            effects=program.effects, target_schema=program.target_schema, mechanic_ids=program.coverage,
+        ))
     return bool(required) and required <= set(program.capability_dependencies)

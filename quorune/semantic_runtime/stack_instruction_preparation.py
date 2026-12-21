@@ -8,6 +8,57 @@ from .. import regeneration
 from .context import SemanticNodeError
 
 
+RESOLUTION_SUSPENDED = object()
+
+
+def prepare_resolution_instruction(host, item, effects, *, index, instruction_pointer, destination, note):
+    from .executor import prepare_stack_resolution_effect
+
+    pointer = instruction_pointer + index
+    try:
+        return prepare_stack_resolution_effect(host, item, effects[index], instruction_pointer=pointer)
+    except StackPreparationChoiceRequired as required:
+        required.issue(host, item, remaining=effects[index + 1:], destination=destination,
+                       note=note, instruction_pointer=pointer)
+        return RESOLUTION_SUSPENDED
+
+
+class StackPreparationChoiceRequired(Exception):
+    """A source-bound preparation is paused before committing its current batch."""
+
+    def __init__(self, required, effect):
+        super().__init__(str(required))
+        self.required = required
+        self.effect = effect
+
+    def issue(self, host, item, *, remaining, destination, note, instruction_pointer):
+        from ..aura.decisions import issue_aura_entry_choice
+        from ..aura.model import AuraEntryChoiceRequired
+        from ..composition_order_model import CompositionOrderChoiceRequired
+        from ..composition_ordering import issue_composition_order_choice
+        from ..replacement_decisions import issue_replacement_order_choice
+        from ..rules.batched_entry_choices import BatchEntryChoiceRequired
+        from ..semantic_choices.linked_mass_entry_choices import entry_choice_effect
+
+        if isinstance(self.required, BatchEntryChoiceRequired):
+            host._begin_registered_semantic_choice(
+                item=item, effect=entry_choice_effect(self.required, self.effect, instruction_pointer),
+                remaining=remaining, destination=destination, note=note, instruction_pointer=instruction_pointer,
+            )
+            return
+        if isinstance(self.required, CompositionOrderChoiceRequired):
+            issue_composition_order_choice(
+                host, item, self.required, self.effect, remaining, destination, note, instruction_pointer,
+            )
+            return
+        issue_choice = (issue_aura_entry_choice if isinstance(self.required, AuraEntryChoiceRequired)
+                        else issue_replacement_order_choice)
+        issue_choice(
+            host, item=item, effect=self.effect, remaining=remaining, destination=destination,
+            note=note, instruction_pointer=instruction_pointer, required=self.required,
+        )
+
+
 def _bind_opponent_draw_result(host, item, raw_effect):
     from ..drawing.transaction import begin_opponent_draw, opponent_draw_reward
     from ..rules.opponent_draw_result import is_closed_opponent_draw_program, opponent_draw_effects
@@ -440,6 +491,61 @@ def _lost_quantity_target(item, effect):
     return lost
 
 
+def individual_resolution_subjects(effect):
+    """Validate the individual-processing contract before asking for relative order."""
+    from ..errors import GameRuleError
+    from ..selection.apnap import AffectedActionSubject, MultiObjectProcessingMode, declare_action_processing
+
+    if declare_action_processing(effect).mode is not MultiObjectProcessingMode.INDIVIDUAL or "subjects" not in effect:
+        return None
+    raw_subjects = effect["subjects"]
+    if not isinstance(raw_subjects, (list, tuple)):
+        raise GameRuleError("Individual action processing subjects must be a sequence")
+    return tuple(
+        entry if isinstance(entry, AffectedActionSubject) else AffectedActionSubject.from_dict(entry)
+        for entry in raw_subjects
+    )
+
+
+def _prepare_die_resolution(host, item, raw_effect, instruction_pointer):
+    """Resolve a die-table instruction, retaining any suspended batch continuation."""
+    from ..rules.die_damage_table import (
+        SPARED_OUTCOME_FIELD, TABLE_FIELD, bind_die_damage_spared_outcome, bind_die_damage_table,
+    )
+
+    if TABLE_FIELD in raw_effect:
+        return True, bind_die_damage_table(host, item, raw_effect, instruction_pointer=instruction_pointer)
+    if SPARED_OUTCOME_FIELD in raw_effect:
+        return True, bind_die_damage_spared_outcome(host, item, raw_effect)
+    from ..rules.laezels_acrobatics import (
+        DELAYED_CONTEXT as ACROBATICS_DELAYED, MARKER_FIELD as ACROBATICS_MARKER,
+        acrobatics_composition_effect, acrobatics_replacement_effect, bind_laezels_acrobatics,
+        bind_laezels_delayed_return,
+    )
+    delayed_acrobatics = item.context.get(ACROBATICS_DELAYED) is True
+    if ACROBATICS_MARKER in raw_effect or delayed_acrobatics:
+        from ..aura.model import AuraEntryChoiceRequired
+        from ..composition_order_model import CompositionOrderChoiceRequired
+        from ..replacement.ordering import ReplacementChoiceRequired
+        from ..rules.batched_entry_choices import BatchEntryChoiceRequired
+
+        try:
+            if delayed_acrobatics:
+                bind_laezels_delayed_return(host, item, raw_effect)
+                return True, None
+            return True, bind_laezels_acrobatics(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        except ReplacementChoiceRequired as required:
+            effect = (raw_effect if delayed_acrobatics else
+                      acrobatics_replacement_effect(item, raw_effect, instruction_pointer=instruction_pointer))
+            raise StackPreparationChoiceRequired(required, effect) from required
+        except (AuraEntryChoiceRequired, BatchEntryChoiceRequired) as required:
+            raise StackPreparationChoiceRequired(required, raw_effect) from required
+        except CompositionOrderChoiceRequired as required:
+            effect = acrobatics_composition_effect(item, raw_effect, instruction_pointer=instruction_pointer)
+            raise StackPreparationChoiceRequired(required, effect) from required
+    return None
+
+
 def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer):
     """Resolve typed source-bound instructions before generic resolution binding."""
     from ..compiler.attraction_templates import ATTRACTION_OPERATION
@@ -533,18 +639,10 @@ def prepare_source_bound_resolution(host, item, raw_effect, instruction_pointer)
                 or snapshot.get("zone_change_counter") is None
                 or not target_identity_matches_snapshot(host, target, snapshot)):
             return True, None
-    from ..rules.die_damage_table import (
-        SPARED_OUTCOME_FIELD, TABLE_FIELD, bind_die_damage_spared_outcome, bind_die_damage_table,
-    )
-
     try:
-        if TABLE_FIELD in raw_effect:
-            return True, bind_die_damage_table(host, item, raw_effect, instruction_pointer=instruction_pointer)
-        if SPARED_OUTCOME_FIELD in raw_effect:
-            return True, bind_die_damage_spared_outcome(host, item, raw_effect)
-        from ..rules.laezels_acrobatics import MARKER_FIELD as ACROBATICS_MARKER, bind_laezels_acrobatics
-        if ACROBATICS_MARKER in raw_effect:
-            return True, bind_laezels_acrobatics(host, item, raw_effect, instruction_pointer=instruction_pointer)
+        prepared = _prepare_die_resolution(host, item, raw_effect, instruction_pointer)
+        if prepared is not None:
+            return prepared
         from ..rules.command_the_dreadhorde import MARKER_FIELD as DREADHORDE_MARKER, execute_command_the_dreadhorde
         if DREADHORDE_MARKER in raw_effect:
             return True, execute_command_the_dreadhorde(host, item, raw_effect, instruction_pointer=instruction_pointer)
