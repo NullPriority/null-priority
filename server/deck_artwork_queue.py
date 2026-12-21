@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from time import monotonic
 from inspect import iscoroutinefunction
 from collections.abc import Awaitable, Callable
 from contextlib import suppress
@@ -28,16 +29,31 @@ class ArtworkRenderQueue:
         self.writer = asyncio.Lock()
         self.slots = asyncio.Semaphore(workers)
         # Long provider calls must leave the general web worker pool available.
-        self._provider_threads = CapacityLimiter(workers)
+        self._provider_threads = CapacityLimiter(self.workers)
+        self._proof_threads = CapacityLimiter(min(self.workers, 4))
 
     async def run_provider(self, render: Callable[..., _T], /, *args, **kwargs) -> _T:
         async with self.admission:
             return await to_thread.run_sync(partial(render, *args, **kwargs), limiter=self._provider_threads)
 
+    async def run_proof(self, action, /, *args):
+        # Wait on disk-backed checkpoints without retaining image buffers or
+        # consuming a web thread or an image-provider slot.
+        self.admission.proofs_pending += 1
+        try:
+            return await to_thread.run_sync(action, *args, limiter=self._proof_threads)
+        finally:
+            self.admission.proofs_pending -= 1
+
     async def write(self, action, *args):
         # Serialize short transactions, never provider calls or image processing.
         async with self.writer:
-            return await retry_storage(partial(action, *args), self.admission.congestion)
+            start = monotonic()
+            try:
+                return await retry_storage(partial(action, *args), self.admission.congestion)
+            finally:
+                if monotonic() - start > 1:
+                    self.admission.congestion()
 
     async def run(self, deck: ArtworkDeck, candidate: str, attempt: int,
                   render: Callable[[], Awaitable[_T]]) -> _T | None:

@@ -165,6 +165,64 @@ class ArtworkConcurrencyTests(unittest.IsolatedAsyncioTestCase):
                 release.set()
             self.assertEqual([0, 1, 2], [job.result() for job in [*first, third]])
 
+    async def test_remote_baseline_holds_201st_call_and_releases_all(self):
+        queue = ArtworkRenderQueue(Mock(), workers=500)
+        gate = queue.admission
+        gate.sample = Mock(return_value=(24, 50, .2))
+        self.assertEqual((200, 500), (gate.limit, gate.ceiling))
+        self.assertEqual(5, ArtworkRenderQueue(Mock(), workers=5).admission.limit)
+        full, release = asyncio.Event(), asyncio.Event()
+        started = 0
+
+        async def fake_provider(call, *, limiter):
+            nonlocal started
+            started += 1
+            self.assertEqual(500, limiter.total_tokens)
+            if started == 200:
+                full.set()
+            await release.wait()
+            return call()
+
+        with patch("server.deck_artwork_queue.to_thread.run_sync", new=fake_provider):
+            async with asyncio.TaskGroup() as group:
+                tasks = [group.create_task(queue.run_provider(str, i)) for i in range(201)]
+                await asyncio.wait_for(full.wait(), 5)
+                self.assertEqual((200, 200), (started, gate.running))
+                release.set()
+            self.assertEqual([str(i) for i in range(201)], [task.result() for task in tasks])
+            self.assertEqual(0, gate.running)
+
+    async def test_expansion_requires_throughput_and_clear_proof_queue(self):
+        from server.artwork_admission import AdaptiveAdmission
+
+        gate = AdaptiveAdmission(500, Path.cwd())
+        gate.sample = lambda: (24, 50, .2)
+        gate.running = 199
+        gate.refresh()
+        self.assertEqual(200, gate.limit)
+        for expected in range(225, 526, 25):
+            gate.completions = 10
+            gate.running = gate.limit - 1
+            gate.refresh_at = 0
+            gate.refresh()
+            self.assertEqual(min(expected, 500), gate.limit)
+        gate.proofs_pending = 16
+        gate.refresh_at = 0
+        gate.refresh()
+        self.assertEqual(250, gate.limit)
+        gate.congestion()
+        self.assertEqual(250, gate.limit)
+
+    async def test_repeated_provider_errors_slow_admission(self):
+        queue = ArtworkRenderQueue(Mock(), workers=500)
+        queue.admission.sample = lambda: (24, 50, .2)
+        for _ in range(3):
+            with self.assertRaises(TimeoutError):
+                async with queue.admission:
+                    raise TimeoutError
+        self.assertEqual(100, queue.admission.limit)
+        self.assertEqual(0, queue.admission.running)
+
     async def test_codex_admits_500_and_queues_the_next_render(self):
         from server.codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 
@@ -627,6 +685,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
         original = self.root / "original.png"
         original.write_bytes(_RETAINED)
+        self.enterContext(patch("server.artwork_admission.HostSampler.__call__", return_value=(24, 50, .2)))
         simultaneous = Barrier(3, timeout=10)
 
         def edit_full_card(**_):

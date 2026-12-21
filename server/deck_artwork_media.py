@@ -473,7 +473,16 @@ def portrait_retry_canvas(raw: bytes) -> bytes:
         return output.getvalue()
 
 
+_PORTRAIT_FITS = BoundedSemaphore(4)
+
+
 def fit_generated_portrait(raw: bytes) -> bytes:
+    """Bound local pixel buffers even when many remote renders finish together."""
+    with _PORTRAIT_FITS:
+        return _fit_generated_portrait(raw)
+
+
+def _fit_generated_portrait(raw: bytes) -> bytes:
     """Fit a generated portrait to Magic trim without clipping any printed fields."""
     from PIL import Image, ImageOps
 

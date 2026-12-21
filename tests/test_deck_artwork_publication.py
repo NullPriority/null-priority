@@ -865,10 +865,9 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         app = FastAPI()
         app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
         app.state.images = SimpleNamespace(get=image)
-        with patch("server.artwork_admission.os.cpu_count", return_value=3):
-            queue = ArtworkRenderQueue(artwork, workers=100)
-        # The provider permits 100 but the host supports only three.
-        queue.admission.sample = lambda: (6, 40, .5)
+        queue = ArtworkRenderQueue(artwork, workers=100)
+        # Simulate low RAM rather than limiting remote work by the CPU count.
+        queue.admission.sample = lambda: (3, 40, .5)
         register_artwork_template_management(app, artwork, queue=queue,
                                              edit_portrait=fake_editor, edit_styled_portrait=fake_styled_editor)
         self.enterContext(patch("server.artwork_template_management._STYLE_PREVIEWS", root))

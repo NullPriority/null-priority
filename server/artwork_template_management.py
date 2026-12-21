@@ -369,18 +369,17 @@ async def _generate_drafts(
         source = inputs["source"]
         oracle, face = source["oracle"], source["face"]
         fields = await run_in_threadpool(artwork_creation_fields, cards, oracle, face)
-        recovered = await run_in_threadpool(checkpoint.read)
-        if recovered is None:
+        printed = PrintedCardFace.from_view(fields)
+        direction = ArtworkDirection.from_brief(inputs["recipe"])
+        profile = (direction.typography or TypographyProfile()).resolved(direction.integrated_lettering)
+
+        if not checkpoint.path.is_file():
             path, _ = await request.app.state.images.get(oracle, face=face, size="png",
                                                           printing=CardPrinting.from_dict(source["printing"]))
 
-        def transform() -> tuple[bytes, dict] | None:
-            if not claim(template, inputs):
-                return None
-            printed = PrintedCardFace.from_view(fields)
-            direction = ArtworkDirection.from_brief(inputs["recipe"])
-            profile = (direction.typography or TypographyProfile()).resolved(direction.integrated_lettering)
-            if recovered is None:
+            def generate() -> bool:
+                if not claim(template, inputs):
+                    return False
                 with path.open("rb") as stream:
                     original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1), normalize_palette=True)
                 style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
@@ -390,14 +389,24 @@ async def _generate_drafts(
                 else:
                     edited, attached = typography.render(edit_portrait, profile, prompt, image=original)
                 checkpoint.save(edited, attached)
-            else:
-                edited, attached = recovered
-            png = fit_generated_portrait(clean_artwork_png(edited))
+                return True
+
+            if not await queue.run_provider(generate):
+                return None
+
+        def verify():
+            if not claim(template, inputs):
+                return None
+            saved = checkpoint.read()
+            if saved is None:
+                raise OSError("Missing gallery checkpoint")
+            edited, attached = saved
+            png = fit_generated_portrait(edited)
             return png, typography.proof(profile, png, printed, None, attached=attached)
 
-        return await queue.run_provider(transform)
+        return await queue.run_proof(verify)
 
-    completed = asyncio.Queue(maxsize=queue.workers)
+    completed = asyncio.Queue(maxsize=min(queue.workers, 8))
 
     async def persist():
         while (row := await completed.get()) is not None:
@@ -441,6 +450,8 @@ async def _generate_drafts(
                 result, outcome = None, "interrupted"
             except Exception as exc:
                 _LOG.warning("Template render failed template=%s error_type=%s", template, type(exc).__name__)
+            if completed.full():
+                queue.admission.congestion()
             await completed.put((template, inputs, result, outcome, checkpoint))
 
     async def drain_and_release():
