@@ -64,9 +64,12 @@ def palace_siege_branch(faction):
     raise ValueError("Unknown Khans or Dragons branch")
 
 
+from .citadel_siege import citadel_siege_branch
+
 _LOWERED_SIEGE_BRANCHES = (
     (khans_dragons_branch, "count", "amount"),
     (palace_siege_branch, None, "amount"),
+    (citadel_siege_branch, "amount", None),
 )
 
 
