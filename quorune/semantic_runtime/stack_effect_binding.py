@@ -1952,11 +1952,10 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_esb_sts = bind_empires_scaled_burn_and_soldier_token_swarm_effect(host, item, raw_effect)
             if bound_esb_sts is not None:
                 return item, bound_esb_sts
-        from .protection_choice_and_phyrexian_cast_burn import PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS, bind_protection_choice_and_phyrexian_cast_burn_effect
-        if raw_effect.get("op") in PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS:
-            bound_pc_pcb = bind_protection_choice_and_phyrexian_cast_burn_effect(host, item, raw_effect)
-            if bound_pc_pcb is not None:
-                return item, bound_pc_pcb
+        from .dispatch_extensions import bind_extension_effect
+        bound_ext = bind_extension_effect(host, item, raw_effect)
+        if bound_ext is not None:
+            return item, bound_ext
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)

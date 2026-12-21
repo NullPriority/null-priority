@@ -286,6 +286,16 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
 def trigger_public_predicate_value(host, field, *, source, context):
     from .experience_casts import FIELD as EXPERIENCE_CAST_THRESHOLD, cast_exceeds_experience
 
+    if field == "source_is_tapped":
+        return bool(getattr(source, "tapped", False)) and not getattr(source, "phased_out", False)
+    if field == "player_is_source_opponent":
+        player = context.get("player")
+        if type(player) is not str or player not in host.state.players:
+            return False
+        from ..team import TeamLedger
+
+        reference = context.get("intervening_condition_controller") or source.controller
+        return TeamLedger.read(host.state).are_opponents(reference, player)
     if field == EXPERIENCE_CAST_THRESHOLD:
         return cast_exceeds_experience(host, source, context)
     return damage_history_condition_value(host, field, source=source, context=context)

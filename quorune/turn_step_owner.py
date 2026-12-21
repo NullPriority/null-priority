@@ -18,7 +18,7 @@ from .extra_combat_model import (
 )
 from .rules.main_phase_combat_model import MAIN_PHASES, POSTCOMBAT_MAIN, MainPhaseCombatInstruction, MainPhaseCombatSchedule
 from .errors import GameRuleError, StateInvariantError
-from .continuous_effect_model import ContinuousEffectDuration
+from .continuous_effect_model import ContinuousEffectDuration, Layer
 from .continuous_effect_state import (
     expire_end_of_turn_continuous_effects,
     expire_next_turn_continuous_effects,
@@ -1141,10 +1141,16 @@ class TurnStepOwner:
     def _expire_boundary(self, duration: ContinuousEffectDuration) -> None:
         from .continuous_effect_state import consume_continuous_effects
 
-        consume_continuous_effects(self.state, [
-            effect.effect_id for effect in self.state.continuous_effects or ()
+        expired = [
+            effect for effect in self.state.continuous_effects or ()
             if getattr(effect, "duration", None) is duration
-        ])
+        ]
+        if not expired:
+            return
+        control_expired = any(getattr(effect, "layer", None) is Layer.CONTROL for effect in expired)
+        consume_continuous_effects(self.state, [effect.effect_id for effect in expired])
+        if control_expired:
+            synchronize_control_effects(self._host, reason="temporary control effect ended")
 
     def _end_step(self, *, ending_combat: bool) -> None:
         # CR 500.5 and 511.2. Mana retention observes the expired effects.

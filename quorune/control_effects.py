@@ -47,6 +47,7 @@ class ControlEffectHost(Protocol):
 _ORIGIN_PREFIX = "control-origin:"
 _EFFECT_PREFIX = "control-effect:"
 _DURATIONS = {
+    ContinuousEffectDuration.UNTIL_END_OF_COMBAT,
     ContinuousEffectDuration.UNTIL_END_OF_TURN,
     ContinuousEffectDuration.UNTIL_END_OF_NEXT_TURN,
     ContinuousEffectDuration.ZONE_OBJECT,
