@@ -115,6 +115,9 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
         card = self.add(game.engine, "Chronomantic Escape", zone="hand", ref="escape")
         self.assert_closed(game, card)
         self.add(game.engine, "Grizzly Bears", seat="B", ref="bear")
+        if not copy and not suspend:
+            self.add(game.engine, "Raging Goblin", seat="B", zone="hand", ref="late")
+            self.add(game.engine, "Mountain", seat="B", ref="red")
         walker = self.add(game.engine, "Jace Beleren", ref="jace")
         walker.counters["loyalty"] = 3
         other = self.add(game.engine, "Reverberate", seat="B", zone="hand") if copy else None
@@ -158,13 +161,21 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         spell = game.state.cards[oid]
         self.assertEqual(("exile", 3), (spell.zone, spell.counters.get("time")))
+        # The ruling applies the restriction at declaration, even for a
+        # creature with haste that entered after the spell resolved.
+        self._advance(game, lambda s: s.active_player == "B" and s.step == "main"
+                      and s.pending_decision.kind == "priority")
+        late = next(c for c in game.state.cards.values() if c.ref == "late")
+        self.cast_for(game, "B", late, [])
+        self.assertIsNone(self.resolve(game))
         self._advance(game, lambda s: s.active_player == "B" and s.pending_decision.kind == "combat.attackers")
         ctx = game.packet("pilot:B", full=True)["decision"]["ctx"]
         self.assertEqual({"C", "D", "jace"}, set(ctx["defenders"]))
         before = authoritative_state_hash(game.state)
-        self.assertFalse(game.act("pilot:B", {"action_id": "attack", "attackers": {"bear": "A"}}).ok)
+        for ref in ("bear", "late"):
+            self.assertFalse(game.act("pilot:B", {"action_id": "attack", "attackers": {ref: "A"}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", {"action_id": "attack", "attackers": {"bear": "jace"}})
+        result = game.act("pilot:B", {"action_id": "attack", "attackers": {"bear": "jace", "late": "C"}})
         self.assertTrue(result.ok, result.summary)
         self.replay(game)
 
@@ -193,6 +204,13 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": "cast"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
+        declined = self.replay(game, load=True)
+        result = declined.act("pilot:A", {"action_id": "decline"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", declined.state.cards[oid].zone)
+        self.assertEqual(0, declined.state.cards[oid].counters.get("time", 0))
+        self.assertFalse(declined.state.stack)
+        self.replay(declined)
         result = game.act("pilot:A", {"action_id": "cast"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", game.state.cards[oid].zone)
