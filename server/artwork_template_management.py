@@ -23,6 +23,8 @@ from starlette.concurrency import run_in_threadpool
 from quorune.card_printing import CardPrinting
 from quorune.carddb import CardDatabase, PrintedCardFace
 
+from . import artwork_type_policy as typography
+from .artwork_typography import TypographyProfile
 from .artwork_recipe_library import ArtworkRecipeLibrary
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
 from .artwork_template_catalog import Integration, artwork_recipe_brief, load_artwork_recipes, register_artwork_recipe_catalog
@@ -162,6 +164,8 @@ def _payload(row, *, private: bool) -> dict:
     value = dict(template=row["template"], settings=settings,
                  published=row["published"], published_card=row["published_card"])
     if private:
+        if row["draft"] and row["draft_typography"]:
+            value["typography_check"] = json.loads(row["draft_typography"])
         value.update(version=row["version"], draft=row["draft"], draft_version=row["draft_version"],
                      draft_source=json.loads(row["draft_source"]) if row["draft_source"] else None,
                      draft_settings=json.loads(row["draft_settings"]) if row["draft_settings"] else None,
@@ -189,7 +193,7 @@ def _store_draft(db, template: str, existing, image: bytes, source: dict | None)
     db.execute("INSERT OR IGNORE INTO art_gallery_templates (template) VALUES (?)", (template,))
     db.execute("INSERT OR IGNORE INTO art_gallery_template_images (template,digest,png) VALUES (?,?,?)",
                (template, digest, image))
-    db.execute("UPDATE art_gallery_templates SET draft=?,draft_version=version,draft_source=? WHERE template=?",
+    db.execute("UPDATE art_gallery_templates SET draft=?,draft_version=version,draft_source=?,draft_typography=NULL WHERE template=?",
                (digest, json.dumps(source) if source else None, template))
     if existing and existing["draft"] != digest:
         db.execute("DELETE FROM art_gallery_template_images WHERE template=? AND digest=? AND was_published=0",
@@ -339,38 +343,46 @@ async def _generate_drafts(
         with library.store.connection() as db:
             return library.item_run_active(db, run, lease) and current(db, template, inputs)
 
-    def settle(template, inputs, png) -> None:
+    def settle(template, inputs, result) -> None:
         with library.store.connection(write=True) as db:
             digest = None
             if not library.item_run_active(db, run, lease):
                 state = "cancelled"
             elif not current(db, template, inputs):
                 state = "superseded"
-            elif png is None:
+            elif result is None:
                 state = "failed"
             else:
                 row = _require_version(db, template, inputs["version"])
+                png, check = result
                 digest = _store_draft(db, template, row, png, inputs["source"])
+                db.execute("UPDATE art_gallery_templates SET draft_typography=? WHERE template=?",
+                           (json.dumps(check), template))
                 state = "ready"
             library.settle_item(db, run, lease, template, 0, digest, state)
 
-    async def render(template: str, inputs: dict) -> bytes | None:
+    async def render(template: str, inputs: dict) -> tuple[bytes, dict] | None:
         source = inputs["source"]
         oracle, face = source["oracle"], source["face"]
         fields = await run_in_threadpool(artwork_creation_fields, cards, oracle, face)
         path, _ = await request.app.state.images.get(oracle, face=face, size="png",
                                                       printing=CardPrinting.from_dict(source["printing"]))
 
-        def transform() -> bytes | None:
+        def transform() -> tuple[bytes, dict] | None:
             if not claim(template, inputs):
                 return None
             with path.open("rb") as stream:
                 original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1), normalize_palette=True)
             style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
-            prompt = _template_prompt(PrintedCardFace.from_view(fields), inputs["recipe"], has_style_reference=style is not None)
-            edited = (edit_styled_portrait(image=original, style=style, prompt=prompt)
-                      if edit_styled_portrait and style else edit_portrait(image=original, prompt=prompt))
-            return fit_generated_portrait(clean_artwork_png(edited))
+            printed = PrintedCardFace.from_view(fields)
+            prompt = _template_prompt(printed, inputs["recipe"], has_style_reference=style is not None)
+            profile = TypographyProfile().resolved(ArtworkDirection.from_brief(inputs["recipe"]).integrated_lettering)
+            if edit_styled_portrait and style:
+                edited, attached = typography.render(edit_styled_portrait, profile, prompt, image=original, style=style)
+            else:
+                edited, attached = typography.render(edit_portrait, profile, prompt, image=original)
+            png = fit_generated_portrait(clean_artwork_png(edited))
+            return png, typography.proof(profile, png, printed, None, attached=attached)
 
         return await queue.run_provider(transform)
 
@@ -663,7 +675,7 @@ def register_artwork_template_management(
     with artwork.connection(write=True) as db:
         db.executescript(_SCHEMA)
         columns = {row["name"] for row in db.execute("PRAGMA table_info(art_gallery_templates)")}
-        for column in ("published_card", "draft_source", "draft_settings", "previous_published"):
+        for column in ("published_card", "draft_source", "draft_settings", "previous_published", "draft_typography"):
             if column not in columns:
                 db.execute(f"ALTER TABLE art_gallery_templates ADD COLUMN {column} TEXT")
 

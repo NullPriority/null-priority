@@ -1,3 +1,4 @@
+import { TypographyResult } from "./DeckTypography";
 import { ArtworkBatchReview } from "./ArtworkBatchReview";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
 import { CardSearchField } from "./CardSearchFields";
@@ -71,6 +72,7 @@ type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; man
 type QueueFace = { copy_number?: number; oracle: string; face: number };
 type Preview = { brief: string; name: string; waiting: QueueFace[]; names: string[]; sources: RecipeSourcePrinting[]; skipped: number };
 type Props = {
+  typographyVersion?: number;
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
   saveIngredient: SaveArtworkIngredient;
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string, oracle?: string) => void;
@@ -216,7 +218,7 @@ function RenderList({ jobs, review }: { jobs: { face: WorkFace; job: Job }[]; re
 
 export function ArtworkRailWorkbench({
   path, workspace, focusedOracle, ingredients, saveIngredient, refresh, onUnsaved, onRecipe, onAdvanced, onGenerateAll,
-  queue, onStop, deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
+  queue, onStop, typographyVersion, deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
 }: Props) {
   const originals: WorkFace[] = workspace.cards.flatMap(card => {
     const boards = boardOrder.filter(board => card.boards?.includes(board) || board === "commander" && card.commander);
@@ -245,6 +247,15 @@ export function ArtworkRailWorkbench({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [bulkNotice, setBulkNotice] = useState("");
+  const currentTypography = useRef(typographyVersion);
+  useEffect(() => {
+    if (currentTypography.current === typographyVersion) return;
+    currentTypography.current = typographyVersion;
+    setBulkAction(action => action === "generate" ? undefined : action);
+    setReused(undefined);
+    setPlan(undefined);
+    setBulkNotice("");
+  }, [typographyVersion]);
   const [correction, setCorrection] = useState<Correction>();
   const [correctionRecipeKey, setCorrectionRecipeKey] = useState<{ brief: string; digest: string }>();
   const [discarding, setDiscarding] = useState<string>();
@@ -394,6 +405,9 @@ export function ArtworkRailWorkbench({
   const reviewJob = reviewFace ? work.cards[reviewFace.key]?.job : undefined;
   const previewRecord = usePortrait(reviewJob ? path + "/candidates/" + reviewJob.id + "/image" : undefined);
   const preview = previewRecord?.portrait;
+  const [checkedTypography, setCheckedTypography] = useState("");
+  const check = candidateRows.find(row => row.id === reviewJob?.id)?.typography_check;
+  const needsTypography = check?.mode === "strict" && check.status !== "pass";
   const requiresManualReview = Boolean(preview?.card.manual_text_review || reviewJob?.warning ||
     candidateRows.find(row => row.id === reviewJob?.id)?.text_check_warning);
   const copyNumber = reviewOneCopy ? Number(reviewCopyNumber) : undefined;
@@ -676,6 +690,7 @@ export function ArtworkRailWorkbench({
         method:"POST", body:JSON.stringify({deck_revision:workspace.deck_revision, selected_recipe:selectedBrief,
           scope:"all", faces, source_printings:input, preview_only:true}),
       });
+      if (typographyVersion !== currentTypography.current) return;
       const reusable = result.faces.flatMap(row => row.state === "ready" && row.candidate ? [row.candidate] : []);
       setReused({ brief:selectedBrief, ids:new Set(reusable) });
       const waiting = faces.filter(f => result.faces.some(row => row.state === "waiting" && destination(row) === destination(f)));
@@ -719,6 +734,11 @@ export function ArtworkRailWorkbench({
         && destination(candidate) === reviewFace.key && candidate.status === "ready");
       if (!confirmed || !preview.image_sha256 || preview.card.name !== reviewFace.name || preview.card.index !== reviewFace.index) {
         throw new Error("The draft changed. Reopen it before applying artwork.");
+      }
+      if (confirmed.typography_check?.mode === "strict" && confirmed.typography_check.status !== "pass"
+          && checkedTypography !== preview.image_sha256) {
+        await refresh();
+        throw new Error("Check the typography before approving this draft.");
       }
       const printed = preview.card.shared_print ? [preview.card, ...(preview.card.related_faces ?? [])].sort((a,b) => a.index - b.index) : [preview.card];
       const shared = preview.card.shared_rules ?? [];
@@ -766,11 +786,16 @@ export function ArtworkRailWorkbench({
     return face && scopedKeys.has(tag(face)) && row.status === "ready" && row.kind === "full_card"
       && !row.approved && !row.is_selected && !row.overart_blank && !row.overart_source && row.origin !== "batch";
   }).map(row => row.id);
+  let heldForTypography = 0;
   const readyDrafts = scope.flatMap(face => {
     const job = cardJob(face.key);
     if (job?.status !== "ready" || job.applied || bulkPreview?.candidates.get(face.key) === job.id) return [];
     const candidate = candidateRows.find(row => row.id === job.id && destination(row) === face.key && row.status === "ready" &&
       row.kind === "full_card" && !row.is_selected && !row.overart_blank && !row.overart_source);
+    if (candidate?.typography_check?.mode === "strict" && candidate.typography_check.status !== "pass") {
+      heldForTypography++;
+      return [];
+    }
     return candidate ? [{ candidate: candidate.id, attempt: candidate.attempt }] : [];
   });
   async function applyAll() {
@@ -905,6 +930,7 @@ export function ArtworkRailWorkbench({
         </div>
         {readyToRender && <button type="button" disabled={!scope.length || !canChooseInput || !selectedBrief || deckRunUnavailable || !!saving}
           onClick={() => void planGeneration()}>{saving === "plan" ? "Checking…" : subset ? "Generate selected" : "Generate all"}</button>}
+        {heldForTypography > 0 && <small role="status">{heldForTypography} held for individual typography review</small>}
         {readyDrafts.length > 0 && <>
           <button type="button" className="secondary-button" disabled={!!saving} onClick={() => setBulkAction("apply")}>
             {subset ? "Approve selected" : "Approve all"} <span aria-hidden="true">{readyDrafts.length}</span>
@@ -949,6 +975,7 @@ export function ArtworkRailWorkbench({
             ? bulkPreview.candidates.get(face.key) : undefined;
           const draft = job?.status === "ready" && !job.applied && job.id !== bulkCandidate
             ? path + "/candidates/" + job.id + "/image" : undefined;
+          const typeCheck = draft ? candidateRows.find(row => row.id === job?.id)?.typography_check : undefined;
           const bulkSource = bulkPreview && bulkCandidate ? path + selectedImage(bulkPreview.revision, face.oracle, face.index, number) : undefined;
           const previousSource = !draft && bulkCandidate ? path + "/candidates/" + bulkCandidate + "/image" : undefined;
           const editSource = job && !job.applied && job.status !== "ready" ? job.editSource : undefined;
@@ -1050,6 +1077,7 @@ export function ArtworkRailWorkbench({
                   onClick={() => setDiscarding(undefined)}>Keep draft</button>
               </div>
             </div>}
+            {typeCheck && typeCheck.status !== "pass" && <small>Check typography · {typeCheck.status}</small>}
             {job?.failure === "image_provider_declined" && <small role="status">
               {artworkGenerationErrors.image_provider_declined}
             </small>}
@@ -1091,7 +1119,7 @@ export function ArtworkRailWorkbench({
     {problem && !reviewKey && <p className="error-banner" role="alert">{problem}</p>}
     {jobs.length > 0 && <RenderList jobs={jobs} review={review} />}
     <dialog ref={dialog} className="workbench-approval" aria-labelledby="workbench-approval-title"
-      onClose={() => { setReviewKey(""); }}>
+      onClose={() => { setReviewKey(""); setCheckedTypography(""); }}>
       {reviewFace && <>
         <h3 id="workbench-approval-title">Apply artwork to {reviewFace.name}</h3>
         {(reviewFace.card.copy_count ?? 1) > 1 && <div className="workbench-toolbar">
@@ -1121,6 +1149,12 @@ export function ArtworkRailWorkbench({
           </figure>
         </div>
         {preview && <>
+          <TypographyResult check={check} />
+          {needsTypography && <label className="deck-artwork-check">
+            <input type="checkbox" checked={checkedTypography === preview.image_sha256}
+              onChange={e => setCheckedTypography(e.currentTarget.checked ? preview.image_sha256 ?? "" : "")} />
+            I reviewed the lettering, spacing and capitalization on this draft.
+          </label>}
           <details className="workbench-canonical-text">
             <summary>Check the printed text against the card</summary>
             {requiresManualReview && <p role="status">This draft needs a manual text check.</p>}
@@ -1140,7 +1174,7 @@ export function ArtworkRailWorkbench({
         {problem && <p className="error-banner" role="alert">{problem}</p>}
         <div className="workbench-card-actions">
           <button type="button" className="secondary-button" disabled={!!saving} onClick={() => dialog.current?.close()}>Keep as draft</button>
-          <button type="button" disabled={!preview || !copyNumberValid || !!saving} onClick={() => void apply()}>
+          <button type="button" disabled={!preview || !copyNumberValid || !!saving || (needsTypography && checkedTypography !== preview.image_sha256)} onClick={() => void apply()}>
             {saving ? "Applying…" : copyNumber === undefined ? "Approve & apply to deck" : `Approve & apply to copy ${copyNumber}`}</button>
         </div>
       </>}

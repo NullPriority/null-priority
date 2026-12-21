@@ -14,6 +14,7 @@ from pydantic import Field, StringConstraints
 
 from quorune.card_printing import CardPrinting
 
+from . import artwork_type_policy as typography
 from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item
 from .request_auth import StrictModel, _csrf
 
@@ -181,12 +182,15 @@ class ArtworkRecipeLibrary:
         shared = shared_prints or set()
         if selected_recipe is not None:
             drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
+            matches = typography.cache_filter(db, deck, brief)
             matching = self.store.matching_recipe_faces(db, deck, brief) - changed
             for row in db.execute("""
                 SELECT f.oracle, f.face, f.copy_number, f.asset
                 FROM art_profiles p JOIN art_revision_copy_faces f ON f.revision=p.selected
                 WHERE (p.owner,p.deck,p.digest)=(?,?,?) AND f.recipe_brief=?
             """, (*deck.key, brief)):
+                if not matches(row["asset"]):
+                    continue
                 key = (recipe_item(row["oracle"], row["copy_number"]), row["face"])
                 printing = (source_printings or {}).get(key)
                 if not printing or db.execute("""
@@ -234,7 +238,10 @@ class ArtworkRecipeLibrary:
                 raise ArtworkConflict("Save a recipe for this deck group first.")
             brief = selected_recipe if selected_recipe is not None else assignment["brief"]
             lease = uuid4().hex
-            if selected_recipe is None and existing and existing["scope"] == scope and existing["brief"] == brief:
+            profile = typography.current(db, deck).model_dump_json()
+            if (selected_recipe is None and existing and existing["scope"] == scope and existing["brief"] == brief
+                    and db.execute("SELECT 1 FROM art_run_typography WHERE run=? AND profile=?",
+                                   (existing["id"], profile)).fetchone()):
                 prior = db.execute(
                     "SELECT 1 FROM art_recipe_run_faces WHERE run=? AND state IN ('waiting','failed','working')",
                     (existing["id"],),
@@ -254,6 +261,7 @@ class ArtworkRecipeLibrary:
                 lease = None
             db.execute("INSERT INTO art_recipe_runs VALUES(?,?,?,?,?,?,?,?,0)",
                        (run, *deck.key, scope, brief, lease, time() + 600 if lease else None))
+            db.execute("INSERT INTO art_run_typography VALUES(?,?)", (run, profile))
             db.executemany("INSERT INTO art_recipe_run_faces(run,oracle,face,candidate,state) VALUES (?,?,?,?,?)", planned)
             if source_printings:
                 db.executemany("INSERT INTO art_recipe_run_printings VALUES (?,?,?,?)", [

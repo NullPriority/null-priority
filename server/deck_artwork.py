@@ -15,6 +15,7 @@ from time import time
 from uuid import uuid4
 from zipfile import ZipFile
 
+from . import artwork_type_policy as typography
 from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckDefinition
@@ -379,6 +380,7 @@ class ArtworkStore:
             db.executescript(_SCHEMA)
             from .artwork_recipe_library import RECIPE_SCHEMA
             db.executescript(RECIPE_SCHEMA)
+            db.executescript(typography.SCHEMA)
             self._backfill_revision_recipes(db)
 
     @staticmethod
@@ -421,9 +423,10 @@ class ArtworkStore:
     @staticmethod
     def matching_recipe_faces(db: sqlite3.Connection, deck: ArtworkDeck, brief: str) -> set[tuple[str, int]]:
         """Match the active artwork by recipe, including renders from before recipe provenance was stored."""
+        matches = typography.cache_filter(db, deck, brief)
         return {
             (row["oracle"], row["face"]) for row in db.execute(
-                """SELECT f.oracle, f.face FROM art_profiles p JOIN art_revision_faces f ON f.revision=p.selected
+                """SELECT f.oracle, f.face, f.asset FROM art_profiles p JOIN art_revision_faces f ON f.revision=p.selected
                    LEFT JOIN art_revision_face_recipes recipe USING (revision,oracle,face)
                    WHERE (p.owner,p.deck,p.digest)=(?,?,?) AND (
                      recipe.brief=? OR (recipe.brief IS NULL AND (
@@ -435,7 +438,7 @@ class ArtworkStore:
                      ))
                    )""",
                 (*deck.key, brief, sha256(brief.encode()).hexdigest(), brief),
-            )
+            ) if matches(row["asset"])
         }
 
     @staticmethod
@@ -443,9 +446,10 @@ class ArtworkStore:
         db: sqlite3.Connection, deck: ArtworkDeck, brief: str, source_printings: Mapping[tuple[str, int], CardPrinting],
     ) -> tuple[dict[tuple[str, int], str], set[tuple[str, int]]]:
         drafts = {}
+        matches = typography.cache_filter(db, deck, brief)
         changed = set()
         for row in db.execute(
-            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, source.specification, target.copy_number
+            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, c.asset, source.specification, target.copy_number
                FROM art_candidates c LEFT JOIN art_candidate_copy_targets target ON target.candidate=c.id
                JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
                LEFT JOIN art_candidate_source_printings source ON source.candidate=c.id
@@ -464,7 +468,7 @@ class ArtworkStore:
             ):
                 changed.add(key)
                 continue
-            if row["theme"] == brief:
+            if row["theme"] == brief and matches(row["asset"]):
                 drafts[key] = row["id"]
         return drafts, changed
 
@@ -483,7 +487,8 @@ class ArtworkStore:
                       portrait.display_name, portrait.reviewed_asset, pin.face_digest AS plain_face_digest,
                       crop.specification AS crop_specification, generation.expires_at, generation.failure,
                       queue.queued_at, queue.started_at,
-                      text_warning.candidate IS NOT NULL AS text_check_warning,
+                      text_warning.candidate IS NOT NULL AS text_check_warning, typography.report AS typography_report,
+                      typography.profile AS typography_profile,
                       blank.candidate IS NOT NULL AS overart_blank, source.format AS overart_source,
                       bleed.candidate IS NOT NULL AS overart_bleed,
                       COALESCE(brief.reference, '') AS reference
@@ -497,6 +502,7 @@ class ArtworkStore:
                LEFT JOIN art_overart_sources source ON source.candidate=c.id
                LEFT JOIN art_candidate_references brief ON brief.candidate=c.id
                LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
+                   LEFT JOIN art_candidate_typography typography ON typography.candidate=c.id
                WHERE c.owner=? AND c.deck=? AND c.digest=? AND c.id=?""", (*deck.key, candidate),
         ).fetchone()
         if row is None:
@@ -504,10 +510,12 @@ class ArtworkStore:
         return row
 
     @staticmethod
-    def _generation_state(row: sqlite3.Row) -> dict[str, str | bool | float]:
+    def _generation_state(row: sqlite3.Row) -> dict:
         if row["status"] == "pending" and (row["expires_at"] is None or row["expires_at"] <= time()):
             return {"status": "failed", "failure": "generation_interrupted"}
-        result: dict[str, str | bool | float] = {"status": row["status"]}
+        result: dict = {"status": row["status"]}
+        if row["typography_report"]:
+            result["typography_check"] = json.loads(row["typography_report"])
         if row["status"] == "pending" and row["queued_at"] is not None:
             result["queued_at"] = row["queued_at"]
             result["queue_state"] = "queued" if row["started_at"] is None else "rendering"
@@ -622,7 +630,7 @@ class ArtworkStore:
                           portrait.kind AS presentation_kind, portrait.display_name,
                           generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
                           blank.candidate IS NOT NULL AS overart_blank,
-                          text_warning.candidate IS NOT NULL AS text_check_warning,
+                          text_warning.candidate IS NOT NULL AS text_check_warning, typography.report AS typography_report,
                           studio.candidate IS NOT NULL AS layered, adjustment.focus AS studio_focus,
                           (SELECT COUNT(*) FROM art_candidate_layer_proofs
                            WHERE candidate=c.id AND role IN ('illustration','frame','foreground'))=3 AS editable_layers,
@@ -641,6 +649,7 @@ class ArtworkStore:
                    LEFT JOIN art_overart_bleed bleed ON bleed.candidate=c.id
                    LEFT JOIN art_overart_sources source ON source.candidate=c.id
                    LEFT JOIN art_candidate_text_warnings text_warning ON text_warning.candidate=c.id
+                   LEFT JOIN art_candidate_typography typography ON typography.candidate=c.id
                    LEFT JOIN art_candidate_studio_layers studio ON studio.candidate=c.id
                    LEFT JOIN art_studio_adjustments adjustment ON adjustment.candidate=c.id
                    LEFT JOIN art_candidate_crops candidate_crop ON candidate_crop.candidate=c.id
@@ -990,6 +999,8 @@ class ArtworkStore:
                     db.execute("DELETE FROM art_candidate_layer_proofs WHERE candidate=?", (candidate,))
                     for proof in proofs:
                         self._delete_orphan(db, proof["asset"])
+                if row["presentation_kind"] == "full_card":
+                    typography.pin(db, deck, candidate, row["theme"])
                 self._start_generation_attempt(db, candidate, queued)
                 self._delete_orphan(db, row["asset"])
                 return candidate, attempt, row["theme"], row["reference"], row["subject"]
@@ -1009,6 +1020,8 @@ class ArtworkStore:
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
             self._write_candidate_reference(db, candidate, reference)
+            if presentation and presentation.kind == "full_card":
+                typography.pin(db, deck, candidate, theme)
             if copy_number is not None:
                 db.execute("INSERT INTO art_candidate_copy_targets VALUES(?,?)", (candidate, copy_number))
             if use_original_printing or source_png is not None or source_printing:
@@ -1047,7 +1060,7 @@ class ArtworkStore:
             return row["theme"], row["asset"]
 
     def finish_studio_lettering(
-        self, deck: ArtworkDeck, candidate: str, expected_asset: str, png: bytes, *, text_warning: bool,
+        self, deck: ArtworkDeck, candidate: str, expected_asset: str, png: bytes, *, text_warning: bool, typography_check: dict | None = None,
     ) -> None:
         with self.connection(write=True) as db:
             row = self._candidate(db, deck, candidate)
@@ -1056,7 +1069,8 @@ class ArtworkStore:
             result = self._asset(db, png)
             db.execute("UPDATE art_candidates SET status='ready', asset=? WHERE id=?", (result, candidate))
             db.execute("UPDATE art_generation_progress SET failure=NULL WHERE candidate=?", (candidate,))
-            if text_warning:
+            typography.record(db, deck, candidate, result, typography_check)
+            if text_warning or typography.needs_review(typography_check):
                 db.execute("INSERT INTO art_candidate_text_warnings VALUES (?)", (candidate,))
 
     def studio_before_image(self, deck: ArtworkDeck, candidate: str) -> bytes:
@@ -1139,7 +1153,7 @@ class ArtworkStore:
 
     def finish_generation(
         self, deck: ArtworkDeck, candidate: str, attempt: int, png: bytes | None, *, failure: str | None = None,
-        draft_png: bytes | None = None, text_check_warning: bool = False,
+        draft_png: bytes | None = None, text_check_warning: bool = False, typography_check: dict | None = None,
     ) -> None:
         with self.connection(write=True) as db:
             row = db.execute(
@@ -1157,7 +1171,9 @@ class ArtworkStore:
                                (deck.owner, row["oracle"], row["face"], asset, sha256(row["theme"].encode()).hexdigest()))
                 db.execute("UPDATE art_generation_progress SET failure=? WHERE candidate=?",
                            (None if png else failure, candidate))
-                if png and text_check_warning:
+                if png:
+                    typography.record(db, deck, candidate, asset, typography_check)
+                if png and (text_check_warning or typography.needs_review(typography_check)):
                     db.execute("INSERT INTO art_candidate_text_warnings VALUES (?)", (candidate,))
 
     def review(
@@ -1379,6 +1395,7 @@ class ArtworkStore:
             seen = set()
             approved = []
             copies = []
+            active_type = typography.current(db, deck)
             for candidate, attempt in candidates:
                 row = self._candidate(db, deck, candidate)
                 target = db.execute("SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=?",
@@ -1396,6 +1413,13 @@ class ArtworkStore:
                 digest, layout_needs_review = face_review(*face, row["theme"])
                 if row["presentation_digest"] != digest:
                     raise ArtworkConflict("A draft no longer matches its saved card face.")
+                if row["typography_profile"] and not typography.matches_profile(row, active_type):
+                    manual += 1
+                    continue
+                if (row["typography_report"] and typography.needs_review(json.loads(row["typography_report"]))
+                        and not row["approved"]):
+                    manual += 1
+                    continue
                 if row["text_check_warning"] or layout_needs_review:
                     if not override_manual_review:
                         manual += 1

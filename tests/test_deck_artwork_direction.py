@@ -198,6 +198,25 @@ class ArtworkDirectionTests(unittest.TestCase):
             self.assertNotIn(notes, no_reference["prompt"])
             self.assertIn(guide["commander"], no_reference["prompt"])
 
+    def test_codex_lettering_reference_keeps_original_and_gallery_images(self):
+        from server.artwork_type_policy import render
+        from server.artwork_typography import TypographyProfile, reference_png
+
+        provider = CodexArtworkProvider(CodexArtworkSettings(Path.cwd() / "codex.exe"))
+        original = png(bytes((10, 20, 30)))
+        style = png(bytes((40, 50, 60)))
+        profile = TypographyProfile().resolved(True)
+        with patch.object(provider, "_generate", return_value=original) as generate:
+            for method, images in ((provider.generate_full_card, {}),
+                                   (provider.edit_full_card, {"image": original}),
+                                   (provider.edit_template_card, {"image": original, "style": style})):
+                _, attached = render(method, profile, "Test card", **images)
+                self.assertTrue(attached)
+                self.assertIn("Deck typography (strict)", generate.call_args.args[0])
+                self.assertEqual(reference_png(profile), generate.call_args.kwargs["typography_png"])
+                self.assertEqual(images.get("image"), generate.call_args.kwargs.get("reference_png"))
+                self.assertEqual(images.get("style"), generate.call_args.kwargs.get("template_png"))
+
     def test_codex_reference_uses_existing_native_image_input(self):
         provider = CodexArtworkProvider(CodexArtworkSettings(Path.cwd() / "codex.exe"))
         source = png(b"\x22\x33\x44")

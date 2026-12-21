@@ -25,6 +25,8 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 from quorune.card_printing import CardPrinting
 from quorune.deck import DeckDefinition
 
+from . import artwork_type_policy as typography
+from .artwork_typography import TypographyProfile, typography_prompt
 from .artwork_recipe_library import ArtworkRecipeLibrary, IngredientRequest, RecipeScope, recipe_matches, register_recipe_library
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection, StudioFocus
@@ -80,6 +82,10 @@ class ArtworkRuntime(RequestRuntime, Protocol):
 
 class RevisionCheck(StrictModel):
     deck_revision: _DECK_REVISION
+
+
+class TypographyRequest(RevisionCheck):
+    profile: TypographyProfile
 
 
 class RestoreArtwork(RevisionCheck):
@@ -521,11 +527,13 @@ def _generate_candidate(
     failure = "generation_failed"
     draft = None
     text_check_warning = False
+    check = None
     try:
         authorize()
         direction = ArtworkDirection.from_brief(theme)
         flavor = store.studio_flavor(owned.key, candidate)
         if kind == FULL_CARD_KIND:
+            profile = typography.pinned(store, owned.key, candidate)
             manual_review = _manual_text_review(printed, direction)
             assert generate_portrait is not None and (read_portrait is not None or manual_review)
             prompt = (
@@ -590,11 +598,11 @@ def _generate_candidate(
                         "and typography sample only. Match its band shapes, fills, title treatment, ornament and "
                         "alignment, subject to explicit overrides. Ignore its scene, words, symbols and stats."
                     )
-                    rendered = edit_pair(image=original, style=example, prompt=prompt)
+                    rendered, attached = typography.render(edit_pair, profile, prompt, image=original, style=example)
                 else:
-                    rendered = edit_portrait(image=original, prompt=prompt)
+                    rendered, attached = typography.render(edit_portrait, profile, prompt, image=original)
             else:
-                rendered = generate_portrait(prompt=prompt)
+                rendered, attached = typography.render(generate_portrait, profile, prompt)
             authorize()
             failure = "text_check_failed"
             draft = clean_artwork_png(rendered)
@@ -609,18 +617,30 @@ def _generate_candidate(
                     + "Preserve the complete card text and symbols.\n\n" + prompt
                 )
                 authorize()
-                repaired = edit_portrait(image=portrait_retry_canvas(draft), prompt=correction) if edit_portrait else generate_portrait(prompt=correction)
+                if edit_portrait:
+                    repaired, attached = typography.render(edit_portrait, profile, correction, image=portrait_retry_canvas(draft))
+                else:
+                    repaired, attached = typography.render(generate_portrait, profile, correction)
                 authorize()
                 draft = clean_artwork_png(repaired)
                 png = fit_generated_portrait(draft)
             failure = "text_check_failed"
+            reading = None
+
+            def capture(image):
+                nonlocal reading
+                reading = read_portrait(image)
+                return reading
+
             try:
                 text_check_warning = manual_review or not (
-                    portrait_text_matches(png, printed, read_portrait, name, flavor_text=flavor) if flavor
-                    else portrait_text_matches(png, printed, read_portrait, name)
+                    portrait_text_matches(png, printed, capture, name, flavor_text=flavor) if flavor
+                    else portrait_text_matches(png, printed, capture, name)
                 )
             except PortraitVerificationUnavailable:
                 text_check_warning = True
+            check = typography.proof(profile, png, printed, name, attached=attached, reading=reading)
+            text_check_warning = text_check_warning or typography.needs_review(check)
             draft = None
         else:
             kwargs = {"theme": theme, "subject": subject or f"{printed.name} ({printed.type_line})"[:ARTWORK_TEXT_LIMIT]}
@@ -650,9 +670,11 @@ def _generate_candidate(
         png = None
     store.finish_generation(
         owned.key, candidate, attempt, png, failure=failure if kind == FULL_CARD_KIND else None,
-        draft_png=draft, text_check_warning=text_check_warning,
+        draft_png=draft, text_check_warning=text_check_warning, typography_check=check,
     )
     result = {"candidate": candidate, "status": "ready" if png else "failed"}
+    if png and check:
+        result["typography_check"] = check
     if png and text_check_warning:
         result["text_check_warning"] = True
     if png is None and kind == FULL_CARD_KIND:
@@ -905,6 +927,7 @@ def _register_studio_proof_routes(
         layout = next((identifier for label, identifier, _ in ArtworkDirection.from_brief(theme).parts
                        if label == "Rules panel"), "")
         return _private({**_artwork_image(owned.cards, image), "lettering_style": style, "lettering_layout": layout,
+                         "typography": typography.pinned(store, owned.key, candidate).model_dump(),
                          "flavor_text": store.studio_flavor(owned.key, candidate)})
 
     @router.put("/candidates/{candidate}/lettering", dependencies=write)
@@ -942,8 +965,11 @@ def _register_studio_proof_routes(
                 warning = True
             except (ValueError, binascii.Error) as exc:
                 raise HTTPException(422, str(exc)) from exc
-            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning)
-            return {"candidate": candidate, "status": "ready", **({"text_check_warning": True} if warning else {})}
+            check = typography.proof(typography.pinned(store, owned.key, candidate), result, printed, name)
+            warning = warning or typography.needs_review(check)
+            store.finish_studio_lettering(owned.key, candidate, expected, result, text_warning=warning, typography_check=check)
+            return {"candidate": candidate, "status": "ready", "typography_check": check,
+                    **({"text_check_warning": True} if warning else {})}
 
         return _private(await run_in_threadpool(apply))
 
@@ -1108,7 +1134,10 @@ def _register_generation_routes(
 
     @router.get("/candidates/{candidate}/status")
     def generation_status(candidate: _ID, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        return _private(store.generation_status(owned.key, candidate))
+        # Keep polling compact and backward compatible. The owner workspace carries the proof.
+        status = store.generation_status(owned.key, candidate)
+        status.pop("typography_check", None)
+        return _private(status)
 
     _register_studio_proof_routes(router, store, owned_deck, read_portrait=read_portrait)
 
@@ -1649,8 +1678,24 @@ def register_deck_artwork_routes(
             PrintedCardFace.from_view(fields), direction.for_pass(), _display_name(display_name, fields),
             borderless=direction.borderless, integrated_lettering=direction.integrated_lettering,
         )
+        with store.connection() as db:
+            profile = typography.current(db, owned.key).resolved(direction.integrated_lettering)
+        prompt += "\n\n" + typography_prompt(profile)
         guidance = (ARTWORK_DIRECTION_PRIORITY if direction.parts else "", direction.composition_guidance)
         return _private({"card": fields, "prompt": "\n\n".join(filter(None, (*guidance, prompt)))})
+
+    @router.get("/typography")
+    def read_typography(owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        with store.connection() as db:
+            profile = typography.current(db, owned.key)
+        return _private(typography.view(profile))
+
+    @router.put("/typography", dependencies=write)
+    def save_typography(body: TypographyRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        result = typography.view(body.profile)
+        typography.save(store, owned.key, body.profile)
+        return _private(result)
 
     @router.put("/theme", dependencies=write)
     def save_theme(body: ThemeRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:

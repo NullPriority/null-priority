@@ -379,29 +379,29 @@ class CodexArtworkProvider:
             raise TimeoutError("Artwork generation was cancelled.")
         return png
 
-    def generate_full_card(self, *, prompt: str) -> bytes:
+    def generate_full_card(self, *, prompt: str, typography_png: bytes | None = None) -> bytes:
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
             raise ArtworkGenerationError("The complete card prompt is outside the supported limits.")
         return self._generate(
             "Invoke the native image tool once. Finish immediately after that image is ready.\n\n" + prompt,
-            timeout=_PORTRAIT_TIMEOUT, finish_with_image=True,
+            typography_png=typography_png, timeout=_PORTRAIT_TIMEOUT, finish_with_image=True,
         )
 
-    def edit_full_card(self, *, image: bytes, prompt: str) -> bytes:
+    def edit_full_card(self, *, image: bytes, prompt: str, typography_png: bytes | None = None) -> bytes:
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
             raise ArtworkGenerationError("The complete card edit is outside the supported limits.")
         return self._generate(
             "Use the native image tool once to edit the attached source PNG. Return the revised PNG.\n\n" + prompt,
-            timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
+            typography_png=typography_png, timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
         )
 
-    def edit_template_card(self, *, image: bytes, style: bytes, prompt: str) -> bytes:
+    def edit_template_card(self, *, image: bytes, style: bytes, prompt: str, typography_png: bytes | None = None) -> bytes:
         if not isinstance(prompt, str) or not prompt.strip() or len(prompt.encode("utf-8")) > 16 * 1024:
             raise ArtworkGenerationError("The complete card edit is outside the supported limits.")
         return self._generate(
             "Use the native image tool once. The first PNG is the selected card printing and the second "
             "is the gallery style example. Return one finished PNG.\n\n" + prompt,
-            timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
+            typography_png=typography_png, timeout=_PORTRAIT_TIMEOUT, finish_with_image=True, reference_png=clean_artwork_png(image),
             template_png=clean_artwork_png(style),
         )
 
@@ -426,11 +426,11 @@ class CodexArtworkProvider:
         finally:
             self.slots.release()
     def _generate(self, prompt: str, *, timeout: float, finish_with_image: bool, reference_png: bytes | None = None,
-                  template_png: bytes | None = None) -> bytes:
+                  template_png: bytes | None = None, typography_png: bytes | None = None) -> bytes:
         if not self.slots.acquire(blocking=False):
             raise ArtworkGenerationError("Artwork generation is busy. Try again shortly.")
         try:
-            return self._generate_png(prompt, timeout, finish_with_image, reference_png, template_png)
+            return self._generate_png(prompt, timeout, finish_with_image, reference_png, template_png, typography_png=typography_png)
         except TimeoutError:
             raise TimeoutError("Codex artwork generation timed out.") from None
         except (OSError, TypeError, ValueError, RecursionError):
@@ -439,7 +439,7 @@ class CodexArtworkProvider:
             self.slots.release()
 
     def _generate_png(self, prompt: str, timeout: float, finish_with_image: bool,
-                      reference_png: bytes | None = None, template_png: bytes | None = None, *, describe: bool = False) -> bytes | str:
+                      reference_png: bytes | None = None, template_png: bytes | None = None, *, describe: bool = False, typography_png: bytes | None = None) -> bytes | str:
         home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").resolve(strict=True)
         skill = home / "skills" / ".system" / "imagegen" / "SKILL.md"
         if skill.resolve(strict=True) != skill or not skill.is_file():
@@ -456,6 +456,9 @@ class CodexArtworkProvider:
             template = work / "overart-layout.png" if template_png is not None else None
             if template is not None and template_png is not None:
                 template.write_bytes(template_png)
+            specimen = work / "typography.png" if typography_png else None
+            if specimen and typography_png:
+                specimen.write_bytes(typography_png)
             process = subprocess.Popen(
                 _arguments(self.settings.binary.resolve(strict=True), home),
                 cwd=work, env=_child_environment(home), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
@@ -465,13 +468,13 @@ class CodexArtworkProvider:
             try:
                 app.start()
                 return self._request_png(app, project, home, skill, prompt, finish_with_image=finish_with_image,
-                                         reference=reference, template=template, describe=describe)
+                                         reference=reference, template=template, describe=describe, specimen=specimen)
             finally:
                 app.close()
 
     def _request_png(
         self, app: _AppServer, project: Path, home: Path, skill: Path, prompt: str, *, finish_with_image: bool,
-        reference: Path | None = None, template: Path | None = None, describe: bool = False,
+        reference: Path | None = None, template: Path | None = None, describe: bool = False, specimen: Path | None = None,
     ) -> bytes | str:
         app.request("initialize", {
             "clientInfo": {"name": "null_priority_artwork", "version": "1.0.0"},
@@ -514,6 +517,8 @@ class CodexArtworkProvider:
             inputs.append({"type": "localImage", "path": str(reference)})
         if template is not None:
             inputs.append({"type": "localImage", "path": str(template)})
+        if specimen is not None:
+            inputs.append({"type": "localImage", "path": str(specimen)})
         turn = app.request("turn/start", {"threadId": thread_id, "input": inputs}, events=events)
         turn_id = _identifier(_object(turn.get("turn")).get("id"))
 

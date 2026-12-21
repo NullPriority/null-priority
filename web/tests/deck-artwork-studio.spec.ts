@@ -1139,3 +1139,96 @@ test("@browser-lifecycle approves seventeen separate land slots without loading 
     await expect.poll(() => images.has(card.oracle + "/0/image/" + card.copy_count)).toBe(true);
   }
 });
+
+test("@browser-lifecycle deck typography persists across views and holds strict warnings out of bulk approval", async ({ page }) => {
+  let profile = { mode: "auto", family: "serif", title_case: "canonical", title_size: 72,
+    type_size: 48, rules_size: 44, stats_size: 68, weight: 600, line_height: 1.12, max_reduction: 12 };
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    const path = new URL(req.url()).pathname;
+    if (path.startsWith("/api/v1/cards/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(ink, "base64") });
+    switch (path) {
+      case "/api/v1/system": return route.fulfill({ json: { card_data: { ready: true } } });
+      case "/api/v1/me": return route.fulfill({ json: { guest: { guest_id: deckId, display_name: "Artist", expires_at: "2099-01-01" } } });
+      case "/api/v1/me/table-preferences": return route.fulfill({ json: { guest_id: deckId, preferences: {}, colors: null } });
+      case "/api/v1/me/decks": return route.fulfill({ json: { decks: [deckSummary] } });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return route.fulfill({ json: { decks: [], has_more: false } });
+      case deckPath: return route.fulfill({ json: { summary: deckSummary, deck: { name: deckSummary.name,
+        entries: [{ name: thalia.name, quantity: 1, board: "commander" }], commanders: [thalia.name] }, card_details: {}, primer: null } });
+      case artworkPath + "/typography":
+        if (req.method() === "PUT") {
+          expect(req.postDataJSON()).toEqual({ deck_revision: revision, profile: { ...profile, family: "mono", title_size: 80 } });
+          profile = req.postDataJSON().profile;
+        }
+        return route.fulfill({ json: { profile, reference_url: "data:image/png;base64," + ink } });
+      case artworkPath + "/batch": return route.fulfill({ json: { batch: null, can_plan: false, estimate: null } });
+      case artworkPath: return route.fulfill({ json: { deck_revision: revision, theme: "", reference: "", generation_available: true,
+        full_card_generation_available: true, cards: [source], candidates: [{ id: candidate, oracle: thalia.oracle, face: 0,
+          status: "ready", kind: "full_card", attempt: 1, approved: false, text_check_warning: true,
+          typography_check: { status: "review", mode: "strict", warnings: ["Check title height"], measurements: {} } }],
+        revisions: [], selected_revision: null, publication: { deck_public: false, shared_revision: null } } });
+      case artworkPath + "/candidates/" + candidate + "/image":
+        return route.fulfill({ json: { png: ink, image_sha256: revision, card: { index: 0, count: 1, name: thalia.name,
+          artwork_kind: "full_card", mana_cost: "{1}{W}", type_line: "Legendary Creature — Human Soldier",
+          oracle_text: "First strike", power: "2", toughness: "1", colors: ["W"] } } });
+      default: return route.fulfill({ status: 404, json: { detail: "Fixture route unavailable." } });
+    }
+  });
+  await page.goto("/#/decks/" + deckId + "/artwork");
+  const panel = page.locator(".deck-typography");
+  await panel.locator("summary").click();
+  await expect(panel.getByLabel("Consistency")).toHaveValue("auto");
+  await panel.getByLabel("Font family").selectOption("mono");
+  await panel.getByLabel("Title", { exact: true }).fill("80");
+  await panel.getByRole("button", { name: "Save deck typography" }).click();
+  await expect(panel.getByText(/Saved for future/)).toBeVisible();
+  await page.reload();
+  await panel.locator("summary").click();
+  await expect(panel.getByLabel("Title", { exact: true })).toHaveValue("80");
+  await expect(page.getByText("1 held for individual typography review")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve all" })).toHaveCount(0);
+  await page.getByRole("button", { name: /Review and apply Thalia/ }).click();
+  await expect(page.getByText("Check title height")).toBeVisible();
+  const approve = page.getByRole("button", { name: "Approve & apply to deck" });
+  await expect(approve).toBeDisabled();
+  await page.getByLabel(/I reviewed the lettering/).check();
+  await expect(approve).toBeEnabled();
+});
+
+test("@browser-lifecycle layered deck typography uses the saved face and refuses excess shrink", async ({ page }) => {
+  await page.goto("/");
+  const result = await page.evaluate(async () => {
+    const path = "/src/cardLettering.ts";
+    const { studioLetteringPng } = await import(path);
+    const canvas = document.createElement("canvas");
+    canvas.width = 1008;
+    canvas.height = 1408;
+    const backing = canvas.toDataURL();
+    const face = { name: "Swamp", type_line: "Basic Land", mana_cost: "", oracle_text: "Draw a card.", power: "2", toughness: "2" };
+    const typography = { mode: "strict", family: "mono", title_case: "upper", title_size: 80, type_size: 48,
+      rules_size: 44, stats_size: 68, weight: 700, line_height: 1.12, max_reduction: 0 };
+    const lines: [string, string][] = [];
+    const draw = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, width) {
+      lines.push([text, this.font]);
+      draw.call(this, text, x, y, width);
+    };
+    try {
+      await studioLetteringPng(backing, face, "humanist", { typography });
+      try {
+        await studioLetteringPng(backing, { ...face, name: "Overflow ".repeat(10) }, "humanist", { typography });
+      } catch (error) {
+        return { lines, error: String(error) };
+      }
+      return { lines, error: "" };
+    } finally {
+      CanvasRenderingContext2D.prototype.fillText = draw;
+    }
+  });
+  expect(result.lines[0][0]).toBe("SWAMP");
+  expect(result.lines[0][1]).toMatch(/80px.*Courier New/);
+  expect(result.lines[1][1]).toContain("48px");
+  expect(result.lines.at(-1)?.[1]).toContain("68px");
+  expect(result.error).toContain("maximum shrink");
+});

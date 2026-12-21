@@ -9,6 +9,7 @@ export type ArtworkGenerationStatus = {
   layer_proofs?: number;
   editable_draft?: boolean;
   text_check_warning?: boolean;
+  typography_check?: { status: "pass" | "review" | "unverified"; warnings: string[]; mode: string; measurements: Record<string, unknown> };
 };
 
 export const artworkGenerationErrors: Record<string, string> = {

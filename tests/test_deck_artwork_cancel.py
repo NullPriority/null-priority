@@ -115,6 +115,103 @@ class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
 
+    def test_deck_typography_specimens_cover_catalog_and_detect_case_and_size_drift(self):
+        from hashlib import sha256
+        from server.artwork_template_catalog import load_artwork_recipes, artwork_recipe_brief
+        from server.artwork_studio_direction import ArtworkDirection
+        from server.artwork_typography import TypographyProfile, reference_png, typography_prompt, validate_typography
+        from server.deck_artwork_media import PortraitReading
+        from quorune.carddb import PrintedCardFace
+
+        catalog = load_artwork_recipes(self.root)
+        ingredients = {(item.group, item.id): item.direction for item in catalog.ingredients}
+        profile = TypographyProfile()
+        modes = set()
+        for preset in catalog.presets:
+            direction = ArtworkDirection.from_brief(artwork_recipe_brief(preset, ingredients, {}))
+            resolved = profile.resolved(direction.integrated_lettering)
+            modes.add(resolved.mode)
+            self.assertEqual("strict" if direction.integrated_lettering else "balanced", resolved.mode)
+            self.assertIn("Title 72px", typography_prompt(resolved))
+            self.assertEqual(reference_png(profile), reference_png(resolved))
+        self.assertEqual({"balanced", "strict"}, modes)
+        strict = profile.resolved(True)
+        sample = reference_png(strict)
+        reading = PortraitReading(sha256(sample).hexdigest(), (1008, 1408), ("MOUNTAIN", "Basic Land"),
+                                  line_height=(100, 36))
+        face = PrintedCardFace("Mountain", "", "Basic Land", "", None, None, None, None, (), 0, 1)
+        check = validate_typography(strict, sample, face, reading=reading)
+        self.assertEqual("review", check["status"])
+        self.assertTrue(any("capitalization" in issue for issue in check["warnings"]))
+        self.assertTrue(any("height" in issue for issue in check["warnings"]))
+
+    def test_single_and_bulk_share_deck_specimen_and_guard_strict_drafts(self):
+        from common import DB_PATH
+        from server.artwork_type_policy import pinned
+        from server.artwork_typography import reference_png
+        catalog = self.enterContext(CardDatabase(DB_PATH))
+        store = ServerStore(self.root / "server.sqlite3")
+        owner, token = store.create_guest("Type designer")
+        deck = DeckDefinition("Proof", [DeckEntry("Forest"), DeckEntry("Sol Ring")], [])
+        saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
+        key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
+        original = self.root / "original.png"
+        original.write_bytes(_RETAINED)
+        calls = []
+
+        def render(*, prompt, typography_png, image=None):
+            calls.append((prompt, typography_png))
+            return _GENERATED
+
+        app = FastAPI()
+        app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
+        app.state.images = SimpleNamespace(get=AsyncMock(return_value=(original, "image/png")))
+        provider = SimpleNamespace(generate_full_card=render, edit_full_card=render)
+        with patch("server.deck_artwork_routes.windows_portrait_reader", return_value=None):
+            art = register_deck_artwork_routes(app, self.root / "art.sqlite3", provider=provider)
+        client = self.enterContext(TestClient(app))
+        client.headers.update({"Authorization": f"Bearer {token}"})
+        base = f"/api/v1/me/decks/{saved['id']}/artwork"
+        endpoint = base + "/typography"
+        recipe = "Template recipe:\nLettering integration: 90"
+        revision = {"deck_revision": key.digest}
+        profile = client.get(endpoint).json()["profile"]
+        self.assertEqual("auto", profile["mode"])
+        self.assertEqual(422, client.put(endpoint, json={**revision, "profile": {"title_size": 250}}).status_code)
+        self.assertEqual(409, client.put(endpoint, json={"deck_revision": "0" * 64, "profile": profile}).status_code)
+        profile.update(title_size=68, family="mono")
+        self.assertEqual(200, client.put(endpoint, json={**revision, "profile": profile}).status_code)
+        specimen = base64.b64decode(client.get(endpoint).json()["reference_url"].split(",")[1])
+        plan = {**revision, "scope": "all", "selected_recipe": recipe}
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.artwork_typography._reader", return_value=None):
+            single = client.post(base + "/candidates/generate", json={
+                **revision, "oracle": catalog.lookup("Forest", fuzzy=False).oracle_id, "face": 0,
+                "kind": "full_card", "art_direction": recipe})
+            self.assertEqual(202, single.status_code, single.text)
+            batch = client.post(base + "/recipes/queue", json=plan)
+            self.assertEqual(202, batch.status_code, batch.text)
+        self.assertEqual(2, len(calls))
+        for prompt, png in calls:
+            self.assertIn("Deck typography (strict)", prompt)
+            self.assertIn("Title 68px", prompt)
+            self.assertEqual(specimen, png)
+        rows = client.get(base).json()["candidates"]
+        self.assertEqual(2, len(rows))
+        for row in rows:
+            self.assertEqual("unverified", row["typography_check"]["status"])
+            self.assertTrue(row["text_check_warning"])
+        by_face = {(r["oracle"], r["face"]): art.image(key, r["id"]).presentation.face_digest for r in rows}
+        result = art.apply_ready_faces(key, None, [(r["id"], r["attempt"]) for r in rows],
+                                       lambda oracle, face, _: (by_face[oracle, face], True), override_manual_review=True)
+        self.assertFalse(result["applied"])
+        self.assertEqual(2, result["manual_review"])
+        profile.update(title_size=80)
+        client.put(endpoint, json={**revision, "profile": profile}).raise_for_status()
+        self.assertEqual(specimen, reference_png(pinned(art, key, rows[0]["id"])))
+        preview = client.post(base + "/recipes/queue", json={**plan, "preview_only": True}).json()
+        self.assertEqual(["waiting", "waiting"], [f["state"] for f in preview["faces"]])
+
     def test_numbered_printing_survives_refresh_and_cannot_replace_the_shared_input(self):
         from server.deck_artwork import ArtworkNotFound
 

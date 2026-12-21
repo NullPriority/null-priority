@@ -10,6 +10,7 @@ export type TemplateSource = { oracle: string; face: number; printing: DeckPrint
 export type TemplateIngredients = Partial<Record<Exclude<ArtworkTemplateGroup,"overlap">, string | null>>;
 export type TemplateSettings = { name?: string; direction?: string; creative_distance?: ArtworkCreativeDistance; lettering_integration?: number; subject_direction?: string; source?: TemplateSource; ingredients?: TemplateIngredients };
 export type ManagedTemplate = {
+  typography_check?: import("./artworkGeneration").ArtworkGenerationStatus["typography_check"];
   template: string;
   settings: TemplateSettings;
   published: string | null;

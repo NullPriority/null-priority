@@ -1,3 +1,4 @@
+import { DeckTypography, TypographyResult, type Profile } from "./DeckTypography";
 import { ArtworkUpload } from "./ArtworkUpload";
 import { DeckTabs } from "./DeckTabs";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
@@ -166,6 +167,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const path = artworkPath(deckId);
   const artSession = useArtworkSession();
   const [data, setData] = useState<ArtworkWorkspace>();
+  const [typographyVersion, setTypographyVersion] = useState(0);
   const library = useArtworkRecipeLibrary(path, data?.deck_revision);
   const [unimportedCrop, setUnimportedCrop] = useState(false);
   useEffect(() => {
@@ -591,11 +593,11 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     if (signal?.aborted) return false;
     if (current.failure === "lettering_required") {
       const endpoint = "/candidates/" + candidate + "/lettering";
-      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string;lettering_layout?: string; flavor_text?: string }>(
+      const proof = await request<{ png: string; card: ArtworkFace; image_sha256: string; lettering_style: string;lettering_layout?: string; flavor_text?: string; typography?: Profile }>(
         path + endpoint, { signal, cache: "no-store" },
       );
       const ink = await studioLetteringPng("data:image/png;base64," + proof.png, proof.card, proof.lettering_style,
-        { layout: proof.lettering_layout, flavor: proof.flavor_text });
+        { layout: proof.lettering_layout, flavor: proof.flavor_text, typography: proof.typography });
       if (signal?.aborted) return false;
       current = await write<GenerationState>(endpoint, "PUT", {
         image_sha256: proof.image_sha256, png: ink.slice(ink.indexOf(",") + 1),
@@ -1036,6 +1038,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           <summary>Printed card reference</summary>
           <CanonicalPortraitFields card={preview.card} />
         </details>
+        <TypographyResult check={previewCandidate?.typography_check} />
         {previewCandidate?.text_check_warning && <p role="status">
           {preview.card.manual_text_review
             ? <strong>Manual text review.</strong>
@@ -1097,6 +1100,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
+      <DeckTypography onSaved={() => setTypographyVersion(value => value + 1)} key={path + data.deck_revision} path={path} revision={data.deck_revision}
+        disabled={busy || Boolean(library.run?.active || library.run?.stopping)} />
       {!data.selected_revision && <small>Applying approved art shows it to deck viewers. Unapplied drafts stay private.</small>}
       {data.previous_selection && <div className="deck-artwork-actions">
         <button type="button" className="secondary-button" disabled={busy}
@@ -1123,7 +1128,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           setStudioPage("advanced");
           await readPreview("/candidates/" + candidate + "/image", { oracle: id, face: imported, name: target.faces[imported], candidate });
         })} />}
-      {studioPage === "cards" && <ArtworkRailWorkbench key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
+      {studioPage === "cards" && <ArtworkRailWorkbench typographyVersion={typographyVersion} key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
           ingredients={library.data.ingredients} saveIngredient={library.saveIngredient}
           onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}

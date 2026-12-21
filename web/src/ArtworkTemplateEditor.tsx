@@ -4,6 +4,7 @@ import { api, request, type CatalogDeckCard } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ArtworkBaseControls, ArtworkSourceImage, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
+import { TypographyResult } from "./DeckTypography";
 import { ArtworkLetteringSlider } from "./ArtworkLetteringSlider";
 import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
 import {
@@ -249,6 +250,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
         </button>}
         {(jobPending || retry) && job && <span role="status">{jobLabels[job]}</span>}
       </div>
+      {draft && <TypographyResult check={row?.typography_check} />}
       <div className="artwork-template-management-comparison">
         <ArtworkSourceImage label="Public preview" name={publishedTemplate.name + " on " + publishedName} src={templateImage(preset.id,row?.published)} />
         {draft && <ArtworkSourceImage label="Draft preview" name={current.name + " on " + reviewName} src={visibleDraft}
