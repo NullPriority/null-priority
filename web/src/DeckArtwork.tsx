@@ -179,7 +179,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   const [unapplied, setUnapplied] = useState(0);
   const [designOracle, setDesignOracle] = useState<string>();
   const [runRecipe, setRunRecipe] = useState({ brief: "", name: "Studio recipe" });
-  const [deckRunDraft, setDeckRunDraft] = useState<{ oracle: string; face: number; candidate: string }>();
+  const [deckRunDraft, setDeckRunDraft] = useState<{ copy_number?: number; oracle: string; face: number; candidate: string }>();
   const [unavailable, setUnavailable] = useState(false);
   const summary = useRef<HTMLHeadingElement>(null);
   const [theme, setTheme] = useState("");
@@ -756,12 +756,13 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
   function selectArtworkForFace(choice: Face, candidate: string | null) {
     if (!data) return;
     void run(async () => {
+      const number = data.candidates.find(row => row.id === candidate)?.copy_number;
       const { revision } = await write<{ revision: string | null }>("/selection/face", "PUT", {
-        ...choice, source: data.selected_revision, candidate,
+        ...choice, source: data.selected_revision, candidate, copy_number: number,
       });
       setPreview(undefined);
       if (revision && candidate) {
-        await readPreview(selectedImage(revision, choice.oracle, choice.face), {
+        await readPreview(selectedImage(revision, choice.oracle, choice.face, number), {
           ...choice, name: label(choice), selectedRevision: revision,
         });
       }
@@ -1145,8 +1146,8 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
             }), false);
           }} />}
       {studioPage === "runs" && <ArtworkDeckRun library={library} cards={data.cards} recipe={runRecipe.brief}
-        name={runRecipe.name} onChooseTemplate={() => setStudioPage("cards")} onDraft={(draftOracle, draftFace, candidate) => {
-          setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate });
+        name={runRecipe.name} onChooseTemplate={() => setStudioPage("cards")} onDraft={(draftOracle, draftFace, candidate, copyNumber) => {
+          setDeckRunDraft({ oracle: draftOracle, face: draftFace, candidate, copy_number: copyNumber });
           setStudioPage("cards");
         }} />}
       {studioPage === "advanced" && <>
@@ -1240,7 +1241,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
                   </button>
                   {row.approved && <button type="button" className="secondary-button" disabled={busy}
                     onClick={() => selectArtworkForFace({ oracle: row.oracle, face: row.face }, row.id)}>
-                    Use this artwork for this card
+                    {row.copy_number ? "Use this artwork for copy " + row.copy_number : "Use this artwork for this card"}
                   </button>}
                 </>}
                 {row.layered && <button type="button" className="secondary-button"

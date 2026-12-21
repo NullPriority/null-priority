@@ -14,8 +14,13 @@ from pydantic import Field, StringConstraints
 
 from quorune.card_printing import CardPrinting
 
-from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief
+from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item
 from .request_auth import StrictModel, _csrf
+
+def _public_face(item: str, **fields) -> dict:
+    oracle, number = recipe_destination(item)
+    return {"oracle": oracle, **({"copy_number": number} if number is not None else {}), **fields}
+
 
 RECIPE_SCHEMA = """
 CREATE TABLE IF NOT EXISTS art_recipe_ingredients (
@@ -153,7 +158,8 @@ class ArtworkRecipeLibrary:
             counts = {row["state"]: row["amount"] for row in db.execute(
                 "SELECT state, COUNT(*) AS amount FROM art_recipe_run_faces WHERE run=? GROUP BY state", (run["id"],),
             )}
-            faces = [dict(row) for row in db.execute(
+            faces = [_public_face(row["oracle"], face=row["face"], state=row["state"], candidate=row["candidate"])
+                     for row in db.execute(
                 "SELECT oracle, face, state, candidate FROM art_recipe_run_faces WHERE run=? ORDER BY rowid", (run["id"],),
             )]
             leased = bool(run["lease"] and run["lease_until"] > time())
@@ -165,8 +171,8 @@ class ArtworkRecipeLibrary:
         """Use the queue planner without acquiring a lease or dispatching a render."""
         with self.store.connection() as db:
             rows = self._plan(db, deck, faces, brief, sources, shared, "", brief)
-        return {"faces": [{"oracle": oracle, "face": face, "state": state,
-                           **({"candidate": candidate} if candidate else {})}
+        return {"faces": [_public_face(oracle, face=face, state=state,
+                                       **({"candidate": candidate} if candidate else {}))
                           for _, oracle, face, candidate, state in rows]}
 
     def _plan(self, db, deck, faces, brief, source_printings, shared_prints, run, selected_recipe):
@@ -176,13 +182,26 @@ class ArtworkRecipeLibrary:
         if selected_recipe is not None:
             drafts, changed = self.store.ready_recipe_drafts(db, deck, brief, source_printings or {})
             matching = self.store.matching_recipe_faces(db, deck, brief) - changed
+            for row in db.execute("""
+                SELECT f.oracle, f.face, f.copy_number, f.asset
+                FROM art_profiles p JOIN art_revision_copy_faces f ON f.revision=p.selected
+                WHERE (p.owner,p.deck,p.digest)=(?,?,?) AND f.recipe_brief=?
+            """, (*deck.key, brief)):
+                key = (recipe_item(row["oracle"], row["copy_number"]), row["face"])
+                printing = (source_printings or {}).get(key)
+                if not printing or db.execute("""
+                    SELECT 1 FROM art_candidates c JOIN art_candidate_source_printings s ON s.candidate=c.id
+                    WHERE (c.owner,c.deck,c.digest,c.oracle,c.face,c.asset)=(?,?,?,?,?,?) AND s.specification=?
+                """, (*deck.key, row["oracle"], row["face"], row["asset"], json.dumps(printing.to_dict()))).fetchone():
+                    matching.add(key)
             changed_prints = {oracle for oracle, _ in changed if oracle in shared}
             matching = {key for key in matching if key[0] not in changed_prints}
         applied_prints = {oracle for oracle, _ in matching if oracle in shared}
         alternate_drafts = {oracle: (face, candidate) for (oracle, face), candidate in drafts.items() if oracle in shared}
-        pending = {(row["oracle"], row["face"]) for row in db.execute("""
-            SELECT oracle, face FROM art_candidates
-            WHERE (owner,deck,digest)=(?,?,?) AND status='pending'
+        pending = {(recipe_item(row["oracle"], row["copy_number"]), row["face"]) for row in db.execute("""
+            SELECT c.oracle, c.face, t.copy_number FROM art_candidates c
+            LEFT JOIN art_candidate_copy_targets t ON t.candidate=c.id
+            WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='pending'
         """, deck.key)} if selected_recipe else set()
         busy_shared = {oracle for oracle, _ in pending if oracle in shared}
         planned = []

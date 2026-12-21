@@ -17,6 +17,14 @@ class SampleHandler:
         return response.get("confirm"), response["count"]
 
 
+class LegacyLifePayment:
+    def prepare(self):
+        return SemanticChoiceRequest("Pay life", ScalarChoice("life_payment", value_type="int"))
+
+    def complete(self, response):
+        return response["life_payment"]
+
+
 class Automatic(SampleHandler):
     def prepare(self):
         return AutoContinue("Already resolved")
@@ -62,7 +70,14 @@ class StructuralDiscoveryTests(unittest.TestCase):
         summary = discover(operation, handler, {"integer", "select"}, probe=probe)
         fields = [field for variant in summary["variants"] for field in variant["candidate_fields"]]
         self.assertIn({"name": "life_payment", "control": "integer"}, fields)
-        self.assertIn("no_form", discover(operation, handler, {"integer", "select"})["review"])
+        self.assertNotIn("no_form", discover(operation, handler, {"integer", "select"})["review"])
+
+        # Historical integer receipts relied on the actor context for their bounds.
+        legacy = LegacyLifePayment()
+        self.assertIn("no_form", discover(operation, legacy, {"integer"})["review"])
+        issued = discover(operation, legacy, {"integer"}, probe=probe)
+        self.assertEqual([{"name": "life_payment", "control": "integer"}],
+                         issued["variants"][0]["candidate_fields"])
 
     def test_branches_stay_separate_and_dispatch_gaps_remain_visible(self):
         summary = discover("example", SampleHandler(), {"integer"})

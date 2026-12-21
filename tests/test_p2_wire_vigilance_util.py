@@ -217,12 +217,15 @@ class P2WireVigilanceUtilCompilerTests(unittest.TestCase):
                     self.assertTrue(program.active_zone)
                     self.assertTrue(program.event)
                 wired_nodes = [
-                    node for face in ir.faces for node in face.nodes if not node.lowerable
+                    node for face in ir.faces for node in face.nodes if cap_id in node.capability_dependencies
                 ]
                 self.assertEqual(len(wired_nodes), 1)
                 wired = wired_nodes[0]
                 self.assertTrue(wired.exact)
-                self.assertIn(cap_id, wired.capability_dependencies)
+                if cap_id == AMBASSADOR_PARLEY_CAPABILITY:
+                    self.assertTrue(any(cap_id in program.capability_dependencies for program in programs))
+                else:
+                    self.assertFalse(wired.lowerable)
                 self.assertEqual(
                     wired.capability_dependencies,
                     tuple(sorted(wired.capability_dependencies)),
@@ -248,7 +251,7 @@ class P2WireVigilanceUtilCompilerTests(unittest.TestCase):
                     self.assertFalse(nodes[2].lowerable)
                 else:
                     self.assertEqual(len(nodes), 2)
-                    self.assertFalse(nodes[1].lowerable)
+                    self.assertEqual(nodes[1].lowerable, card_name == "Ambassador K'Ehleyr")
 
     def test_p2_wire_vigilance_util_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:

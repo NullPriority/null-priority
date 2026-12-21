@@ -36,6 +36,11 @@ def program_dependencies(program):
     marked = CAPABILITY in program.capability_dependencies
     if program.event != EVENT:
         if marked:
+            # The self-attack sacrifice owner also uses combat mana retention.
+            from .attack_sacrifice_combat_mana import is_closed_program
+
+            if is_closed_program(program):
+                return ()
             raise ValueError("Player-attack mana requires its declaration event")
         return ()
     # CR 508.3c-d shares this event with nonmana triggers. Detect the payload

@@ -15,10 +15,10 @@ type SavedRecipe = { id: string; name: string; brief: string };
 const scopes = { all: "All saved cards", creatures: "Creatures", lands: "Lands", spells: "Instants and sorceries",
   artifacts: "Noncreature artifacts", enchantments: "Noncreature enchantments", tokens: "Tokens" } as const;
 type Scope = keyof typeof scopes;
-export type RecipeSourcePrinting = { oracle: string; face: number; source_printing: ArtworkInputPrinting };
+export type RecipeSourcePrinting = { oracle: string; face: number; copy_number?: number; source_printing: ArtworkInputPrinting };
 type Assignment = { scope: Scope; name: string; brief: string };
 type LibraryState = { ingredients: RecipeIngredient[]; recipes: SavedRecipe[]; assignments: Assignment[] };
-export type RunFace = { oracle: string; face: number; state: "waiting" | "working" | "ready" | "failed" | "skipped"; candidate?: string };
+export type RunFace = { oracle: string; face: number; copy_number?: number; state: "waiting" | "working" | "ready" | "failed" | "skipped"; candidate?: string };
 export type Run = { id: string; scope: Scope; counts: Record<string, number>; active: boolean; stopping?: boolean; faces?: RunFace[] };
 const empty: LibraryState = { ingredients: [], recipes: [], assignments: [] };
 
@@ -298,7 +298,7 @@ function groupContains(scope: Scope, card: ArtworkCard) {
 export function ArtworkDeckRun({ library, cards, recipe, name, onDraft, onChooseTemplate }: {
   onChooseTemplate: () => void;
   library: Library; cards: ArtworkCard[]; recipe: string; name: string;
-  onDraft: (oracle: string, face: number, candidate: string) => void;
+  onDraft: (oracle: string, face: number, candidate: string, copyNumber?: number) => void;
 }) {
   const [scope, setScope] = useState<Scope>("all");
   const [useSaved, setUseSaved] = useState(false);
@@ -370,13 +370,13 @@ export function ArtworkDeckRun({ library, cards, recipe, name, onDraft, onChoose
       <ul className="workbench-render-list">
         {run.faces?.filter(row => !filter || row.state === filter).map(row => {
           const card = cards.find(item => item.oracle === row.oracle);
-          return <li key={row.oracle + "/" + row.face}>
-            <strong>{card?.faces[row.face] ?? "Card face"}</strong>
+          return <li key={row.oracle + "/" + row.face + "/" + (row.copy_number ?? 0)}>
+            <strong>{card?.faces[row.face] ?? "Card face"}{row.copy_number && " · Copy " + row.copy_number}</strong>
             <span>{row.state === "working"
               ? <ArtworkRenderTime key={run.id} name={card?.faces[row.face] ?? "Card face"} />
               : row.state === "ready" ? "Ready" : row.state === "failed" ? "Needs attention" : row.state === "skipped" ? "Already applied" : "Waiting"}</span>
             {row.candidate && row.state === "ready" && <button type="button" className="quiet-button"
-              onClick={() => onDraft(row.oracle, row.face, row.candidate!)}>Review draft</button>}
+              onClick={() => onDraft(row.oracle, row.face, row.candidate!, row.copy_number)}>Review draft</button>}
           </li>;
         })}
       </ul>

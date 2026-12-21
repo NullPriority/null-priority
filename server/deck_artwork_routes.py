@@ -32,7 +32,7 @@ from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, rend
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkImage,
-    ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief,
+    ArtworkNotFound, ArtworkPresentation, ArtworkQueueFull, ArtworkStorageBusy, ArtworkStore, checked_theme_brief, recipe_destination, recipe_item,
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
@@ -168,12 +168,14 @@ class SourcePrinting(StrictModel):
 
 
 class RecipeSourcePrinting(StrictModel):
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
     oracle: _ORACLE
     face: int = Field(ge=0, le=15, strict=True)
     source_printing: SourcePrinting
 
 
 class RecipeFace(StrictModel):
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
     oracle: _ORACLE
     face: int = Field(ge=0, le=15, strict=True)
 
@@ -742,7 +744,9 @@ def _register_recipe_generation_routes(
             approved.add((oracle, face))
         faces = []
         shared_prints = set()
+        copy_counts = {}
         for choice in owned.face_choices():
+            copy_counts[choice["oracle"]] = choice.get("copy_count", 1)
             oracle = choice["oracle"]
             for index in range(len(choice["faces"])):
                 fields = _face_fields(owned.cards, oracle, index)
@@ -756,14 +760,25 @@ def _register_recipe_generation_routes(
         if brief == "":
             raise ArtworkConflict("Choose a recipe before generating drafts.")
         if body.faces is not None:
-            selected = {(entry.oracle, entry.face) for entry in body.faces}
-            if not brief or len(selected) != len(body.faces) or not selected.issubset(faces):
+            allowed = set(faces)
+            selected = []
+            for entry in body.faces:
+                count = copy_counts.get(entry.oracle, 0)
+                if (entry.oracle, entry.face) not in allowed or (
+                    entry.copy_number is not None and (count < 2 or entry.copy_number > count)
+                ):
+                    raise ArtworkConflict("Choose a card face and copy in this deck.")
+                item = recipe_item(entry.oracle, entry.copy_number)
+                selected.append((item, entry.face))
+                if entry.oracle in shared_prints:
+                    shared_prints.add(item)
+            if not brief or len(set(selected)) != len(selected):
                 raise ArtworkConflict("Select distinct card faces in this deck and choose a recipe.")
-            faces = [key for key in faces if key in selected]
+            faces = selected
         included = set(faces)
         sources = {}
         for source in body.source_printings:
-            key = (source.oracle, source.face)
+            key = (recipe_item(source.oracle, source.copy_number), source.face)
             if key not in included or key in sources:
                 raise ArtworkConflict("Choose one base printing for each face in this run.")
             sources[key] = _source_printing(source.source_printing)
@@ -778,7 +793,8 @@ def _register_recipe_generation_routes(
 
         async def render_faces() -> None:
             while item := await run_in_threadpool(library.next_face, owned.key, run, lease):
-                brief, oracle, face = item
+                brief, destination, face = item
+                oracle, number = recipe_destination(destination)
                 candidate = None
                 ok = False
                 try:
@@ -789,12 +805,12 @@ def _register_recipe_generation_routes(
                     require_format(FULL_CARD_KIND, _manual_text_review(printed, direction))
                     # A deck recipe transfers styling. Each card retains its own name and game fields.
                     presentation = _presentation(oracle, fields, FULL_CARD_KIND, None)
-                    override = await run_in_threadpool(library.source_printing, run, oracle, face)
+                    override = await run_in_threadpool(library.source_printing, run, destination, face)
                     while True:
                         try:
                             generation = await run_in_threadpool(
                                 store.begin_generation, owned.key, oracle, face, "", presentation=presentation,
-                                use_original_printing=override is None, art_direction=brief,
+                                use_original_printing=override is None, art_direction=brief, copy_number=number,
                                 source_printing=override.to_dict() if override else None,
                                 pending_limit=_artwork_queue_limit(runtime, owned.key.owner), queued=True,
                             )
@@ -813,7 +829,7 @@ def _register_recipe_generation_routes(
                     await run_in_threadpool(library.stop, owned.key)
                 except (KeyError, RuntimeError, ValueError):
                     pass
-                await run_in_threadpool(library.settle_face, run, lease, oracle, face, candidate, ok)
+                await run_in_threadpool(library.settle_face, run, lease, destination, face, candidate, ok)
 
         async def run_batch() -> None:
             pending_limit = _artwork_queue_limit(runtime, owned.key.owner)

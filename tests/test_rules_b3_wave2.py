@@ -248,7 +248,7 @@ class B3Wave2TriggerAndProvenanceTests(unittest.TestCase):
             combat,
             types_by_id=types,
             attack_targets=attack_targets,
-            programs_by_event={"creature.attacks": (SimpleNamespace(coverage=(), active_zone="battlefield"),)},
+            programs_by_event={"creature.attacks": (SimpleNamespace(coverage=(), active_zone="battlefield", capability_dependencies=()),)},
         )
         with patch("quorune.ring_triggers.ring_attack_stack_items", return_value=[]):
             items = attack_transition_stack_items(host)
@@ -260,7 +260,7 @@ class B3Wave2TriggerAndProvenanceTests(unittest.TestCase):
         self.assertEqual(2, len(items))
 
         # Contrary: empty declaration emits zero attack triggers.
-        empty_host = _host({}, CombatState(), programs_by_event={"creature.attacks": (SimpleNamespace(coverage=(), active_zone="battlefield"),)})
+        empty_host = _host({}, CombatState(), programs_by_event={"creature.attacks": (SimpleNamespace(coverage=(), active_zone="battlefield", capability_dependencies=()),)})
         self.assertEqual((), attack_transition_stack_items(empty_host))
         self.assertEqual([], empty_host._recorded_events)
 

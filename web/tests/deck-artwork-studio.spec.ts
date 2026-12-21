@@ -668,17 +668,14 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await pick.selectOption({ label: "Prismatic Ink Wash" });
   await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
-  const copies = rail.getByLabel("Artwork copy for Swamp");
-  await expect(rail.getByText("5 copies", { exact: true })).toBeVisible();
-  await expect(copies).toHaveValue("0");
-  await copies.selectOption("3");
-  await rail.getByRole("button", { name: "Choose base printing for Swamp" }).click();
+  await rail.getByRole("button", { name: "Split 5 copies" }).click();
+  const copies = rail.getByRole("button", { name: /^Select Swamp · Copy/ });
+  await expect(copies).toHaveCount(5);
+  await rail.getByRole("button", { name: "Choose base printing for Swamp · Copy 3" }).click();
   await page.getByRole("dialog", { name: "Base printing for Swamp" })
     .getByRole("button", { name: /Fixture alternate printing/ }).click();
   await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
-  await copies.selectOption("2");
-  await expect(rail.getByText(/Input · PROOF/)).toHaveCount(0);
-  await copies.selectOption("3");
+  await expect(rail.getByRole("article").filter({ has: copies.nth(1) }).getByText(/Input · PROOF/)).toHaveCount(0);
   await rail.getByRole("button", { name: "Select Counterspell" }).click();
   await expect(pick).toHaveValue("optical-spell-diagram");
   await rail.getByRole("button", { name: "Select " + vivi.name }).click();
@@ -691,7 +688,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(rail.getByText(/Input · PROOF/)).toHaveCount(2);
   await pick.selectOption({ label: "Thermal Photography" });
   await rail.getByRole("button", { name: "Generate " + vivi.name }).click();
-  for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name }).click();
+  for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name + (card.name === "Swamp" ? " · Copy 3" : "") }).click();
   await expect.poll(() => submissions.size).toBe(5);
   await expect(rail.getByRole("button", { name: "Generate Sol Ring" })).toBeDisabled();
   await expect(studio.getByRole("region", { name: "Renders" }).getByText("2 rendering · 3 queued")).toBeVisible();
@@ -727,13 +724,12 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(studio.getByText("6 unapplied drafts saved here", { exact: false })).toBeVisible();
   expect([...submissions.values()].find(task => task.oracle === extra[2].oracle))
     .toMatchObject({ copy_number: 3, source_printing: printing });
-  await expect(copies).toHaveValue("3");
+  await expect(copies).toHaveCount(5);
   await rail.getByRole("button", { name: "Review and apply Swamp" }).click();
   const swamp = page.getByRole("dialog", { name: "Apply artwork to Swamp" });
   await expect(swamp.getByLabel("Copy number")).toHaveValue("3");
   await swamp.getByRole("button", { name: "Keep as draft" }).click();
-  await copies.selectOption("0");
-  await expect(rail.getByRole("button", { name: "Review and apply Swamp" })).toHaveCount(0);
+  await expect(rail.getByRole("button", { name: "Review and apply Swamp · Copy 2" })).toHaveCount(0);
   await rail.getByRole("button", { name: "Review and apply " + thalia.name }).click();
   const dialog = page.getByRole("dialog", { name: "Apply artwork to " + thalia.name });
   const comparison = dialog.locator(".workbench-artwork-comparison");
@@ -790,9 +786,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await rail.getByRole("button", { name: "Review and apply " + vivi.name }).click();
   const warned = page.getByRole("dialog", { name: "Apply artwork to " + vivi.name });
   const approveWarned = warned.getByRole("button", { name: "Approve & apply to deck" });
-  await expect(warned.getByRole("checkbox")).toBeVisible();
-  await expect(approveWarned).toBeDisabled();
-  await warned.getByRole("checkbox").check();
+  await expect(warned.getByRole("checkbox")).toHaveCount(0);
   await expect(approveWarned).toBeEnabled();
   await warned.getByRole("button", { name: "Keep as draft" }).click();
   await rail.getByLabel("Filter by type").selectOption("Land");
@@ -800,7 +794,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await all.click();
   const batchReview = page.getByRole("dialog", { name: "Generate missing drafts?" });
   await expect(batchReview).toContainText("Only cards matching your filters");
-  await expect(batchReview.getByRole("listitem")).toHaveText(["Forest", "Swamp"]);
+  await expect(batchReview.getByRole("listitem")).toHaveText(["Forest", ...Array.from({length: 5}, (_, i) => "Swamp · Copy " + (i + 1))]);
   expect(bulkRecipe).toBeUndefined();
   await batchReview.getByRole("button", { name:"Cancel" }).click();
   await rail.getByLabel("Filter by type").selectOption("");
@@ -858,7 +852,6 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   const token = { oracle: "aaaa0000-0000-4000-8000-000000000000", name: "Practice Token",
     faces: ["Practice Token"], boards: ["tokens"], type_lines: ["Token Artifact"] };
   const existingRevision = "7".repeat(32);
-  const appliedRevision = "b".repeat(32);
   const overriddenRevision = "8".repeat(32);
   let selection = existingRevision;
   let applyRequests = 0;
@@ -915,18 +908,12 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
       case artworkPath + "/selection/ready-drafts":
         expect(request.method()).toBe("PUT");
         applyRequests++;
-        if (applyRequests === 1) {
-          expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: existingRevision,
-            candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
-          });
-          selection = appliedRevision;
-          return reply({ revision: selection, applied: [{ candidate, oracle: thalia.oracle, face: 0 }], manual_review: 1 });
-        }
-        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: appliedRevision, override_manual_review: true,
-          candidates: [{ candidate: revised, attempt: 3 }],
+        expect(request.postDataJSON()).toEqual({ deck_revision: revision, source: existingRevision, override_manual_review: true,
+          candidates: [{ candidate, attempt: 1 }, { candidate: revised, attempt: 3 }],
         });
         selection = overriddenRevision;
-        return reply({ revision: selection, applied: [{ candidate: revised, oracle: split.oracle, face: 1 }],
+        return reply({ revision: selection, applied: [
+          { candidate, oracle: thalia.oracle, face: 0 }, { candidate: revised, oracle: split.oracle, face: 1 }],
           manual_review: 0, overridden_review: 1 });
       default: return reply({}, 404);
     }
@@ -963,24 +950,17 @@ test("@browser-lifecycle applies verified drafts together and shows a shared pri
   await page.keyboard.press("Escape");
   await expect(artworkHover).toHaveCount(0);
   await bulk.getByRole("button", { name: "Approve all", exact: true }).click();
-  await page.getByRole("dialog", { name: "Apply verified drafts?" }).getByRole("button", { name: "Apply verified drafts" }).click();
-  await expect(panel.getByText("Applied 1 draft. 1 still needs manual review.", { exact: true })).toBeVisible();
-  await expect(sharedDraft).toBeVisible();
+  const approval = page.getByRole("dialog", { name: "Approve these drafts?" });
+  await expect(approval).toContainText(split.name);
+  await expect(approval.getByRole("checkbox")).toHaveCount(0);
+  await approval.getByRole("button", { name: "Approve and apply" }).click();
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name, exact: true })).toHaveCount(0);
-  await bulk.getByText("More draft actions").click();
-  await bulk.getByRole("button", { name: "Review override" }).click();
-  const override = page.getByRole("dialog", { name: "Override manual review?" });
-  await expect(override).toContainText(split.name);
-  const applyAnyway = override.getByRole("button", { name: "Override and apply" });
-  await expect(applyAnyway).toBeDisabled();
-  await override.getByRole("checkbox").check();
-  await applyAnyway.click();
   await expect(bulk.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
   await expect(rail.getByText("Manual review overridden for 1 draft.", { exact: false })).toBeVisible();
   await expect(sharedDraft).toHaveCount(0);
   await expect(unaffected.locator("img")).toBeVisible();
   expect(unchangedImageRequests).toEqual(["488", "976"]);
-  expect(applyRequests).toBe(2);
+  expect(applyRequests).toBe(1);
   const board = rail.getByRole("combobox", { name: "Show board", exact: true });
   await board.selectOption("tokens");
   await expect(rail.getByRole("region", { name: "Tokens", exact: true })
@@ -1079,4 +1059,83 @@ test("@browser-lifecycle Generate again sends a correction for the exact draft",
   await confirm.getByRole("button", { name: "Delete draft", exact: true }).click();
   await expect.poll(() => discarded).toBe(true);
   await expect(discard).toHaveCount(0);
+});
+
+test("@browser-lifecycle approves seventeen separate land slots without loading every thumbnail", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 760 });
+  const cards = ["Swamp", "Mountain"].map((name, i) => ({
+    name, faces: [name], oracle: [thalia.oracle, vivi.oracle][i], copy_count: 8 + i,
+    boards: ["mainboard"], type_lines: ["Basic Land — " + name],
+  }));
+  const rows = cards.flatMap(card => Array.from({ length: card.copy_count }, (_, i) => ({
+    id: (card.oracle[0] + String(i + 1)).padEnd(32, "0"), oracle: card.oracle, face: 0, copy_number: i + 1,
+    status: "ready", approved: false, kind: "full_card", text_check_warning: true, attempt: 1,
+  })));
+  const earlier = cards.map((card, i) => ({ ...rows[i ? 8 : 0], id: (i ? "b" : "a").repeat(32) }));
+  const candidates = [...rows, ...earlier];
+  const requests = new Set<string>();
+  const images = new Set<string>();
+  let selected: string | null = null;
+  const expected = [earlier[0], ...rows.slice(1)];
+  await page.route("**/api/v1/**", route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const endpoint = url.pathname;
+    const reply = (json: object) => route.fulfill({ json });
+    if (endpoint.endsWith("/image")) {
+      if (endpoint.includes("/candidates/")) requests.add(endpoint);
+      if (endpoint.includes("/revisions/")) images.add(endpoint.split("/faces/")[1] + "/" + url.searchParams.get("copy_number"));
+      return reply({ png: ink, image_sha256: revision, card: {
+        name: "Land", index: 0, count: 1, artwork_kind: "full_card", mana_cost: "", type_line: "Land", oracle_text: "", colors: [],
+      } });
+    }
+    switch (endpoint) {
+      case "/api/v1/system": return reply({ card_data: { ready: true } });
+      case "/api/v1/me": return reply({ guest: { guest_id: "c".repeat(32), display_name: "Artist", expires_at: "2099-01-01" } });
+      case "/api/v1/me/table-preferences": return reply({ preferences: {} });
+      case "/api/v1/me/decks": return reply({ decks: [deckSummary] });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return reply({ decks: [], has_more: false });
+      case deckPath: return reply({ summary: deckSummary, deck: { name: deckSummary.name, commanders: [],
+        entries: cards.map(card => ({ name: card.name, quantity: card.copy_count, board: "mainboard" })) },
+        card_details: {}, primer: null });
+      case artworkPath: return reply({ deck_revision: revision, theme: "", reference: "", cards, candidates,
+        selected_revision: selected, revisions: selected ? [{ id: selected, name: "Land prints", faces: [], copy_faces: expected }] : [],
+        generation_available: false });
+      case artworkPath + "/recipes": return reply({ recipes: [], ingredients: [], assignments: [] });
+      case artworkPath + "/recipes/queue": return reply({ run: null });
+      case artworkPath + "/batch": return reply({ batch: null, can_plan: false, estimate: null });
+      case artworkPath + "/selection/ready-drafts": {
+        const body = request.postDataJSON();
+        expect(body.override_manual_review).toBe(true);
+        expect(body.source).toBeNull();
+        expect(body.candidates).toHaveLength(17);
+        expect(body.candidates.map((row: {candidate: string}) => row.candidate).sort()).toEqual(expected.map(row => row.id).sort());
+        for (const row of expected) row.approved = true;
+        selected = "8".repeat(32);
+        return reply({ revision: selected, overridden_review: 17, manual_review: 0,
+          applied: expected.map(row => ({ ...row, candidate: row.id })) });
+      }
+    }
+    return route.fulfill({ status: 404, json: {} });
+  });
+  await page.goto("/#/decks/" + deckId + "/artwork");
+  const rail = page.getByRole("region", { name: "Deck cards" });
+  await expect(rail.getByRole("button", { name: /^Select Swamp · Copy/ })).toHaveCount(8);
+  await expect(rail.getByRole("button", { name: /^Select Mountain · Copy/ })).toHaveCount(9);
+  await rail.getByLabel("Draft for Swamp · Copy 1", { exact: true }).selectOption(earlier[0].id);
+  await rail.getByRole("button", { name: "Approve all", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Approve these drafts?" });
+  await expect(dialog.getByRole("listitem")).toHaveCount(17);
+  expect(requests.size).toBeLessThan(17);
+  await dialog.getByRole("button", { name: "Approve and apply" }).click();
+  await expect(rail.getByText("Applied 17 drafts.", { exact: false })).toBeVisible();
+  await page.reload();
+  await expect(rail.getByRole("button", { name: /^Select Mountain · Copy/ })).toHaveCount(9);
+  await expect(rail.getByRole("button", { name: "Approve all", exact: true })).toHaveCount(0);
+  for (const card of cards) {
+    const last = rail.getByRole("button", { name: "Select " + card.name + " · Copy " + card.copy_count });
+    await last.scrollIntoViewIfNeeded();
+    await expect.poll(() => images.has(card.oracle + "/0/image/" + card.copy_count)).toBe(true);
+  }
 });

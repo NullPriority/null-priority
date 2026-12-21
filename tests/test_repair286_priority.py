@@ -36,6 +36,7 @@ class PriorityTests(unittest.TestCase):
 
     def test_monarch(self):
         self.state.additional_end_steps = self.state.main_phase_extra_combats = None
+        self.state.main_phase_combat_schedule = []
         self.host._monarch_trigger = Mock()
         self.host._grant_priority = Mock()
         with patch("quorune.engine.turn_counter_coordination.coordinate_turn_counter_step", return_value=()), patch(

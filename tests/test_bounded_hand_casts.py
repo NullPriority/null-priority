@@ -1346,8 +1346,8 @@ class OriginalCombatHandFreeCastTests(InheritedNativeFixture, unittest.TestCase)
             without, capability_registry=self.registry, profile="commander_review")["strict"])
         inspect = owner._permits_proposed_spell
 
-        def capped(spec, effective):
-            allowed = inspect(spec, effective)
+        def capped(spec, effective, *, trigger_value=None):
+            allowed = inspect(spec, effective, trigger_value=trigger_value)
             return allowed and owner.public_mana_value(effective) <= 8
 
         with patch.object(owner, "_permits_proposed_spell", side_effect=capped):

@@ -316,6 +316,15 @@ construction issues. The separate primer operation returns piloting Markdown.
 Both operations recheck their permissions and leave the draft and saved
 versions intact.
 
+The artwork recipe queue accepts an optional one-based `copy_number` on each
+member of `faces` and `source_printings`. Numbered jobs report the same field
+in queue previews, status and draft records. A source printing must match the
+requested Oracle ID, face and copy. The server uses each candidate’s stored
+destination when applying `PUT /selection/ready-drafts` and rejects duplicate
+destinations atomically. The Design cards bulk confirmation sends
+`override_manual_review: true`. Revision, attempt, ownership and face digest
+checks still apply.
+
 For duplicate cards, an optional one-based `copy_number` on `PUT /selection/face`
 assigns a reviewed candidate to one copy. A null candidate removes that override.
 The match server resolves the registered copy only after authorizing the visible

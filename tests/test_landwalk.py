@@ -507,7 +507,7 @@ class QualifiedLandwalkValueTests(unittest.TestCase):
         def projected(*,trusted=True,template='printed-keyword-list-v1',face='front',coverage=('snow forestwalk',),copy=False,token=False,base=('Flying',)):
             card=SimpleNamespace(annotations={'copy_overrides':{}} if copy else {},is_token=token,object_kind='card',zone='battlefield',active_face=None)
             record=SimpleNamespace(oracle_id='qualified-diagnostic',faces=())
-            program=SimpleNamespace(provenance={'template_id':template,'face_id':face},coverage=coverage)
+            program=SimpleNamespace(provenance={'template_id':template,'face_id':face},coverage=coverage,handlers=(),effects=())
             host=SimpleNamespace(semantics=SimpleNamespace(programs_for_oracle=lambda _:[program]),semantic_program_is_current_trusted=lambda _:trusted)
             return current_printed_face_keywords(host,card,record,{'keywords':list(base)})
         self.assertEqual(['Flying','Snow Forestwalk'],projected())

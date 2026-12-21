@@ -474,12 +474,14 @@ Click a card image to choose the printing used as input for future renders.
 **Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork when there is no newer mismatched draft, and reuses the latest draft when its recipe and selected printing match. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.
 Expand **Check the printed text against the card** to compare its rules, mana cost, and stats on any draft.
-A draft with a text warning or a manual-review layout asks for confirmation before you apply it.
-The card toolbar places **Generate all**, **Apply all**, and **Apply all, overriding manual review** alongside the filters.
-**Apply all** selects verified drafts in one private revision. The override also applies drafts with text warnings or manual-review layouts.
-**Discard all drafts** clears finished, unapproved card drafts for the saved deck. It keeps applied artwork and lets active renders finish.
-Shared-print cards occupy one tile in the rail, including split cards. Applying a draft leaves earlier drafts in the artwork history without showing them as the active draft.
-For cards with multiple copies, choose an individual copy when approving a draft. Use the card's copy selector to view its distinct artwork. The private artwork archive includes the copy number.
+For one draft, review any text warning and click **Approve & apply**. You can keep the draft without approving it.
+**Approve all** lists the ready drafts in the current scope, including cards outside the viewport. Confirm **Approve and apply** to include text warnings and manual-review layouts in one private revision.
+**Discard all drafts** clears finished, unapproved drafts in scope. It keeps applied artwork and lets active renders finish.
+
+For duplicate cards, use **Split copies** to give each copy its own numbered tile. Existing numbered drafts and applied copies open separately.
+Choose **Printing** on a tile to change that copy’s input for future renders. **Use shared printing** restores the common input.
+If a copy has several drafts, choose the one to apply on that tile before approving the group. Each slot takes one draft. A shared-print card uses one tile per copy for both halves.
+The private artwork archive includes the copy number.
 For flip cards, import one portrait with both orientations. Uploads opened from either half use the same artwork slot.
 Returning to the deck keeps unapplied drafts, input printings, and recipes in this browser.
 Use **Generate again** on a draft or applied card to describe a correction.

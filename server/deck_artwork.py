@@ -45,6 +45,16 @@ _GENERATION_EXPIRY_SECONDS = 370
 _QUEUED_RENDER_EXPIRY_SECONDS = 90
 
 
+def recipe_item(oracle: str, copy_number: int | None) -> str:
+    """Use the queue's opaque item column. Unnumbered legacy keys remain unchanged."""
+    return f"{oracle}#{copy_number}" if copy_number is not None else oracle
+
+
+def recipe_destination(item: str) -> tuple[str, int | None]:
+    oracle, separator, number = item.partition("#")
+    return (oracle, int(number)) if separator and number.isdecimal() else (item, None)
+
+
 class ArtworkNotFound(ValueError):
     pass
 
@@ -435,17 +445,17 @@ class ArtworkStore:
         drafts = {}
         changed = set()
         for row in db.execute(
-            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, source.specification FROM art_candidates c
+            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, source.specification, target.copy_number
+               FROM art_candidates c LEFT JOIN art_candidate_copy_targets target ON target.candidate=c.id
                JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
                LEFT JOIN art_candidate_source_printings source ON source.candidate=c.id
                LEFT JOIN art_overart_blanks b ON b.candidate=c.id
                LEFT JOIN art_overart_sources overart ON overart.candidate=c.id
                WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='ready' AND c.asset IS NOT NULL
-               AND NOT EXISTS (SELECT 1 FROM art_candidate_copy_targets WHERE candidate=c.id)
                AND b.candidate IS NULL AND overart.candidate IS NULL ORDER BY c.rowid DESC""",
             deck.key,
         ):
-            key = (row["oracle"], row["face"])
+            key = (recipe_item(row["oracle"], row["copy_number"]), row["face"])
             if key in drafts or row["approved"] or row["origin"] not in {"generation", "feedback"}:
                 continue
             printing = source_printings.get(key)
@@ -608,7 +618,7 @@ class ArtworkStore:
             candidates = []
             for row in db.execute(
                 """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
-                          (SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=c.id) AS copy_number,
+                          target.copy_number,
                           portrait.kind AS presentation_kind, portrait.display_name,
                           generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
                           blank.candidate IS NOT NULL AS overart_blank,
@@ -617,9 +627,13 @@ class ArtworkStore:
                           (SELECT COUNT(*) FROM art_candidate_layer_proofs
                            WHERE candidate=c.id AND role IN ('illustration','frame','foreground'))=3 AS editable_layers,
                           source.format AS overart_source, bleed.candidate IS NOT NULL AS overart_bleed,
-                          (chosen.asset = c.asset AND chosen_print.kind IS portrait.kind
+                          CASE WHEN target.copy_number IS NOT NULL THEN
+                            (personal.asset = c.asset AND personal.presentation_kind IS portrait.kind
+                             AND personal.display_name IS portrait.display_name
+                             AND personal.crop_specification IS candidate_crop.specification)
+                          ELSE (chosen.asset = c.asset AND chosen_print.kind IS portrait.kind
                            AND chosen_print.display_name IS portrait.display_name
-                           AND chosen_crop.specification IS candidate_crop.specification) AS is_selected
+                           AND chosen_crop.specification IS candidate_crop.specification) END AS is_selected
                    FROM art_candidates c LEFT JOIN art_candidate_presentations portrait ON portrait.candidate=c.id
                    LEFT JOIN art_generation_progress generation ON generation.candidate=c.id
                    LEFT JOIN art_render_queue queue ON queue.candidate=c.id
@@ -630,7 +644,10 @@ class ArtworkStore:
                    LEFT JOIN art_candidate_studio_layers studio ON studio.candidate=c.id
                    LEFT JOIN art_studio_adjustments adjustment ON adjustment.candidate=c.id
                    LEFT JOIN art_candidate_crops candidate_crop ON candidate_crop.candidate=c.id
-                   LEFT JOIN art_revision_faces chosen ON chosen.revision=? AND chosen.oracle=c.oracle AND chosen.face=c.face
+                   LEFT JOIN art_candidate_copy_targets target ON target.candidate=c.id
+                   LEFT JOIN art_revision_copy_faces personal ON personal.revision=?1 AND personal.oracle=c.oracle
+                     AND personal.face=c.face AND personal.copy_number=target.copy_number
+                   LEFT JOIN art_revision_faces chosen ON chosen.revision=?1 AND chosen.oracle=c.oracle AND chosen.face=c.face
                    LEFT JOIN art_revision_face_presentations chosen_print
                      ON chosen_print.revision=chosen.revision AND chosen_print.oracle=chosen.oracle AND chosen_print.face=chosen.face
                    LEFT JOIN art_revision_face_crops chosen_crop
@@ -1283,6 +1300,11 @@ class ArtworkStore:
                 self._revision(db, deck, revision)
             review = self.reviewed_edit if edits_only else self.reviewed_face
             edited = review(db, deck, candidate, oracle, face, face_digest) if candidate is not None else None
+            if edited is not None:
+                target = db.execute("SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=?",
+                                    (candidate,)).fetchone()
+                if target and target["copy_number"] != copy_number:
+                    raise ArtworkConflict("Apply this draft to its numbered copy.")
             indexed = self._selected_faces(db, revision)
             frame = self._revision_frame(db, revision) if revision else None
             if copy_number is not None:
@@ -1344,7 +1366,7 @@ class ArtworkStore:
         self, deck: ArtworkDeck, revision: str | None, candidates: list[tuple[str, int]],
         face_review: Callable[[str, int, str], tuple[str, bool]], *, override_manual_review: bool = False,
     ) -> dict:
-        """Select one exact draft per face in a single private revision."""
+        """Apply one reviewed draft per face and copy in one immutable revision."""
         with self.connection(write=True) as db:
             profile = self._profile(db, deck)
             if (profile["selected"] if profile is not None else None) != revision:
@@ -1356,14 +1378,17 @@ class ArtworkStore:
             manual = overridden = 0
             seen = set()
             approved = []
+            copies = []
             for candidate, attempt in candidates:
                 row = self._candidate(db, deck, candidate)
-                if db.execute("SELECT 1 FROM art_candidate_copy_targets WHERE candidate=?", (candidate,)).fetchone():
-                    raise ArtworkConflict("Review individual copies separately before applying.")
+                target = db.execute("SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=?",
+                                    (candidate,)).fetchone()
+                number = target["copy_number"] if target else None
                 face = row["oracle"], row["face"]
-                if face in seen:
-                    raise ArtworkConflict("Choose one draft per card face.")
-                seen.add(face)
+                destination = (*face, number)
+                if destination in seen:
+                    raise ArtworkConflict("Choose one draft per card face and copy.")
+                seen.add(destination)
                 if row["status"] != "ready" or row["attempt"] != attempt or not row["asset"]:
                     raise ArtworkConflict("A draft changed. Refresh the workspace before applying.")
                 if (row["presentation_kind"] != "full_card" or row["overart_blank"] or row["overart_source"]):
@@ -1376,15 +1401,23 @@ class ArtworkStore:
                         manual += 1
                         continue
                     overridden += 1
-                selected[face] = row
+                entry = {"candidate": candidate, "oracle": face[0], "face": face[1]}
+                if number is None:
+                    selected[face] = row
+                else:
+                    entry["copy_number"] = number
+                    copies.append((*destination, row["asset"], row["presentation_kind"], digest,
+                                   row["display_name"], row["crop_specification"], self._revision_recipe(row)))
                 approved.append((row["asset"], candidate))
-                applied.append({"candidate": candidate, "oracle": face[0], "face": face[1]})
+                applied.append(entry)
             if applied:
                 db.executemany("UPDATE art_candidate_presentations SET reviewed_asset=? WHERE candidate=?", approved)
                 db.executemany("UPDATE art_candidates SET approved=1 WHERE id=?", [(row["candidate"],) for row in applied])
                 frame = self._revision_frame(db, revision) if revision else None
                 name = "Apply all with review override" if overridden else "Apply all verified drafts"
                 revision = self.write_revision(db, deck, name, list(selected.values()), frame=frame, copy_from=revision)
+                db.executemany("INSERT OR REPLACE INTO art_revision_copy_faces VALUES(?,?,?,?,?,?,?,?,?,?)",
+                               [(revision, *copy) for copy in copies])
                 self._write_selection(db, deck, revision)
             return {"revision": revision, "applied": applied, "manual_review": manual, "overridden_review": overridden}
 

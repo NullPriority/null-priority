@@ -630,7 +630,7 @@ class QualifiedAttackBatchCompilerTests(unittest.TestCase):
 
         host = SimpleNamespace(
             state=SimpleNamespace(cards=cards, players={}, active_player="A"), seats=seats,
-            semantics=SimpleNamespace(programs_for_event=lambda event: event == DIRECT_PLAYER_ATTACK_EVENT),
+            semantics=SimpleNamespace(programs_for_event=lambda event: (binding,) if event == DIRECT_PLAYER_ATTACK_EVENT else ()),
             _dispatch_semantic_event=dispatch, _log=lambda *args, **kwargs: None,
         )
         with (patch.object(adapter, "EngineAttackTransitionQuery", return_value=query),

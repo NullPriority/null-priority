@@ -116,7 +116,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
 
     def test_numbered_printing_survives_refresh_and_cannot_replace_the_shared_input(self):
-        from server.deck_artwork import ArtworkConflict
+        from server.deck_artwork import ArtworkNotFound
 
         store = ArtworkStore(self.root / "copies.sqlite3")
         deck = ArtworkDeck("owner", "deck", "f" * 64)
@@ -129,9 +129,12 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(printing, store.source_printing(deck, candidate))
         self.assertEqual(3, store.read(deck)["candidates"][0]["copy_number"])
         with store.connection() as db:
-            self.assertEqual(({}, set()), store.ready_recipe_drafts(db, deck, "ink", {}))
-        with self.assertRaisesRegex(ArtworkConflict, "individual copies"):
-            store.apply_ready_faces(deck, None, [(candidate, attempt)], lambda *_: ("a" * 64, False))
+            self.assertEqual(({("swamp#3", 0): candidate}, set()), store.ready_recipe_drafts(db, deck, "ink", {}))
+        result = store.apply_ready_faces(deck, None, [(candidate, attempt)], lambda *_: ("a" * 64, False))
+        self.assertEqual(3, result["applied"][0]["copy_number"])
+        self.assertTrue(store.read(deck)["candidates"][0]["is_selected"])
+        with self.assertRaises(ArtworkNotFound):
+            store.image(deck, result["revision"], face=("swamp", 0))
 
     def test_generate_all_skips_matching_applied_art_and_reuses_a_pending_review(self):
         from server.artwork_recipe_library import ArtworkRecipeLibrary, RecipeAssignmentRequest
@@ -194,6 +197,62 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertIsNotNone(needed)
         self.assertEqual({"waiting": 1}, library.queue_status(deck)["counts"])
         self.assertEqual((recipe, "commander", 0), library.next_face(deck, run, needed))
+
+    def test_split_lands_queue_and_approve_all_seventeen_distinct_prints_atomically(self):
+        from server.artwork_recipe_library import ArtworkRecipeLibrary
+        from server.deck_artwork import ArtworkConflict, recipe_item, recipe_destination
+        from quorune.card_printing import CardPrinting
+
+        path = self.root / "prints.sqlite3"
+        store = ArtworkStore(path)
+        library = ArtworkRecipeLibrary(store)
+        deck = ArtworkDeck("owner", "lands", "f" * 64)
+        destinations = [(recipe_item(name, n), 0) for name, count in (("swamp", 8), ("mountain", 9))
+                        for n in range(1, count + 1)]
+        inputs = {key: CardPrinting(set_code="lea", collector_number=str(i))
+                  for i, key in enumerate(destinations, 1)}
+        run, lease = library.queue(deck, "all", destinations, selected_recipe="ink", source_printings=inputs)
+        expected = {}
+        candidates = []
+        for i, (item, face) in enumerate(destinations, 1):
+            self.assertEqual(("ink", item, face), library.next_face(deck, run, lease))
+            printing = library.source_printing(run, item, face)
+            self.assertEqual(inputs[item, face], printing)
+            oracle, number = recipe_destination(item)
+            candidate, attempt, *_ = store.begin_generation(
+                deck, oracle, face, "", art_direction="ink", copy_number=number, source_printing=printing.to_dict(),
+                presentation=ArtworkPresentation("full_card", "a" * 64, None),
+            )
+            pixels = _png(bytes([i, 10, 99]))
+            store.finish_generation(deck, candidate, attempt, pixels, text_check_warning=i % 2 == 0)
+            library.settle_face(run, lease, item, face, candidate, True)
+            expected[oracle, number] = pixels
+            candidates.append((candidate, attempt))
+        self.assertEqual(list(expected), [(r["oracle"], r["copy_number"]) for r in library.queue_status(deck)["faces"]])
+
+        def apply(rows):
+            return store.apply_ready_faces(deck, None, rows, lambda *_: ("a" * 64, False), override_manual_review=True)
+
+        with self.assertRaises(ArtworkConflict):
+            apply([*candidates, candidates[0]])
+        self.assertIsNone(store.read(deck)["selected_revision"])
+        self.assertFalse(any(row["approved"] for row in store.read(deck)["candidates"]))
+        result = apply(candidates)
+        self.assertEqual(8, result["overridden_review"])
+        self.assertEqual(list(expected), [(r["oracle"], r["copy_number"]) for r in result["applied"]])
+        reopened = ArtworkStore(path)
+        saved = reopened.read(deck)
+        self.assertEqual(result["revision"], saved["selected_revision"])
+        self.assertEqual(17, len(saved["revisions"][0]["copy_faces"]))
+        self.assertTrue(all(row["is_selected"] for row in saved["candidates"]))
+        for (oracle, number), pixels in expected.items():
+            image = reopened.image(deck, result["revision"], face=(oracle, 0), copy_number=number)
+            self.assertEqual(pixels, image.png)
+        preview = library.preview(deck, destinations, "ink", inputs, set())
+        self.assertEqual(["skipped"] * 17, [row["state"] for row in preview["faces"]])
+        inputs[destinations[-1]] = CardPrinting(set_code="lea", collector_number="42")
+        preview = library.preview(deck, destinations, "ink", inputs, set())
+        self.assertEqual(["skipped"] * 16 + ["waiting"], [row["state"] for row in preview["faces"]])
 
     def test_apply_all_keeps_manual_reviews_and_selects_a_single_private_revision(self):
         from server.deck_artwork_media import portrait_face_digest

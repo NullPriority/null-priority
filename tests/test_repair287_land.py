@@ -17,7 +17,8 @@ class LandSelectionTests(unittest.TestCase):
         forest = {"name": "Trees"}
         island = {"name": "Waves"}
         card = SimpleNamespace(zone="graveyard", owner="A", is_card_object=True)
-        host = SimpleNamespace(card_record=lambda c: object(), _land_play_faces=lambda r: (forest, island),
+        state = SimpleNamespace(players={"A": SimpleNamespace(in_game=True)}, active_player="A")
+        host = SimpleNamespace(state=state, card_record=lambda c: object(), _land_play_faces=lambda r: (forest, island),
                                _resolve_object=lambda *a, **kw: card)
         def allowed(host, player, card, *, include_source_grants, land_face):
             return land_face is forest

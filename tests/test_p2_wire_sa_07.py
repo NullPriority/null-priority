@@ -206,7 +206,13 @@ class P2WireSA07CompilerTests(unittest.TestCase):
                 )
                 nodes_by_id = {n.node_id: n for face in ir.faces for n in face.nodes}
                 for nid in wired_ids:
-                    self.assertFalse(nodes_by_id[nid].lowerable)
+                    node = nodes_by_id[nid]
+                    if card_name == "Planet Killer":
+                        self.assertTrue(node.lowerable)
+                        self.assertEqual(node.template_id, "fixed-counter-source-combat-damage-player-trigger-v1")
+                        self.assertIn(PLANET_KILLER_CAPABILITY, node.capability_dependencies)
+                    else:
+                        self.assertFalse(node.lowerable)
                 if card_name == "Lt. Arex, Ever-Adapting":
                     self.assertTrue(nodes_by_id["front:n1"].lowerable)
                     self.assertTrue(nodes_by_id["front:n2"].lowerable)
