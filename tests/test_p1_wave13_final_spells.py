@@ -11,6 +11,7 @@ from types import SimpleNamespace
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
+from activated_oracle_fixture import ActivatedOracleFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
@@ -350,6 +351,77 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             )
         finally:
             engine.card_db = orig_db
+
+
+
+class OwnerDiscoverTests(ActivatedOracleFixture, unittest.TestCase):
+    fixture = "pinned-ci-backfill-part-02-cards.json"
+    name = "Zoyowa's Justice"
+
+    def test_owner_discover_preflight(self):
+        from quorune.preflight import semantic_preflight
+
+        report = semantic_preflight(self.db, DeckDefinition(self.name, [DeckEntry(self.name, 1)], []))
+        row, = report["cards"]
+        self.assertTrue(report["card_rules_ready"], report["strict_binding_blockers"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        self.assertEqual("exact", row["oracle_ir"]["status"])
+        self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+
+    def test_owner_discovers_after_other_controller_loses_the_target(self):
+        for choice in ("cast", "decline"):
+            with self.subTest(choice=choice):
+                game = self.session(713777)
+                source = self.add(game.engine, self.name, zone="hand")
+                self.assert_closed(game, source)
+                body = self.add(game.engine, "Generic Bound Body", seat="C", ref="borrowed-body")
+                body.owner = "B"
+                private = self.add(game.engine, "Unsummon", zone="hand", seat="B", ref="private-other")
+                self.prepare(game, mana={"C": 1, "R": 1})
+                self.checkpoint(game)
+                shuffles = {p: game.state.players[p].stats.get("shuffle_count", 0) for p in "ABCD"}
+                self.cast_for(game, "A", source, [body.ref])
+                decision = self.resolve(game)
+                self.assertEqual(["B"], decision.actors)
+                for seat in "ABCD":
+                    self.assertEqual(shuffles[seat] + (seat == "B"), game.state.players[seat].stats.get("shuffle_count", 0))
+                self.assertEqual("exile", game.state.cards[body.object_id].zone)
+                for principal in ("pilot:A", "pilot:C", "pilot:D", "spectator"):
+                    public = json.dumps(game.packet(principal, full=True))
+                    self.assertNotIn(private.ref, public)
+                    self.assertIn(body.ref, public)
+                game = self.replay(game, load=True)
+                response = {"action_id": "choose", "choice": choice}
+                before = authoritative_state_hash(game.state)
+                for principal in ("pilot:A", "pilot:C"):
+                    self.assertFalse(game.act(principal, response).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:B", response)
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[body.object_id]
+                self.assertEqual("hand" if choice == "decline" else "battlefield", current.zone)
+                self.assertEqual("B", current.owner)
+                if choice == "cast":
+                    self.assertEqual("B", current.controller)
+                self.assertEqual(1, sum(e.code == "library.discover" for e in game.state.events))
+                self.replay(game, load=True)
+
+    def test_illegal_target_does_not_shuffle_or_discover(self):
+        game = self.session(713778)
+        source = self.add(game.engine, self.name, zone="hand")
+        target = self.add(game.engine, "Generic Bound Body", seat="B")
+        bounce = self.add(game.engine, "Unsummon", zone="hand")
+        self.prepare(game, mana={"C": 1, "R": 1, "U": 1})
+        self.checkpoint(game)
+        before = game.state.players["B"].stats.get("shuffle_count", 0)
+        self.cast_for(game, "A", source, [target.ref], reserve={"U": 1})
+        self.cast_for(game, "A", bounce, [target.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("hand", game.state.cards[target.object_id].zone)
+        self.assertEqual(before, game.state.players["B"].stats.get("shuffle_count", 0))
+        self.assertFalse(any(e.code == "library.discover" for e in game.state.events))
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

@@ -761,7 +761,7 @@ def program_from_generated_node_group(
         coverage=_ordered_unique(
             (
                 "generated_oracle_ir",
-                generated_coverage(
+                "static_declaration" if first.event == "combat.declaration.requirement" else generated_coverage(
                     kind=first.kind,
                     runtime_handler=runtime_handler_declaration,
                 ),

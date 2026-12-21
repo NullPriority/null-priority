@@ -623,6 +623,8 @@ def _trusted_generated_source_coverage(
     from .card_programs.binding import bind_semantic_program_runtime
     from .card_programs.model import _ability_face_id
 
+    from .compiler.preflight_keyword_coverage import bound_mixed_keyword_lines
+
     ranges={face.face_id:[] for face in oracle_ir.faces}
     covered_occurrences=set()
     all_occurrences=set()
@@ -631,6 +633,7 @@ def _trusted_generated_source_coverage(
     bound_day_night = []
     verify_face_coverage = verified_sources and len(record.faces) >= 2
     for face in oracle_ir.faces:
+        bound_clauses = {}
         all_occurrences.update((face.face_id,line.strip()) for line in
             _without_parenthetical_reminder(face.oracle_text).splitlines() if line.strip())
         for program in programs:
@@ -644,6 +647,8 @@ def _trusted_generated_source_coverage(
                     capability_registry=capability_registry,profile=profile)['strict']:
                 continue
             ranges[face.face_id].append((node.span.start,node.span.end))
+            if ":sibling:" in node.node_id or ":numeric-instance:" in node.node_id:
+                bound_clauses[node.node_id] = program.key
             text=face.oracle_text[node.span.start:node.span.end]
             source_lines={line.strip() for line in
                 _without_parenthetical_reminder(text).splitlines() if line.strip()}
@@ -661,6 +666,10 @@ def _trusted_generated_source_coverage(
                     and program.event == "continuous" and program.active_zone == "battlefield"
                     and DAY_NIGHT_CAPABILITY_ID in program.capability_dependencies):
                 bound_day_night.append((face.face_id, node.template_id))
+        if bound_clauses:
+            covered_occurrences.update(
+                (face.face_id, line) for line in bound_mixed_keyword_lines(face, record.keywords, bound_clauses)
+            )
     lines={line for _,line in all_occurrences if
         all((face,line) in covered_occurrences for face,value in all_occurrences if value==line)}
     keywords=set()

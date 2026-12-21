@@ -4,6 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..semantic_runtime.intents import (
+    MoveObjectsSimultaneouslyIntent, PayLifeIntent, RevealLibraryCardsIntent, ZoneMoveIntent,
+)
+from ..zone_trigger_events import ZoneTransitionKind
 from ..replacement.immutable import FrozenMap
 from ..rules.plunge_into_darkness import (
     LIFE_PER_CREATURE,
@@ -48,7 +52,7 @@ class PlungeSacrificeChoiceHandler:
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("candidates", "life_per_creature")
-    mutation_path: tuple[str, ...] = ("sacrifice", "life")
+    mutation_path: tuple[str, ...] = ("MoveObjectsSimultaneouslyIntent", "life")
     replay_fixture: str = "plunge-into-darkness-sac"
     test_modules: tuple[str, ...] = ("tests.test_p1_w1_multi_a",)
 
@@ -115,11 +119,14 @@ class PlungeSacrificeChoiceHandler:
             raise SemanticChoiceError(str(exc)) from exc
         if not chosen:
             return SemanticChoiceCompletion()
-        ops = [
-            FrozenMap({"op": "sacrifice", "player": controller, "card": ref})
-            for ref in chosen
-        ]
-        ops.append(FrozenMap({
+        if not set(chosen) <= set(_controlled_creatures(query, controller)):
+            raise SemanticChoiceError("Sacrifice requires current controlled creatures")
+        movement = MoveObjectsSimultaneouslyIntent(
+            actor=controller, object_refs=chosen, expected_zones=("battlefield",),
+            destination="graveyard", reason="Sacrifice chosen creatures", controlled_only=True,
+            transition_kind=ZoneTransitionKind.SACRIFICE,
+        )
+        award = FrozenMap({
             "op": SAC_GAIN_OPERATION,
             "schema_version": 1,
             "player": controller,
@@ -127,8 +134,8 @@ class PlungeSacrificeChoiceHandler:
             "life_per_creature": life_per,
             "stage": "award_life",
             "_chosen": chosen,
-        }))
-        return SemanticChoiceCompletion(prepend_effects=tuple(ops))
+        })
+        return SemanticChoiceCompletion(intents=(movement,), prepend_effects=(award,))
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,7 +150,9 @@ class PlungePayLifeChoiceHandler:
     )
     private_data: tuple[str, ...] = ("cohort",)
     projected_fields: tuple[str, ...] = ("stage", "max_payable")
-    mutation_path: tuple[str, ...] = ("life", "move")
+    mutation_path: tuple[str, ...] = (
+        "PayLifeIntent", "RevealLibraryCardsIntent", "ZoneMoveIntent", "MoveObjectsSimultaneouslyIntent",
+    )
     replay_fixture: str = "plunge-into-darkness-pay-look"
     test_modules: tuple[str, ...] = ("tests.test_p1_w1_multi_a",)
 
@@ -168,13 +177,16 @@ class PlungePayLifeChoiceHandler:
             })
             request = SemanticChoiceRequest(
                 prompt="Put one of the looked-at cards into your hand and exile the rest.",
-                choice=ScalarChoice(field_name="keep", value_type="str", legal_values=cohort),
+                choice=ScalarChoice(field_name="keep", legal_values=cohort),
                 public_context=FrozenMap({
                     "stage": "pick",
                     "looked_count": len(cohort),
                 }),
             )
-            return SemanticChoicePreparation(request, continuation)
+            if cohort != tuple(context.query.library_refs(controller, top_first=True)[:len(cohort)]):
+                raise SemanticChoiceError("Private library prefix changed")
+            look = RevealLibraryCardsIntent(controller, controller, controller, cohort, "Look at paid cards")
+            return SemanticChoicePreparation(request, continuation, preparation_intents=(look,))
         max_payable = max(0, int(context.query.player_life_for_payment(controller)))
         continuation = FrozenMap({
             "op": PAY_LOOK_OPERATION,
@@ -185,7 +197,7 @@ class PlungePayLifeChoiceHandler:
         })
         request = SemanticChoiceRequest(
             prompt="Pay any amount of life, then look at that many cards from the top of your library.",
-            choice=ScalarChoice(field_name="life_payment", value_type="int"),
+            choice=ScalarChoice(field_name="life_payment", value_type="integer", minimum=0, maximum=max_payable),
             public_context=FrozenMap({
                 "stage": "pay_life",
                 "max_payable": max_payable,
@@ -208,7 +220,8 @@ class PlungePayLifeChoiceHandler:
             cohort = tuple(eff.get("cohort") or ())
             if not cohort:
                 cohort = tuple(query.library_refs(controller, top_first=True)[:amount])
-            prepend = [FrozenMap({"op": "life", "player": controller, "delta": -amount})]
+            payment = PayLifeIntent(controller, controller, amount, "Pay life to look at library cards")
+            prepend = []
             if cohort:
                 prepend.append(FrozenMap({
                     "op": PAY_LOOK_OPERATION,
@@ -219,24 +232,23 @@ class PlungePayLifeChoiceHandler:
                     "life_paid": amount,
                     "cohort": cohort,
                 }))
-            return SemanticChoiceCompletion(prepend_effects=tuple(prepend))
+            return SemanticChoiceCompletion(intents=(payment,), prepend_effects=tuple(prepend))
         if stage == "pick":
             cohort = tuple(eff.get("cohort") or ())
             try:
                 chosen = validate_look_pick(response.get("keep"), cohort_refs=cohort)
             except ValueError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-            ops = [
-                FrozenMap({
-                    "op": "move", "card": chosen, "from": "library", "destination": "hand",
-                    "controller": controller, "private": True,
-                })
-            ]
-            for ref in cohort:
-                if ref != chosen:
-                    ops.append(FrozenMap({
-                        "op": "move", "card": ref, "from": "library", "destination": "exile",
-                        "controller": controller,
-                    }))
-            return SemanticChoiceCompletion(prepend_effects=tuple(ops))
+            if cohort != tuple(query.library_refs(controller, top_first=True)[:len(cohort)]):
+                raise SemanticChoiceError("The looked-at cards changed")
+            moves = [ZoneMoveIntent(controller, chosen, ("library",), "hand", "Keep a looked-at card",
+                                    owned_only=True)]
+            rest = tuple(ref for ref in cohort if ref != chosen)
+            if rest:
+                moves.append(MoveObjectsSimultaneouslyIntent(
+                    actor=controller, object_refs=rest, expected_zones=("library",), destination="exile",
+                    reason="Exile the remaining looked-at cards", owned_only=True,
+                ))
+            return SemanticChoiceCompletion(intents=tuple(moves))
+
         raise SemanticChoiceError(f"Unsupported Plunge into Darkness stage: {stage}")

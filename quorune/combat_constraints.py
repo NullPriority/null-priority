@@ -44,6 +44,13 @@ class DeclarationRequirement:
     option: str | None = None
     options: tuple[str, ...] = ()
     label: str = ""
+    variables: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if self.variables and (self.kind != "option_used_in" or not isinstance(self.variables, tuple)
+                or len(set(self.variables)) != len(self.variables)
+                or any(type(ref) is not str or not ref for ref in self.variables)):
+            raise ValueError("A grouped attack requirement needs its own distinct eligible attackers")
 
     def satisfied_by(self, declaration: Mapping[str, DeclarationSelection]) -> bool:
         if self.kind == "choose":
@@ -55,7 +62,8 @@ class DeclarationRequirement:
         if self.kind == "option_used":
             return any(self.option in selected_options(value) for value in declaration.values())
         if self.kind == "option_used_in":
-            return any(option in self.options for value in declaration.values() for option in selected_options(value))
+            candidates = self.variables or declaration.keys()
+            return any(option in self.options for ref in candidates for option in selected_options(declaration.get(ref)))
         if self.kind == "option_used_once":
             return sum(1 for value in declaration.values() if self.option in selected_options(value)) == 1
         raise DeclarationConstraintError(
@@ -69,6 +77,7 @@ class DeclarationRequirement:
             "variable": self.variable,
             "option": self.option,
             "options": list(self.options),
+            **({"variables": list(self.variables)} if self.variables else {}),
             "label": self.label,
         }
 

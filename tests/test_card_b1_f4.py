@@ -787,13 +787,14 @@ class Batch1F4Tests(unittest.TestCase):
             logical_object_id="log-pw", oracle_id="oid-pw", type_line="Legendary Planeswalker — Jace",
         )
         prog = SimpleNamespace(
-            event=oma.EVENT, active_zone="battlefield",
+            key="stub:trove", event=oma.EVENT, active_zone="battlefield",
             capability_dependencies=(oma.CAPABILITY,),
         )
         host = SimpleNamespace(
             state=SimpleNamespace(cards={"t": trove, "p": walker}, players={s: SimpleNamespace() for s in "ABC"}, config=None),
             semantics=SimpleNamespace(programs_for_oracle=lambda oid: (prog,) if oid == "oid-trove" else ()),
             semantic_program_is_current_trusted=lambda p: p is prog,
+            _effective_static_component_keys=lambda card: (prog.key,),
             _effective_card_data=lambda c: {"type_line": c.type_line},
             _type_parts=lambda tl: (frozenset(tl.lower().split(" — ")[0].split()), frozenset(), frozenset()),
         )
@@ -812,6 +813,17 @@ class Batch1F4Tests(unittest.TestCase):
         # Teammates in 2HG are NOT forced to attack each other.
         two_hg_ledger = TeamLedger(pairs=(("A", "A2"), ("B", "B2")))
         with patch("quorune.team.TeamLedger.read", return_value=two_hg_ledger):
+            for seat in ("B", "B2"):
+                ref = "creature-" + seat
+                host.state.cards[ref] = SimpleNamespace(ref=ref, zone="battlefield", phased_out=False,
+                    controller=seat, oracle_id=None, type_line="Creature")
+            joint = {"creature-B": ("A", "A2", "pw-a"), "creature-B2": ("A", "A2", "pw-a")}
+            owed = oma.opponent_must_attack_player_requirements(
+                host, ("B", "B2"), domains=joint, active_seats=("A", "A2", "B", "B2"))
+            shared = DeclarationProblem(domains=joint, requirements=owed)
+            self.assertEqual(2, shared.maximum_satisfied_requirements())
+            self.assertFalse(shared.evaluate({"creature-B": "A", "creature-B2": "A2"}).legal)
+            self.assertTrue(shared.evaluate({"creature-B": "A", "creature-B2": "pw-a"}).legal)
             self.assertEqual(
                 oma.opponent_must_attack_player_requirements(host, ("A2",), domains={"atk-a2": ("B",)}, active_seats=("A", "A2", "B", "B2")),
                 (),

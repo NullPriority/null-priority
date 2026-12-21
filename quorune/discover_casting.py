@@ -3,7 +3,7 @@ from __future__ import annotations
 """Current resolving-cast permission over canonical exile casting and zones."""
 
 from .characteristic_read_frames import characteristic_read_method
-from .discover_model import (DISCOVER_TREASURE_DIFFERENCE_CAPABILITY, ExileCastProgress,
+from .discover_model import (DISCOVER_FINISH_OPERATION, DISCOVER_TREASURE_DIFFERENCE_CAPABILITY, ExileCastProgress,
     discover_spell_qualifies, discover_options_fingerprint,
     QUALIFIED_SCAN_OPERATION, QUALIFIED_SCAN_STEP_OPERATION, validate_qualified_scan_effect)
 from .errors import GameRuleError,StateInvariantError
@@ -100,7 +100,14 @@ def require_discover_resolution(host, *, actor, stack_ref, progress=None):
         raise GameRuleError('The current Discover resolution changed')
     scan = progress.name_scan if progress is not None else None
     if scan is None:
-        if item.controller != actor:
+        from .rules.zoyowas_justice import admitted_owner_discover
+
+        scope = admitted_owner_discover(host, item)
+        if scope is not None:
+            if (progress is None or progress.finish_operation != DISCOVER_FINISH_OPERATION
+                    or scope != (actor, progress.amount)):
+                raise GameRuleError("Owner Discover requires its original player and value")
+        elif item.controller != actor:
             raise GameRuleError('The current Discover resolution changed')
         if progress is not None:
             _require_discover_treasure_source(host, item, progress)

@@ -122,6 +122,106 @@ def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceCon
     )
 
 
+class PlungeNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Entwine", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_entwine_authority_and_exact_mode_price(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.plunge_into_darkness import program_dependencies, target_schema
+        from quorune.semantics import SemanticRegistry
+
+        name = "Plunge into Darkness"
+        reg = SemanticRegistry()
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []), registry=reg,
+                                  collect_source_diagnostics=True, capability_profile="commander_review")["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]), row)
+        program, = reg.programs_for_oracle(self.db.lookup(name).oracle_id)
+        self.assertIn(PLUNGE_CAP, program_dependencies(program))
+        changed = target_schema()
+        changed["modes"]["mode_1"]["effects"][0]["life_per_creature"] = 4
+        for mutation in ({"cost_schema": None}, {"target_schema": changed}):
+            with self.assertRaises(ValueError):
+                program_dependencies(replace(program, **mutation))
+        self.assert_shared_capability_required(self.db.lookup(name).oracle_id, "effect.pay_any_life_look_pick_exile_rest")
+
+    def reject(self, game, actor, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:" + actor, command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_modes_order_payment_private_look_and_replay(self):
+        # Entwine selects modes during casting. All other decisions occur in printed order at resolution.
+        for modes in (["mode_1"], ["mode_2"], ["mode_1", "mode_2"]):
+            with self.subTest(modes=modes):
+                game = self.session(6081201)
+                spell = self.add(game.engine, "Plunge into Darkness", zone="hand")
+                bodies = [self.add(game.engine, n) for n in ("Grizzly Bears", "Ornithopter")]
+                foreign = self.add(game.engine, "Goblin Piker", seat="C")
+                hidden = [self.add(game.engine, n, zone="library", ref=f"looked-{index}")
+                          for index, n in enumerate(("Shivan Dragon", "Lightning Bolt", "Memnite"))]
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 1, "B": 2})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                action = self.action(game, "A", spell)
+                life = game.state.players["A"].life
+                command = {"action_id": action["id"], "modes": modes, "targets": [], "pay": "auto"}
+                self.reject(game, "B", command)
+                self.reject(game, "A", {**command, "modes": ["mode_2", "mode_2"]})
+                if len(modes) == 2:
+                    self.reject(game, "A", {**command, "pay": "manual", "payment": {"C": 1, "B": 1}})
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(life, game.state.players["A"].life)
+                self.assertEqual(2 - len(modes), game.state.players["A"].mana_pool["B"])
+                game = self.replay(game, load=True)
+                if "mode_1" in modes:
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    self.reject(game, "A", {"action_id": "choose", "sacrifice": [foreign.ref]})
+                    result = game.act("pilot:A", {"action_id": "choose", "sacrifice": [c.ref for c in bodies]})
+                    self.assertTrue(result.ok, result.summary)
+                    life += 6
+                pending = self.resolve(game)
+                self.assertEqual(life, game.state.players["A"].life)
+                for body in bodies:
+                    self.assertEqual("graveyard" if "mode_1" in modes else "battlefield",
+                                     game.state.cards[body.object_id].zone)
+                if "mode_2" in modes:
+                    self.assertEqual("semantic.choice", pending.kind)
+                    self.reject(game, "A", {"action_id": "choose", "life_payment": life + 1})
+                    result = game.act("pilot:A", {"action_id": "choose", "life_payment": 3})
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    life -= 3
+                    self.assertEqual(life, game.state.players["A"].life)
+                    game = self.replay(game, load=True)
+                    for principal in ("pilot:A", "pilot:B", "spectator"):
+                        view = json.dumps(game.packet(principal, full=True))
+                        for card in hidden:
+                            self.assertEqual(principal == "pilot:A", card.ref in view)
+                    self.reject(game, "A", {"action_id": "choose", "keep": foreign.ref})
+                    choose = {"action_id": "choose", "keep": hidden[1].ref}
+                    self.reject(game, "B", choose)
+                    result = game.act("pilot:A", choose)
+                    self.assertTrue(result.ok, result.summary)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(["exile", "hand", "exile"], [game.state.cards[c.object_id].zone for c in hidden])
+                    self.assertNotIn(hidden[1].ref, json.dumps(game.packet("spectator", full=True)))
+                self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
+                self.replay(game, load=True)
+
+
 class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -290,18 +390,29 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("integer", 0, 20), (field["control"], field["minimum"], field["maximum"]))
         self.assertNotIn("TOP1", str(field))
         comp_pay = pay_h.complete(_cont(pay_h, prep_pay.continuation_effect), {"life_payment": 3}, _LibQ())
-        self.assertEqual(-3, comp_pay.prepend_effects[0]["delta"])
-        self.assertEqual(("TOP1", "TOP2", "TOP3"), tuple(comp_pay.prepend_effects[1]["cohort"]))
-        prep_pick = pay_h.prepare(comp_pay.prepend_effects[1], _ctx("A", _LibQ()))
-        # Privacy: public_context must not leak card refs.
+        from quorune.semantic_runtime.intents import (
+            MoveObjectsSimultaneouslyIntent, PayLifeIntent, RevealLibraryCardsIntent, ZoneMoveIntent,
+        )
+        payment, = comp_pay.intents
+        self.assertIsInstance(payment, PayLifeIntent)
+        self.assertEqual(("A", "A", 3), (payment.actor, payment.player, payment.amount))
+        pick, = comp_pay.prepend_effects
+        self.assertEqual(("pick", 3), (pick["stage"], pick["life_paid"]))
+        top = ("TOP1", "TOP2", "TOP3")
+        self.assertEqual(top, tuple(pick["cohort"]))
+        prep_pick = pay_h.prepare(pick, _ctx("A", _LibQ()))
+        look, = prep_pick.preparation_intents
+        self.assertIsInstance(look, RevealLibraryCardsIntent)
+        self.assertEqual(("A", "A", top, False), (look.player, look.viewer, look.refs_top_first, look.public))
         self.assertNotIn("cohort", dict(prep_pick.request.public_context))
         self.assertEqual(3, prep_pick.request.public_context["looked_count"])
         comp_pick = pay_h.complete(_cont(pay_h, prep_pick.continuation_effect), {"keep": "TOP2"}, _LibQ())
-        self.assertEqual("hand", comp_pick.prepend_effects[0]["destination"])
-        self.assertTrue(comp_pick.prepend_effects[0]["private"])
-        self.assertEqual("TOP2", comp_pick.prepend_effects[0]["card"])
-        self.assertEqual({"TOP1", "TOP3"}, {e["card"] for e in comp_pick.prepend_effects[1:]})
-        self.assertTrue(all(e["destination"] == "exile" for e in comp_pick.prepend_effects[1:]))
+        keep, exile = comp_pick.intents
+        self.assertIsInstance(keep, ZoneMoveIntent)
+        self.assertEqual(("TOP2", "hand", True), (keep.object_ref, keep.destination, keep.owned_only))
+        self.assertIsInstance(exile, MoveObjectsSimultaneouslyIntent)
+        self.assertEqual((("TOP1", "TOP3"), "exile", True), (exile.object_refs, exile.destination, exile.owned_only))
+        self.assertEqual((), comp_pick.prepend_effects)
 
         # 4. Balor distinct-opponent validation + mode 2 token exclusion.
         ordered = validate_mode_targets(fake_host, "A", ["mode_3", "mode_1"], {"mode_3": "C", "mode_1": "B"})

@@ -36,6 +36,7 @@ class ChoiceStackView:
     copy_prohibited: bool = False
     announced_copy_scope: FrozenMap | None = None
     resolving_graveyard_original: bool = False
+    owner_discover: tuple[str, int] | None = None
 
     def __post_init__(self) -> None:
         if self.copy_source is not None and not isinstance(self.copy_source,FrozenMap):object.__setattr__(self,'copy_source',FrozenMap(self.copy_source))

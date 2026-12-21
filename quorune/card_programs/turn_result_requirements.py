@@ -20,8 +20,10 @@ def turn_result_runtime_resolvers():
     from ..rules.postcombat_damage_life_draw import runtime_dependencies as postcombat_damage_life_draw
     from ..rules.sorcerer_class_cast_damage import runtime_dependencies as cast_spell_turn_count_damage
 
+    from ..rules.rdup_6_common import attack_declaration_dependencies
     from ..rules.p2_sa_04 import entry_control_grant_dependencies
     return (
+        (attack_declaration_dependencies, "attack_declaration"),
         (entry_control_grant_dependencies, "entry_control_grant"),
         (class_level_mana, "class_level_mana"),
         (bounded_stack_copy, "bounded_stack_copy"),

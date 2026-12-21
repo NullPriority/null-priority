@@ -47,7 +47,12 @@ def _progress(effect, actor, query, *, stack_ref, stack_controller, finishing=Fa
     progress = ExileCastProgress.from_dict(effect['progress'])
     if progress.name_scan is None:
         if actor != stack_controller:
-            raise SemanticChoiceError('Discover requires the resolving controller')
+            from ..discover_model import DISCOVER_FINISH_OPERATION
+            from ..rules.zoyowas_justice import matches_owner_discover
+
+            if (progress.finish_operation != DISCOVER_FINISH_OPERATION
+                    or not matches_owner_discover(query, stack_ref, actor, progress.amount)):
+                raise SemanticChoiceError('Discover requires the resolving controller or bound owner')
     else:
         stack = query.stack_object(stack_ref)
         if stack is None:

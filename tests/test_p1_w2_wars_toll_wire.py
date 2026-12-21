@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
@@ -76,33 +75,6 @@ def _wars_toll_program(
     )
 
 
-def _trusted_wars_toll_patch(game, registry: CapabilityRegistry, oracle_id: str):
-    existing = game.engine.semantics.programs_for_oracle(oracle_id)
-    oracle_hash = (
-        existing[0].provenance["source_oracle_hash"]
-        if existing
-        else "test-oracle-hash"
-    )
-    rulings_hash = (
-        existing[0].provenance["source_rulings_hash"]
-        if existing
-        else "test-rulings-hash"
-    )
-    prog = _wars_toll_program(
-        registry,
-        oracle_id,
-        source_oracle_hash=oracle_hash,
-        source_rulings_hash=rulings_hash,
-    )
-    game.engine.semantics.put(prog)
-    orig_trusted = game.engine.semantic_program_is_current_trusted
-    return patch.object(
-        game.engine,
-        "semantic_program_is_current_trusted",
-        side_effect=lambda candidate: True if candidate is prog else orig_trusted(candidate),
-    )
-
-
 class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -145,7 +117,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
     def test_wt_wire_compiler_exact_with_augmented_registry_and_fail_closed_by_default(self):
         card = self.db.lookup("War's Toll", fuzzy=False)
 
-        # Default registry: emitted by wars_toll_attack_node but fail-closed via dependency_contract.
+        # Withdrawing this requirement must preserve the independent mana trigger.
         base_ir = compile_oracle_card(
             card,
             capability_registry=_registry_without(WARS_TOLL_ATTACK_CAPABILITY),
@@ -161,7 +133,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("dependency_contract", base_ir.material_residuals[0].kind)
         self.assertIn(f"capability:missing:{WARS_TOLL_ATTACK_CAPABILITY}", base_ir.material_residuals[0].blockers)
 
-        # Augmented registry: both front:n1 and front:n2 compile exact with zero residuals.
+        # Production registration must bind both source clauses.
         aug_ir = compile_oracle_card(card, capability_registry=self.aug_registry, capability_profile=PROFILE)
         self.assertEqual("exact", aug_ir.status, aug_ir.faces[0].residuals)
         self.assertEqual(0, len(aug_ir.material_residuals))
@@ -170,7 +142,8 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         self.assertTrue(n2_aug.exact)
         self.assertEqual(WARS_TOLL_ATTACK_TEMPLATE, n2_aug.template_id)
         self.assertEqual(WARS_TOLL_ATTACK_EVENT, n2_aug.event)
-        self.assertEqual((WARS_TOLL_ATTACK_EFFECT,), n2_aug.effects)
+        self.assertFalse(n2_aug.effects)
+        self.assertIn("combat.requirement.opponent_all_or_nothing_attack.v1", n2_aug.runtime_coverage)
         self.assertEqual(set(WARS_TOLL_ATTACK_DEPENDENCIES), set(n2_aug.capability_dependencies))
 
         # Mutated Oracle text must not emit the War's Toll template.
@@ -187,49 +160,47 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         src_empty = self.add(game_empty.engine, "War's Toll", seat="A", ref="wt-wire-empty-src")
         b1_empty = self.add(game_empty.engine, "Grizzly Bears", seat="B", ref="wt-wire-empty-b1")
         b2_empty = self.add(game_empty.engine, "Grizzly Bears", seat="B", ref="wt-wire-empty-b2")
-        with _trusted_wars_toll_patch(game_empty, self.aug_registry, src_empty.oracle_id):
-            self._ready_attackers(game_empty, attacker_seat="B", creatures=(b1_empty, b2_empty))
-            pkt = game_empty.packet("pilot:B", full=True)
-            ctx = pkt["decision"]["ctx"]
-            constraints = ctx["declaration_constraints"]
-            self.assertEqual([], constraints["restrictions"])
-            self.assertEqual(0, constraints["maximum_requirements"])
-            self.assertTrue(captured_allows_empty_declaration(constraints))
-            self.assertTrue(ctx["allows_empty_attack"])
-            self.assertEqual(1, len(constraints["conditional_attack_groups"]))
-            self.assertEqual(
-                {b1_empty.ref, b2_empty.ref},
-                set(constraints["conditional_attack_groups"][0]["variables"]),
-            )
-            # Partial attack (1 of 2) is rejected without mutating state.
-            self._reject(game_empty, "B", {"action_id": "attack", "attackers": {b1_empty.ref: "A"}})
-            # Zero attackers is legal.
-            self._act(game_empty, "B", {"action_id": "attack", "attackers": {}})
-            self.assertEqual({}, game_empty.state.combat.attackers)
-            before_empty_hash = authoritative_state_hash(game_empty.state)
-            self.replay(game_empty, load=True)
-            self.assertEqual(before_empty_hash, authoritative_state_hash(game_empty.state))
+        self._ready_attackers(game_empty, attacker_seat="B", creatures=(b1_empty, b2_empty))
+        pkt = game_empty.packet("pilot:B", full=True)
+        ctx = pkt["decision"]["ctx"]
+        constraints = ctx["declaration_constraints"]
+        self.assertEqual([], constraints["restrictions"])
+        self.assertEqual(0, constraints["maximum_requirements"])
+        self.assertTrue(captured_allows_empty_declaration(constraints))
+        self.assertTrue(ctx["allows_empty_attack"])
+        self.assertEqual(1, len(constraints["conditional_attack_groups"]))
+        self.assertEqual(
+            {b1_empty.ref, b2_empty.ref},
+            set(constraints["conditional_attack_groups"][0]["variables"]),
+        )
+        # Partial attack (1 of 2) is rejected without mutating state.
+        self._reject(game_empty, "B", {"action_id": "attack", "attackers": {b1_empty.ref: "A"}})
+        # Zero attackers is legal.
+        self._act(game_empty, "B", {"action_id": "attack", "attackers": {}})
+        self.assertEqual({}, game_empty.state.combat.attackers)
+        before_empty_hash = authoritative_state_hash(game_empty.state)
+        self.replay(game_empty, load=True)
+        self.assertEqual(before_empty_hash, authoritative_state_hash(game_empty.state))
 
         # Subcase 2: Declaring all eligible creatures succeeds and replays deterministically.
         game_all = self.session(7122202)
         src_all = self.add(game_all.engine, "War's Toll", seat="A", ref="wt-wire-all-src")
         b1_all = self.add(game_all.engine, "Grizzly Bears", seat="B", ref="wt-wire-all-b1")
         b2_all = self.add(game_all.engine, "Grizzly Bears", seat="B", ref="wt-wire-all-b2")
-        with _trusted_wars_toll_patch(game_all, self.aug_registry, src_all.oracle_id):
-            self._ready_attackers(game_all, attacker_seat="B", creatures=(b1_all, b2_all))
-            self._reject(game_all, "B", {"action_id": "attack", "attackers": {b1_all.ref: "A"}})
-            self._act(
-                game_all,
-                "B",
-                {"action_id": "attack", "attackers": {b1_all.ref: "A", b2_all.ref: "A"}},
-            )
-            self.assertEqual(
-                {b1_all.object_id, b2_all.object_id},
-                set(game_all.state.combat.attackers),
-            )
-            before_all_hash = authoritative_state_hash(game_all.state)
-            self.replay(game_all, load=True)
-            self.assertEqual(before_all_hash, authoritative_state_hash(game_all.state))
+        self._ready_attackers(game_all, attacker_seat="B", creatures=(b1_all, b2_all))
+        self._reject(game_all, "B", {"action_id": "attack", "attackers": {b1_all.ref: "A"}})
+        self._act(
+            game_all,
+            "B",
+            {"action_id": "attack", "attackers": {b1_all.ref: "A", b2_all.ref: "A"}},
+        )
+        self.assertEqual(
+            {b1_all.object_id, b2_all.object_id},
+            set(game_all.state.combat.attackers),
+        )
+        before_all_hash = authoritative_state_hash(game_all.state)
+        self.replay(game_all, load=True)
+        self.assertEqual(before_all_hash, authoritative_state_hash(game_all.state))
 
     def test_wt_wire_live_combat_respects_optional_propaganda_cost(self):
         # Multiplayer: A has War's Toll + Propaganda; C and D are free targets.
@@ -241,14 +212,13 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         b2 = self.add(game.engine, "Grizzly Bears", seat="B", ref="wt-wire-cost-b2")
         self.add(game.engine, "Plains", seat="B", ref="wt-wire-cost-p1")
         self.add(game.engine, "Plains", seat="B", ref="wt-wire-cost-p2")
-        with _trusted_wars_toll_patch(game, self.aug_registry, src.oracle_id):
-            self._ready_attackers(game, attacker_seat="B", creatures=(b1, b2))
-            self._reject(game, "B", {"action_id": "attack", "attackers": {b1.ref: "A"}})
-            self._act(game, "B", {"action_id": "attack", "attackers": {b1.ref: "A", b2.ref: "C"}})
-            self.assertEqual({b1.object_id, b2.object_id}, set(game.state.combat.attackers))
-            before_hash = authoritative_state_hash(game.state)
-            self.replay(game, load=True)
-            self.assertEqual(before_hash, authoritative_state_hash(game.state))
+        self._ready_attackers(game, attacker_seat="B", creatures=(b1, b2))
+        self._reject(game, "B", {"action_id": "attack", "attackers": {b1.ref: "A"}})
+        self._act(game, "B", {"action_id": "attack", "attackers": {b1.ref: "A", b2.ref: "C"}})
+        self.assertEqual({b1.object_id, b2.object_id}, set(game.state.combat.attackers))
+        before_hash = authoritative_state_hash(game.state)
+        self.replay(game, load=True)
+        self.assertEqual(before_hash, authoritative_state_hash(game.state))
 
         # 2-player duel cost check: when every remaining option is costed, paying for b1 does NOT force paying for b2.
         duel_group = ConditionalAllOrNothingAttackGroup(
@@ -295,6 +265,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
             ),
             semantics=SimpleNamespace(programs_for_oracle=lambda oid: (prog,) if oid == "oid-wt" else ()),
             semantic_program_is_current_trusted=lambda candidate: candidate is prog,
+            _effective_static_component_keys=lambda card: (prog.key,),
         )
         domains = {"b1": ("A",), "b2": ("A",)}
         carried = opponent_must_attack_player_requirements(
@@ -334,6 +305,88 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         )
         self.assertTrue(arbiter.evaluate({"b1": "A"}).legal)
         self.assertFalse(arbiter.evaluate({"b1": "A", "b2": "A"}).legal)
+
+
+    def test_real_enchantments_bind_both_clauses_and_reject_malformed_static(self):
+        from quorune.card_programs.binding import bind_semantic_program_runtime
+        from quorune.preflight import semantic_preflight
+        for name in ("War's Toll", "Trove of Temptation"):
+            with self.subTest(name=name):
+                row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+                self.assertEqual(("fully_playable", "trusted", True),
+                                 (row["status"], row["trust_level"], row["source_hash_match"]))
+                game = self.session(7122204)
+                source = self.add(game.engine, name, zone="hand", ref="enchantment")
+                self.assert_closed(game, source)
+                programs = game.engine.semantics.programs_for_oracle(source.oracle_id)
+                self.assertEqual(2, len(programs))
+                static, = [p for p in programs if p.event == WARS_TOLL_ATTACK_EVENT]
+                self.assertIn("static_declaration", static.coverage)
+                for malformed in (replace(static, active_zone="graveyard"),
+                                  replace(static, coverage=["static_declaration"])):
+                    bound = bind_semantic_program_runtime(malformed, capability_registry=self.registry, profile=PROFILE)
+                    self.assertFalse(bound["strict"], bound)
+
+    def test_trove_treasure_and_attack_single_opponent_or_walker(self):
+        for destination in ("player", "walker", "cost"):
+            with self.subTest(destination=destination):
+                game = self.session(7122205)
+                engine = game.engine
+                source = self.add(engine, "Trove of Temptation", zone="hand", ref="trove")
+                first = self.add(engine, "Grizzly Bears", seat="B", ref="attacker")
+                self.add(engine, "Memnite", seat="B", ref="optional")
+                hidden = self.add(engine, "Island", seat="C", zone="hand", ref="unseen")
+                if destination == "walker":
+                    walker = self.add(engine, "Jace Beleren", ref="walker")
+                    walker.counters["loyalty"] = 3
+                if destination == "cost":
+                    self.add(engine, "Propaganda", ref="tax")
+                self.prepare(game, mana={"R": 4})
+                self.checkpoint(game)
+                self.cast(game, "A", source)
+                self.assertIsNone(self.resolve(game))
+                self.until(game, lambda s: s.state.active_player == "B" and s.state.pending_decision is not None
+                           and s.state.pending_decision.kind == "combat.attackers")
+                tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual([("A", "Treasure Token")], [(c.controller, c.printed_name) for c in tokens])
+                packet = game.packet("pilot:B", full=True)
+                self.assertNotIn(hidden.ref, json.dumps(packet))
+                constraints = packet["decision"]["ctx"]["declaration_constraints"]
+                self.assertEqual(0 if destination == "cost" else 1, constraints["maximum_requirements"])
+                if destination == "cost":
+                    self._act(game, "B", {"action_id": "attack", "attackers": {}})
+                else:
+                    for bad in ({}, {first.ref: "C"}):
+                        self._reject(game, "B", {"action_id": "attack", "attackers": bad})
+                    target = "A" if destination == "player" else walker.ref
+                    self._act(game, "B", {"action_id": "attack", "attackers": {first.ref: target}})
+                self.replay(game, load=True)
+
+    def test_combined_live_requirements_and_departure(self):
+        game = self.session(7122206)
+        engine = game.engine
+        toll = self.add(engine, "War's Toll", zone="hand", ref="toll")
+        trove = self.add(engine, "Trove of Temptation", zone="hand", ref="trove")
+        first = self.add(engine, "Memnite", seat="B", ref="first")
+        other = self.add(engine, "Grizzly Bears", seat="B", ref="other")
+        hidden = self.add(engine, "Forest", seat="D", zone="hand", ref="private-forest")
+        self.prepare(game, mana={"R": 8})
+        self.checkpoint(game)
+        for source in (toll, trove):
+            self.cast(game, "A", source)
+            self.assertIsNone(self.resolve(game))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.attackers")
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("spectator", full=True)))
+        for bad in ({}, {first.ref: "A"}, {first.ref: "C", other.ref: "D"}):
+            self._reject(game, "B", {"action_id": "attack", "attackers": bad})
+        self._act(game, "B", {"action_id": "attack", "attackers": {first.ref: "A", other.ref: "C"}})
+        self.replay(game)
+        for source in (toll, trove):
+            engine.move_card(source.object_id, "graveyard", reason="Remove attack rule")
+        problem = engine._attack_declaration_problem("B")
+        self.assertFalse(problem.requirements)
+        self.assertFalse(problem.conditional_attack_groups)
 
 
 if __name__ == "__main__":

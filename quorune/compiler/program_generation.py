@@ -264,6 +264,7 @@ def _validate_generated_program_trust(
 
 
 def _generated_static_declaration(node: Any) -> bool:
+    from ..rules.rdup_6_common import static_attack_declaration
     from ..commander_pairing import PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
     from ..triggered_mana_model import (
         CHOSEN_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_CAPABILITY, FIXED_TRIGGERED_MANA_EVENT,
@@ -272,6 +273,7 @@ def _generated_static_declaration(node: Any) -> bool:
 
     return bool(
         PERMANENT_ADDITIONAL_COST_COVERAGE in node.runtime_coverage
+        or static_attack_declaration(node)
         or node.template_id == PRINTED_COMMANDER_ELIGIBILITY_TEMPLATE
         or node.handlers
         or (node.kind == "triggered_ability" and node.event == FIXED_TRIGGERED_MANA_EVENT

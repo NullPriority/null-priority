@@ -353,6 +353,13 @@ def _standalone_effect_closure(program) -> bool | None:
 
     if is_closed_paid_exile_power_spell(program):
         return True
+    from ..rules.plunge_into_darkness import program_dependencies as sacrifice_look_dependencies
+
+    try:
+        if sacrifice_look := sacrifice_look_dependencies(program):
+            return set(sacrifice_look) <= set(program.capability_dependencies)
+    except (KeyError, TypeError, ValueError):
+        return False
     from ..rules.controller_damage_redirection import is_closed_redirection_program
 
     if is_closed_redirection_program(program):
@@ -685,6 +692,8 @@ def _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrif
 
 def source_and_selection_recognizers():
     from ..semantic_runtime.goldwardens_gambit_runtime import is_closed_distinct_equipment_program
+    from ..rules.murmurs_from_beyond import is_closed_opponent_reveal_split_program
+    from ..rules.hostile_negotiations import is_closed_opponent_exile_piles_program
     from ..rules.slaughter_the_strong import is_closed_keep_total_power_program
     from ..rules.nonhand_cast_draw import is_closed_nonhand_cast_draw_program
     from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
@@ -732,6 +741,8 @@ def source_and_selection_recognizers():
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
         is_closed_distinct_equipment_program,
+        is_closed_opponent_reveal_split_program,
+        is_closed_opponent_exile_piles_program,
         is_closed_keep_total_power_program,
         is_closed_nonhand_cast_draw_program,
         creature_draw_wipe_dependencies,

@@ -51,7 +51,6 @@ def opponent_must_attack_player_requirements(
         host, attacking_seats, domains=domains, active_seats=active_seats,
     )
     ledger = TeamLedger.read(host.state)
-    allowed_options = {opt for options in domains.values() for opt in options}
     result: list[object] = []
     sources = sorted(
         (card for card in host.state.cards.values() if card.zone == "battlefield" and not card.phased_out),
@@ -70,19 +69,20 @@ def opponent_must_attack_player_requirements(
             if card.zone == "battlefield" and not card.phased_out and card.controller == controller
             and "planeswalker" in host._type_parts(str(host._effective_card_data(card).get("type_line") or ""))[0]
         )
-        options = tuple(opt for opt in (controller, *planeswalkers) if opt in allowed_options)
-        if not options:
-            continue
-        result.append(
-            DeclarationRequirement(
-                requirement_id=f"opponent-must-attack:{source.logical_object_id}:{controller}",
-                kind="option_used_in",
-                options=options,
-                label=(
-                    f"Attack {controller} or a planeswalker {controller} controls "
-                    "with at least one creature each combat if able."
-                ),
-            )
-        )
+        # A shared declaration still owes one attack per opposing player.
+        for seat in attacking_seats:
+            if not ledger.are_opponents(controller, seat):
+                continue
+            variables = (tuple(sorted(domains)) if len(attacking_seats) == 1 else
+                         tuple(card.ref for card in sources if card.controller == seat and card.ref in domains))
+            allowed = {option for ref in variables for option in domains[ref]}
+            options = tuple(opt for opt in (controller, *planeswalkers) if opt in allowed)
+            if options:
+                result.append(DeclarationRequirement(
+                    requirement_id=f"opponent-must-attack:{source.logical_object_id}:{controller}:{seat}",
+                    kind="option_used_in", options=options,
+                    variables=variables if len(attacking_seats) > 1 else (),
+                    label=f"{seat} must attack {controller} or a planeswalker they control with at least one creature if able.",
+                ))
     result.extend(wt_groups)
     return tuple(result)

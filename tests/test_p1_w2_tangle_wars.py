@@ -337,6 +337,11 @@ class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.state.cards[b_island.object_id].tapped)
         self.assertFalse(game.state.cards[b_mountain.object_id].tapped)
 
+        # Another land may produce mana while the first trigger is still pending.
+        self.activate(game, "B", b_island)
+        self.assertEqual(2, self.trigger_count(game, source))
+        self.assertEqual(1, game.state.players["B"].mana_pool["U"])
+        self.assertFalse(game.state.cards[b_mountain.object_id].tapped)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[b_forest.object_id].tapped)
         self.assertTrue(game.state.cards[b_island.object_id].tapped)

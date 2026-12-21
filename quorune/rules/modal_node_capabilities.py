@@ -35,6 +35,10 @@ from .modal_selection import (
 def modal_schema_runtime_dependencies(schema, *, allow_pawprint_draw=False):
     """Derive current mode/branch authority without a producer annotation."""
     if not isinstance(schema,Mapping) or not isinstance(schema.get('modes'),Mapping):return ()
+    from .plunge_into_darkness import modal_dependencies as sacrifice_look_dependencies
+
+    if required := sacrifice_look_dependencies(schema):
+        return required
     definitions=tuple(schema['modes'].values())
     indexed=tuple(schema['modes'])==tuple(f'mode_{i}' for i in range(1,len(definitions)+1))
     current=('min_modes' in schema and indexed) or any(isinstance(d,Mapping) and 'mechanics' in d for d in definitions)
@@ -135,6 +139,10 @@ def modal_event_runtime_dependencies(program):
 
     from ..spree_model import tiered_runtime_dependencies
 
+    from .plunge_into_darkness import program_dependencies as sacrifice_look_program_dependencies
+
+    if sacrifice_look := sacrifice_look_program_dependencies(program):
+        return sacrifice_look
     required = set(resolution_target_color_program_dependencies(program))
     from .entry_permanent_results import tapped_land_entry_modal_runtime_dependencies
 

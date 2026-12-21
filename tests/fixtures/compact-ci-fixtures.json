@@ -10242,6 +10242,7 @@
     "tests/fixtures/finality-counter-cards.json",
     "tests/fixtures/finite-damage-redirection-cards.json",
     "tests/fixtures/finite-prevention-recipient-cards.json",
+    "tests/fixtures/firebending-sibling-cards.json",
     "tests/fixtures/firebending-token-cards.json",
     "tests/fixtures/first-artifact-entry-resolution-cards.json",
     "tests/fixtures/first-paid-graveyard-cast-cards.json",

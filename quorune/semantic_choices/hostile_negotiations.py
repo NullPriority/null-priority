@@ -1,10 +1,13 @@
-"""Semantic choice handler for Hostile Negotiations (3-stage private/public pile split)."""
+"""Semantic choice handler for Hostile Negotiations (private/public pile split and ordered arrivals)."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from ..replacement.immutable import FrozenMap
+from ..semantic_runtime.revealed_remainder_intent import RevealedRemainderMoveIntent
+from ..semantic_runtime.zone_move_intent import MoveObjectsSimultaneouslyIntent
 from ..rules.hostile_negotiations import (
     CAPABILITY,
     HANDLER_ID,
@@ -21,24 +24,51 @@ from .model import (
 )
 
 
+_ORDER = "revealed_remainder_graveyard_order"
+
+
 def _finalize_effects(controller: str, chosen_pile: str, pile_1: tuple[str, ...], pile_2: tuple[str, ...], life_loss: int):
-    hand_pile = pile_1 if chosen_pile == "pile_1" else pile_2
-    grave_pile = pile_2 if chosen_pile == "pile_1" else pile_1
-    effects = []
-    # Hand pile goes to controller's hand WITHOUT revealing face-down identities to opponents.
-    for ref in hand_pile:
-        effects.append(FrozenMap({
-            "op": "move", "card": ref, "from": "exile", "destination": "hand",
-            "controller": controller, "private": True,
-        }))
-    for ref in grave_pile:
-        effects.append(FrozenMap({
-            "op": "move", "card": ref, "from": "exile", "destination": "graveyard",
-            "controller": controller,
-        }))
+    hand, grave = (pile_1, pile_2) if chosen_pile == "pile_1" else (pile_2, pile_1)
+    effects = [
+        FrozenMap({"op": OPERATION, "schema_version": 1, "player": controller, "controller": controller,
+                   "stage": stage, "members": refs})
+        for stage, refs in (("to_hand", hand), ("to_graveyard", grave)) if refs
+    ]
     if life_loss > 0:
         effects.append(FrozenMap({"op": "life", "player": controller, "delta": -life_loss}))
     return tuple(effects)
+
+
+def _movement(effect, actor, **order):
+    members = tuple(effect["members"])
+    if (effect["controller"] != actor or effect["player"] != actor or not 1 <= len(members) <= 3
+            or effect["stage"] not in ("to_hand", "to_graveyard")):
+        raise SemanticChoiceError("Pile settlement requires the original controller and pile")
+    hand = effect["stage"] == "to_hand"
+    intent = MoveObjectsSimultaneouslyIntent if hand else RevealedRemainderMoveIntent
+    return intent(
+        actor=actor, object_refs=members, expected_zones=("exile",), owned_only=True,
+        destination="hand" if hand else "graveyard", reason="Resolve the chosen exile piles", **order,
+    )
+
+
+def _ordered_remainder(continuation, response):
+    effect = continuation.effect
+    actor = continuation.semantic_frame.controller
+    retained = effect[_ORDER]
+    orders = GraveyardArrivalOrders.from_dict(retained["orders"])
+    group = orders.current_group
+    if (len(orders.groups) != 1 or group is None or group.owner != actor
+            or not set(group.refs).issubset(effect["members"]) or "cards" not in response
+            or set(response) - {"action", "action_id", "choice_schema", "cards"}):
+        raise SemanticChoiceError("Only the owner may order this pile's actual graveyard arrivals")
+    try:
+        accepted = orders.submit(actor, response["cards"])
+    except ValueError as exc:
+        raise SemanticChoiceError(str(exc)) from exc
+    return SemanticChoiceCompletion(intents=(_movement(
+        effect, actor, graveyard_orders=accepted, replacement_selections=retained["replacement_selections"],
+    ),))
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,11 +80,11 @@ class HostileNegotiationsChoiceHandler:
     capability_dependencies: tuple[str, ...] = (CAPABILITY,)
     continuation_fields: tuple[str, ...] = (
         "schema_version", "player", "controller", "pile_size", "life_loss",
-        "stage", "pile_1", "pile_2", "face_up_pile", "opponent",
+        "stage", "pile_1", "pile_2", "face_up_pile", "opponent", "members", _ORDER,
     )
-    private_data: tuple[str, ...] = ("face-down pile contents",)
+    private_data: tuple[str, ...] = ("face-down pile contents", "members", _ORDER)
     projected_fields: tuple[str, ...] = ("stage", "face_up_pile", "pile_1_count", "pile_2_count", "face_up_cards")
-    mutation_path: tuple[str, ...] = ("move", "life")
+    mutation_path: tuple[str, ...] = ("MoveObjectsSimultaneouslyIntent", "RevealedRemainderMoveIntent", "life")
     replay_fixture: str = "hostile-negotiations"
     test_modules: tuple[str, ...] = ("tests.test_p1_wave12_heavyweights",)
 
@@ -65,6 +95,12 @@ class HostileNegotiationsChoiceHandler:
         life_loss = int(effect.get("life_loss", 3))
         pile_1 = tuple(effect.get("pile_1") or ())
         pile_2 = tuple(effect.get("pile_2") or ())
+
+        if stage in ("to_hand", "to_graveyard"):
+            return SemanticChoicePreparation(
+                None, FrozenMap(effect), preparation_intents=(_movement(effect, context.stack_controller),),
+                auto_continue=AutoContinue("Finish moving the pile."),
+            )
 
         if stage == "start":
             # Library top cards must already be exiled into pile_1 / pile_2 by bind/execute;
@@ -148,6 +184,8 @@ class HostileNegotiationsChoiceHandler:
     def complete(self, continuation, response, query):
         eff = continuation.effect
         stage = eff["stage"]
+        if stage == "to_graveyard" and _ORDER in eff:
+            return _ordered_remainder(continuation, response)
         controller = eff["controller"]
         pile_1 = tuple(eff["pile_1"])
         pile_2 = tuple(eff["pile_2"])

@@ -20,7 +20,7 @@ from .optional_effect import optional_choice_uses_draw_permission
 from ..rules.target_library_inspection import scoped_target_library_inspection_libraries
 from ..rules.defender_land_reveal import scoped_defender_library
 from ..rules.opponent_library_shuffle import (
-    admitted_opponent_shuffle_scope, scoped_opponent_shuffle_library,
+    scoped_opponent_shuffle_library,
 )
 from ..counter_state import player_counter_snapshot
 from ..rules.name_stickers import choice_facts as name_sticker_choice_facts
@@ -487,7 +487,7 @@ class SemanticChoiceCoordinationMixin:
         return tuple(rows)
 
     def _semantic_choice_stack_rows(self,effect=None) -> tuple[ChoiceStackView, ...]:
-        from ..rules.announced_ability_copies import active_copy_scope, copy_prohibited
+        from .stack_views import project_choice_stack
         from ..rules.event_spell_copy import capture_event_spell_copy_source, resolve_event_spell_copy_source
         from ..rules.targeted_discard_spell_copy import RESOLVING_COPY_FIELD, is_closed_targeted_discard_copy_program
         from ..rules.targeted_return_spell_copy import RETURN_COPY_VERSION, is_closed_targeted_return_copy_program
@@ -510,33 +510,7 @@ class SemanticChoiceCoordinationMixin:
                     or not origin(program)):
                 raise SemanticChoiceError("The optional copy requires the current trusted resolving spell")
             source = capture_event_spell_copy_source(self, item)
-        referenced=source.item() if source is not None else None
-        items=tuple(i for i in self.state.stack if referenced is None or i.ref!=referenced.ref)+((referenced,) if referenced is not None else ())
-        return tuple(
-            ChoiceStackView(
-                ref=item.ref,
-                controller=item.controller,
-                label=item.label,
-                semantic_key=item.semantic_key,
-                targets=tuple(item.targets),
-                modes=tuple(item.modes),
-                target_groups=dict(item.context.get("target_groups") or {}),
-                target_snapshots=dict(item.context.get("target_snapshots") or {}),
-                copy_source=source.to_dict() if source is not None and item.ref==referenced.ref else None,
-                upkeep_player=item.context.get("player") if (item.context.get("event"), item.context.get("step")) == ("step.begin", "upkeep") else None,
-                library_shuffle=admitted_opponent_shuffle_scope(self, item),
-                kind=item.kind,
-                copy_prohibited=protected,
-                announced_copy_scope=active_copy_scope(self, item, protected=protected),
-                resolving_graveyard_original=(
-                    item is not referenced and item.kind == "spell"
-                    and item.context.get("currently_resolving") is True
-                    and item.context.get("cast_origin") == "graveyard"
-                ),
-            )
-            for item in items
-            for protected in (copy_prohibited(self, item),)
-        )
+        return project_choice_stack(self, source)
 
     def _semantic_choice_damage_source_candidates(
         self,
