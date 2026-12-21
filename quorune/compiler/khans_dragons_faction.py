@@ -4,6 +4,11 @@ from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..entry_designations import KHANS_DRAGONS_FACTIONS
 from ..rules.citadel_siege import CITADEL_SIEGE_ORACLE_PAIR, citadel_siege_branch
 from ..rules.khans_dragons_faction import FACTION_COVERAGE, khans_dragons_branch, palace_siege_branch
+from ..rules.frontier_siege import (
+    FRONTIER_SIEGE_DRAGONS_LINE,
+    FRONTIER_SIEGE_KHANS_LINE,
+    frontier_siege_branch,
+)
 from .dependency_gate import explicit_capabilities_gate
 from .ir_model import OracleNode, append_residual
 
@@ -24,6 +29,10 @@ _LOWERED_PAIRS = {
         "each opponent loses 2 life and you gain 2 life.",
     ): palace_siege_branch,
     CITADEL_SIEGE_ORACLE_PAIR: citadel_siege_branch,
+    (
+        FRONTIER_SIEGE_KHANS_LINE,
+        FRONTIER_SIEGE_DRAGONS_LINE,
+    ): frontier_siege_branch,
 }
 
 
@@ -36,7 +45,7 @@ def khans_dragons_face_compiler(fallback, source):
         return fallback
     branch = _LOWERED_PAIRS.get((source[1], source[2]))
     if branch is None:
-        # Frontier Siege and Monastery Siege match the native
+        # Monastery Siege matches the native
         # Khans/Dragons entry pair, but fail closed until their remaining
         # branch runtime contracts exist.
         return fallback

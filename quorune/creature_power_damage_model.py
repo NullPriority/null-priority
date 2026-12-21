@@ -292,7 +292,8 @@ def creature_power_damage_multiplier(value: Mapping[str, Any]) -> int:
     if not fields:
         return 1
     if (fields == {'schema_version'} and type(value['schema_version']) is int
-            and value['schema_version'] == OCCURRENCE_POWER_DAMAGE_VERSION and value.get('kind') == 'bite'):
+            and value['schema_version'] == OCCURRENCE_POWER_DAMAGE_VERSION
+            and value.get('kind') in {'bite', 'fight'}):
         return 1
     if (fields == {'schema_version'} and type(value['schema_version']) is int
             and value['schema_version'] == ORIGINAL_SOURCE_RECIPIENT_VERSION
