@@ -1,0 +1,155 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "nahiri-the-lithomancer",
+      "card_name": "Nahiri, the Lithomancer",
+      "face_name": "Nahiri, the Lithomancer",
+      "expected_node_count": 4,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "regex": "^\\+2:\\s*Create\\ a\\ 1/1\\ white\\ Kor\\ Soldier\\ creature\\ token\\.\\ You\\ may\\ attach\\ an\\ Equipment\\ you\\ control\\ to\\ it\\.$"
+          },
+          "node_index": 0,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "nahiri-lithomancer-kor-soldier-attach-v1",
+          "effects": [
+            {
+              "op": "nahiri_create_kor_soldier_optional_attach",
+              "controller": "$controller",
+              "source_ref": "$source",
+              "schema_version": 1,
+              "loyalty_delta": 2,
+              "token": {
+                "name": "Kor Soldier",
+                "quantity": 1,
+                "characteristics": {
+                  "type_line": "Token Creature — Kor Soldier",
+                  "colors": ["W"],
+                  "power": 1,
+                  "toughness": 1,
+                  "keywords": []
+                }
+              }
+            }
+          ],
+          "mechanics": [
+            "cr-111-tokens",
+            "cr-301-5-equipment",
+            "cr-606-loyalty-abilities",
+            "cr-608-2c-resolution",
+            "cr-701-3-attach"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.create_kor_soldier_optional_attach_equipment",
+            "activation.loyalty.positive_counter_cost",
+            "token.creation.fixed_definition"
+          ],
+          "lowerable": false,
+          "reason": "Nahiri, the Lithomancer +2 requires creating a 1/1 white Kor Soldier token and optionally attaching a controlled Equipment to it.",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ]
+        },
+        {
+          "match": {
+            "regex": "^[-−]2:\\s*You\\ may\\ put\\ an\\ Equipment\\ card\\ from\\ your\\ hand\\ or\\ graveyard\\ onto\\ the\\ battlefield\\.$"
+          },
+          "node_index": 1,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "nahiri-lithomancer-put-equipment-v1",
+          "effects": [
+            {
+              "op": "nahiri_put_equipment_from_hand_or_graveyard",
+              "controller": "$controller",
+              "source_ref": "$source",
+              "schema_version": 1,
+              "loyalty_delta": -2,
+              "zones": ["hand", "graveyard"]
+            }
+          ],
+          "mechanics": [
+            "cr-301-5b-equipment-enters-unattached",
+            "cr-400-7-new-object",
+            "cr-606-loyalty-abilities",
+            "cr-608-2c-resolution"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.optional_put_equipment_from_hand_or_graveyard",
+            "zone.change.destination_replacement"
+          ],
+          "lowerable": false,
+          "reason": "Nahiri, the Lithomancer -2 requires optionally putting an Equipment card from hand or graveyard onto the battlefield unattached.",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ]
+        },
+        {
+          "match": {
+            "regex": "^[-−]10:\\s*Create\\ a\\ colorless\\ Equipment\\ artifact\\ token\\ named\\ Stoneforged\\ Blade\\.\\ It\\ has\\ indestructible,\\ \"Equipped\\ creature\\ gets\\ \\+5/\\+5\\ and\\ has\\ double\\ strike,\"\\ and\\ equip\\ \\{0\\}\\.$"
+          },
+          "node_index": 2,
+          "kind": "activated_ability",
+          "active_zone": "battlefield",
+          "event": null,
+          "template_id": "nahiri-lithomancer-stoneforged-blade-v1",
+          "effects": [
+            {
+              "op": "nahiri_create_stoneforged_blade_token",
+              "controller": "$controller",
+              "source_ref": "$source",
+              "schema_version": 1,
+              "loyalty_delta": -10,
+              "token": {
+                "name": "Stoneforged Blade",
+                "quantity": 1,
+                "characteristics": {
+                  "type_line": "Token Artifact — Equipment",
+                  "colors": [],
+                  "keywords": ["indestructible"],
+                  "oracle_text": "Indestructible\nEquipped creature gets +5/+5 and has double strike.\nEquip {0}",
+                  "equipped_power_bonus": 5,
+                  "equipped_toughness_bonus": 5,
+                  "equipped_keywords": ["double strike"],
+                  "equip_cost": "{0}",
+                  "literal_token_name_version": 1
+                }
+              }
+            }
+          ],
+          "mechanics": [
+            "cr-111-tokens",
+            "cr-301-5-equipment",
+            "cr-606-loyalty-abilities",
+            "cr-702-4-double-strike",
+            "cr-702-6a-equip",
+            "cr-702-12-indestructible",
+            "fixed-named-token"
+          ],
+          "capability_deps": [
+            "activation.loyalty.committed_usage",
+            "activation.loyalty.create_stoneforged_blade_equipment_token",
+            "token.creation.fixed_definition"
+          ],
+          "lowerable": false,
+          "reason": "Nahiri, the Lithomancer -10 requires creating the colorless indestructible Stoneforged Blade Equipment token with +5/+5, double strike, and equip {0}.",
+          "preserve_fields": [
+            "cost",
+            "event"
+          ]
+        }
+      ]
+    }
+  ]
+}
