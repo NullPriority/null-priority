@@ -1,5 +1,5 @@
 ---
-title: "ADR 0181: Bound the reconciled v1480 throughput, interaction-ui, and PR #616 owners"
+title: "ADR 0181: Bound the reconciled v1480 throughput, interaction-ui, and integration owners"
 status: "ADR"
 authoritative_source: "Architecture guard baseline, v1480 4,364-capability reconciliation, interaction-ui integration, and focused replay/UI/CI verification"
 verified: "2026-12-20"
@@ -10,18 +10,18 @@ decision_status: "accepted"
 date: "2026-12-20"
 ---
 
-# ADR 0181: Bound the reconciled v1480 throughput, interaction-ui, and PR #616 owners
+# ADR 0181: Bound the reconciled v1480 throughput, interaction-ui, and integration owners
 
 ## Context
 
-The unified PR #616 branch reconciles three verified lines of work:
+The integration baseline combines three verified changes.
 
 1. P2 throughput through Wave 10 (`df1b3de32`, capability registry `v1480`,
    `4,364` trusted capabilities, `104` precon cards, declarative
    `p2_wire_specs/*.json` migrations).
 2. The `interaction-ui` delta (`7e609b1c8..833481f73`, 195 files covering
    choice forms, outcome tray, room/deck setup, and live interaction specs).
-3. All PR #616 CI and architecture fixes (`0e8ac01ed..a14dcecb7`, including
+3. The CI and architecture fixes (`0e8ac01ed..a14dcecb7`, including
    `test_enlist_rules.py:380`, `ADR 0180` owner extractions, and compact
    spectator `@T18` / `session-outcomes.css` centering).
 
@@ -89,7 +89,7 @@ for `quorune/characteristic_evaluation_host.py` (`adapter`),
 Re-architecting all `136` compatibility Oracle-text reads, moving all `1,130`
 module-level/docstring UUID literals into declarative data, and splitting all
 `15` newly oversized modules and `133` newly oversized functions during the
-PR #616 consolidation would mix broad speculative refactoring into a verified
+consolidation would mix broad speculative refactoring into a verified
 `4,364`-capability and UI integration. Binding exact post-fix ceilings in
 `ARCH-EXC-0070` prevents any further growth while preserving all hard safety
 invariants at zero.

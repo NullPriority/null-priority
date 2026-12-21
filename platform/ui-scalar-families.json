@@ -1021,6 +1021,212 @@
       "operations": [
         "p2_b6_49_multiple_choice"
       ]
+    },
+    {
+      "families": [
+        "F05"
+      ],
+      "evidence": "protection_quality is one scalar value from the issued artifact or color vocabulary. Registered prepare arguments do not bind.",
+      "operations": [
+        "apostles_blessing_protection_choice_eot"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F04",
+        "F35"
+      ],
+      "evidence": "The two phases use an encoded target_pair and an enumerated count. Preserve both issued value types and let the server move counters. Registered prepare arguments do not bind.",
+      "operations": [
+        "bioshift_move_plus_one_counters"
+      ]
+    },
+    {
+      "families": [
+        "F21"
+      ],
+      "evidence": "first_scrivener selects one active source for replacement precedence. The server resolves the resulting draw. Registered prepare arguments do not bind.",
+      "operations": [
+        "blood_scrivener_empty_hand_draw_replace"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F06",
+        "F14"
+      ],
+      "evidence": "The producer separates target_player from an enumerated chosen_card_name. The legal name set and disclosed hand require independent visibility review. Registered prepare arguments do not bind.",
+      "operations": [
+        "cabal_therapy_named_nonland_hand_discard"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "target_ref selects a player or planeswalker by scalar option. Other damage subjects are determined by the server. Check the context and payload call convention before admission.",
+      "operations": [
+        "chandras_fury_damage_and_sweep"
+      ]
+    },
+    {
+      "families": [
+        "F01"
+      ],
+      "evidence": "A scalar stage requests one player or opponent from issued seats. Follow-up mill, draw, loss or hand disclosure uses separate authority. Registered prepare arguments do not bind.",
+      "operations": [
+        "coerced_confession_mill_four_draw_creatures",
+        "foul_tongue_shriek_attacking_drain",
+        "mill_x_target_player_loses_2_per_creature",
+        "multi_bounce_roiling_waters_draw_target",
+        "nightsnare_target_opponent"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F18"
+      ],
+      "evidence": "A private top-library look leads to the scalar decision bottom or top. No card identity belongs in the answer. Registered prepare arguments do not bind.",
+      "operations": [
+        "coral_fighters_unblocked_top_library_peek"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F21"
+      ],
+      "evidence": "target_ref chooses one eligible damage recipient. The server tracks prevention and damage. Registered prepare arguments do not bind.",
+      "operations": [
+        "divine_deflection_prevent_and_deal"
+      ]
+    },
+    {
+      "families": [
+        "F03",
+        "F13"
+      ],
+      "evidence": "The modes scalar lists individual Blessed Alliance modes. Verify multi-mode representation and escalation costs before enabling selection. Check the context and payload call convention before admission.",
+      "operations": [
+        "escalate_blessed_alliance_resolve"
+      ]
+    },
+    {
+      "families": [
+        "F03",
+        "F13"
+      ],
+      "evidence": "Borrowed Grace uses a scalar modes option for one or both modes unless the cast already bound the selection. Additional costs belong at announcement. Call binding alone leaves issuance unverified.",
+      "operations": [
+        "escalate_borrowed_grace"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F33"
+      ],
+      "evidence": "target_spell_ref selects one offered creature spell on the stack. Power-based damage remains a result. Registered prepare arguments do not bind.",
+      "operations": [
+        "essence_backlash_counter_power_burn"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F14",
+        "F18",
+        "F19"
+      ],
+      "evidence": "The look and cast stages each use yes or no option strings. The second request depends on the authorized top card. Registered prepare arguments do not bind.",
+      "operations": [
+        "galvanoth_upkeep_look_top_cast_instant_sorcery"
+      ]
+    },
+    {
+      "families": [
+        "F04",
+        "F35"
+      ],
+      "evidence": "counter_selection is an issued scalar option for a bounded counter removal. Do not replace it with a client-computed effect. Registered prepare arguments do not bind.",
+      "operations": [
+        "hex_parasite_counter_strip_pump"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F18"
+      ],
+      "evidence": "The top-land offer asks for put_onto_battlefield using yes or no strings. Registered prepare arguments do not bind.",
+      "operations": [
+        "into_the_wilds_upkeep_top_land"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F30"
+      ],
+      "evidence": "draw_card accepts an explicit yes or no option with a combat-damage consequence. Registered prepare arguments do not bind.",
+      "operations": [
+        "ophidian_unblocked_optional_draw_no_combat_damage"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F22"
+      ],
+      "evidence": "The cast trigger asks for a scalar damage_target from legal_targets. The amount is already bound. Registered prepare arguments do not bind.",
+      "operations": [
+        "rage_extractor_phyrexian_cast_burn"
+      ]
+    },
+    {
+      "families": [
+        "F03",
+        "F13"
+      ],
+      "evidence": "The mode option represents land untapping, animation or the combined entwined branch. Check payment separately. Registered prepare arguments do not bind.",
+      "operations": [
+        "rude_awakening_entwine_lands"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F12",
+        "F22"
+      ],
+      "evidence": "pay_cost asks for yes or no on a death trigger. The resulting top-card processing needs separate evidence. Registered prepare arguments do not bind.",
+      "operations": [
+        "skirk_drill_sergeant_goblin_death_flip"
+      ]
+    },
+    {
+      "families": [
+        "F05",
+        "F42"
+      ],
+      "evidence": "first_color is followed by second_color from the remaining colors. Retain the two issued choices independently. Registered prepare arguments do not bind.",
+      "operations": [
+        "tablet_of_the_guilds_choose_colors"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F18",
+        "F19"
+      ],
+      "evidence": "The scalar decision is restricted to options produced after the shuffle and reveal. The server owns the cast or land branch. Registered prepare arguments do not bind.",
+      "operations": [
+        "unexpected_results_shuffle_reveal_cast_or_land_return"
+      ]
     }
   ]
 }

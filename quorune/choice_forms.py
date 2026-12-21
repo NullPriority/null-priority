@@ -19,6 +19,21 @@ def _rows(value: Any) -> list[Mapping[str, Any]]:
     return [item for item in value if isinstance(item, Mapping)]
 
 
+def optional_draw_presentation(context, actors):
+    """Preserve the issued terms of group offers, including offers with no draw."""
+    accept = any(row.get("id") == "accept" for row in _rows(context.get("options")))
+    for action in _rows(context.get("legal_actions")):
+        schema = action.get("choice_schema")
+        if isinstance(schema, Mapping) and schema.get("field") == "choice":
+            accept |= "accept" in (schema.get("legal_values") or ())
+    single = context.get("count") == 1 and context.get("drawer") in actors
+    simple_draw = single and "previous_choices" not in context and not accept
+    return {
+        "title": "Draw a card?" if simple_draw else str(context["prompt"]),
+        "accept": "Accept" if accept else "Draw",
+    }
+
+
 def present_creature_type_entry_options(context, continuation, *, state, card_db, actor):
     """Label the legal choices and recommend creature types from the pilot's own cards."""
     from .characteristic_evaluation import type_parts

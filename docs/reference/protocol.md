@@ -883,6 +883,18 @@ power. Switching to decline removes those answers. A public face-up permanent
 can display its current `chosen_name`. Never recover a hidden or stale
 designation from an old log row.
 
+For optional Myriad copies, the browser maps each offered opponent slot
+to the issued `create` or `decline` value. The subsequent destination map
+uses separate keys. Intersect the issued destination options with the
+per-opponent `ctx.destinations` list. Never reconstruct missing slots or
+submit a destination in the optional stage.
+
+The `offer_draw` operation can carry a Treasure offer. Inspect the issued
+choice values to distinguish `accept` from `draw`. Only project earlier
+answers from the current public `previous_choices` list. A restored public
+search or shuffle summary uses the acting seat and public count without
+reading card names or order from private search details.
+
 ## Primer and friendship visibility
 
 Owners manage a deck primer on its saved lineage. Public deck detail can

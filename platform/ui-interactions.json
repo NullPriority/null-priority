@@ -911,7 +911,7 @@
       "response": "Issued optional-search choice followed by permitted references",
       "result": "unclassified",
       "lab": null,
-      "next": "Verify search entry before hidden candidates and authority transfer across workflow"
+      "next": "Check multiple retained finds and changing search control between elections."
     },
     {
       "id": "F18",
@@ -1112,7 +1112,7 @@
       "response": "Only the current issued participant's response",
       "result": "unclassified",
       "lab": null,
-      "next": "Create participant progress without imposing universal APNAP or secrecy"
+      "next": "Check player departure between public choices and additional ordered offer families."
     },
     {
       "id": "F24",
@@ -1260,19 +1260,21 @@
       ],
       "status": "source_found",
       "decisions": [
-        "combat.attackers"
+        "combat.attackers",
+        "semantic.choice"
       ],
       "controls": [
-        "assignment_map"
+        "assignment_map",
+        "object_map"
       ],
       "source": "quorune/choice_forms.py#_special_fields",
       "reader": "web/src/CombatAssignment.tsx#CombatAssignment",
       "operations": [],
-      "scope": "Declare rows before combat validation",
+      "scope": "Ordinary attacker rows and separate entering-token destinations. Optional Myriad copies precede their seat-scoped destinations.",
       "response": "Issued attacker-to-defender map and payment fields",
       "result": "unclassified",
       "lab": null,
-      "next": "Review whole-declaration constraints and multi-defender scale"
+      "next": "Review multiplayer Battle protectors, detached boards and large replacement-expanded token batches."
     },
     {
       "id": "F29",
@@ -1987,8 +1989,8 @@
         "The quantity-only contract does not offer a generic fail-to-find option when the required card exists.",
         "Shuffle presentation confirms completion without disclosing the resulting hidden order."
       ],
-      "scope": "Controlled search owner present, decline versus empty still unverified",
-      "status": "design_only"
+      "scope": "Live decline, legal zero, empty library and required quantity-one cases. Service replay verifies the public count and shuffle.",
+      "status": "fixture_slice"
     },
     {
       "id": "NP-FX-006",
@@ -2010,8 +2012,8 @@
         "The source controller's resulting Treasure count matches accepted choices.",
         "Waiting seats see who must act without being offered a duplicate decision."
       ],
-      "scope": "APNAP commitments only, no simultaneous outcome claim",
-      "status": "design_only"
+      "scope": "Tempting Contract has native none, one, mixed and all acceptances. Live mixed offers verify prior choices and the creation barrier.",
+      "status": "fixture_slice"
     },
     {
       "id": "NP-FX-007",
@@ -2957,6 +2959,93 @@
         "F08"
       ],
       "scope": "Both empty-pile directions and a 3/2 split with ordered graveyard arrivals."
+    },
+    {
+      "file": "web/tests/interaction-myriad-live.spec.ts",
+      "test": "declining all creates no copies",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F28"
+      ],
+      "scope": "Declining every opponent ends the offer without a copy or a destination prompt."
+    },
+    {
+      "file": "web/tests/interaction-myriad-live.spec.ts",
+      "test": "keep two destination offers separate",
+      "status": "browser_server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "Two Myriad copies independently attack a planeswalker and a player. Invalid cross-seat drops do not commit."
+    },
+    {
+      "file": "web/tests/interaction-myriad-live.spec.ts",
+      "test": "decline the first copy",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F11",
+        "F28"
+      ],
+      "scope": "One declined copy leaves the other opponent’s exact destination slot."
+    },
+    {
+      "file": "web/tests/interaction-apnap-live.spec.ts",
+      "test": "Tempting Contract waits for every opponent",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F23",
+        "F33"
+      ],
+      "scope": "Earlier choices remain public to later participants. The mixed result applies after the final answer, with the replacement and creator reward counted separately."
+    },
+    {
+      "file": "web/tests/interaction-search-outcomes-live.spec.ts",
+      "test": "Path to Exile",
+      "status": "browser_server_verified",
+      "families": [
+        "F07",
+        "F14",
+        "F17",
+        "F48"
+      ],
+      "scope": "Declining skips the search. Starting and choosing no card shuffles once even with an empty library. Other viewers see no private identities."
+    },
+    {
+      "file": "web/tests/interaction-search-outcomes-live.spec.ts",
+      "test": "Demonic Tutor requires the only available card",
+      "status": "browser_server_verified",
+      "families": [
+        "F14",
+        "F17"
+      ],
+      "scope": "One available card for a quantity-only search. The authorized seat must take it."
+    },
+    {
+      "file": "tests/test_ui_apnap.py",
+      "test": "test_all_accept",
+      "status": "server_verified",
+      "families": [
+        "F07",
+        "F23",
+        "F33"
+      ],
+      "scope": "No, one, mixed and all acceptances through GameService. Prior answers, wrong-seat denials, simultaneous token creation and later rewards survive verified replay."
+    },
+    {
+      "file": "tests/test_ui_search_outcomes.py",
+      "test": "test_path_decline_find_none_and_empty_library",
+      "status": "server_verified",
+      "families": [
+        "F07",
+        "F14",
+        "F17",
+        "F48"
+      ],
+      "scope": "Replay restores public search counts and shuffle summaries without the private result list."
     }
   ],
   "variants": [

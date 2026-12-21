@@ -217,6 +217,14 @@ again when owners change. The source review identifies the checkout before
 local edits. Scenario boundaries are proposed adversarial checks, including
 design-only mechanics. Neither a fixture nor a handler certifies a playable card.
 
+### Checking changes from the integration branch
+
+Compare the currently registered handler names with each maintained family
+group after pulling. Preserve automatic paths and incompatible signatures
+as separate findings. A missing group requires source review. For a newly
+issued branch, use the same test scene to verify the response shape, public
+and private views, and post-reload state before marking a witness verified.
+
 ### Decision routes and accepted actions
 
 Run `python scripts/ui_interactions.py --check` from the repository root.

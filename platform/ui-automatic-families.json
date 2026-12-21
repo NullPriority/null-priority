@@ -1169,6 +1169,170 @@
       "operations": [
         "variable_library_selection"
       ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "Upkeep triggers use AutoContinue for conditional draws, token creation or life loss. No answer is issued on this path. Registered prepare arguments do not bind.",
+      "operations": [
+        "abzan_beastmaster_greatest_toughness_draw",
+        "first_response_upkeep_life_lost_token",
+        "vampire_lacerator_upkeep_life_loss"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F41"
+      ],
+      "evidence": "ArashinWarBeastManifestIntent continues automatically. Concealed library identity remains private on entry. Registered prepare arguments do not bind.",
+      "operations": [
+        "arashin_war_beast_combat_manifest"
+      ]
+    },
+    {
+      "families": [
+        "F29",
+        "F42"
+      ],
+      "evidence": "Blocking restrictions or requirements are automatic. Later declarations must follow the server’s current blocker offers. Registered prepare arguments do not bind.",
+      "operations": [
+        "awe_for_the_guilds_monocolored_cant_block_this_turn",
+        "predatory_rampage_team_pump_and_must_block"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F33"
+      ],
+      "evidence": "BriarbridgeInvestigateIntent handles the damage trigger automatically. Its later end-step selection is a different operation. Registered prepare arguments do not bind.",
+      "operations": [
+        "briarbridge_patrol_damage_investigate"
+      ]
+    },
+    {
+      "families": [
+        "F12",
+        "F42"
+      ],
+      "evidence": "DragonrageIntent automatically counts attackers for mana and grants turn-limited abilities. Any activation is a separate offer. Registered prepare arguments do not bind.",
+      "operations": [
+        "dragonrage_attacking_mana_and_firebreathing"
+      ]
+    },
+    {
+      "families": [
+        "F14",
+        "F48"
+      ],
+      "evidence": "FallRandomDiscardIntent handles random reveal and discard or a failed target. The browser never samples a hand. Registered prepare arguments do not bind.",
+      "operations": [
+        "fall_reveal_two_random_discard_nonland"
+      ]
+    },
+    {
+      "families": [
+        "F28",
+        "F29",
+        "F40"
+      ],
+      "evidence": "FloweringLumberknotGateIntent uses the paired-creature condition for combat. No independent pairing answer is requested here. Registered prepare arguments do not bind.",
+      "operations": [
+        "flowering_lumberknot_soulbond_attack_block_gate"
+      ]
+    },
+    {
+      "families": [
+        "F21",
+        "F41"
+      ],
+      "evidence": "GloomSurgeonIntent applies mandatory combat damage replacement and library exile through automatic preparation. Registered prepare arguments do not bind.",
+      "operations": [
+        "gloom_surgeon_combat_damage_exile"
+      ]
+    },
+    {
+      "families": [
+        "F22",
+        "F35"
+      ],
+      "evidence": "Automatic trigger intents place counters after a death or exile batch. Inspect resulting counter state separately. Registered prepare arguments do not bind.",
+      "operations": [
+        "gutter_grime_death_slime_token",
+        "rakshasa_vizier_graveyard_exile_growth"
+      ]
+    },
+    {
+      "families": [
+        "F40",
+        "F42"
+      ],
+      "evidence": "JointAssaultIntent applies a turn-limited modifier to the chosen creature and its paired partner without a separate selection. Registered prepare arguments do not bind.",
+      "operations": [
+        "joint_assault_paired_pump_eot"
+      ]
+    },
+    {
+      "families": [
+        "F33"
+      ],
+      "evidence": "The observed return-to-hand paths auto-continue using prior subjects. Earlier selections and subsequent movement need separate evidence. Registered prepare arguments do not bind.",
+      "operations": [
+        "leyline_phantom_combat_damage_return_to_hand",
+        "restore_the_peace_bounce_damage_dealers",
+        "rise_bounce_regrow_to_owners_hands"
+      ]
+    },
+    {
+      "families": [
+        "F42"
+      ],
+      "evidence": "Automatic team modifiers persist for a bounded turn. The grant does not issue a new selection. Registered prepare arguments do not bind.",
+      "operations": [
+        "sanctified_charge_color_anthem",
+        "spare_from_evil_team_protection_eot"
+      ]
+    },
+    {
+      "families": [
+        "F33"
+      ],
+      "evidence": "ScepterOfEmpiresBurnIntent resolves scaled damage automatically. Any initial target selection belongs to a separate action. Registered prepare arguments do not bind.",
+      "operations": [
+        "scepter_of_empires_scaled_burn"
+      ]
+    },
+    {
+      "families": [
+        "F42"
+      ],
+      "evidence": "StoneGiantDelayedDestroyIntent is an automatic delayed result after a prior creature choice. Registered prepare arguments do not bind.",
+      "operations": [
+        "stone_giant_delayed_destroy"
+      ]
+    },
+    {
+      "families": [
+        "F05",
+        "F22",
+        "F42"
+      ],
+      "evidence": "Automatic life gain depends on the cast spell and remembered color choices. The earlier two-color declaration has its own handler. Registered prepare arguments do not bind.",
+      "operations": [
+        "tablet_of_the_guilds_cast_lifegain"
+      ]
+    },
+    {
+      "families": [
+        "F33"
+      ],
+      "evidence": "ThroneOfEmpiresTokenSwarmIntent creates a server-counted batch without an additional order or target request. Registered prepare arguments do not bind.",
+      "operations": [
+        "throne_of_empires_soldier_token_swarm"
+      ]
     }
   ]
 }

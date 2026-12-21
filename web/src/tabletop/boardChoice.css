@@ -1,4 +1,5 @@
-.board-choice { width: min(19rem, 94vw); display: grid; gap: .35rem; }
+.board-choice { width: 100%; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: .35rem; }
+.board-choice-title strong { display: block; color: #95e9d4; margin-top: .2rem; }
 .board-choice-title, .board-choice-options {
   color: #f3e5cb; background: #0b222b; border: 1px solid #537374; border-radius: .55rem;
   padding: .45rem .65rem; font: 600 .9rem/1.3 system-ui,sans-serif; overflow-wrap: anywhere;

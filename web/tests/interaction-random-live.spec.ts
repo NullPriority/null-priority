@@ -38,10 +38,22 @@ test.describe("@interaction-live random results", () => {
         if (deliveries.length === 1) await route.abort("connectionreset");
         else await route.fulfill({ response });
       }, { times: 2 });
-      await submit.press("Enter");
+      // Start the UI assertion clock after the server actually accepted
+      // the command and the transport discarded its response.
+      await Promise.all([
+        A.waitForEvent("requestfailed", {
+          predicate: request => request.method() === "POST" && request.url().endsWith("/commands"),
+          timeout: 45_000,
+        }),
+        submit.press("Enter"),
+      ]);
       const retry = A.getByTestId("command-retry").getByRole("button", { name: "Retry exact command" });
       await expect(retry).toBeVisible();
-      await retry.click({ timeout: 12_000 });
+      await Promise.all([
+        A.waitForResponse(response => response.request().method() === "POST" && response.url().endsWith("/commands"),
+          { timeout: 45_000 }),
+        retry.click({ timeout: 12_000 }),
+      ]);
       await expect(retry).toBeHidden();
       expect(acknowledgements).toEqual([false, true]);
       expect(deliveries[0] === deliveries[1]).toBe(true);

@@ -96,6 +96,14 @@ test.describe("@interaction-live attacking token destinations", () => {
       await A.locator('[data-compact-seat="B"]').click();
       await expect(seat("B")).toBeInViewport();
       await expect(slot(1)).toBeInViewport({ ratio: 1 });
+      const assertStackClear = async () => {
+        const controls = await field.getByRole("region", { name: "Entering attackers" }).boundingBox();
+        const stack = await field.locator("[data-compact-stack]").boundingBox();
+        expect(controls).toBeTruthy();
+        expect(stack).toBeTruthy();
+        expect(controls!.y + controls!.height).toBeLessThanOrEqual(stack!.y);
+      };
+      await assertStackClear();
       const from = (await slot(1).boundingBox())!;
       const to = (await seat("B").boundingBox())!;
       await A.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -114,9 +122,11 @@ test.describe("@interaction-live attacking token destinations", () => {
         .getByRole("button", { name: "Seat C", exact: true }).click();
       await expect(slot(2)).toHaveAttribute("data-assigned-target", "C");
       await expect(confirm).toBeInViewport();
+      if (await field.locator("[data-compact-stack]").isVisible()) await assertStackClear();
       await A.setViewportSize({ width: 390, height: 760 });
       await expect(slot(1)).toHaveAccessibleName(/Seat B/);
       await expect(slot(2)).toHaveAccessibleName(/Seat C/);
+      await assertStackClear();
       await expect(confirm).toBeEnabled();
       await expect(confirm).toBeInViewport();
       if (process.env.NP_LAB_CAPTURE && info.project.name === "chromium") {

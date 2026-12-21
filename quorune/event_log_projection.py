@@ -1171,6 +1171,13 @@ def compact_activity_summary(
         tapped = " tapped" if details.get("tapped") is True else ""
         return f"Played {name}{tapped}."
     count = details.get("count")
+    if code in {"library.search", "library.shuffle"}:
+        seat = event.actor
+        if isinstance(seat, str) and seat in state.players:
+            if code == "library.shuffle":
+                return f"Seat {seat} shuffled."
+            if type(count) is int and count >= 0:
+                return f"Seat {seat} searched the library and found {count} {'card' if count == 1 else 'cards'}."
     if code in {"card.draw", "card.mill"} and type(count) is int and count > 0:
         seat = details.get("player", event.actor)
         if isinstance(seat, str) and seat in state.players:

@@ -17,6 +17,15 @@ MANIFEST_CARDS = {
 
 
 def _scene(name, fixtures, stack):
+    if name in {"search-decline", "search-empty", "search-one"}:
+        from test_ui_search_outcomes import build_search_scene
+        return build_search_scene(stack, name)
+    if name == "contract":
+        from test_ui_apnap import build_contract_scene
+        return build_contract_scene(stack)
+    if name == "myriad":
+        from myriad_scene import build_myriad_scene
+        return build_myriad_scene(stack)
     if name == "public-piles":
         from test_ui_public_piles import build_public_piles_scene
         return build_public_piles_scene(stack)
@@ -132,7 +141,7 @@ def interaction_app(create_app, stack):
     @app.post("/api/v1/test/interaction/{scene}", dependencies=[Depends(_csrf)])
     async def seed(scene: str, request: Request, guest_ids: list[str] = Body(embed=True),
                    host=Depends(_guest), runtime=Depends(_runtime)):
-        if scene not in {*MANIFEST_CARDS, "public-piles", "combat", "payment", "map", "integer", "boolean",
+        if scene not in {*MANIFEST_CARDS, "contract", "search-decline", "search-empty", "search-one", "myriad", "public-piles", "combat", "payment", "map", "integer", "boolean",
                          "search-election", "entry-name", "grave-pair", "library-order", "nomination", "grave-order", "pile", "modes", "replacement", "delayed-secret",
                          "coin", "dice", "vote", "secret", "delegated-secret", "surveil", "vault",
                          "monarch", "initiative", "dungeon", "distribution", "copy"}:

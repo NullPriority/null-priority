@@ -68,6 +68,18 @@ For tokens entering combat, drag each numbered marker onto an eligible
 defender. You can also select a marker and then a seat or permanent with
 the keyboard. Open **Defenders** for an offscreen choice. Assignments
 stay local until you confirm. The original attackers keep their arrows.
+On compact screens the hand tucks away while you aim. Use **Hand** to
+peek, then return to the board without losing your assignments.
+
+For Myriad, select the opposing seats that should receive copies. Confirm
+the number of copies or decline all. If the game then asks where the copies
+attack, each marker offers only its own legal defenders.
+
+An optional search has two separate steps. Declining skips the search.
+Starting a search and choosing **Find no card** still completes the search
+and any required shuffle. Required searches only offer legal selections.
+When a public offer goes around the table, the next player can see previous
+public answers. The game applies the shared effect after the final answer.
 
 ## Join and start a game
 

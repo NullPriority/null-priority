@@ -292,7 +292,9 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
   // space. Keep the fan mounted for the Hand shortcut and keyboard focus.
   // Decide from the viewport, not the remaining space after fitting the
   // menu. The menu's own height changes when the hand is tucked.
-  const tucked = compact && !pair && !watching && (fieldAbility || combatGuide) && window.innerHeight <= 680;
+  const enteringAttackers = combatGuide?.entering;
+  const tucked = compact && !pair && !watching && Boolean(enteringAttackers ||
+    ((fieldAbility || combatGuide) && window.innerHeight <= 680));
   const [peeking, setPeeking] = useState(false);
   const showingHand = Boolean(tucked && peeking && hasHandEntries);
   useLayoutEffect(() => { setPeeking(false); }, [step, tucked, hasHandEntries]);
@@ -300,8 +302,11 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
     setPeeking(false);
     field.current?.focus({ preventScroll: true });
   }
+  const ribbonHeight = compactStack && !watching && !pair ? 48 : 0;
   const handClearance = captured?.handClearance ?? (compact
-    ? hasHandEntries && !tucked ? reserve : compactStack && !watching && !pair ? 48 : 0 : 0);
+    ? enteringAttackers && !pair ? ribbonHeight + 72
+      : hasHandEntries && !tucked ? reserve : ribbonHeight
+    : 0);
   const visiblePages = captured?.pages ?? pages;
   const followed = watchFocus?.seat;
   const grid = watching && compact && !followed && present.seats.length > 1;
@@ -643,7 +648,7 @@ export default function MeridianFrame({ finished, seats: currentSeats, playback,
         combatDrag.onPointerDownCapture(event);
         if (scenePending && event.isPrimary) startupPointer.current = event.pointerId;
       }}>
-      {combatGuide?.entering && <EnteringAttackers group={combatGuide.entering} />}
+      {enteringAttackers && !showingHand && <EnteringAttackers group={enteringAttackers} />}
       {!watching && !preview && ownSeat && <YourTurn observation={seatObservation} motion={motionEnabled}
         active={currentSeats.some(seat => seat.id === ownSeat && seat.active === true)} />}
       {!flat && <ProjectedFocus />}

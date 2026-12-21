@@ -10,6 +10,29 @@ function strings(values: JsonValue | undefined): values is string[] {
     && new Set(values).size === values.length;
 }
 
+// Myriad asks which copies to create before issuing destinations. Only the
+// explicit create/decline map belongs here. Legacy maps can include defenders.
+export function myriadCopyPlan(decision: Decision | null | undefined) {
+  if (decision?.kind !== "semantic.choice" || decision.ctx.operation !== "choose_myriad_token_destinations"
+    || decision.legal_actions.length !== 1 || !strings(decision.ctx.opponents)) return;
+  const action = decision.legal_actions[0];
+  const form = action.form;
+  if (!form || form.v !== 1 || form.variants || form.fields.length !== 1 || action.action !== "choose") return;
+  const field = form.fields[0];
+  if (field.control !== "object_map" || field.name !== "attacking" || !strings(field.keys)
+    || field.minimum !== field.keys.length || !Array.isArray(field.options) || field.options.length !== 2) return;
+  const values = field.options.flatMap(row => row && typeof row === "object" && !Array.isArray(row)
+    && row.available !== false ? [row.value] : []);
+  if (!values.includes("create") || !values.includes("decline")) return;
+  const refs = decision.ctx.opponents;
+  const slots = new Map(refs.map(seat => ["myriad:" + seat, seat]));
+  if (slots.size !== field.keys.length || !field.keys.every(key => slots.has(key))) return;
+  return { refs, action, form, choices(selected: readonly string[]) {
+    return { attacking: Object.fromEntries(Array.from(slots, ([key, seat]) =>
+      [key, selected.includes(seat) ? "create" : "decline"])) };
+  } };
+}
+
 // These are issued response slots, not card identities. Some tokens already
 // have fixed destinations, so an ordinal must never be used as a response key.
 export function enteringAttackPlan(decision: Decision | null | undefined) {

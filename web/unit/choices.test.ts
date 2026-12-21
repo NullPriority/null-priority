@@ -17,7 +17,7 @@ import {
   targetSelectionPrompt,
   visibleTargetMaximum,
 } from "../src/choices.ts";
-import { enteringAttackPlan } from "../src/tabletop/enteringAttackPlan.ts";
+import { enteringAttackPlan, myriadCopyPlan } from "../src/tabletop/enteringAttackPlan.ts";
 import type { ChoiceForm, Decision } from "../src/generated/protocol.ts";
 import { quantityWheel, steppedQuantity } from "../src/quantityInput.ts";
 
@@ -1214,4 +1214,17 @@ test("optional Myriad and unrelated maps never become attack gestures", () => {
   const offer = attackingOffer("choose_fixed_attacking_token_destinations", ["attacking:7"], ["B"], ["B"]);
   offer.legal_actions[0].form!.fields.push({ name: "additional", control: "boolean" });
   assert.equal(enteringAttackPlan(offer), undefined);
+});
+
+test("Myriad preserves opponent-specific slots and separates optional copies from destinations", () => {
+  const offer = attackingOffer("choose_myriad_token_destinations", ["myriad:D", "myriad:C"], ["create", "decline"], {});
+  offer.ctx.opponents = ["C", "D"];
+  const plan = myriadCopyPlan(offer);
+  assert.deepEqual(plan?.choices(["D"]), { attacking: { "myriad:D": "create", "myriad:C": "decline" } });
+  assert.deepEqual(plan?.choices([]), { attacking: { "myriad:D": "decline", "myriad:C": "decline" } });
+  offer.ctx.opponents = ["C", "B"];
+  assert.equal(myriadCopyPlan(offer), undefined);
+  offer.ctx.opponents = ["C", "D"];
+  offer.legal_actions[0].form!.fields[0].options = [{ value: "C" }, { value: "decline" }];
+  assert.equal(myriadCopyPlan(offer), undefined);
 });

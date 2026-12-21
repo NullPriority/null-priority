@@ -41,9 +41,19 @@
   position: absolute; inset: auto 0 calc(100% + .35rem) auto; padding: .4rem; max-height: 40vh;
   overflow: auto; background: #102b34; display: grid; gap: .3rem; border-radius: .65rem;
 }
+/* The hand is tucked for assignments. Keep the stack ribbon operable below the markers. */
+[data-compact-table]:not([data-player-pair]) .entering-attackers {
+  bottom: calc(var(--compact-reserve) - 69px);
+  padding-block: 4px;
+}
 @media (max-width: 650px) {
-  .entering-attackers { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; padding: .32rem .42rem; }
-  .entering-instructions { display: flex; gap: .45rem; }
-  .entering-slots { grid-row: 2; grid-column: 1 / -1; justify-content: center; gap: .2rem; }
-  .entering-alternatives summary { padding: .15rem; }
+  .entering-attackers { gap: .35rem; padding: .3rem .42rem; }
+  .entering-instructions { font-size: .75rem; white-space: nowrap; }
+  .entering-slots { gap: .2rem; }
+  .entering-alternatives summary { font-size: .76rem; }
+  .entering-attackers:has(.entering-slots > :nth-child(4)) .entering-instructions {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+  .entering-slots [data-entering-attacker] { width: clamp(2.7rem, 12vw, 3.4rem); }
 }

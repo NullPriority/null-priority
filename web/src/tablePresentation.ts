@@ -206,6 +206,8 @@ export function isCardDropAction(action: LegalAction): boolean {
 
 export function decisionHeading(decision: Pick<Decision, "kind" | "ctx">): string {
   if (decision.kind === "priority") return "Your priority";
+  if (decision.ctx.operation === "offer_draw" && decision.ctx.presentation
+      && Array.isArray(decision.ctx.previous_choices)) return "Public offer";
   if (typeof decision.ctx.prompt === "string" && decision.ctx.prompt.trim()) return decision.ctx.prompt;
   switch (decision.kind) {
     case "mulligan":

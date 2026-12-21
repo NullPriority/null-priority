@@ -1,3 +1,4 @@
+import { myriadCopyPlan } from "./enteringAttackPlan";
 import { useState } from "react";
 import { activeFields, executableChoices, list, record, targetGroups, validateChoices, type ChoiceValues } from "../choices";
 import type { LegalAction } from "../generated/protocol";
@@ -48,8 +49,27 @@ function boardOffer(view: ProjectedView) {
 export function useBoardChoice(view: ProjectedView | null, enabled: boolean,
   act: (action: LegalAction, choices: ChoiceValues) => boolean) {
   const [picked, pick] = useState<{ key: string; ref: string }>();
+  const [copies, pickCopies] = useState<{ key: string; selected: string[] }>();
   const offer = view && boardOffer(view);
   const decision = view?.decision;
+  const plan = myriadCopyPlan(decision);
+  if (view && decision?.actor && decision.cap && view.principal.startsWith("pilot:") && plan
+    && plan.refs.every(ref => Object.hasOwn(record(view.state.players), ref))) {
+    const key = JSON.stringify([view.principal, view.timeline, decision.id, decision.actor, decision.cap, plan.refs]);
+    const selected = copies?.key === key ? copies.selected : [];
+    const choices = plan.choices(selected);
+    const ready = enabled && !validateChoices(plan.form, choices).length;
+    return {
+      title: "Select opponents for Myriad. Unselected seats get no copy.", enabled, ready,
+      caption: selected.length ? "Create " + selected.length + (selected.length === 1 ? " copy" : " copies") : "Decline all",
+      source: "", ref: "", verb: "Create",
+      selection: { refs: plan.refs, selected, select(seat: string) {
+        if (!enabled || !plan.refs.includes(seat)) return;
+        pickCopies({ key, selected: selected.includes(seat) ? selected.filter(id => id !== seat) : [...selected, seat] });
+      } },
+      confirm() { if (ready) act(plan.action, executableChoices(plan.form, choices)); },
+    };
+  }
   if (!offer || !decision) return;
   const key = JSON.stringify([view.principal, view.timeline, decision.id, decision.actor, decision.cap, offer.refs]);
   const ref = picked?.key === key && offer.refs.includes(picked.ref) ? picked.ref : "";
@@ -75,14 +95,17 @@ export function BoardChoiceControls({ choice, labelFor }: {
   const [listOpen, toggle] = useState(false);
   const label = (ref: string) => tableSeat(ref) ? "Seat " + ref : labelFor(ref);
   return <div data-meridian-block-controls className="board-choice">
-    <div className="board-choice-title">{choice.title}</div>
+    <div className="board-choice-title">{choice.title}
+      {choice.caption && choice.selection.selected.length > 0 &&
+        <strong role="status"> {choice.selection.selected.map(label).join(", ")}</strong>}
+    </div>
     {listOpen && <div role="group" aria-label="Eligible choices" className="board-choice-options">
       {choice.selection.refs.map(ref => <button type="button" key={ref} disabled={!choice.enabled}
-        aria-pressed={ref === choice.ref} onClick={() => choice.selection.select(ref)}>{label(ref)}</button>)}
+        aria-pressed={choice.selection.selected.includes(ref)} onClick={() => choice.selection.select(ref)}>{label(ref)}</button>)}
     </div>}
     <PriorityButtonCluster layout="block" secondary={<button type="button" aria-expanded={listOpen}
       onClick={() => toggle(!listOpen)}>{listOpen ? "Use battlefield" : "Show choices"}</button>}
       primary={<button type="button" data-testid="submit-choice" disabled={!choice.ready}
-        onClick={choice.confirm}>{choice.ref ? choice.verb + " " + label(choice.ref) : "Select on battlefield"}</button>} />
+        onClick={choice.confirm}>{choice.caption ?? (choice.ref ? choice.verb + " " + label(choice.ref) : "Select on battlefield")}</button>} />
   </div>;
 }

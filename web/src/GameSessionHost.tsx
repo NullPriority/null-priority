@@ -1142,7 +1142,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
             ? JSON.stringify([gameId, view.principal, view.timeline, acceptedStream, view.decision?.id, selectedAction.id, currentStep.id])
             : meridianCombat && JSON.stringify([gameId, view.principal, view.timeline, acceptedStream, view.decision?.id,
                 meridianCombat.guide.kind, meridianCombat.guide.source])}
-          cardTargets={draftSource ? draftTargets : stackTargets}
+          cardTargets={boardChoice?.selection.selected ?? (draftSource ? draftTargets : stackTargets)}
           payment={publicSelection && (currentStep?.field === "cost_cards" || payers.length)
             ? { eligible: currentStep?.field === "cost_cards" ? publicSelection?.refs ?? [] : [], selected: payers }
             : undefined}

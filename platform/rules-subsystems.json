@@ -11023,14 +11023,14 @@
       ]
     },
     "semantic_transition_declaration": {
-      "transition_id": "oracle-ir-v1267-commander-readiness-closure",
-      "compiler_version": "oracle-ir-v1267",
+      "transition_id": "oracle-ir-v1268-creation-dispatch",
+      "compiler_version": "oracle-ir-v1268",
       "bundle_id": null,
       "candidate_ids": [],
       "family_ids": [],
       "capability_ids": [],
       "expected_complete_card_gain": null,
-      "non_harvest_reason": "PR 616 closes all 2,588 capabilities, repairs Phase A-C semantics and fixtures, and reconciles the merged PR 615 base; compiler identity advances from v1266 without claiming an isolated harvest delta."
+      "non_harvest_reason": "Restore dispatch to the existing distributed token creation and incubate handlers and preserve public choice and recovery summaries. This transition claims no additional card coverage."
     },
     "forecast_corrections": [
       {

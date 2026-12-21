@@ -15,7 +15,7 @@ from .card_inspection_projection import (
 )
 from .carddb import CardDatabase
 from .characteristic_evaluation import evaluate_card_characteristics
-from .choice_forms import build_action_form, present_exile_options
+from .choice_forms import build_action_form, optional_draw_presentation, present_exile_options
 from .combat_constraints import captured_allows_empty_declaration
 from .permissions import (
     CapabilityManager, turn_view_is_live, decision_context_for_capability, is_public_visibility,
@@ -939,8 +939,7 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
         if operation == "scry":
             presentation.update(title="Scry", detail="Put the card on the top or bottom of your library.")
         elif operation == "offer_draw":
-            one_for_chooser = context.get("count") == 1 and context.get("drawer") in decision.actors
-            presentation.update(title="Draw a card?" if one_for_chooser else str(context["prompt"]), accept="Draw")
+            presentation.update(optional_draw_presentation(context, decision.actors))
         elif is_search or is_fetch:
             effect = (decision.continuation.get("selection") or {}).get("payload", {}).get("effect", {})
             spec = context.get("search_spec") or {}

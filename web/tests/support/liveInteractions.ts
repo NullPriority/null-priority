@@ -8,7 +8,7 @@ import type { CommandEnvelope, Decision } from "../../src/generated/protocol";
 type Scene = "dice" | "coin" | "vote" | "secret" | "delegated-secret" | "surveil" | "vault" | "monarch" | "initiative" | "dungeon" | "distribution" | "copy"
   | "delayed-secret" | "modes" | "replacement" | "search-election" | "entry-name" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
   | "combat" | "payment" | "map" | "integer" | "boolean"
-  | "public-piles" | "manifest-zero" | "manifest-creature" | "manifest-noncreature" | "manifest-two";
+  | "contract" | "search-decline" | "search-empty" | "search-one" | "myriad" | "public-piles" | "manifest-zero" | "manifest-creature" | "manifest-noncreature" | "manifest-two";
 const seats = ["A", "B", "C", "D"] as const;
 export type LiveGame = { pages: Record<typeof seats[number], Page>; spectator: Page; gameId: string };
 
