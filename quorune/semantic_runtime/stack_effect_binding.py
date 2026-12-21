@@ -2742,7 +2742,9 @@ def _finalize_stack_resolution_effect(host, item, scoped_item, raw_effect, effec
         if effect is None:
             return None
     if raw_effect.get("players") == "$targets":
-        if effect.get("players") == []:
+        # Choosing zero players skips the mill, but the controller still gets the evidence offer.
+        from ..semantic_choices.memory_evidence import OPERATION as EVIDENCE_AFTER_MILL
+        if effect.get("players") == [] and effect.get("op") != EVIDENCE_AFTER_MILL:
             return None
         amount_field = {"life": "delta", "choose_cards_apnap": "count"}.get(effect.get("op"))
         amount = raw_effect.get(amount_field)

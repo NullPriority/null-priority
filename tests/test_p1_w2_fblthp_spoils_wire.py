@@ -100,6 +100,14 @@ class FblthpSpoilsWireTests(InheritedNativeFixture, unittest.TestCase):
 
         @contextmanager
         def _ctx():
+            from quorune.oracle_ir import register_generated_programs
+
+            register_generated_programs(
+                self.pinned_db, engine.semantics, (self.pinned_db.by_oracle_id(FBLTHP_ORACLE_ID),),
+                capability_registry=self.registry, capability_profile="commander_review",
+                promote_exact_runtime_handlers=True, promote_exact_trigger_programs=True,
+                promote_exact_effect_programs=True, promote_exact_capability_declarations=True,
+            )
             combined = self._combined_db(engine.card_db)
             with patch.object(self, "db", combined), patch.object(engine, "card_db", combined):
                 yield
@@ -243,6 +251,112 @@ class FblthpSpoilsWireTests(InheritedNativeFixture, unittest.TestCase):
 
             unlinked = self.add(engine, "Lightning Bolt", seat=seat, zone="exile", ref="UNLINKED-1")
             self.assertEqual(ordinary, cast_mana_spend_context(engine, seat, unlinked, "Instant"))
+
+
+class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Library Plot", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_current_plot_declarations_and_production_preflight(self):
+        from quorune.preflight import semantic_preflight
+        from quorune.semantics import SemanticRegistry
+        from quorune.rules.fblthp_lost_on_the_range import FBLTHP_CAPABILITY
+
+        registry = SemanticRegistry()
+        result = semantic_preflight(self.db, DeckDefinition("Plot", [DeckEntry(FBLTHP_NAME)], []),
+                                    registry=registry, collect_source_diagnostics=True)
+        row, = result["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]))
+        programs = registry.programs_for_oracle(FBLTHP_ORACLE_ID)
+        grants = [p for p in programs if FBLTHP_CAPABILITY in p.capability_dependencies]
+        self.assertEqual(2, len(grants))
+        self.assertTrue(all(p.event == "action.permission" and p.handlers for p in grants))
+
+    def stage_actions(self, game, card):
+        return [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+                if row.get("action") == "stage_cast_lifecycle" and row.get("card") == card.ref]
+
+    def test_private_top_staging_and_later_cast_survive_provider_departure(self):
+        import json
+        from common import advance_fixture_turn
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(108021)
+        source = self.add(game.engine, FBLTHP_NAME)
+        lower = self.add(game.engine, "Island", zone="library", ref="secret-next-top")
+        top = self.add(game.engine, "Grizzly Bears", zone="library", ref="secret-first-top")
+        for card in (lower, top):
+            card.known_to = []
+            card.revealed_to = []
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        self.prepare(game, mana={"G": 1, "C": 1})
+        self.checkpoint(game)
+        self.assertIn(top.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.assertNotIn(lower.ref, json.dumps(game.packet("pilot:A", full=True)))
+        for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(top.ref, json.dumps(game.packet(principal, full=True)))
+        offer, = self.stage_actions(game, top)
+        command = {"action_id": offer["id"], "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertFalse(game.state.stack)
+        self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
+        self.assertEqual("exile", game.state.cards[top.object_id].zone)
+        self.assertIn(lower.ref, json.dumps(game.packet("pilot:A", full=True)))
+        self.assertNotIn(lower.ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.assertFalse(self.stage_actions(game, lower))
+        self.assertFalse(any(row.get("card") == top.ref for row in game.engine._priority_action_hints("A")["actions"]))
+        game = self.replay(game, load=True)
+        game.engine.move_card(source.object_id, "graveyard", reason="Provider left before next turn")
+        self.assertIsNone(library_top_visibility(game.engine, "A", "A"))
+        advance_fixture_turn(game.engine)
+        self.prepare(game)
+        self.checkpoint(game)
+        result = game.act("pilot:A", {"action_id": "cast:" + top.ref, "cost_option": "plot", "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[top.object_id].zone)
+        self.replay(game)
+
+    def test_printed_and_granted_plot_costs_are_independent_and_require_live_permission(self):
+        for amount in (3, 4):
+            with self.subTest(amount=amount):
+                game = self.session(108022)
+                source = self.add(game.engine, FBLTHP_NAME)
+                top = self.add(game.engine, "Djinn of Fool's Fall", zone="library")
+                self.assert_closed(game, source)
+                self.assert_closed(game, top)
+                self.prepare(game, mana={"C": 4, "U": 1})
+                self.checkpoint(game)
+                offers = self.stage_actions(game, top)
+                self.assertEqual([3, 4], sorted(row["requirements"]["GENERIC"] for row in offers))
+                selected, = [row for row in offers if row["requirements"]["GENERIC"] == amount]
+                result = game.act("pilot:A", {"action_id": selected["id"], "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(4 - amount, sum(game.state.players["A"].mana_pool.values()))
+                self.replay(game)
+
+    def test_removed_permission_denies_library_plot(self):
+        game = self.session(108023)
+        source = self.add(game.engine, FBLTHP_NAME)
+        top = self.add(game.engine, "Divination", zone="library")
+        self.prepare(game, mana={"C": 2, "U": 1})
+        self.assertIsNotNone(build_staged_cast_offer(game.engine, "A", top))
+        game.engine.move_card(source.object_id, "graveyard", reason="Grant expired")
+        self.assertIsNone(build_staged_cast_offer(game.engine, "A", top))
 
 
 if __name__ == "__main__":

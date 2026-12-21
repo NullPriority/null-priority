@@ -165,16 +165,21 @@ def _plot_origin(host, seat, card):
     return None
 
 
-def _staged_spec(
+def _staged_specs(
     host: StagedCastLifecycleHost,
     card: CardInstance,
-) -> FixedCastLifecycleSpec | None:
+) -> tuple[FixedCastLifecycleSpec, ...]:
     values = tuple(
         spec
         for spec in compiled_fixed_cast_lifecycle_specs(host, card)
         if spec.kind in _STAGED_KINDS
         and (card.zone == "hand" or spec.kind is FixedCastLifecycleKind.PLOT)
     )
+    return values if len(values) == 1 or card.zone == "library" else ()
+
+
+def _staged_spec(host, card, ability_id=None):
+    values = tuple(spec for spec in _staged_specs(host, card) if ability_id is None or spec.ability_id == ability_id)
     return values[0] if len(values) == 1 else None
 
 
@@ -211,7 +216,17 @@ def build_staged_cast_offer(
     seat: str,
     card: CardInstance,
 ) -> ActionOffer | None:
-    spec = _staged_spec(host, card)
+    return _build_staged_offer(host, seat, card, _staged_spec(host, card))
+
+
+def staged_cast_offers(host, seat, card):
+    for spec in _staged_specs(host, card):
+        offer = _build_staged_offer(host, seat, card, spec)
+        if offer is not None:
+            yield offer
+
+
+def _build_staged_offer(host, seat, card, spec):
     if (
         spec is None
         or card.zone not in {"hand", *_PLOT_ZONES}
@@ -285,7 +300,8 @@ def commit_staged_cast_lifecycle(
         zones=set(_PLOT_ZONES) if "plot_origin" in response else {"hand"},
         owned_only=True,
     )
-    offer = build_staged_cast_offer(host, seat, card)
+    spec = _staged_spec(host, card, response.get("ability"))
+    offer = _build_staged_offer(host, seat, card, spec)
     if offer is None:
         raise GameRuleError("This card cannot currently be staged")
     validate_staging_quote(offer, response)
@@ -305,7 +321,6 @@ def commit_staged_cast_lifecycle(
             != replace(offer, expiry_revision=expiry).fingerprint
         ):
             raise GameRuleError("The advertised staged cast action is stale")
-    spec = _staged_spec(host, card)
     if (
         spec is None
         or response.get("ability") != spec.ability_id
@@ -331,7 +346,7 @@ def commit_staged_cast_lifecycle(
             or card.object_id not in host.state.players[seat].zones[card.zone]
             or card.owner != seat):
         raise GameRuleError("The staged object changed during payment")
-    if _staged_spec(host, card) != spec:
+    if _staged_spec(host, card, spec.ability_id) != spec:
         raise GameRuleError("The staged cast contract changed during payment")
     if card.zone != "hand":
         origin = _plot_origin(host, seat, card)
@@ -430,6 +445,7 @@ def resolve_rebound_cast_trigger(host: Any, item: StackItem) -> None:
 __all__ = [
     "PlotOrigin",
     "staged_candidates",
+    "staged_cast_offers",
     "build_staged_cast_offer",
     "commit_staged_cast_lifecycle",
     "reveal_foretold_cards",

@@ -32,7 +32,7 @@ from .casting.face_queries import offered_cast_methods,candidate_zone_cast_permi
 from ..morph import FACE_DOWN_CAST_METHODS
 from .morph_actions import build_turn_face_up_offers
 from ..suspend import build_suspend_offer
-from .staged_cast_lifecycles import build_staged_cast_offer, staged_candidates
+from .staged_cast_lifecycles import staged_cast_offers, staged_candidates
 from .room_unlock import build_room_unlock_offers
 
 
@@ -421,11 +421,10 @@ def _staged_cast_offers(
     refs: list[str] = []
     offers: list[dict[str, Any]] = []
     for card in staged_candidates(host, seat):
-        offer = build_staged_cast_offer(host, seat, card)
-        if offer is None:
-            continue
-        refs.append(card.ref)
-        offers.append(offer.to_dict())
+        available = [offer.to_dict() for offer in staged_cast_offers(host, seat, card)]
+        if available:
+            refs.append(card.ref)
+            offers.extend(available)
     return refs, offers
 
 

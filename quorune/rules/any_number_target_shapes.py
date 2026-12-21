@@ -102,6 +102,9 @@ def _selected_player_leaf_capabilities(effect):
 
 
 def selected_player_payload_dependencies(effect):
+    if effect.get("op") == "memory_vampire_reflexive_cast":
+        from .memory_vampire import combat_damage_dependencies
+        return combat_damage_dependencies(effect)
     if effect.get("players") != "$targets":
         return ()
     dependencies = _selected_player_leaf_capabilities(effect)
@@ -112,6 +115,15 @@ def selected_player_payload_dependencies(effect):
 
 
 def selected_player_result_node_capabilities(*, effects, target_schema, mechanic_ids):
+    if len(effects) == 1 and effects[0].get("op") == "memory_vampire_reflexive_cast":
+        from .memory_vampire import combat_damage_dependencies
+        from .monarch_selected_player_mill import monarch_selected_player_mill_schema
+        from ..replacement.immutable import thaw_value
+
+        if ("memory-vampire-combat-damage" not in mechanic_ids
+                or thaw_value(target_schema) != monarch_selected_player_mill_schema()):
+            return ()
+        return combat_damage_dependencies(effects[0])
     if not {SELECTED_PLAYER_RESULT_MECHANIC, ANY_NUMBER_TARGET_MECHANIC} <= set(mechanic_ids):
         return ()
     if not isinstance(target_schema, Mapping) or set(target_schema) != {

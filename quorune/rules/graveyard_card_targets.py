@@ -641,6 +641,16 @@ def targeted_graveyard_cast_node_capabilities(*, effects, target_schema, mechani
             return subtype_play_node_dependencies(effects, target_schema)
         except (TypeError, ValueError, KeyError):
             return ()
+    from ..targeted_graveyard_cast_model import PAID_ATTACK_CAST
+
+    if len(effects) == 1 and PAID_ATTACK_CAST in effects[0] and target_schema is None:
+        from .bilbo_thief_in_the_night import DEPENDENCIES
+
+        try:
+            validate_graveyard_cast_effect(effects[0])
+        except (TypeError, ValueError):
+            return ()
+        return DEPENDENCIES
     if effects and is_bounded_graveyard_cast(effects[-1]):
         try:
             validate_graveyard_cast_effect(effects[-1])
@@ -715,6 +725,12 @@ def targeted_graveyard_cast_runtime_dependencies(program):
     from .effect_shape_walkers import contains_nested_key
     from .subtype_graveyard_play import subtype_play_program_dependencies
 
+    from ..targeted_graveyard_cast_model import PAID_ATTACK_CAST
+
+    if contains_nested_key((program.effects, getattr(program, "handlers", ())), PAID_ATTACK_CAST):
+        from .bilbo_thief_in_the_night import bilbo_runtime_dependencies
+
+        return bilbo_runtime_dependencies(program)
     if subtype_play := subtype_play_program_dependencies(program):
         return subtype_play
 

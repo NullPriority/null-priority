@@ -194,6 +194,8 @@ FOREST_PLAY_FROM_OWN_GRAVEYARD_HANDLER_ID = "permission.action.forest-play-from-
 
 
 class ActionPermissionKind(StrEnum):
+    GRANT_TOP_PLOT = "grant_library_top_plot_mana_cost"
+    ALLOW_TOP_PLOT = "allow_library_top_plot_nonland"
     MANA_WHITE_AS_RED = 'mana_white_as_red'
     MANA_ANY_COLOR = 'mana_any_color'
     MANA_ANY_TYPE_CREATURE = 'mana_any_type_creature'
@@ -799,6 +801,19 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
         if capabilities.capability(capability) is not None
     )
     from ..rules.temur_sultai_faction import LAND_HANDLER as FACTION_LAND_HANDLER,LAND_CAP as FACTION_LAND_CAP
+    from ..rules.fblthp_lost_on_the_range import DEPENDENCIES, FBLTHP_HANDLER_ID, GRANT_HANDLER_ID
+
+    plot_handlers = tuple(
+        StaticActionPermissionHandler(
+            handler_id=handler_id, permission=kind,
+            rule_references=("401.2", "401.3", "116.2k", "702.170a"),
+            capability_dependencies=DEPENDENCIES,
+        )
+        for handler_id, kind in (
+            (GRANT_HANDLER_ID, ActionPermissionKind.GRANT_TOP_PLOT),
+            (FBLTHP_HANDLER_ID, ActionPermissionKind.ALLOW_TOP_PLOT),
+        )
+    ) if all(capabilities.capability(key) is not None for key in DEPENDENCIES) else ()
     registry = ActionPermissionRegistry(
         (
             StaticActionPermissionHandler(handler_id=FACTION_LAND_HANDLER,
@@ -816,6 +831,7 @@ def default_action_permission_registry() -> ActionPermissionRegistry:
             *((shared_mana_spending_handler(),)
               if capabilities.capability(SHARED_ANY_COLOR_SPENDING_CAPABILITY) is not None else ()),
             *(tap_mana_multiplier_handlers() if capabilities.capability(TAP_MANA_PRODUCTION_MULTIPLIER_CAPABILITY) is not None else ()),
+            *plot_handlers,
             *loyalty_handlers,
             *repeated_loyalty,
             *equip_handlers,
@@ -1323,11 +1339,6 @@ def library_top_visibility(
         for permission in permissions
     ):
         return LibraryTopVisibility.CONTROLLER
-    if viewer == library_owner:
-        from ..rules.fblthp_lost_on_the_range import can_look_at_top_of_library
-
-        if can_look_at_top_of_library(host, library_owner):
-            return LibraryTopVisibility.CONTROLLER
     return None
 
 

@@ -515,6 +515,9 @@ def _bind_sacrificed_noncreature_token_poison(state, item, effect):
 
 
 def bind_event_player_count_effect(state, item, effect):
+    if effect.get("op") == "memory_vampire_reflexive_cast":
+        from ..semantic_choices.memory_evidence import bind_memory_damage
+        return bind_memory_damage(item, effect)
     from ..fixed_token_production import SEQUENTIAL_INVESTIGATE_OPERATION, larger_hand_investigate_amount
 
     if effect.get("op") == SEQUENTIAL_INVESTIGATE_OPERATION and larger_hand_investigate_amount(effect.get("count")):

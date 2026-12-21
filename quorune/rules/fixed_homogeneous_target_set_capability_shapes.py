@@ -473,6 +473,11 @@ def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
             return attached_return
         if graveyard_draw := selected_graveyards_draw_runtime_dependencies(program):
             return graveyard_draw
+        if any(e.get("op") == "memory_vampire_reflexive_cast" for e in program.effects):
+            from .memory_vampire import combat_damage_dependencies
+            if len(program.effects) != 1:
+                raise ValueError("Combat mill requires its complete result")
+            return combat_damage_dependencies(program.effects[0], program)
         if monarch_mill := monarch_selected_player_mill_runtime_dependencies(program):
             return monarch_mill
         owned=any_number_target_node_capabilities(effects=program.effects,target_schema=schema,mechanic_ids=program.coverage)

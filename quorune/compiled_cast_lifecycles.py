@@ -85,7 +85,16 @@ def compiled_fixed_cast_lifecycle_specs(
 
         fblthp_spec = fblthp_top_plot_spec(host, card.owner, card)
         if fblthp_spec is not None:
-            result.append(fblthp_spec)
+            from dataclasses import replace
+
+            printed_plot = [spec for spec in result if spec.kind is FixedCastLifecycleKind.PLOT]
+            if not any(spec.mana_cost == fblthp_spec.mana_cost for spec in printed_plot):
+                # The granted price and an intrinsic Plot cost are separate choices.
+                occupied = {spec.ability_id for spec in printed_plot}
+                index = 0
+                while f"ab{index + 1}" in occupied:
+                    index += 1
+                result.append(replace(fblthp_spec, ability_id=f"ab{index + 1}", line_index=index))
     identities = {(spec.kind, spec.ability_id) for spec in result}
     return tuple(result) if len(identities) == len(result) else ()
 
