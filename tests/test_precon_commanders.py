@@ -3,7 +3,9 @@
 from copy import deepcopy
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import json
 import unittest
+from unittest.mock import patch
 
 from quorune.deck import DeckEntry
 from quorune.mtgjson_precons import parse_mtgjson_deck_payload, resolve_precon_cards, save_precon_cache
@@ -46,6 +48,25 @@ class PreconCommanderTests(unittest.TestCase):
         self.assertEqual(["Colorless Construct"], catalog.deck_for_play(key).commanders)
         self.assertEqual(["Colorless Construct"], catalog.clone_for_player(key).commanders)
         self.assertEqual(before, catalog.precon_detail(key))
+
+    def test_snapshot_requires_matching_release_and_catalog(self):
+        from server import precon_snapshot as snapshot
+
+        root = self.db.path.parent
+        cache = root / "precons"
+        save_precon_cache(cache, [self.precon])
+        path = root / "snapshot.json"
+        stamp = root / ".quorune-build"
+        stamp.write_text("first", encoding="ascii")
+        with patch.object(snapshot, "_ROOT", root), patch.object(snapshot, "_SNAPSHOT", path):
+            rows = {self.precon.precon_id: ["partial", {}, []]}
+            path.write_text(json.dumps({"key": snapshot._key(cache, self.db), "rows": rows}), encoding="utf8")
+            self.assertIn(self.precon.precon_id, snapshot.read_snapshot(cache, self.db))
+            stamp.write_text("second", encoding="ascii")
+            self.assertEqual({}, snapshot.read_snapshot(cache, self.db))
+            stamp.write_text("first", encoding="ascii")
+            (cache / "catalog.json").write_text("{}", encoding="utf8")
+            self.assertEqual({}, snapshot.read_snapshot(cache, self.db))
 
     def test_banned_card_cannot_be_selected_even_with_matching_identity(self):
         self.assertEqual(["Partner One"], alternate_commanders(self.db, self.deck))

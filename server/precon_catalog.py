@@ -219,6 +219,19 @@ def _capability_registry_stamp() -> tuple[Any, ...]:
     return tuple(marks)
 
 
+def _groups(raw_precons: Iterable[CanonicalPrecon], card_db: CardDatabase) -> list[list[ResolvedPrecon]]:
+    printing_index = build_scryfall_id_index(card_db)
+    grouped: dict[tuple[tuple[str, str, int], ...], list[ResolvedPrecon]] = {}
+    for precon in raw_precons:
+        resolved = resolve_precon_cards(precon, card_db, scryfall_id_index=printing_index)
+        fp = _precon_cardset_fingerprint(resolved, card_db)
+        grouped.setdefault(fp, []).append(resolved)
+
+    for group in grouped.values():
+        group.sort(key=lambda item: _canonical_sort_key(item.precon))
+    return list(grouped.values())
+
+
 class PreconCatalog:
     """Thread-safe, read-only catalog of canonical MTGJSON Commander precons."""
 
@@ -264,17 +277,14 @@ class PreconCatalog:
                 raw_precons = load_precon_cache(self.cache_dir)
             except MtgjsonPreconError:
                 raw_precons = []
-            printing_index = build_scryfall_id_index(card_db)
-            grouped: dict[tuple[tuple[str, str, int], ...], list[ResolvedPrecon]] = {}
-            for precon in raw_precons:
-                resolved = resolve_precon_cards(precon, card_db, scryfall_id_index=printing_index)
-                fp = _precon_cardset_fingerprint(resolved, card_db)
-                grouped.setdefault(fp, []).append(resolved)
+            from .precon_snapshot import read_snapshot
 
+            snapshot = read_snapshot(self.cache_dir, card_db) if raw_precons else {}
+            with card_db.pinned_reads():
+                groups = _groups(raw_precons, card_db)
             entries: dict[str, PreconEntry] = {}
             ordered_list: list[PreconEntry] = []
-            for group in grouped.values():
-                group.sort(key=lambda item: _canonical_sort_key(item.precon))
+            for group in groups:
                 canonical = group[0]
                 alternates = tuple(
                     {
@@ -285,7 +295,9 @@ class PreconCatalog:
                     }
                     for alt in group[1:]
                 )
-                status, preflight, format_issues = _compute_readiness(card_db, canonical)
+                status, preflight, format_issues = (
+                    snapshot.get(canonical.precon.precon_id) or _compute_readiness(card_db, canonical)
+                )
                 total = sum(
                     e.quantity for e in canonical.deck.entries if e.board in {"commander", "mainboard"}
                 )
