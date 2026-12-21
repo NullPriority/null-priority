@@ -373,6 +373,7 @@ from .dragon_reveal_counter_and_scorn import DRAGON_REVEAL_COUNTER_AND_SCORN_INT
 from .creature_damage_parry_and_combat_manifest import CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_INTENT_TYPES, execute_creature_damage_parry_and_combat_manifest_intent
 from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_INTENT_TYPES, execute_end_step_bolster_and_toughness_fight_intent
 from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES, execute_warrior_hand_discard_and_attack_firebreathing_intent
+from .roar_of_resistance import ROAR_OF_RESISTANCE_INTENT_TYPES, execute_roar_of_resistance_intent
 from .noncreature_tap_freeze_and_blocker_trample import NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES, execute_noncreature_tap_freeze_and_blocker_trample_intent
 from .mill_regrow_pair_and_library_manifest import MILL_REGROW_AND_MANIFEST_INTENT_TYPES, execute_mill_regrow_or_manifest_intent
 from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_INTENT_TYPES, execute_no_regen_burn_and_unblocked_draw_intent
@@ -1003,6 +1004,8 @@ def execute_creation_intent(sink,intent):
         return execute_end_step_bolster_and_toughness_fight_intent(sink, intent)
     if isinstance(intent, WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES):
         return execute_warrior_hand_discard_and_attack_firebreathing_intent(sink, intent)
+    if isinstance(intent, ROAR_OF_RESISTANCE_INTENT_TYPES):
+        return execute_roar_of_resistance_intent(sink, intent)
     if isinstance(intent, NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES):
         return execute_noncreature_tap_freeze_and_blocker_trample_intent(sink, intent)
     if isinstance(intent, MILL_REGROW_AND_MANIFEST_INTENT_TYPES):

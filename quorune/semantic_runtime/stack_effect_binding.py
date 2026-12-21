@@ -1805,6 +1805,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_warrior_fb = bind_warrior_hand_discard_and_attack_firebreathing_effect(host, item, raw_effect)
             if bound_warrior_fb is not None:
                 return item, bound_warrior_fb
+        from .roar_of_resistance import ROAR_OF_RESISTANCE_OPS, bind_roar_of_resistance_effect
+        if raw_effect.get("op") in ROAR_OF_RESISTANCE_OPS:
+            bound_roar = bind_roar_of_resistance_effect(host, item, raw_effect)
+            if bound_roar is not None:
+                return item, bound_roar
         from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS, bind_no_regen_burn_and_unblocked_draw_effect
         if raw_effect.get("op") in NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS:
             bound_nr_ud = bind_no_regen_burn_and_unblocked_draw_effect(host, item, raw_effect)
