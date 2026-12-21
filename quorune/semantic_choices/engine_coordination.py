@@ -1557,6 +1557,14 @@ class SemanticChoiceCoordinationMixin:
             raise GameRuleError(str(exc)) from exc
         registry = default_semantic_choice_registry()
         effect, payer = self._bind_registered_semantic_choice(item, effect)
+        if effect.get("op") == "explore":
+            from ..semantic_runtime.explore_replacements import (
+                expand_explore_replacement_effects,
+            )
+            expanded = expand_explore_replacement_effects(self, effect)
+            effect = expanded[0]
+            if len(expanded) > 1:
+                remaining = (*expanded[1:], *remaining)
         handler = registry.handler_for_operation(str(effect.get("op") or ""))
         seat = payer or (item.controller if uses_private_opponent_library_cast_selection(effect)
                          else str(effect.get("player") or item.controller))
