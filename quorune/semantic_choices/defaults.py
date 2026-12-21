@@ -1315,5 +1315,11 @@ def _selection_and_replacement_handlers():
         *SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_CHOICE_HANDLERS,
         *COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_CHOICE_HANDLERS,
         *EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
-        *PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS,
+        *_protection_and_nahiri_handlers(PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS),
     )
+
+
+def _protection_and_nahiri_handlers(base_handlers: tuple[object, ...]) -> tuple[object, ...]:
+    from .nahiri_the_lithomancer import NAHIRI_CHOICE_HANDLERS
+
+    return (*base_handlers, *NAHIRI_CHOICE_HANDLERS)

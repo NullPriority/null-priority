@@ -407,6 +407,7 @@ from .swamp_combat_discard_and_attacker_blocker_burn_freeze import SWAMP_COMBAT_
 from .coin_flip_burn_and_empires_tap_steal import COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_INTENT_TYPES, execute_coin_flip_burn_and_empires_tap_steal_intent
 from .empires_scaled_burn_and_soldier_token_swarm import EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_INTENT_TYPES, execute_empires_scaled_burn_and_soldier_token_swarm_intent
 from .protection_choice_and_phyrexian_cast_burn import PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_INTENT_TYPES, execute_protection_choice_and_phyrexian_cast_burn_intent
+from .nahiri_the_lithomancer import NAHIRI_INTENT_TYPES, execute_nahiri_intent
 CLUE_END_STEP_AND_EXILE_BURN_INTENT_TYPES = (
     BriarbridgeInvestigateIntent,
     BriarbridgeEndStepPutCreatureIntent,
@@ -1261,4 +1262,10 @@ def execute_creation_intent(sink,intent):
             effect = treasure_token_effect(len(creators)) if creators else None
             return intent.actor, CommittedQuantityFollowup((FrozenMap(effect),) if effect is not None else ())
         return intent.actor, created
-    return execute_command_object_intent(sink,intent)
+    return _execute_creation_tail(sink, intent)
+
+
+def _execute_creation_tail(sink: Any, intent: Any) -> Any:
+    if isinstance(intent, NAHIRI_INTENT_TYPES):
+        return execute_nahiri_intent(sink, intent)
+    return execute_command_object_intent(sink, intent)
