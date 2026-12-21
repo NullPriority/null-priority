@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useState } from "react";
-import { api, type DeckTileData, type FollowedDeck, type PreconReadiness, type PreconReadinessStatus, type PreconSummary, type RoomDeckSource, type SavedDeck } from "./api";
+import { api, type DeckPreflight, type DeckTileData, type FollowedDeck, type PreconReadiness, type PreconReadinessStatus, type PreconSummary, type RoomDeckSource, type SavedDeck } from "./api";
 import { cardImageUrl } from "./CardSurface";
 import { savedDeckOptionLabel } from "./deckOptionLabel";
 import { preconReadinessDetail, preconReadinessLabel } from "./preconFilters";
@@ -117,7 +117,7 @@ function DeckChoice({ deck, selected, busy, choose }: {
 export function PreconSwap({ id, busy, value, onChange }: {
   id: string; busy: boolean; value: string; onChange: (commander: string) => void;
 }) {
-  const [options, setOptions] = useState<{ original: string; choices: string[] }>();
+  const [options, setOptions] = useState<{ original: string; choices: string[]; gaps?: DeckPreflight['affected_cards'] }>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
@@ -126,6 +126,7 @@ export function PreconSwap({ id, busy, value, onChange }: {
     api.precon(id, signal).then(detail => {
       if (!signal.aborted) setOptions({
         original: detail.commanders.join(" + "), choices: detail.alternate_commanders ?? [],
+        gaps: detail.readiness?.status === "partial" ? detail.preflight?.affected_cards : undefined,
       });
     }).catch(() => { if (!signal.aborted) setFailed(true); });
     return () => controller.abort();
@@ -136,17 +137,23 @@ export function PreconSwap({ id, busy, value, onChange }: {
       setAttempt(n => n + 1);
     }}>Retry</button></div>;
   if (!options) return <small className="wide" role="status">Checking legal commanders…</small>;
-  if (!options.choices.length) return <small className="wide">Command zone · {options.original}</small>;
   return <div className="wide room-precon-swap">
-    <label>Swap commander
+    {options.choices.length > 0 && <label>Swap commander
       <select value={value} disabled={busy} onChange={event => onChange(event.target.value)}>
         <option value="">{options.original} (original)</option>
         {options.choices.map(name => <option key={name} value={name}>{name}</option>)}
       </select>
-    </label>
+    </label>}
     <small aria-live="polite">Command zone · {value || options.original}
       {value && <> · In the 99 · {options.original}</>}
     </small>
+    {!!options.gaps?.length && <details className="room-deck-paste">
+      <summary>Review gameplay coverage ({options.gaps.length})</summary>
+      <p>These cards have abilities the game hasn’t verified for play. Swapping commanders keeps every card in the list.</p>
+      <ul>{options.gaps.map(card => <li key={card.name}>
+        <strong>{card.name}</strong> · {card.reasons.join(" · ")}
+      </li>)}</ul>
+    </details>}
   </div>;
 }
 

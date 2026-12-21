@@ -1,5 +1,5 @@
 import type {World} from "./worlds";
-import {beds} from "./atlas/substrate";
+import {beds} from "./atlas/substrate.ts";
 
 // Generate material only. There is no perspective, light, scenic artwork,
 // shadow or object silhouette in this texture. Its first row is the near
@@ -11,7 +11,10 @@ export function pigment(world:World,width:number){
   let seed=[...world].reduce((n,c)=>Math.imul(n,31)+c.charCodeAt(0),97);
   const next=()=>((seed=(Math.imul(seed,1664525)+1013904223)>>>0)/4294967296)-.5;
   const data=new Uint8ClampedArray(width*height*4);
-  const table=Float32Array.from({length:65536},next);
+  // This also runs synchronously for the first, low-resolution frame.
+  // Fill in place to avoid Array.from's per-entry callback overhead.
+  const table=new Float32Array(65536);
+  for(let i=0;i<table.length;i++)table[i]=next();
   const wood=grain==="oak"||grain==="lacquer";
   const vertical=world==="voyage"||world==="paper";
   const {sin,abs}=Math;

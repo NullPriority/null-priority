@@ -235,3 +235,38 @@
   .room-shell[data-meridian-lobby] .room-header-actions > button:not(.icon-button),
   .room-shell[data-meridian-lobby] .room-header-actions details > summary { padding-inline: .25rem; font-size: .73rem; }
 }
+
+.table-map-picker { display: grid; grid-template-columns: minmax(0, 1fr) 6.2rem; gap: .6rem; align-items: end; }
+.table-map-picker select { width: 100%; text-overflow: ellipsis; }
+.table-map-art { display: grid; grid-template-columns: repeat(2, 1fr); aspect-ratio: 1.6; overflow: hidden; }
+.table-map-art img { width: 100%; display: block; }
+.table-map-art img:only-child { grid-column: span 2; }
+.room-workspace .table-map-picker :is(.table-map-browse, .table-map-grid button) {
+  display: grid; position: relative; padding: 0; overflow: hidden; background: var(--canvas);
+  color: var(--ink); border: 1px solid var(--line-strong); border-radius: .65rem;
+  text-transform: none; letter-spacing: normal; font-weight: 650; text-align: left;
+}
+.room-workspace .table-map-picker .table-map-browse > span:last-child {
+  position: absolute; inset: auto 0 0; padding: .12rem; text-align: center;
+  color: white; background: #031014ce; font-size: .76rem;
+}
+.table-map-gallery {
+  background: var(--surface); color: var(--ink); padding: 0; width: min(93vw, 58rem);
+  max-height: 85dvh; border: 1px solid var(--line-strong); border-radius: 1rem; overscroll-behavior: contain;
+}
+.table-map-gallery::backdrop { background: #020e13cf; }
+.table-map-gallery header {
+  display: flex; align-items: center; justify-content: space-between; gap: .75rem;
+  padding: .85rem 1rem; position: sticky; top: 0; z-index: 1; background: var(--surface);
+}
+.table-map-gallery header h2 { margin: 0; }
+.room-workspace .table-map-gallery header button { width: auto; }
+.table-map-grid {
+  padding: .3rem 1rem 1rem; display: grid; gap: .7rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(8rem, min(12rem, 38vw))), 1fr));
+}
+.table-map-grid button > span:last-child { padding: .5rem .6rem; font-size: .86rem; }
+.table-map-picker .table-map-grid button { scroll-margin-top: 6rem; }
+.room-workspace .table-map-picker button:is([aria-pressed=true], :hover, :focus-visible) {
+  outline: 2px solid var(--accent); outline-offset: 1px; color: var(--accent);
+}

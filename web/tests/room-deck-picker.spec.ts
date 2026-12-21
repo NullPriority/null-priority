@@ -173,7 +173,8 @@ test("precons scroll newest first and submit only the last commander swap", asyn
   }));
   await page.route("**/api/v1/precons", route => route.fulfill({ json: { precons } }));
   await page.route("**/api/v1/precons/deck_0", route => route.fulfill({
-    json: { ...precons[0], alternate_commanders: ["Second", "Third"] },
+    json: { ...precons[0], alternate_commanders: ["Second", "Third"],
+      preflight: { affected_cards: [{ name: "Unverified spell", reasons: ["Spell resolution"] }] } },
   }));
   const picker = await openRoom(page, "Precon picker");
   await picker.getByRole("button", { name: /Precons/ }).click();
@@ -185,6 +186,8 @@ test("precons scroll newest first and submit only the last commander swap", asyn
   await expect(tiles.last()).toContainText("2 need review");
   await expect(picker.getByLabel("Public deck URL")).toBeHidden();
   await tiles.last().press("Enter");
+  await picker.getByText(/Review gameplay coverage/).click();
+  await expect(picker.getByText("Unverified spell")).toBeVisible();
   const swap = picker.getByLabel("Swap commander");
   for (const value of ["Second", "Third", "", "Second"]) {
     await swap.selectOption(value);

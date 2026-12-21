@@ -25,6 +25,7 @@ export function validRecording(value: unknown, world:World): value is MapRecordi
     r.parts.every(samples=>Number.isInteger(samples) && samples >= 44100 && samples <= 44100*24);
 }
 
+const partTimeoutMs = 12_000;
 const intro = new Map<string, Promise<ArrayBuffer>>();
 const partUrl = (track: MapRecording, index: number) =>
   "/assets/score/" + track.world + "/" + track.release + "/" + index + ".mp3";
@@ -40,7 +41,10 @@ async function loadPart(path: string, signal?: AbortSignal) {
 // Keep at most the opening two compressed segments. AudioContext decoding
 // detaches the input, so every reader receives its own copy.
 export function warmIntro(track: MapRecording) {
-  const urls = [partUrl(track, 0), partUrl(track, 1)];
+  // Playback fetches the next section as soon as the first one starts.
+  // Only compete with the opening download for unusually short intros.
+  const urls = [partUrl(track, 0)];
+  if (track.parts[0] / track.sampleRate <= partTimeoutMs / 1000) urls.push(partUrl(track, 1));
   for (const path of intro.keys()) if (!urls.includes(path)) intro.delete(path);
   for (const path of urls) if (!intro.has(path)) {
     const job = loadPart(path, AbortSignal.timeout(8000));
@@ -93,7 +97,7 @@ export class RecordedScore {
     let epoch=when, elapsed=0, index=0;
     const next=async()=>{
       if(cancel.signal.aborted) return;
-      const watchdog=setTimeout(()=>this.fail(failed),12_000);
+      const watchdog=setTimeout(()=>this.fail(failed),partTimeoutMs);
       try {
         const payload = await scorePart(track, index, cancel.signal);
         if(cancel.signal.aborted) return;

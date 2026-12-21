@@ -1005,6 +1005,26 @@ class PublicDeckDiscoveryTests(unittest.TestCase):
             submit(latest)
         self.assertEqual(saved["deck_id"], self.store.room(room["room_id"], viewer)["seats"][0]["deck"]["deck_id"])
 
+    def test_saved_list_excludes_superseded_imports_only_for_their_owner(self):
+        owner, auth = self.guest("Editing pilot")
+        other, _ = self.guest("Other pilot")
+        deck = DeckDefinition("Same import", [], [])
+
+        def submit(player, room):
+            return self.store.save_deck(
+                player, room["room_id"], deck, fingerprint=deck_list_fingerprint(deck), preflight={},
+            )["deck_id"]
+
+        room, _ = self.store.create_room(owner, seed=7, player_count=2)
+        other_room, _ = self.store.create_room(other, seed=8, player_count=2)
+        submit(owner, room)
+        latest = submit(owner, room)
+        independent = submit(other, other_room)
+        self.assertEqual([latest], [row["id"] for row in self.store.saved_decks(owner)])
+        draft = self.save(auth, {"name": "Edited import", "entries": [], "previous_id": latest})
+        self.assertEqual([draft["id"]], [row["id"] for row in self.store.saved_decks(owner)])
+        self.assertEqual([independent], [row["id"] for row in self.store.saved_decks(other)])
+
     def test_discovery_paginates_large_result_sets(self):
         owner, _ = self.guest("Deck publisher")
         for number in range(25):

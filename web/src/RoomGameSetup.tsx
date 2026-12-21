@@ -1,7 +1,60 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import type { Room, Seat, StartingPlayer } from "./api";
 import { tableSeat } from "./SeatLabel";
 import { worldIds, worlds } from "./tabletop/scene/worlds";
+
+const maps = [
+  { id: "", name: "Player preferences" },
+  ...worldIds.map(id => ({ id, name: worlds[id].name })),
+  { id: "quiet", name: "Quiet felt" },
+];
+
+function MapPreview({ id }: { id: string }) {
+  return <span className="table-map-art" aria-hidden="true">
+    {(id ? [id] : ["forge", "tide", "grove", "rose"]).map(key =>
+      <img key={key} alt="" src={"/assets/table-previews/" + key + ".webp"} decoding="async" />)}
+  </span>;
+}
+
+function TableMapPicker({ value, busy, choose }: {
+  value: string; busy: boolean; choose: (id: string) => Promise<void>;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [opened, setOpened] = useState(false);
+  return <div className="table-map-picker">
+    <label>Table map
+      <select aria-label="Table map" disabled={busy} value={value}
+        onChange={event => void choose(event.currentTarget.value)}>
+        {maps.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+      </select>
+    </label>
+    <button type="button" className="table-map-browse" aria-haspopup="dialog" disabled={busy}
+      aria-label="Browse table maps" onClick={() => {
+        setOpened(true);
+        dialog.current?.showModal();
+        requestAnimationFrame(() => dialog.current?.querySelector<HTMLButtonElement>('[aria-pressed="true"]')?.focus());
+      }}>
+      <MapPreview id={value} />
+      <span>Browse</span>
+    </button>
+    <dialog ref={dialog} aria-label="Choose a table map" className="table-map-gallery"
+      onClose={() => setOpened(false)}>
+      <header><h2>Choose a table map</h2>
+        <button type="button" className="secondary-button" onClick={() => dialog.current?.close()}>Close</button>
+      </header>
+      <div className="table-map-grid">
+        {opened && maps.map(({ id, name }) => <button type="button" key={id} disabled={busy}
+          aria-pressed={value === id} onClick={() => {
+            dialog.current?.close();
+            if (id !== value) void choose(id);
+          }}>
+          <MapPreview id={id} />
+          <span>{name}</span>
+        </button>)}
+      </div>
+    </dialog>
+  </div>;
+}
 
 export function RoomCoverage({ room }: { room: Room }) {
   const submitted = room.seats.filter(seat => seat.deck);
@@ -36,14 +89,8 @@ export function RoomGameSetup({ room, meridian, busy, occupiedSeats, readyCount,
   const startingSeat = occupiedSeats.some((seat) => seat.seat === firstPlayer) ? firstPlayer : "random";
   const startingLife = startingLifeInput === "" ? undefined : Number(startingLifeInput);
   const invalidStartingLife = startingLife !== undefined && (!Number.isSafeInteger(startingLife) || startingLife < 1);
-  const tableMap = meridian && room.status === "open" && <label>Table map
-    <select aria-label="Table map" disabled={busy} value={room.table_map ?? ""}
-      onChange={event => void selectTableMap(event.currentTarget.value)}>
-      <option value="">Player preferences</option>
-      {worldIds.map(id => <option key={id} value={id}>{worlds[id].name}</option>)}
-      <option value="quiet">Quiet felt</option>
-    </select>
-  </label>;
+  const tableMap = meridian && room.status === "open" &&
+    <TableMapPicker value={room.table_map ?? ""} busy={busy} choose={selectTableMap} />;
   return (
     <div className="start-bar">
       {meridian && <h2>Game setup</h2>}

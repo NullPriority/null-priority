@@ -1,3 +1,4 @@
+import { pigment } from "../src/tabletop/scene/baseGrain.ts";
 import { boardPixelRatio } from "../src/tabletop/scene/cardTextures.ts";
 import {castingAge,crucibleCharge} from "../src/tabletop/scene/atlas/foundryCycle.ts";
 import { canVisit, resolvedScenery } from "../src/tabletop/motion/livingCues.ts";
@@ -40,6 +41,15 @@ import { fanOpening, layoutFan, pickFanSlot, spreadFan, sweepFan } from "../src/
 
 import { handZoneOffers } from "../src/handZoneOffers.ts";
 import type { ProjectedView } from "../src/protocol.ts";
+
+test("the cold table keeps its seeded grain across the full surface", () => {
+  const pixels = new Uint8Array(pigment("grove", 96));
+  assert.equal(pixels.length, 96 * 60 * 4);
+  assert.deepEqual([...pixels.filter((_, i) => i % 4096 < 4)], [
+    37, 60, 48, 255, 46, 70, 50, 255, 35, 58, 47, 255,
+    44, 68, 50, 255, 47, 71, 52, 255, 39, 62, 47, 255,
+  ]);
+});
 
 test("the default application uses Meridian and retains Classic for explicit verification", () => {
   const packaged = tableRendererMode();

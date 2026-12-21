@@ -115,7 +115,14 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
     await expect(pilot.getByTestId("seat-B")).toContainText("Choosing a deck");
 
     for (const requests of observed.values()) expect(requests).toEqual([]);
-    await host.getByLabel("Table map", { exact: true }).selectOption("tide");
+    await host.getByRole("button", { name: "Browse table maps" }).click();
+    const mapGallery = host.getByRole("dialog", { name: "Choose a table map" });
+    await expect(mapGallery.locator(".table-map-grid button")).toHaveCount(24);
+    await expect.poll(() => mapGallery.locator("img").evaluateAll(images =>
+      images.every(image => (image as HTMLImageElement).naturalWidth === 320))).toBe(true);
+    await mapGallery.getByRole("button", { name: "Moonpool" }).click();
+    await expect(host.getByLabel("Table map", { exact: true })).toHaveValue("tide");
+    await expect(pilot.getByRole("button", { name: "Browse table maps" })).toHaveCount(0);
     await expect(pilot.locator(".room-ready-summary")).toContainText("Moonpool");
     await expect(pilot.getByLabel("Table map", { exact: true })).toHaveCount(0);
 

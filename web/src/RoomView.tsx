@@ -205,7 +205,8 @@ export function RoomView({
           report(source === "liked" ? "Liked decks could not be loaded." : "Followed decks could not be loaded.");
         } finally { finished(source); }
       }
-      // A slow public collection must not block selection of a local list.
+      // Queue the default collection first, then load the other tabs in parallel.
+      const saved = api.savedDecks(signal);
       void loadShared("followed");
       void loadShared("liked");
       void (async () => {
@@ -217,7 +218,7 @@ export function RoomView({
         } finally { finished("precon"); }
       })();
       try {
-        const { decks } = await api.savedDecks(signal);
+        const { decks } = await saved;
         if (signal.aborted) return;
         setSavedDecks(decks);
         if (!pickedInRoom.current && !initialSavedDeck?.submit && !initialSavedDeck?.followed && !initialSavedDeck?.liked && !initialSavedDeck?.precon) {
