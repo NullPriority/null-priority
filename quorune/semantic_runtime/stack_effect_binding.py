@@ -1957,6 +1957,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_pc_pcb = bind_protection_choice_and_phyrexian_cast_burn_effect(host, item, raw_effect)
             if bound_pc_pcb is not None:
                 return item, bound_pc_pcb
+        from .equipment_attach_chosen_color_protection import EQUIPMENT_ATTACH_COLOR_OPS, bind_equipment_attach_color_effect
+        if raw_effect.get("op") in EQUIPMENT_ATTACH_COLOR_OPS:
+            bound_eq_color = bind_equipment_attach_color_effect(host, item, raw_effect)
+            if bound_eq_color is not None:
+                return item, bound_eq_color
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)

@@ -1,0 +1,88 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "equipping the creature Sanctuary Blade is already attached to does not prompt or change the chosen color",
+          "colorless is not a valid color choice",
+          "if attached without a color having been chosen, no protection ability is granted (not protection from colorless)"
+        ],
+        "inputs": [
+          "Equipment attach transition onto a creature on the battlefield",
+          "controller color choice from {white, blue, black, red, green}"
+        ],
+        "outputs": [
+          "updated equipment_last_chosen_color annotation and choice generation",
+          "continuous +2/+0 and protection from the last chosen color on the currently equipped creature"
+        ],
+        "summary": "Sanctuary Blade (C20) attach-time color choice and static grant: chooses a color whenever it becomes attached to a creature, grants +2/+0 and protection from the last chosen color while attached, preserves choice semantics on unattach/reattach, and does not re-prompt when already attached to the same creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.action.fixed_source",
+        "attachment.equip.fixed_mana",
+        "protection.typed.debt"
+      ],
+      "dependency_fail_closed_rationale": "Missing or untrusted capability gates Sanctuary Blade nodes fail-closed with residuals; invalid/colorless choices and wrong actors raise SemanticChoiceError; equipping the same creature returns AutoContinue without changing the chosen color.",
+      "dependency_fail_closed_status": "passed",
+      "id": "equipment.attach_chosen_color_protection.sanctuary_blade",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.equipment_attach_chosen_color_protection",
+        "quorune.semantic_runtime.equipment_attach_chosen_color_protection.execute_equipment_attach_color_intent",
+        "quorune.semantic_runtime.equipment_attach_chosen_color_protection.evaluate_sanctuary_blade_static",
+        "quorune.semantic_choices.equipment_attach_chosen_color_protection.SanctuaryBladeColorChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Dedicated unit tests cover exact compilation under fragment cap, fail-closed gating without cap, attach-time color choice, protection DEBT matching, unattach/reattach updating color choice, same-creature equip no-reprompt ruling, unchosen-color no-protection ruling, invalid/colorless/wrong-actor rejection, and public projection.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_reattach_to_different_creature_prompts_new_color_and_moves_grant",
+        "test_unattach_clears_grant_and_retains_last_chosen_color"
+      ],
+      "multiplayer_tests": [
+        "test_wrong_actor_rejected_fail_closed"
+      ],
+      "negative_tests": [
+        "test_fail_closed_without_capability_in_registry",
+        "test_colorless_and_invalid_choices_rejected",
+        "test_ruling_already_attached_same_creature_no_reprompt",
+        "test_ruling_attached_without_chosen_color_grants_no_protection"
+      ],
+      "official_rules": [
+        "105.1",
+        "301.5",
+        "604.1",
+        "613.1f",
+        "613.4c",
+        "614.12",
+        "702.6a",
+        "702.16"
+      ],
+      "positive_tests": [
+        "test_compile_oracle_card_exact_under_fragment_cap",
+        "test_attach_to_creature_prompts_and_grants_plus_two_zero_and_protection",
+        "test_protection_matches_chosen_color_only"
+      ],
+      "privacy_tests": [
+        "test_public_projection_exposes_only_expected_fields"
+      ],
+      "replay_tests": [
+        "test_choice_handler_and_runtime_events_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}
