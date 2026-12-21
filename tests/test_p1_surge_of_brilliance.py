@@ -7,11 +7,12 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import keep_all, make_session, pass_current
+from common import keep_all, make_session, pass_current, register_current_fixture_programs, resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameState
-from quorune.oracle_ir import compile_oracle_card, register_generated_programs
+from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonhand_cast_draw import (
@@ -142,13 +143,8 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)
         keep_all(session)
         records = [self.db.lookup(name, fuzzy=False) for name in card_names]
-        register_generated_programs(
-            self.db,
-            session.engine.semantics,
-            records,
-            trust_level="trusted",
-            capability_registry=self.registry,
-            capability_profile="commander_review",
+        register_current_fixture_programs(
+            self.db, session.engine.semantics, records, capability_registry=self.registry,
         )
         engine = session.engine
         engine.state.phase = "precombat_main"
@@ -321,6 +317,64 @@ class P1SurgeOfBrillianceTests(unittest.TestCase):
 
             self.assertEqual(len(engine.state.players["A"].zones["hand"]), hand_before + 2)
             self._assert_state_roundtrip(session)
+
+
+class NonhandSpellAdmissionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Paradox", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_production_nonhand_draw_and_foretell(self):
+        from quorune.preflight import semantic_preflight
+
+        deck = DeckDefinition("Paradox", [DeckEntry("Surge of Brilliance")], [])
+        row, = semantic_preflight(self.db, deck)["cards"]
+        self.assertEqual("fully_playable", row["status"], row["unresolved"])
+        self.assertTrue(row["card_program_strict_capability_ready"])
+
+    def test_foretold_instant_counts_itself_on_opponents_upkeep(self):
+        game = self.session(5214)
+        spell = self.add(game.engine, "Surge of Brilliance", zone="hand")
+        self.add(game.engine, "Island")
+        self.add(game.engine, "Plains")
+        self.assert_closed(game, spell)
+        self.prepare(game, mana={"C": 2})
+        self.checkpoint(game)
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        stage, = (row for row in rows if row.get("action") == "stage_cast_lifecycle"
+                  and row.get("card") == spell.ref)
+        result = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
+        self.assertTrue(result.ok, result.summary)
+        for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+            self.assertNotIn(spell.printed_name, json.dumps(game.packet(viewer, full=True)))
+        self.priority(game, "A")
+        command = {"action_id": "cast:" + spell.ref, "cost_option": "foretell", "from": "exile", "pay": "auto"}
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        game = self.replay(game, load=True)
+        self.until(game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep")
+        self.priority(game, "A")
+        offer = self.action(game, "A", game.state.cards[spell.object_id])
+        self.assertIn("foretell", {choice["id"] for choice in offer["cost_options"]})
+        result = game.act("pilot:A", {**command, "action_id": offer["id"]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])
+        game = self.replay(game, load=True)
+        library = game.state.players["A"].zones["library"]
+        size, top = len(library), library[-1]
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(size - 1, len(game.state.players["A"].zones["library"]))
+        self.assertIn(top, game.state.players["A"].zones["hand"])
+        self.replay(game, load=True)
 
 
 if __name__ == "__main__":

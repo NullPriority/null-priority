@@ -661,6 +661,7 @@ def _late_nonleaf_result_shapes_are_closed(program, fixed_affected_player_sacrif
 
 
 def source_and_selection_recognizers():
+    from ..rules.nonhand_cast_draw import is_closed_nonhand_cast_draw_program
     from ..rules.announced_artifact_copy import paid_graveyard_copy_program_dependencies
     from ..rules.artifact_model_activation import requirements as artifact_copy_requirements
     from ..rules.creature_control_draw_wipe import program_dependencies as creature_draw_wipe_dependencies
@@ -705,6 +706,7 @@ def source_and_selection_recognizers():
     from ..rules.any_number_target_shapes import is_closed_any_number_target_program
     from ..public_zone_moves import is_closed_stack_spell_exile_program
     return (
+        is_closed_nonhand_cast_draw_program,
         creature_draw_wipe_dependencies,
         attack_token_damage_dependencies,
         upkeep_subtype_dependencies,

@@ -481,12 +481,12 @@ def _unique_bound_activation_lines(abilities, activation_lines):
     }
 
 
-def _repeated_face_activation_coverage(record, abilities, native_slots):
+def _face_activation_coverage(record, abilities, native_slots):
     """Translate an exact face-local compiled activation back to its deck-report ID."""
     if len(record.faces) < 2:
         return set(), set()
     repeated = Counter(ability.oracle_line for ability in abilities)
-    if not any(count > 1 for count in repeated.values()):
+    if not any(a.mana_ability or repeated[a.oracle_line] > 1 for a in abilities):
         return set(), set()
 
     # Preserve the legacy flattened IDs in reports. If reminder or grant
@@ -517,11 +517,13 @@ def _repeated_face_activation_coverage(record, abilities, native_slots):
     bound_ids = set()
     for ability in abilities:
         slot = face_lines.get(ability.line_index)
-        if (repeated[ability.oracle_line] > 1 and not ability.mana_ability
+        # Even unique mana lines have face-local IDs. A front-face transformation
+        # and a back-face mana activation can occupy the very same local line.
+        if ((ability.mana_ability or repeated[ability.oracle_line] > 1)
                 and ability.ability_id == f"ab{ability.line_index + 1}"
                 and slot is not None and slot[2] == ability.oracle_line):
             exact_ids.add(ability.ability_id)
-            if native_slots[slot] == 1:
+            if native_slots[(*slot, ability.mana_ability)] == 1:
                 bound_ids.add(ability.ability_id)
     return exact_ids, bound_ids
 
@@ -538,7 +540,7 @@ def _unresolved_printed_activations(
     }
     bound_activation_lines = _unique_bound_activation_lines(abilities, activation_lines)
     face_activation_ids, bound_face_activations = (
-        _repeated_face_activation_coverage(record, abilities, native_activation_slots)
+        _face_activation_coverage(record, abilities, native_activation_slots)
         if verified_sources else (set(), set())
     )
     reviewed_activation_ids = {
@@ -561,8 +563,10 @@ def _unresolved_printed_activations(
                     record,
                     effect_text=ability.effect_text,
                 )
-                and f"ability:{ability.ability_id}"
-                not in trusted_ids
+                and ability.ability_id not in bound_face_activations
+                and f"ability:{ability.ability_id}" not in (
+                    reviewed_activation_ids if ability.ability_id in face_activation_ids else trusted_ids
+                )
                 and "restricted_mana" not in trusted_coverage
                 and "mana_side_effect" not in trusted_coverage
             ):
@@ -644,13 +648,14 @@ def _trusted_generated_source_coverage(
             source_lines={line.strip() for line in
                 _without_parenthetical_reminder(text).splitlines() if line.strip()}
             covered_occurrences.update((face.face_id,line) for line in source_lines)
-            if node.kind == "activated_ability":
-                activation_lines.update(source_lines)
+            if node.kind in {"activated_ability", "mana_ability"}:
+                if node.kind == "activated_ability":
+                    activation_lines.update(source_lines)
                 if verify_face_coverage and program.event == "activate" and len(source_lines) == 1:
                     ability_id = f"ability:ab{node.span.line}"
                     if program.ability_id in {ability_id, f"{ability_id}:face:{face.face_id}"}:
                         line = _without_quoted_granted_text(next(iter(source_lines))).strip()
-                        native_activation_slots[face.face_id, node.span.line, line] += 1
+                        native_activation_slots[face.face_id, node.span.line, line, node.kind == "mana_ability"] += 1
             elif (verify_face_coverage and node.kind == "keyword_ability"
                     and node.template_id in {DAYBOUND_TEMPLATE_ID, NIGHTBOUND_TEMPLATE_ID}
                     and program.event == "continuous" and program.active_zone == "battlefield"
