@@ -1,0 +1,51 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "attack-pay-pump-roar-of-resistance",
+      "card_name": "Roar of Resistance",
+      "face_name": "Roar of Resistance",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever one or more creatures attack, you may pay {1}{R}. If you do, creatures attacking your opponents and/or planeswalkers they control get +2/+0 until end of turn."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "combat.attackers_declared",
+          "template_id": "roar-of-resistance-attack-pay-pump-opponents-v1",
+          "effects": [
+            {
+              "op": "roar_of_resistance_attack_pay_pump",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "attack-trigger-any-player",
+            "optional-mana-payment",
+            "pump-attacking-opponents-or-planeswalkers",
+            "power-boost-until-eot",
+            "cr-508-1",
+            "cr-508-3d",
+            "cr-514-2-cleanup-eot",
+            "cr-603-2",
+            "cr-603-5-optional-cost",
+            "cr-608-2g",
+            "cr-611-2c-locked-object-set",
+            "cr-613-4c"
+          ],
+          "capability_deps": [
+            "trigger.any_attack_optional_mana_pump_attacking_opponents"
+          ],
+          "lowerable": true,
+          "reason": "Wired via RoarOfResistanceChoiceHandler: triggers once when any player's creatures attack, offers optional {1}{R} payment on resolution, and if paid pumps only creatures attacking opponents and/or planeswalkers opponents control +2/+0 until end of turn (excludes creatures attacking the controller or controller's planeswalkers)."
+        }
+      ]
+    }
+  ]
+}

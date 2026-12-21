@@ -827,6 +827,7 @@ def _selection_and_replacement_handlers():
     from .creature_damage_parry_and_combat_manifest import CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_HANDLERS
     from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS
     from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_CHOICE_HANDLERS
+    from .roar_of_resistance import ROAR_OF_RESISTANCE_CHOICE_HANDLERS
     from .noncreature_tap_freeze_and_blocker_trample import NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_HANDLERS
     from .mill_regrow_pair_and_library_manifest import MILL_REGROW_AND_MANIFEST_CHOICE_HANDLERS
     from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_CHOICE_HANDLERS
@@ -1279,6 +1280,7 @@ def _selection_and_replacement_handlers():
         *CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_HANDLERS,
         *END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS,
         *WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_CHOICE_HANDLERS,
+        *ROAR_OF_RESISTANCE_CHOICE_HANDLERS,
         *NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_HANDLERS,
         *MILL_REGROW_AND_MANIFEST_CHOICE_HANDLERS,
         *NO_REGEN_BURN_AND_UNBLOCKED_DRAW_CHOICE_HANDLERS,
