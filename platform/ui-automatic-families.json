@@ -2,6 +2,17 @@
   "groups": [
     {
       "families": [
+        "F01",
+        "F22"
+      ],
+      "evidence": "Resolve a prior optional target. Its owner draws before the original target is shuffled. No extra player selection.",
+      "operations": [
+        "optional_creature_owner_draw_shuffle",
+        "shuffle_draw_recipient_creature"
+      ]
+    },
+    {
+      "families": [
         "F04",
         "F33"
       ],

@@ -61,6 +61,15 @@ TEMPORARY_HASTE_COPY_CAPABILITIES = (
 )
 TEMPORARY_HASTE_COPY_QUERY = ObjectQuerySpec(zones=('battlefield',), types_all=('creature',))
 TEMPORARY_HASTE_COPY_EXCEPTION = TokenCopyExceptionSpec(add_keywords=('Haste',))
+OWN_GRAVEYARD_NAMED_COPY_VERSION = 17
+OWN_GRAVEYARD_NAMED_COPY_HANDLER = "replacement.zone.entry-copy.v17"
+OWN_GRAVEYARD_NAMED_COPY_QUERY = ObjectQuerySpec(
+    zones=("graveyard",), types_all=("creature",), owner="$controller",
+)
+OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES = (
+    ENTRY_COPY_CAPABILITY, ENTRY_COPY_VALUES_CAPABILITY, "zone.entry.copy_source_predicates",
+    "replacement.entry.graveyard_this_turn_copy_legendary_trill",
+)
 NAMED_LEGENDARY_ENTRY_COPY_VERSION = 16
 NAMED_LEGENDARY_ENTRY_COPY_HANDLER = 'replacement.zone.entry-copy.v16'
 NAMED_LEGENDARY_ENTRY_COPY_CAPABILITY = 'zone.entry.copy_named_legendary_delayed_return'
@@ -397,7 +406,7 @@ class EntryCopySpec:
     type_directed_counters: bool = False
 
     def __post_init__(self) -> None:
-        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, TEMPORARY_HASTE_COPY_VERSION, NAMED_LEGENDARY_ENTRY_COPY_VERSION}:
+        if type(self.schema_version) is not int or self.schema_version not in {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, TEMPORARY_HASTE_COPY_VERSION, NAMED_LEGENDARY_ENTRY_COPY_VERSION, OWN_GRAVEYARD_NAMED_COPY_VERSION}:
             raise ValueError('Entry copy requires one current typed schema')
         if not isinstance(self.selection, ObjectQuerySpec) or not isinstance(self.exception, TokenCopyExceptionSpec):
             raise ValueError('Entry copy requires typed selection and copy exceptions')
@@ -461,6 +470,13 @@ class EntryCopySpec:
             query = replace(query, exclude_ref=None)
         if self.graveyard_pair and (query != GRAVEYARD_PAIR_COPY_QUERY or self.exception != TokenCopyExceptionSpec()):
             raise ValueError('Graveyard entry copy requires two selected public creature cards')
+        if self.schema_version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+            if (query != OWN_GRAVEYARD_NAMED_COPY_QUERY or not self.exception.name
+                    or self.exception != TokenCopyExceptionSpec(
+                        schema_version=3, name=self.exception.name, add_subtypes=("trill",),
+                    )):
+                raise ValueError("Named graveyard copy requires the original name and added subtype")
+            query = replace(query, zones=("battlefield",), owner=None)
         if self.schema_version in {3,4,13} and query.zones==('graveyard',):
             if query!=ObjectQuerySpec(zones=('graveyard',),types_all=('creature',)):raise ValueError('Graveyard copy selects only public creature cards')
             query=replace(query,zones=('battlefield',))

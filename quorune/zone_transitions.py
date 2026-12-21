@@ -253,10 +253,8 @@ class ZoneTransitionOwner:
             pin_zone_departure_trigger_facts(self.host, cards, error_type=StateInvariantError)
             from .rules.source_charge_life_totals import pin_source_charge_life_departures
             pin_source_charge_life_departures(self.host, cards, error_type=StateInvariantError)
-            from .rules.public_quantity_mana_shapes import pin_source_counter_mana_departures
-            pin_source_counter_mana_departures(self.host, cards, error_type=StateInvariantError)
-            from .rules.discarded_card_cast import pin_discarded_card_cast_departure
-            pin_discarded_card_cast_departure(self.host, cards, error_type=StateInvariantError)
+            from .rules.trigger_counter_sources import pin_departures
+            pin_departures(self.host, cards, error_type=StateInvariantError)
             from .target_controller_information import pin_target_controller_departures
             pin_target_controller_departures(self.host,cards,error_type=StateInvariantError)
             from .attachment_information import pin_attachment_information_departures

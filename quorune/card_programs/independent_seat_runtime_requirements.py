@@ -14,6 +14,7 @@ from ..rules.level_up_granted_attack import runtime_dependencies as level_up_gra
 from ..rules.opponent_block_control import runtime_dependencies as opponent_block_control_dependencies
 from ..rules.mythos_keep_types import runtime_dependencies as mythos_keep_types_dependencies
 from ..rules.narset_loyalty_mana import runtime_dependencies as narset_loyalty_mana_dependencies
+from ..rules.nonland_discard_counters import runtime_dependencies as nonland_discard_dependencies
 from ..rules.narset_discard_reflexive import runtime_dependencies as narset_discard_reflexive_dependencies
 from ..rules.ertai_entry_modes import runtime_dependencies as ertai_entry_modes_dependencies
 from ..rules.token_attack_play import runtime_dependencies as token_attack_play_dependencies
@@ -49,6 +50,7 @@ _DECODERS = (
     (opponent_block_control_dependencies, "opponent_block_control"),
     (mythos_keep_types_dependencies, "mythos_keep_types"),
     (narset_loyalty_mana_dependencies, "narset_loyalty_mana"),
+    (nonland_discard_dependencies, "nonland_discard_counters"),
     (narset_discard_reflexive_dependencies, "narset_discard_reflexive"),
     (ertai_entry_modes_dependencies, "ertai_entry_modes"),
     (token_attack_play_dependencies, "token_attack_play"),

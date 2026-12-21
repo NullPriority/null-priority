@@ -1197,6 +1197,7 @@
       "evidence": "A single descriptor draws from both hand and graveyard zones. Only the issued references are eligible for inspection and selection.",
       "operations": [
         "choose_hand_or_graveyard_land_entry",
+        "choose_hand_or_graveyard_spacecraft_entry",
         "p2_b7_20_agonizing_remorse"
       ]
     },
@@ -1253,6 +1254,7 @@
       ],
       "evidence": "ObjectChoice in the hand domain specifies exactly one. The adapter probe yields a refs array. The descriptor marks actor-private selection. The descriptor specifies owner relation you.",
       "operations": [
+        "discard_nonland_reflexive_counters",
         "loot_committed_spell_discard_life"
       ]
     },

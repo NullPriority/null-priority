@@ -263,12 +263,8 @@ def trigger_result_source_information(host, *, source, program, event, stack_con
     from .linked_exile_return_shapes import counter_end_step_blink_source_context
 
     result.update(counter_end_step_blink_source_context(source, program))
-    from .public_quantity_mana_shapes import source_counter_mana_trigger_context
-
-    result.update(source_counter_mana_trigger_context(source, program))
-    from .discarded_card_cast import discarded_card_cast_source_context
-
-    result.update(discarded_card_cast_source_context(host, source, program))
+    from .trigger_counter_sources import capture
+    result.update(capture(host, source, program))
     result.update(original_source_tap_context(host.state, source, program))
     from .tap_state_capability_shapes import is_source_untap_counter_sequence
 

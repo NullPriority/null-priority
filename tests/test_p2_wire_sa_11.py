@@ -159,7 +159,7 @@ class P2WireSA11CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-11-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(WIRED_CARDS))
+        self.assertEqual(claimed, set(WIRED_CARDS) - {"U.S.S. Stargazer, Here and There"})
         self.assertNotIn("U.S.S. Prometheus, Prototype", claimed)
 
     def test_p2_wire_sa_11_all_cards_exact_with_caps(self) -> None:
@@ -225,8 +225,8 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         self.assertEqual(stargazer_nodes["front:n1"].template_id, "ordinary-station-activation-v1")
         self.assertEqual(stargazer_nodes["front:n2"].template_id, "printed-keyword-list-v1")
         self.assertEqual(stargazer_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
-        self.assertEqual(stargazer_nodes["front:n3"].template_id, "p2-sa-11-uss-stargazer-attack-v1")
-        self.assertFalse(stargazer_nodes["front:n3"].lowerable)
+        self.assertEqual(stargazer_nodes["front:n3"].template_id, "station-attack-fixed-token-cleanup-v1")
+        self.assertTrue(stargazer_nodes["front:n3"].lowerable)
 
         unif_ir = compile_oracle_card(
             self.db.lookup("Unification"),
@@ -235,9 +235,9 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         )
         unif_nodes = {n.node_id: n for n in unif_ir.faces[0].nodes}
         self.assertEqual(unif_nodes["front:n1"].template_id, "p2-sa-11-unification-ch1-v1")
-        self.assertFalse(unif_nodes["front:n1"].lowerable)
+        self.assertTrue(unif_nodes["front:n1"].lowerable)
         self.assertEqual(unif_nodes["front:n2"].template_id, "p2-sa-11-unification-ch2-v1")
-        self.assertFalse(unif_nodes["front:n2"].lowerable)
+        self.assertTrue(unif_nodes["front:n2"].lowerable)
         self.assertEqual(unif_nodes["front:n3"].template_id, "ordinary-saga-chapter-3-v1")
         self.assertTrue(unif_nodes["front:n3"].lowerable)
 

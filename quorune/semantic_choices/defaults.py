@@ -125,6 +125,7 @@ from .targeted_graveyard_cast import TargetedGraveyardCastChoiceHandler
 from .discarded_card_cast import DiscardedCardCastChoiceHandler
 from .sphinx_mill_cast import SphinxMilledCastChoice
 from .first_cast_reveal import FirstCastRevealHandler
+from .nonland_discard_counters import NonlandDiscardChoice
 from .narset_discard_reflexive import NarsetDiscardChoice
 from .token_attack_play import TokenAttackExileHandler
 from .ultimatum_search import UltimatumSearchChoice
@@ -257,7 +258,7 @@ def _native_battlefield_choices():
 
 _LINKED_SELECTION_HANDLERS = (
     DiscardedCardCastChoiceHandler(), SphinxMilledCastChoice(), FirstCastRevealHandler(),
-    NarsetDiscardChoice(), TokenAttackExileHandler(), UltimatumSearchChoice(), FlorianTopSelectionHandler(),
+    NonlandDiscardChoice(), NarsetDiscardChoice(), TokenAttackExileHandler(), UltimatumSearchChoice(), FlorianTopSelectionHandler(),
 )
 
 

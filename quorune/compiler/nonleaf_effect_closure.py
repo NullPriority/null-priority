@@ -37,13 +37,14 @@ def _is_closed_variable_library_selection_program(program):
 def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.mythos_keep_types import runtime_dependencies as mythos_dependencies
     from ..rules.narset_discard_reflexive import runtime_dependencies as discard_dependencies
+    from ..rules.nonland_discard_counters import runtime_dependencies as nonland_discard_dependencies
     from ..rules.narset_loyalty_mana import runtime_dependencies as loyalty_mana_dependencies
     from ..rules.opponent_block_control import runtime_dependencies as block_dependencies
     from ..rules.opponent_defensive_removal import runtime_dependencies as defensive_dependencies
     from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
 
     for resolver in (block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
-                     defensive_dependencies, inheritance_dependencies):
+                     defensive_dependencies, inheritance_dependencies, nonland_discard_dependencies):
         try:
             required = resolver(program)
         except (TypeError, ValueError, KeyError):
@@ -57,6 +58,12 @@ def direct_effect_program_is_closed(program):
     """Recognize direct effect owners before composing instructions."""
     from ..rules.same_turn_life_gain_loss import is_closed as is_closed_life_gain_loss
 
+    from ..rules.source_time_reward import program_dependencies as time_reward_dependencies
+    if time_reward_dependencies(program):
+        return True
+    from .conditional_activations import is_closed_conditional_activation
+    if is_closed_conditional_activation(program):
+        return True
     if is_closed_life_gain_loss(program):
         return True
     if (

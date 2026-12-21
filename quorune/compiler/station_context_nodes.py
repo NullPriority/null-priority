@@ -93,10 +93,15 @@ def station_activation_catalog_source(record):
     return '\n'.join(lines)
 
 
-def apply_station_context(*, context, oracle_id, face_id, oracle_text, material_rows, nodes,
+def apply_station_context(*, context, card_name, oracle_id, face_id, oracle_text, material_rows, nodes,
                           residuals, capability_registry, capability_profile):
     if context is None:
         return tuple(nodes)
+    from .station_attack_tokens import lower_station_attack_tokens
+    nodes = lower_station_attack_tokens(
+        nodes, card_name=card_name, context=context, residuals=residuals,
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
     keys = [[] for _ in context.symbols]
     keywords = [[] for _ in context.symbols]
     annotated = []

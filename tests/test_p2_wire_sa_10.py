@@ -216,7 +216,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         self.assertEqual(tuvok_nodes["front:n1:flash"].template_id, "printed-flash-cast-permission-v1")
         self.assertTrue(tuvok_nodes["front:n1:flash"].lowerable)
         self.assertEqual(tuvok_nodes["front:n2"].template_id, "p2-sa-10-tuvok-reselect-v1")
-        self.assertFalse(tuvok_nodes["front:n2"].lowerable)
+        self.assertTrue(tuvok_nodes["front:n2"].lowerable)
 
         defiant_ir = compile_oracle_card(
             self.db.lookup("U.S.S. Defiant, Mirror Migrant"),
@@ -241,7 +241,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         self.assertEqual(enterprise_nodes["front:n3"].template_id, "printed-keyword-list-v1")
         self.assertEqual(enterprise_nodes["front:station-symbol-scope"].template_id, "station-symbol-scopes-v1")
         self.assertEqual(enterprise_nodes["front:n1"].template_id, "p2-sa-10-uss-enterprise-c-wheel-v1")
-        self.assertFalse(enterprise_nodes["front:n1"].lowerable)
+        self.assertTrue(enterprise_nodes["front:n1"].lowerable)
 
     def test_p2_wire_sa_10_fail_closed_without_caps_or_none(self) -> None:
         for card_name, cap_id, _deps in _WIRED_CAP_SPECS:

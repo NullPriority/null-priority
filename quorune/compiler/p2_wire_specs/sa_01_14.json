@@ -140,12 +140,16 @@
           },
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-01-belanna-torres-scrapper-v1",
+          "event": "activate",
+          "template_id": "optional-top-artifact-draw-or-source-counters-v1",
           "effects": [
             {
-              "op": "p2_sa_01_belanna_torres_activate",
-              "p2_sa_01_version": 1
+              "op": "surveil",
+              "player": "$controller",
+              "count": 2
+            },
+            {
+              "op": "optional_top_artifact_draw_or_source_counters"
             }
           ],
           "mechanics": [
@@ -159,13 +163,11 @@
             "library.surveil.fixed_controller",
             "zone.draw.library_to_hand"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "B'Elanna Torres, Scrapper requires surveil 2, optional top-card reveal, draw if an artifact is revealed this way, or two +1/+1 counters if no card was drawn this way.",
           "node_index": 1,
           "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
+            "cost"
           ]
         }
       ]
@@ -420,12 +422,11 @@
           },
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-02-cmdr-troi-v1",
+          "event": "activate",
+          "template_id": "active-opponent-free-cast-copy-or-draw-v1",
           "effects": [
             {
-              "op": "p2_sa_02_cmdr_troi_activate",
-              "p2_sa_02_version": 1
+              "op": "active_opponent_free_cast_copy_or_draw"
             }
           ],
           "mechanics": [
@@ -436,16 +437,26 @@
           "capability_deps": [
             "activation.target_active_opponent_free_hand_cast_copy_or_draw",
             "casting.permission.one_shot_exile_without_mana",
-            "stack.copy.cast_event_spell"
+            "stack.copy.cast_event_spell",
+            "zone.draw.library_to_hand"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Cmdr. Troi requires targeting an opponent whose turn it is for an optional free hand cast that you copy with new targets, or drawing a card if declined.",
           "node_index": 1,
           "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
+            "cost"
+          ],
+          "target_schema": {
+            "zones": [
+              "player"
+            ],
+            "categories": [
+              "player"
+            ],
+            "controller_relation": "active_player",
+            "player_relation": "opponent",
+            "count": 1
+          }
         }
       ]
     },
@@ -676,12 +687,15 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "permanent.enter",
+          "event": "creature.enter",
           "template_id": "p2-sa-03-ensign-harry-kim-intervening-if-v1",
           "effects": [
             {
-              "op": "p2_sa_03_ensign_harry_kim_trigger",
-              "p2_sa_03_version": 1
+              "op": "place_counters",
+              "card": "$source.zone_object",
+              "counter": "+1/+1",
+              "amount": 1,
+              "source": "$source"
             }
           ],
           "mechanics": [
@@ -690,17 +704,22 @@
             "cr-608-2h-last-known-information"
           ],
           "capability_deps": [
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "trigger.effect.fixed_event",
             "trigger.event.normalized_zone_change",
             "trigger.other_creature_etb.intervening_if_greater_power_counter",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Ensign Harry Kim, Operations requires an intervening-if ETB trigger comparing the entering creature's power (or LKI power if it left) to Ensign Kim's power.",
           "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
+          "event_condition": {
+            "field": "other_controlled_entrant_power_greater_than_source",
+            "op": "truthy"
+          },
+          "runtime_coverage": [
+            "intervening_condition"
           ]
         }
       ]
@@ -870,12 +889,11 @@
           },
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-04-guinan-ancient-advisor-v1",
+          "event": "activate",
+          "template_id": "entered-this-turn-counters-draw-v1",
           "effects": [
             {
-              "op": "guinan_entered_this_turn_counters_draw",
-              "p2_sa_04_version": 1
+              "op": "entered_this_turn_counters_draw"
             }
           ],
           "mechanics": [
@@ -888,9 +906,12 @@
             "counter.placement.mixed_controlled_recipients_plus_one",
             "zone.draw.library_to_hand"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Guinan, Ancient Advisor requires entered-this-turn +1/+1 counter placement and >=2 threshold draw.",
-          "node_index": 0
+          "node_index": 0,
+          "preserve_fields": [
+            "cost"
+          ]
         }
       ]
     },
@@ -985,13 +1006,14 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "permanent.enters",
+          "event": "permanent.enter",
           "template_id": "sa-05-picard-historic-mv3-draw-v1",
           "effects": [
             {
-              "op": "draw_cards",
-              "amount": 1,
-              "p2_sa_05_version": 1
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
             }
           ],
           "mechanics": [
@@ -1000,17 +1022,19 @@
             "cr-700-6-historic"
           ],
           "capability_deps": [
-            "trigger.event.normalized_public_action",
+            "zone.draw.library_to_hand",
             "trigger.historic_etb_mv_ge_3.draw_card",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_zone_change",
+            "state_query.permanent.receiver_union"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Jean-Luc Picard, Luminary requires trusted historic MV>=3 ETB draw capability.",
           "node_index": 0,
-          "event_condition": {
-            "field": "subject",
-            "op": "other_historic_mv_ge_3_you_control"
-          }
+          "runtime_coverage": [
+            "historic-entry-other-controlled-minimum-mana-value"
+          ]
         },
         {
           "match": {
@@ -1018,12 +1042,22 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "player.draw_second_card",
+          "event": "card.second_draw",
           "template_id": "sa-05-picard-seek-out-counters-v1",
           "effects": [
             {
-              "op": "seek_out_creature_and_spacecraft_counters",
-              "p2_sa_05_version": 1
+              "op": "place_counters",
+              "card": "$target_group.target_0.0",
+              "counter": "+1/+1",
+              "amount": 1,
+              "source": "$source"
+            },
+            {
+              "op": "place_counters",
+              "card": "$target_group.target_1.0",
+              "counter": "charge",
+              "amount": 2,
+              "source": "$source"
             }
           ],
           "mechanics": [
@@ -1032,18 +1066,48 @@
             "cr-122-counters"
           ],
           "capability_deps": [
-            "trigger.event.active_player_second_draw_or_cast",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
-            "trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft"
+            "trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_card_draw",
+            "target.permanent.characteristic_predicate",
+            "counter.producer.fixed_effect",
+            "counter.placement.quantity_replacement"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Jean-Luc Picard, Luminary requires trusted Seek out counter placement capability.",
           "node_index": 1,
-          "event_condition": {
-            "field": "player",
-            "op": "eq",
-            "value": "$controller"
+          "target_schema": {
+            "groups": [
+              {
+                "id": "target_0",
+                "zones": [
+                  "battlefield"
+                ],
+                "categories": [
+                  "permanent"
+                ],
+                "types_any": [
+                  "creature"
+                ],
+                "source_exclusion": true,
+                "up_to": 1
+              },
+              {
+                "id": "target_1",
+                "zones": [
+                  "battlefield"
+                ],
+                "categories": [
+                  "permanent"
+                ],
+                "subtypes_any": [
+                  "spacecraft"
+                ],
+                "up_to": 1
+              }
+            ]
           }
         }
       ]
@@ -1101,29 +1165,50 @@
           "template_id": "sa-05-bashir-attack-reanimate-mv-power-v1",
           "effects": [
             {
-              "op": "reanimate_creature_mv_le_source_power",
-              "p2_sa_05_version": 1
+              "op": "reanimate",
+              "card": "$target.0",
+              "controller": "$controller",
+              "tapped": false
             }
           ],
           "mechanics": [
             "sa-05-bashir-reanimate",
             "cr-603-triggered-abilities",
-            "cr-400-7-lki"
+            "cr-400-7-lki",
+            "fixed-target-reanimation",
+            "source-power-target-reanimation",
+            "cr-115-targets"
           ],
           "capability_deps": [
+            "target.card.mana_value_source_power",
+            "target.revalidate_resolution",
             "trigger.attack.reanimate_creature_mv_le_source_power",
-            "trigger.backup.attack_reanimate_nonland_mv_le_power",
+            "trigger.effect.fixed_event",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
             "zone.reanimate.fixed_target"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Julian Bashir, Frontier Doctor requires trusted attack reanimate MV<=power capability.",
           "node_index": 1,
           "event_condition": {
             "field": "card",
             "op": "eq",
             "value": "$source.ref"
+          },
+          "target_schema": {
+            "zones": [
+              "graveyard"
+            ],
+            "categories": [
+              "card"
+            ],
+            "owner_relation": "you",
+            "types_any": [
+              "creature"
+            ],
+            "predicate": "mana_value_at_most_source_power",
+            "count": 1
           }
         }
       ]
@@ -1262,12 +1347,26 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "step.end.begin",
+          "event": "step.begin",
           "template_id": "p2-sa-06-kes-end-step-v1",
           "effects": [
             {
-              "op": "p2_sa_06_kes_end_step",
-              "p2_sa_06_version": 1
+              "op": "place_counters",
+              "card": "$source.zone_object",
+              "counter": "time",
+              "amount": 1,
+              "source": "$source"
+            },
+            {
+              "op": "draw",
+              "player": "$controller",
+              "private": true,
+              "source_time_reward": "draw"
+            },
+            {
+              "op": "sacrifice_if_present",
+              "card": "$source.zone_object",
+              "source_time_reward": "threshold"
             }
           ],
           "mechanics": [
@@ -1277,18 +1376,37 @@
             "cr-608-2h-last-known-information"
           ],
           "capability_deps": [
+            "counter.placement.quantity_replacement",
+            "counter.producer.fixed_effect",
+            "counter.producer.fixed_event_trigger",
             "trigger.effect.fixed_event",
             "trigger.end_step.time_counter_draw_x_sacrifice_at_nine",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "zone.change.destination_replacement",
+            "zone.draw.library_to_hand"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Kes, Evolving Telepath requires placing a time counter on Kes, drawing X cards (using LKI if Kes left the battlefield), and sacrificing her at 9+ counters.",
           "node_index": 0,
           "preserve_fields": [
             "cost",
             "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "end_step"
+              }
+            ]
+          }
         }
       ]
     },
@@ -1560,34 +1678,77 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "player.draw_second_card",
+          "event": "card.second_draw",
           "template_id": "p2-sa-08-reg-barclay-seek-out-v1",
           "effects": [
             {
-              "op": "p2_sa_08_reg_barclay_seek_out",
-              "p2_sa_08_version": 1
+              "op": "create_token",
+              "controller": "$controller",
+              "quantity": 1,
+              "copy_spec": {
+                "schema_version": 1,
+                "origin": "target",
+                "exception": {
+                  "schema_version": 1,
+                  "remove_legendary": true,
+                  "add_card_types": [
+                    "artifact"
+                  ],
+                  "add_subtypes": [
+                    "illusion"
+                  ],
+                  "creature_subtypes": null,
+                  "colors": null,
+                  "add_keywords": [
+                    "Haste"
+                  ],
+                  "power": null,
+                  "toughness": null,
+                  "add_ability_fragments": []
+                },
+                "cleanup": "exile_next_end_step",
+                "temporary_keywords": [],
+                "keyword_duration": "zone_object"
+              }
             }
           ],
           "mechanics": [
             "p2-sa-08-reg-barclay-seek-out",
             "cr-603-7b-delayed-end-step-exile",
-            "cr-707-9-copy-exceptions"
+            "cr-707-9-copy-exceptions",
+            "cr-111-tokens",
+            "fixed-token-production",
+            "fixed-token-copy",
+            "cr-707-copying-objects",
+            "cr-115-targets"
           ],
           "capability_deps": [
-            "token.creation.fixed_definition",
-            "trigger.event.active_player_second_draw_or_cast",
-            "trigger.event.normalized_public_action",
+            "activation.tap_untap_cost.haste",
+            "combat.attack.haste",
+            "target.revalidate_resolution",
+            "token.creation.fixed_copy",
+            "trigger.effect.fixed_event",
+            "trigger.event.normalized_card_draw",
             "trigger.placement.apnap",
             "trigger.second_draw.temporary_nonlegendary_illusion_artifact_haste_copy_token"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Reg Barclay, Fidgety Fantasist requires a second-draw trigger creating a nonlegendary Illusion artifact haste token copy with delayed end-step exile.",
           "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "count": 1,
+            "types_any": [
+              "creature"
+            ],
+            "controller_relation": "you",
+            "source_exclusion": true
+          }
         }
       ]
     },
@@ -2183,12 +2344,13 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "permanent.enters",
+          "event": "permanent.enter.self",
           "template_id": "p2-sa-10-tuvok-reselect-v1",
           "effects": [
             {
-              "op": "p2_sa_10_tuvok_reselect",
-              "p2_sa_10_version": 1
+              "op": "choose_option",
+              "player": "$controller",
+              "reselect_attack_batch": "targets"
             }
           ],
           "mechanics": [
@@ -2197,18 +2359,35 @@
             "cr-506-combat"
           ],
           "capability_deps": [
+            "combat.attack.defender",
             "combat.attack.reselect_batch_recipients",
-            "combat.attack.reselect_recipient",
+            "state_query.permanent.public_state_predicate",
+            "target.revalidate_resolution",
+            "trigger.effect.fixed_event",
             "trigger.etb.declare_attackers_reselect_up_to_two",
-            "trigger.event.normalized_public_action",
+            "trigger.event.normalized_zone_change",
             "trigger.placement.apnap"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Tuvok, Chief Tactical Officer requires a declare-attackers-step ETB trigger that reselects who up to two target attacking creatures are attacking.",
           "node_id": "front:n2",
           "preserve_fields": [
             "event_condition"
-          ]
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "combat_state": "attacking",
+            "min": 0,
+            "max": 2
+          }
         }
       ]
     },
@@ -2263,30 +2442,68 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "permanent.enters_or_dies",
+          "event": "permanent.enter",
           "template_id": "p2-sa-10-uss-enterprise-c-wheel-v1",
           "effects": [
             {
-              "op": "p2_sa_10_uss_enterprise_c_wheel",
-              "p2_sa_10_version": 1
+              "op": "optional_discard_hand_draw_equal",
+              "player": "$controller"
             }
           ],
           "mechanics": [
-            "enters-or-dies-trigger",
-            "optional-discard-hand-draw",
-            "cr-603-triggers"
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-normalized-zone-change",
+            "whole-hand-discard-result"
           ],
           "capability_deps": [
             "choice.hand.optional_apnap_whole_hand_redraw",
             "trigger.etb_or_dies.optional_discard_hand_draw_equal",
             "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "trigger.subscription.fixed_multi_event",
+            "trigger.event.normalized_zone_change",
+            "trigger.effect.fixed_event",
+            "zone.discard.event_player_whole_hand_result",
+            "zone.discard.whole_hand_result",
+            "zone.discard.whole_hand",
+            "zone.draw.library_to_hand",
+            "zone.graveyard.ordered_simultaneous_arrival"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "U.S.S. Enterprise-C, Time-Tossed requires an enters-or-dies trigger optionally discarding the controller's hand to draw that many cards.",
           "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
+          "event_condition": {
+            "event_subscriptions": [
+              {
+                "event": "permanent.enter",
+                "condition": {
+                  "field": "card",
+                  "op": "eq",
+                  "value": "$source.ref"
+                }
+              },
+              {
+                "event": "permanent.leave",
+                "condition": {
+                  "all": [
+                    {
+                      "field": "card",
+                      "op": "eq",
+                      "value": "$source.ref"
+                    },
+                    {
+                      "field": "to",
+                      "op": "eq",
+                      "value": "graveyard"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "fixed_multi_event_subscription"
           ]
         }
       ]
@@ -2334,53 +2551,13 @@
       ]
     },
     {
-      "handler_id": "sa-11-u-s-s-stargazer-here-and-there",
-      "card_name": "U.S.S. Stargazer, Here and There",
-      "face_name": "U.S.S. Stargazer, Here and There",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Picard Maneuver — Whenever U.S.S. Stargazer attacks, create a tapped and attacking 4/3 colorless Spacecraft Illusion artifact creature token with flying. Exile that token at end of combat."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-11-uss-stargazer-attack-v1",
-          "effects": [
-            {
-              "op": "uss_stargazer_attack_token",
-              "p2_sa_11_version": 1
-            }
-          ],
-          "mechanics": [
-            "attack_trigger",
-            "tapped_and_attacking_token",
-            "exile_at_end_of_combat"
-          ],
-          "capability_deps": [
-            "token.creation.fixed_definition",
-            "trigger.attack.create_tapped_attacking_legendary_token_exile_eoc",
-            "trigger.attack.create_tapped_attacking_spacecraft_illusion_exile_eoc",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "U.S.S. Stargazer Picard Maneuver requires trusted sa-11 capability closure.",
-          "node_id": "front:n3",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-11-unification",
       "card_name": "Unification",
       "face_name": "Unification",
       "nodes": [
         {
           "match": {
-            "equals": "I — The owner of up to one target creature draws two cards, then shuffles that creature into their library."
+            "equals": "I \u2014 The owner of up to one target creature draws two cards, then shuffles that creature into their library."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -2388,12 +2565,13 @@
           "template_id": "p2-sa-11-unification-ch1-v1",
           "effects": [
             {
-              "op": "unification_chapter_1",
-              "p2_sa_11_version": 1
+              "op": "optional_creature_owner_draw_shuffle",
+              "player": "$controller"
             }
           ],
           "mechanics": [
-            "saga_chapter",
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-saga-chapter",
             "up_to_one_target",
             "draw_two",
             "shuffle_into_library"
@@ -2402,18 +2580,37 @@
             "counter.producer.saga_lore",
             "saga.chapter.target_owner_draws_two_then_shuffles_into_library",
             "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "zone.draw.library_to_hand",
+            "zone.single_owner_move.fixed_destination"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Unification chapter I requires trusted sa-11 capability closure.",
           "node_id": "front:n1",
           "preserve_fields": [
             "event_condition"
-          ]
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
+          ],
+          "target_schema": {
+            "zones": [
+              "battlefield"
+            ],
+            "categories": [
+              "permanent"
+            ],
+            "types_any": [
+              "creature"
+            ],
+            "up_to": 1
+          }
         },
         {
           "match": {
-            "equals": "II — You may put a Spacecraft card from your hand or graveyard onto the battlefield."
+            "equals": "II \u2014 You may put a Spacecraft card from your hand or graveyard onto the battlefield."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -2421,12 +2618,13 @@
           "template_id": "p2-sa-11-unification-ch2-v1",
           "effects": [
             {
-              "op": "unification_chapter_2",
-              "p2_sa_11_version": 1
+              "op": "choose_hand_or_graveyard_spacecraft_entry",
+              "player": "$controller"
             }
           ],
           "mechanics": [
-            "saga_chapter",
+            "cr-603-handling-triggered-abilities",
+            "trigger-event-saga-chapter",
             "spacecraft",
             "hand_or_graveyard_to_battlefield"
           ],
@@ -2435,13 +2633,19 @@
             "saga.chapter.optional_put_spacecraft_from_hand_or_graveyard",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
-            "zone.reanimate.fixed_target_set"
+            "zone.reanimate.fixed_target_set",
+            "zone.change.destination_replacement"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Unification chapter II requires trusted sa-11 capability closure.",
           "node_id": "front:n2",
           "preserve_fields": [
             "event_condition"
+          ],
+          "runtime_coverage": [
+            "current_ability_fragment_required",
+            "saga_chapter_dispatch",
+            "apnap_trigger_placement"
           ]
         }
       ]

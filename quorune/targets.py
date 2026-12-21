@@ -484,6 +484,16 @@ class TargetGroup:
     unique_controlled_rules_name: bool = False
     graveyard_attachment_entry: Mapping[str, Any] | None = None
 
+    def _validate_turn_relative_target(self):
+        if self.controller_relation not in (DEFENDING_CONTROLLER_RELATION, "active_player"):
+            return
+        shape = self.zones, self.categories, self.types_any
+        creature = shape == (("battlefield",), ("permanent",), ("creature",))
+        opponent = (self.controller_relation == "active_player" and self.player_relation == "opponent"
+                    and shape == (("player",), ("player",), ()))
+        if not (creature or opponent) or self.controller_seat is not None or (self.min_targets, self.max_targets) != (1, 1):
+            raise ValueError("A defending-player controller requires one battlefield creature")
+
     def __post_init__(self) -> None:
         if type(self.unique_controlled_rules_name) is not bool or self.unique_controlled_rules_name and (
             (self.zones, self.categories, self.types_any, self.controller_relation,
@@ -524,12 +534,7 @@ class TargetGroup:
             raise ValueError("Entry exchange requires one battlefield permanent target")
         if self.aura_attachment is not None:
             validate_aura_attachment_target_group(self)
-        if self.controller_relation in (DEFENDING_CONTROLLER_RELATION, "active_player") and (
-            (self.zones, self.categories, self.types_any, self.min_targets, self.max_targets)
-            != (("battlefield",), ("permanent",), ("creature",), 1, 1)
-            or self.controller_seat is not None
-        ):
-            raise ValueError("A defending-player controller requires one battlefield creature")
+        self._validate_turn_relative_target()
         if any(type(value)is not bool for value in (self.distinct_controllers,self.retain_controller)):
             raise ValueError('Controller target constraints must be boolean')
         if (self.distinct_controllers or self.retain_controller) and (self.zones!=('battlefield',) or self.categories!=('permanent',)):

@@ -66,7 +66,7 @@ def prepare_reselection_batch(effect, context):
     base = {key: value for key, value in effect.items() if not key.startswith("_")}
     if (set(base) != {"op", "player", FIELD}
             or base["op"] != "choose_option"
-            or base[FIELD] is not True
+            or (base[FIELD] is not True and base[FIELD] != "targets")
             or base["player"] != context.actor
             or context.actor != context.stack_controller):
         raise SemanticChoiceError("Malformed batch attack reselection")
@@ -75,6 +75,11 @@ def prepare_reselection_batch(effect, context):
         if "_pending_attackers" in effect
         else _pending_attackers(context.query)
     )
+    if base[FIELD] == "targets":
+        stack = context.query.stack_object(context.stack_ref)
+        if stack is None or stack.controller != context.actor or len(stack.targets) > 2:
+            raise SemanticChoiceError("Missing original attacking targets")
+        pending = tuple(row for row in pending if row[0] in stack.targets)
     return _prepare_next(base, pending, context.actor, context.stack_ref, context.query)
 
 

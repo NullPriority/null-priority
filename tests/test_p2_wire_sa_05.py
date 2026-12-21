@@ -204,7 +204,23 @@ class P2WireSA05CompilerTests(unittest.TestCase):
             for idx, deps in wired_map.items():
                 nd = face.nodes[idx]
                 self.assertTrue(nd.exact, f"{name}[{idx}]")
-                self.assertFalse(nd.lowerable, f"{name}[{idx}]")
+                self.assertEqual(name in (JEAN_LUC_PICARD_NAME, JULIAN_BASHIR_NAME), nd.lowerable, f"{name}[{idx}]")
+                if name == JEAN_LUC_PICARD_NAME:
+                    deps = (
+                        ("zone.draw.library_to_hand", "trigger.historic_etb_mv_ge_3.draw_card", "trigger.placement.apnap",
+                         "trigger.effect.fixed_event", "trigger.event.normalized_zone_change", "state_query.permanent.receiver_union")
+                        if idx == 0 else
+                        ("trigger.event.normalized_public_action", "trigger.placement.apnap",
+                         "trigger.seek_out.plus_one_counter_and_two_charge_counters_spacecraft", "trigger.effect.fixed_event",
+                         "trigger.event.normalized_card_draw", "target.permanent.characteristic_predicate",
+                         "counter.producer.fixed_effect", "counter.placement.quantity_replacement")
+                    )
+                if name == JULIAN_BASHIR_NAME:
+                    deps = (
+                        "target.card.mana_value_source_power", "target.revalidate_resolution",
+                        "trigger.attack.reanimate_creature_mv_le_source_power", "trigger.effect.fixed_event",
+                        "trigger.event.normalized_public_action", "trigger.placement.apnap", "zone.reanimate.fixed_target",
+                    )
                 self.assertEqual(tuple(sorted(deps)), nd.capability_dependencies, f"{name}[{idx}]")
                 self.assertEqual(PROFILE, nd.capability_profile)
                 self.assertTrue(nd.capability_closure)

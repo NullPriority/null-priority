@@ -14,7 +14,7 @@ from .compiler.entry_state_templates import static_entry_state_handler
 from .compiler.ir_model import OracleCardIR, OracleResidual
 from .compiler.preflight_keyword_coverage import static_lines_without_keyword_owners
 from .compiler.program_generation import rulings_source_hash
-from .card_programs.adapters import card_program_source_diagnostics, with_checked_source_residuals
+from .card_programs.adapters import card_program_source_diagnostics, deferred_effect_residuals, with_checked_source_residuals
 from .card_programs.binding import bind_card_program_runtime, deck_component_binding_snapshot
 from .card_programs.trust import compute_match_trust_closure
 from .cycling_abilities import PRINTED_CYCLING_KEYWORD_PATTERN
@@ -927,6 +927,8 @@ def card_semantic_status(
         unresolved = [
             value for value in unresolved if value != "cast_cost"
         ]
+    if next(deferred_effect_residuals(oracle_ir), None) is not None:
+        unresolved.append("program_lowering")
     if drifted_programs:
         unresolved.append("semantic_source_hash_drift")
     unresolved = sorted(set(unresolved))
@@ -1086,6 +1088,7 @@ def _deck_preflight_rows(
             else None
         )
         if program is not None:
+            program = with_checked_source_residuals(program, deferred_effect_residuals(compiled[1]))
             if runtime_card_programs is not None:
                 runtime_card_programs[record.oracle_id] = program
             program = with_checked_source_residuals(program, _material_trigger_residuals(compiled[1]))

@@ -51,7 +51,7 @@ from .rules.event_subscriptions import (
     source_event_intervening_recheck, cast_source_requires_full_discovery,
 )
 from .evolve import EVOLVE_EVENT_CONDITION_FIELD
-from .rules.evolve_entrant import evolve_entrant_trigger_context
+from .rules.evolve_entrant import GREATER_POWER_ENTRY_FIELD, evolve_entrant_trigger_context, evolve_event_condition_holds
 from .soulbond_model import SOULBOND_PARTNER_LOGICAL_ID
 from .rules.target_announcements import TARGET_ANNOUNCEMENT_EVENT
 from .rules.trigger_source_information import trigger_attachment_context
@@ -227,6 +227,8 @@ def semantic_event_value(
 def _entry_condition_actual(host, field, condition, *, source, context):
     from .rules.noncast_entry_illusion_copy import CONDITION_FIELD as NONCAST_ENTRY_COPY
 
+    if field == GREATER_POWER_ENTRY_FIELD:
+        return evolve_event_condition_holds(host, source, context, power_only=True)
     if field == NONCAST_ENTRY_COPY:
         from .rules.entry_cast_information import entry_condition_actual
         return entry_condition_actual(host, field, condition, source=source, context=context)
@@ -675,17 +677,14 @@ def semantic_event_matches(
             return False
     if self_event and str(context.get("card") or "") != source.ref:
         return False
-    trigger_controller = (
-        str(context.get("previous_controller"))
-        if (
-            self_event
-            and context.get("previous_controller") is not None
-            and event in _DEPARTURE_EVENTS
-        )
-        else source.controller
-    )
+    trigger_controller = source.controller
+    if self_event and context.get("previous_controller") is not None and event in _DEPARTURE_EVENTS:
+        trigger_controller = str(context["previous_controller"])
     if trigger_controller not in host.active_seats:
         return False
+    if "historic-entry-other-controlled-minimum-mana-value" in getattr(program, "coverage", ()):
+        from .rules.historic_entry import matches_historic_entry
+        return matches_historic_entry(host, source, event, context)
     if event == "damage.dealt" and self_event:
         from .rules.combat_return_search import FIELD, qualifies
         if any(FIELD in effect for effect in getattr(program, "effects", ())) and not qualifies(host, context, trigger_controller):
@@ -1044,6 +1043,7 @@ def _semantic_trigger_context(
         **(
             evolve_entrant_trigger_context(host, context)
             if _condition_mentions_field(selected_condition, EVOLVE_EVENT_CONDITION_FIELD)
+            or _condition_mentions_field(selected_condition, GREATER_POWER_ENTRY_FIELD)
             else {}
         ),
         **(

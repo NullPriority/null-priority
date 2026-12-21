@@ -183,7 +183,7 @@ from .util import stable_json
 
 
 ORACLE_IR_SCHEMA_VERSION = 1
-ORACLE_COMPILER_VERSION = "oracle-ir-v1269"
+ORACLE_COMPILER_VERSION = "oracle-ir-v1270"
 ORACLE_OPERATIONS = {"parse", "explain", "residuals", "coverage"}
 _TRIGGER_PREFIX = re.compile(
     r"^(when|whenever|at the beginning of|at end of combat)\b",
@@ -1496,7 +1496,7 @@ def _compile_face(
         )
     nodes=mark_independent_target_nodes(nodes,distinct_target_spans)
     resolved_nodes = _class_context.apply_class_context(context=class_context, oracle_id=record.oracle_id, face_id=face_id, material_rows=material_rows, printed_keywords=keywords, nodes=reject_cast_cost_composition(restrict_temporary_interaction_context(record, face_id, nodes, residuals), residuals), residuals=residuals, capability_registry=capability_registry, capability_profile=capability_profile)
-    resolved_nodes = station_context_owner.apply_station_context(context=station_context, oracle_id=record.oracle_id,
+    resolved_nodes = station_context_owner.apply_station_context(context=station_context, card_name=face_name, oracle_id=record.oracle_id,
         face_id=face_id, oracle_text=oracle_text, material_rows=material_rows, nodes=resolved_nodes,
         residuals=residuals, capability_registry=capability_registry, capability_profile=capability_profile)
     return spell_lifecycle_context_owner.finish_contextual_face(cipher_context,

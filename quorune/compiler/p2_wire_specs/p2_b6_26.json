@@ -35,7 +35,7 @@
           "capability_deps": [
             "spell.corporeal_projection.grant_myriad_with_overload"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "reason": "Stage B runtime wired via CorporealProjectionChoiceHandler, CorporealProjectionTargetChoiceHandler, and CorporealProjectionIntent: grants myriad until end of turn to target creature you control, or to each creature you control when cast for its overload cost {3}{U}{U}{R}{R}."
         },
         {
@@ -61,7 +61,7 @@
           "capability_deps": [
             "spell.corporeal_projection.grant_myriad_with_overload"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "reason": "Stage B overload alternative cost {3}{U}{U}{R}{R} replaces 'target' with 'each' on Corporeal Projection (CR 702.96a)."
         }
       ]

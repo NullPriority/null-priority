@@ -304,6 +304,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
     from .semantic_runtime.graveyard_recycling import GraveyardRecyclingIntent
     from .rules.hand_entry_followup import uses_committed_hand_entry_draw_repeat
     from .rules.optional_death_exile_return import FIELD as OPTIONAL_DEATH_EXILE_FIELD
+    from .semantic_runtime.conditional_activations import EntryCountersIntent
 
     return any(
         isinstance(intent, DomainEffectIntent) and intent.operation == RESOLVE_OBJECT_ACTION
@@ -319,7 +320,7 @@ def _quantity_followup_plan(plan: IntentPlan) -> bool:
         or (isinstance(intent, DomainEffectIntent) and intent.operation == REANIMATE_OPERATION
             and intent.effect.get("schema_version") in {QUALITY_VERSION, CONDITIONAL_ELF_WARRIORS_VERSION})
         or isinstance(intent, DomainEffectIntent) and uses_counted_creature_phase_hold(intent.effect)
-        or isinstance(intent, (TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
+        or isinstance(intent, (EntryCountersIntent, TokenMillRepeatIntent, LibraryBottomResultIntent, EarthbendIntent, GraveyardCardCounterLifeIntent, GraveyardExileBranchIntent,
             GraveyardExileTokenIntent, GraveyardExileTypeOutcomeIntent, TargetedGraveyardExileOutcomeIntent,
             CommittedTargetExileIntent, ExileDistributedCopyIntent, ReturnedCreatureCounterIntent))
         or isinstance(intent, RandomGraveyardReturnIntent) and intent.selection.exile_for_cast

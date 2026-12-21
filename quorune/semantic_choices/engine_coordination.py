@@ -410,7 +410,7 @@ class SemanticChoiceCoordinationMixin:
                 effective = {}
             elif card.object_id == revealed_top_id:
                 effective = revealed_top_effective_data(self, card)
-            elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", "choose_hand_or_graveyard_land_entry", PRIVATE_HAND_COLLECTION_OPERATION}:
+            elif card.zone == "hand" and choice_effect.get("op") in {"put_card_from_hand", "choose_hand_or_graveyard_land_entry", "choose_hand_or_graveyard_spacecraft_entry", PRIVATE_HAND_COLLECTION_OPERATION}:
                 effective = private_hand_entry_characteristics(self, card)
             elif card.zone == "library":
                 effective = read_library_choice_facts(self, card, _LIBRARY_CHOICE_FIELDS)
@@ -977,7 +977,8 @@ class SemanticChoiceCoordinationMixin:
         from ..rules.first_cast_reveal import OPERATION as FIRST_REVEAL, options as first_reveal_options
         from ..rules.ultimatum_search import OPERATION as ULTIMATUM_SEARCH, options as ultimatum_options
 
-        if (effect.get("op") in (BUDGETED_RESOLVING_CAST, SPHINX_MILL_OFFER)
+        from ..semantic_runtime.conditional_activations import FREE_CAST, active_hand_cast_options
+        if (effect.get("op") in (BUDGETED_RESOLVING_CAST, SPHINX_MILL_OFFER, FREE_CAST)
                 or (effect.get("op") == FIRST_REVEAL and "revealed" in effect)
                 or (uses_named_copy(effect) and effect.get("stage") == "offer")
                 or (effect.get("op") == ULTIMATUM_SEARCH and effect.get("stage") == "cast")):
@@ -988,12 +989,10 @@ class SemanticChoiceCoordinationMixin:
                 require_live_resolution_item(self, stack_item)
             except StateInvariantError as exc:
                 raise SemanticChoiceError(str(exc)) from exc
-        if effect.get("op") == SPHINX_MILL_OFFER:
-            return sphinx_cast_options(self, item=stack_item, actor=actor, effect=effect)
-        from ..semantic_runtime.mana_casting_02_runtime import (
-            PERCEPTION_BOBBLEHEAD_OP,
-            perception_bobblehead_cast_options,
-        )
+        offer = {FREE_CAST: active_hand_cast_options, SPHINX_MILL_OFFER: sphinx_cast_options}.get(effect.get("op"))
+        if offer:
+            return offer(self, item=stack_item, actor=actor, effect=effect)
+        from ..semantic_runtime.mana_casting_02_runtime import PERCEPTION_BOBBLEHEAD_OP, perception_bobblehead_cast_options
         if effect.get("op") == PERCEPTION_BOBBLEHEAD_OP:
             return perception_bobblehead_cast_options(self, item=stack_item, actor=actor, effect=effect)
         if effect.get("op") == FIRST_REVEAL and "revealed" in effect:

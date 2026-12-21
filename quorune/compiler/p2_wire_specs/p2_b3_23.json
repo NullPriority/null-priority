@@ -36,7 +36,7 @@
             "spell.rise_and_shine.animate_and_counters",
             "casting.alternative_cost.overload_fixed_mana"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "reason": "Stage B runtime wired via RiseAndShineTargetChoiceHandler, RiseAndShineResolveIntent, and layer-4/7b permanent artifact animation with four +1/+1 counters; awaiting trust promotion of spell.rise_and_shine.animate_and_counters."
         },
         {
@@ -63,7 +63,7 @@
             "spell.rise_and_shine.animate_and_counters",
             "casting.alternative_cost.overload_fixed_mana"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "reason": "Stage B overload alternative cost {4}{U}{U} replaces 'target' with 'each' on Rise and Shine; awaiting trust promotion."
         }
       ]

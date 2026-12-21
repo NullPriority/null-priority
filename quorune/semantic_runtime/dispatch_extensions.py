@@ -19,6 +19,10 @@ from .battlemages_bracers import (
     BATTLEMAGES_BRACERS_OPS,
     execute_battlemages_bracers_intent,
 )
+from .conditional_activations import (
+    CONDITIONAL_ACTIVATION_OPS, CONDITIONAL_ACTIVATION_INTENT_TYPES,
+    bind_conditional_activation_effect, execute_conditional_activation_intent,
+)
 from .defending_hand_sneak_attack import (
     DEFENDING_HAND_SNEAK_ATTACK_INTENT_TYPES,
     ZARA_ATTACK_OP,
@@ -114,6 +118,7 @@ EXTENSION_INTENT_TYPES = (
     *TAHNGARTH_FIRST_MATE_INTENT_TYPES,
     *ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES,
     *BATTLEMAGES_BRACERS_INTENT_TYPES,
+    *CONDITIONAL_ACTIVATION_INTENT_TYPES,
     *DEFENDING_HAND_SNEAK_ATTACK_INTENT_TYPES,
     *EQUIPMENT_ATTACH_COLOR_INTENT_TYPES,
     *FIREFLUX_SQUAD_INTENT_TYPES,
@@ -133,6 +138,7 @@ _BINDERS: tuple[tuple[frozenset[str] | set[str] | tuple[str, ...], Any], ...] = 
     (PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_OPS, bind_protection_choice_and_phyrexian_cast_burn_effect),
     (TAHNGARTH_FIRST_MATE_OPS, bind_tahngarth_first_mate_effect),
     (ATTACK_DEFENDER_GY_REANIMATE_OPS, bind_attack_defender_graveyard_reanimate_effect),
+    (CONDITIONAL_ACTIVATION_OPS, bind_conditional_activation_effect),
     ((ZARA_ATTACK_OP,), bind_zara_attack_trigger),
     (EQUIPMENT_ATTACH_COLOR_OPS, bind_equipment_attach_color_effect),
     (FIREFLUX_SQUAD_OPS, bind_fireflux_squad_effect),
@@ -151,6 +157,7 @@ _EXECUTORS: tuple[tuple[tuple[type, ...], Any], ...] = (
     (TAHNGARTH_FIRST_MATE_INTENT_TYPES, execute_tahngarth_first_mate_intent),
     (ATTACK_DEFENDER_GY_REANIMATE_INTENT_TYPES, execute_attack_defender_graveyard_reanimate_intent),
     (BATTLEMAGES_BRACERS_INTENT_TYPES, execute_battlemages_bracers_intent),
+    (CONDITIONAL_ACTIVATION_INTENT_TYPES, execute_conditional_activation_intent),
     (DEFENDING_HAND_SNEAK_ATTACK_INTENT_TYPES, execute_defending_hand_sneak_attack_intent),
     (EQUIPMENT_ATTACH_COLOR_INTENT_TYPES, execute_equipment_attach_color_intent),
     (FIREFLUX_SQUAD_INTENT_TYPES, execute_fireflux_squad_intent),

@@ -1138,6 +1138,7 @@ def _decode_semantic_intent_continuation(
             "discover_cleanup",
             "discover_cast",
             "resolving_captured_draw_cast",
+            "resolving_active_opponent_hand_cast",
             "resolving_bounded_hand_cast",
             "resolving_exile_land_play",
             "resolving_shared_type_library_play",

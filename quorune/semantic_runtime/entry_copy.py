@@ -30,7 +30,8 @@ from ..rules.color_retaining_copy import (
     RETAINED_COLOR_ENTRY_HANDLER, RETAINED_COLOR_COPY_CAPABILITY, apply_color_retaining_copy, retained_color_flip_values,
 )
 from ..conditional_copy_model import CONDITIONAL_COPY_HANDLER,CONDITIONAL_COPY_CAPABILITY,EMBALMED_DESIGNATION
-from ..entry_copy_predicates import ENTRY_COPY_PREDICATE_HANDLER,ENTRY_COPY_PREDICATE_CAPABILITY,entry_copy_predicate_matches
+from ..entry_copy import OWN_GRAVEYARD_NAMED_COPY_VERSION, OWN_GRAVEYARD_NAMED_COPY_HANDLER, OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES
+from ..entry_copy_predicates import EntryCopyPredicate, ENTRY_COPY_PREDICATE_HANDLER,ENTRY_COPY_PREDICATE_CAPABILITY,entry_copy_predicate_matches
 
 _COPY_VERSIONS = {ENTRY_COPY_HANDLER: 1, ENTRY_COPY_QUERY_HANDLER: 2, ENTRY_COPY_VALUES_HANDLER: 3,
     ENTRY_COPY_PREDICATE_HANDLER: 4, CONDITIONAL_COPY_HANDLER: 5, ENTRY_COPY_TAPPED_HANDLER: 6,
@@ -38,6 +39,7 @@ _COPY_VERSIONS = {ENTRY_COPY_HANDLER: 1, ENTRY_COPY_QUERY_HANDLER: 2, ENTRY_COPY
     LEGENDARY_SNOW_COPY_HANDLER: 10, CONDITIONAL_VANISHING_COPY_HANDLER: 11, FACE_UP_OR_ENTRY_COPY_HANDLER: 12,
     GRAVEYARD_PAIR_COPY_HANDLER: 13, RETAINED_COLOR_ENTRY_HANDLER: 14,
     TEMPORARY_HASTE_COPY_HANDLER: TEMPORARY_HASTE_COPY_VERSION,
+    OWN_GRAVEYARD_NAMED_COPY_HANDLER: OWN_GRAVEYARD_NAMED_COPY_VERSION,
     NAMED_LEGENDARY_ENTRY_COPY_HANDLER: NAMED_LEGENDARY_ENTRY_COPY_VERSION}
 
 
@@ -133,6 +135,12 @@ def entry_copy_handler(version):
             capability_dependencies=TEMPORARY_HASTE_COPY_CAPABILITIES,
             rule_references=(*EntryCopyHandler().rule_references, '514.2', '702.10', '707.9a'),
         )
+    if version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+        return EntryCopyHandler(
+            handler_id=OWN_GRAVEYARD_NAMED_COPY_HANDLER, schema_version=version,
+            capability_dependencies=OWN_GRAVEYARD_NAMED_COPY_CAPABILITIES,
+            rule_references=(*EntryCopyHandler().rule_references, "400.7", "707.9c", "707.9d"),
+        )
     if version == NAMED_LEGENDARY_ENTRY_COPY_VERSION:
         return EntryCopyHandler(
             handler_id=NAMED_LEGENDARY_ENTRY_COPY_HANDLER, schema_version=NAMED_LEGENDARY_ENTRY_COPY_VERSION,
@@ -191,6 +199,11 @@ def _copiable_values(host, target, spec, *, entering=None, target_characteristic
         values = apply_color_retaining_copy(palette, values, exception)
     else:
         values = apply_copy_exception(values, exception)
+        if spec.schema_version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+            from ..token_copy_recipes import LEGENDARY_COPY_EXCEPTION_VERSION, TokenCopyExceptionSpec
+            values = apply_copy_exception(values, TokenCopyExceptionSpec(
+                schema_version=LEGENDARY_COPY_EXCEPTION_VERSION, add_supertypes=("legendary",),
+            ))
     from ..defined_token_faces import single_face_copy_values
     values = single_face_copy_values(values)
     values[COPIABLE_ORACLE_FIELD], values[COPIABLE_FACE_FIELD] = identity, face
@@ -381,7 +394,8 @@ def _copy_programs(host,source,*,controller):
 
 
 def _copy_candidates(host,spec,*,controller,source_ref):
-    query=replace(spec.selection,controller=controller if spec.selection.controller is not None else None,
+    query=replace(spec.selection,owner=controller if spec.selection.owner == "$controller" else spec.selection.owner,
+        controller=controller if spec.selection.controller is not None else None,
         excluded_controllers=(controller,) if spec.selection.excluded_controllers else (),
         exclude_ref=source_ref if spec.selection.exclude_ref == '$source.ref' else spec.selection.exclude_ref)
     for target in host._semantic_event_sources(zones=set(query.zones)):
@@ -547,7 +561,13 @@ def entry_copy_replacement_effects(host, subject, *, prospective_objects=None, s
                 candidates = _copy_candidates(host,spec,controller=subject.destination_controller,source_ref=subject.object_ref)
                 amount = _announced_copy_amount(host, source, subject.destination_controller) if candidates and spec.announced_x_counter else 0
                 for target, target_characteristics in candidates:
-                    if spec.predicate is not None and not entry_copy_predicate_matches(host,spec.predicate,entering=source,target=target,controller=subject.destination_controller):continue
+                    predicate = spec.predicate
+                    if spec.schema_version == OWN_GRAVEYARD_NAMED_COPY_VERSION:
+                        predicate = EntryCopyPredicate("graveyard_from_battlefield_this_turn")
+                    if predicate is not None and not entry_copy_predicate_matches(
+                        host, predicate, entering=source, target=target, controller=subject.destination_controller,
+                    ):
+                        continue
                     values = _copiable_values(host, target, spec, entering=view if spec.retains_color else source,
                                               target_characteristics=target_characteristics)
                     history=_entry_copy_history(view,spec,values,prior_form=form_key)

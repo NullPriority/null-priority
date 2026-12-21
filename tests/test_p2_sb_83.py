@@ -8,7 +8,6 @@ Covers:
 from __future__ import annotations
 
 import json
-import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -51,17 +50,12 @@ from quorune.semantic_runtime.mana_casting_rise_saint_runtime import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_23.json"
-FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_83.json"
 
 
-def _db_path() -> str:
-    env_path = os.environ.get("MTG_CARD_DB")
-    if env_path and Path(env_path).exists():
-        return env_path
-    fallback = Path(r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3")
-    if fallback.exists():
-        return str(fallback)
-    raise unittest.SkipTest("MTG_CARD_DB not available")
+def _db_path():
+    from common import resolve_pinned_card_db
+    return str(resolve_pinned_card_db())
+
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B"), *, game_id: str = "p2-sb-83-game", seed: int = 8301) -> CommanderEngine:
@@ -175,13 +169,18 @@ class P2Sb83WireAndRegistryTests(unittest.TestCase):
             self.assertEqual(len(ir.faces[0].nodes), 2)
 
     def test_cap_fragment_has_no_test_modules_p2_sb_83(self) -> None:
-        self.assertTrue(FRAGMENT_PATH.exists(), f"Missing {FRAGMENT_PATH}")
-        frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
-        self.assertEqual(frag["bundle"], "p2-sb-83")
-        self.assertNotIn("test_modules", frag)
-        for cap in frag["capabilities"]:
+        from quorune.rules.capabilities import DEFAULT_CAPABILITY_REGISTRY, read_capability_registry_document
+        registry = read_capability_registry_document(DEFAULT_CAPABILITY_REGISTRY)
+        expected = {
+            "spell.rise_and_shine.animate_and_counters",
+            "trigger.permanent_tap.saint_traft_rem_karolus_tokens",
+            "trigger.spell_cast.saint_traft_rem_karolus_convoke_untap",
+        }
+        promoted = {c["id"]: c for c in registry["capabilities"] if c["id"] in expected}
+        self.assertEqual(set(promoted), expected)
+        for cap in promoted.values():
             self.assertNotIn("test_modules", cap)
-            self.assertEqual(cap["status"], "tested")
+            self.assertEqual(cap["status"], "trusted")
 
 
 class P2Sb83RiseAndShineTests(unittest.TestCase):

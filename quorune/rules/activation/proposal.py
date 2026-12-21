@@ -357,11 +357,14 @@ def _activation_effect_context(
     from ...reflexive_trigger_model import bound_reflexive_has_targets
     from ...target_source import BOUND_TARGETING_SOURCE_VERSION, TARGETING_SOURCE_CONTEXT, capture_targeting_source
 
+    from ..nonland_discard_counters import CAPABILITY as NONLAND_DISCARD
     reflexive_target = {
         TARGETING_SOURCE_CONTEXT: capture_targeting_source(
             host, source, schema_version=BOUND_TARGETING_SOURCE_VERSION,
         ).to_dict(),
-    } if any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects) and bound_reflexive_has_targets(program.effects) else {}
+    } if (NONLAND_DISCARD in program.capability_dependencies or
+          any(REFLEXIVE_OTHER_COLOR_FIELD in effect for effect in program.effects)
+          and bound_reflexive_has_targets(program.effects)) else {}
     from ..narset_discard_reflexive import CAPABILITY as NARSET_DISCARD_CAPABILITY,child as narset_child
     narset_source = {}
     if NARSET_DISCARD_CAPABILITY in program.capability_dependencies:

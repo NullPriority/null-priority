@@ -44,10 +44,9 @@ import { GameMenu, GameMenuQuickActions, OpponentBoardsControl } from "./GameMen
 import { DecisionBookmarkAction } from "./DecisionBookmarks";
 import { MatchArtworkMenu, MatchArtworkProvider } from "./MatchArtwork";
 import { TableFacts } from "./TableFacts";
-import { SessionOutcomes } from "./SessionOutcomes";
+import { SessionOutcomes, useResultPanel } from "./SessionOutcomes";
 import { RecentActivity } from "./RecentActivity";
 import { projectedActivityEvents, recordedPublicEventSummary } from "./activityPresentation";
-import { usePublicEventHistory } from "./usePublicEventHistory";
 import { PinnedTableViewer, TableCardViewer, useViewerSizing, usePinnedTableViewer } from "./TableCardViewer";
 import { relatedCardIndex } from "./table/inspection/relatedCards";
 import { projectedPublicEvents, TableMotion } from "./TableMotion";
@@ -250,11 +249,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
   const { showRestoredBattlefields, dismissRestoredBattlefields } = useRestoredBattlefields(gameId, view);
   const responseScope = JSON.stringify([gameId, view?.principal, rewindTimeline, acceptedStream]);
-  const [resultsScope, setResultsScope] = useState<string>();
-  const resultsOpen = resultsScope === responseScope;
-  const setResultsOpen = useCallback((open: boolean) => setResultsScope(open ? responseScope : undefined), [responseScope]);
-  const logHistory = usePublicEventHistory(gameId, resultsOpen || activityFullscreen || Boolean(tabletop && activityHost),
-    rewindTimeline, view?.principal);
+  const results = useResultPanel(responseScope, gameId, activityFullscreen || Boolean(tabletop && activityHost), rewindTimeline, view?.principal);
+  const logHistory = results.history;
   const { refresh: refreshLogHistory } = logHistory;
   const {
     stopReason, setStopReason, controlling, codexPause, preparingRematch, leavingRoom,
@@ -883,12 +879,8 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           quick={<>
             {foldTools && <div data-mobile-match-tools>{playTools}{talkTools}</div>}
             <GameMenuQuickActions showInspection={showInspection} onInspect={() => setShowInspection((value) => !value)}
-              onLog={() => setActivityFullscreen(true)} />
-            {!loopPlayback && <button type="button" className="secondary-button" onClick={event => {
-              event.currentTarget.closest(".game-menu")?.removeAttribute("open");
-              setResultsOpen(true);
-              window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".session-outcomes .outcome-toggle")?.focus());
-            }}>Recent results</button>}</>}
+              onLog={() => setActivityFullscreen(true)} onResults={loopPlayback ? undefined : () => results.setExpanded(true)} />
+          </>}
           settings={<>
           {tabletop && !isSpectator && opponents.length > 0 && detachBoards}
           {accountTable.problem && <button type="button" className="link-button" onClick={accountTable.retry}>
@@ -1053,8 +1045,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
       data-last-derived-review-ms={Math.round((lifecycle?.persistence.last_derived_review_seconds ?? 0) * 1000)}
       style={tableStyle}
     >
-      {!loopPlayback && <SessionOutcomes key={responseScope} view={view} history={logHistory}
-        expanded={resultsOpen} setExpanded={setResultsOpen}
+      {!loopPlayback && <SessionOutcomes key={responseScope} view={view} {...results}
         motion={deviceOptions.motion && connection === "LIVE"}
         pending={Boolean(pendingRetry || selectedAction || (view.decision?.cap && view.decision.kind !== "priority"))} />}
       {responseQueue.intent && !selectedAction && !actionChoices.length && !parkedAction &&

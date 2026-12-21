@@ -2506,14 +2506,27 @@
           "template_id": "p2-b41-seven-of-nine-that-is-irrelevant-v1",
           "effects": [
             {
-              "op": "p2_b41_seven_of_nine_loot_activate",
-              "p2_b41_version": 1
+              "op": "draw",
+              "player": "$controller",
+              "count": 1,
+              "private": true
+            },
+            {
+              "op": "discard_nonland_reflexive_counters",
+              "player": "$controller",
+              "schema_version": 1
             }
           ],
           "capability_deps": [
             "activated.loot.reflexive_nonland_discard_charge_counters",
+            "choice.affected_player.fixed_controller_discard",
+            "counter.placement.quantity_replacement",
             "counter.producer.fixed_effect",
+            "target.permanent.characteristic_predicate",
+            "target.revalidate_resolution",
             "trigger.placement.apnap",
+            "trigger.reflexive.fixed_action_result",
+            "zone.change.destination_replacement",
             "zone.discard.typed_cause",
             "zone.draw.library_to_hand"
           ],
@@ -2529,10 +2542,9 @@
           "node_id": "front:n1",
           "node_index": 0,
           "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
+            "cost"
+          ],
+          "lowerable": true
         }
       ]
     },

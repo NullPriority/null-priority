@@ -2,6 +2,48 @@
   "groups": [
     {
       "families": [
+        "F14",
+        "F33"
+      ],
+      "evidence": "No direct answer. Check the committed draw before granting counters. This handler shares its preparation method with an issued choice. Only the follow-up operation is automatic.",
+      "operations": [
+        "check_artifact_reveal_draw"
+      ]
+    },
+    {
+      "families": [
+        "F19",
+        "F20"
+      ],
+      "evidence": "Copy the specific spell just cast. Retargeting uses an independent server-issued decision. This handler shares its preparation method with an issued choice. Only the follow-up operation is automatic.",
+      "operations": [
+        "copy_committed_hand_spell"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F14",
+        "F18"
+      ],
+      "evidence": "A reveal or decline is issued after surveil. Only the server checks the revealed card, the actual draw and the counter result.",
+      "operations": [
+        "optional_top_artifact_draw_or_source_counters"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F19",
+        "F20"
+      ],
+      "evidence": "Only the active opponent gets the private cast or decline offer. Casting may require additional choices. A committed spell is copied for the original controller.",
+      "operations": [
+        "active_opponent_free_cast_copy_or_draw"
+      ]
+    },
+    {
+      "families": [
         "F46"
       ],
       "evidence": "The handler asks a responder to supply the actual win or loss. This is not a valid player answer. No UI admission until an authoritative flip and compatible producer exist.",
@@ -1309,6 +1351,16 @@
       "evidence": "The attack_recipient scalar contains only current recipients. No reward or recipient answer is needed when the producer continues automatically. Ordinary dispatch has incompatible arguments.",
       "operations": [
         "tahngarth_first_mate_choose_recipient"
+      ]
+    },
+    {
+      "families": [
+        "F07",
+        "F14"
+      ],
+      "evidence": "The trigger controller chooses whether to discard the whole hand. The server determines how many cards were discarded and drawn.",
+      "operations": [
+        "optional_discard_hand_draw_equal"
       ]
     }
   ]

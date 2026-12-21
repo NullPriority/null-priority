@@ -43,6 +43,7 @@ from ..rules.discarded_card_cast import DiscardedCardCastIntent
 from ..rules.sphinx_attack_mill_cast import SphinxMillCastIntent
 from ..rules.first_cast_reveal import FirstRevealCastIntent
 from ..rules.ward_waterbend import WardWaterbendPaymentIntent
+from ..rules.nonland_discard_counters import NonlandDiscardIntent
 from ..rules.narset_discard_reflexive import NarsetDiscardIntent
 from ..rules.ultimatum_search import UltimatumSearchExileIntent, UltimatumCastIntent
 from ..rules.graveyard_copy_cast_model import ExileGraveyardCopiesIntent
@@ -1254,7 +1255,7 @@ RESOLVING_CAST_CHOICE_INTENTS = (
     OptionalHandPlotIntent,
     SagaTreasureSacrificeIntent,
     WardWaterbendPaymentIntent,
-    NarsetDiscardIntent,
+    NonlandDiscardIntent, NarsetDiscardIntent,
     UltimatumSearchExileIntent,
     UltimatumCastIntent,
     RevealCapturedDrawsIntent, ResolveCapturedDrawCastIntent, ResolveBoundedHandCastIntent,
@@ -1266,21 +1267,18 @@ RESOLVING_CAST_CHOICE_INTENTS = (
 def _execute_resolving_cast_choice(sink, intent):
     from ..rules import loot_spell_discard_life, optional_hand_plot, saga_treasure_sacrifice
 
+    from ..rules import named_card_copy, nonland_discard_counters, narset_discard_reflexive
     linked_result = {
+        CreateNamedCardCopyIntent: named_card_copy.create_named_copy,
+        SettleNamedCardCopyIntent: named_card_copy.execute_settlement,
+        NonlandDiscardIntent: nonland_discard_counters.execute_discard,
+        NarsetDiscardIntent: narset_discard_reflexive.execute_discard,
         LootSpellDiscardIntent: loot_spell_discard_life.execute,
         OptionalHandPlotIntent: optional_hand_plot.execute,
         SagaTreasureSacrificeIntent: saga_treasure_sacrifice.execute,
     }.get(type(intent))
     if linked_result is not None:
         return intent.actor, linked_result(sink, intent)
-    if isinstance(intent, CreateNamedCardCopyIntent):
-        from ..rules.named_card_copy import create_named_copy
-
-        return intent.actor, create_named_copy(sink, intent)
-    if isinstance(intent, SettleNamedCardCopyIntent):
-        from ..rules.named_card_copy import execute_settlement
-
-        return intent.actor, execute_settlement(sink, intent)
     if isinstance(intent,ResolveRippleCastIntent):
         from ..rules.ripple_casting import execute_ripple_cast
         return intent.actor,execute_ripple_cast(sink,intent)
@@ -1321,10 +1319,6 @@ def _execute_resolving_cast_choice(sink, intent):
         from ..rules.ward_waterbend import execute_payment
 
         return intent.actor, execute_payment(sink, intent)
-    if isinstance(intent, NarsetDiscardIntent):
-        from ..rules.narset_discard_reflexive import execute_discard
-
-        return intent.actor, execute_discard(sink, intent)
     if isinstance(intent, UltimatumSearchExileIntent):
         from ..rules.ultimatum_search import execute_search
 

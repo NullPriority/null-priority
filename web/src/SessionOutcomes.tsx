@@ -1,9 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectedView } from "./protocol";
-import type { usePublicEventHistory } from "./usePublicEventHistory";
+import { usePublicEventHistory } from "./usePublicEventHistory";
 import { OutcomeTray } from "./OutcomeTray";
 import { readOutcomes } from "./outcomes";
 import "./session-outcomes.css";
+
+export function useResultPanel(scope: string, gameId: string, activityOpen: boolean, timeline?: string, principal?: string) {
+  const [openScope, setOpenScope] = useState<string>();
+  const setOpen = useCallback((open: boolean) => setOpenScope(open ? scope : undefined), [scope]);
+  const expanded = openScope === scope;
+  const history = usePublicEventHistory(gameId, expanded || activityOpen, timeline, principal);
+  return { expanded, setExpanded: setOpen, history };
+}
 
 type Props = {
   view: ProjectedView;

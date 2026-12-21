@@ -461,9 +461,17 @@ def source_power_reanimation_runtime_dependencies(program):
             effects=program.effects, target_schema=schema, mechanics=program.coverage,
         )
     scope = relative_reanimation_scope(schema)
+    attack_return = "trigger.attack.reanimate_creature_mv_le_source_power"
+    if attack_return in getattr(program, "capability_dependencies", ()):
+        if conditional or scope != "mandatory_creature" or program.event != "creature.attacks":
+            raise ValueError("Attack reanimation requires one mandatory creature and no additional counters")
+        required = (*required, attack_return) if required else ()
+        conditional_attack = True
+    else:
+        conditional_attack = conditional
     expected_event = {
         "optional_permanent": "creature.attacks",
-        "mandatory_creature": "creature.attacks" if conditional else "step.begin",
+        "mandatory_creature": "creature.attacks" if conditional_attack else "step.begin",
         "another_creature": "creature.dies.self",
     }.get(scope)
     if not required or program.active_zone != "battlefield" or program.event != expected_event:

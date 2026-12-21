@@ -174,7 +174,10 @@ class P2WireSa06CompilerTests(unittest.TestCase):
                         self.assertTrue(node.exact)
                         expected = expected_caps_by_node.get((card_name, node.node_id))
                         if expected is not None:
-                            self.assertFalse(node.lowerable)
+                            self.assertEqual(card_name == KES_NAME, node.lowerable)
+                            if card_name == KES_NAME:
+                                from quorune.rules.source_time_reward import DEPS
+                                expected = DEPS
                             self.assertEqual(node.capability_dependencies, expected)
 
     def test_p2_wire_sa_06_preserves_exact_nodes_untouched(self) -> None:

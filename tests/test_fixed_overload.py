@@ -638,7 +638,7 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
         expected = {'Mind Rake', 'Scale Up', 'Stirring Address', 'Mizzium Mortars', 'Dynacharge',
                     'Electrickery', 'Dragonshift', "Mizzix's Mastery", 'Blustersquall', 'Cyclonic Rift',
                     'Damn', 'Downsize', 'Mizzium Skin', 'Vandalblast', 'Weapon Surge', 'March of Progress',
-                    'Eldritch Immunity', 'Winds of Abandon', 'Spectacular Showdown'}
+                    'Eldritch Immunity', 'Winds of Abandon'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards'] if 'Overload' in r.get('keywords', ())]
         self.assertEqual(27, len(rows))
         session = self.session(70296008)
@@ -649,9 +649,10 @@ class FixedOverloadRuntimeTests(unittest.TestCase):
                     capability_registry=self.registry, capability_profile='commander_review')
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
-                if row['name'] in expected and row['name'] != 'Spectacular Showdown':
-                    # Spectacular Showdown is admitted via p2_wire_b42 (exact, non-lowerable)
-                    # rather than a paired :spell:front overload program.
+                if row['name'] in {'Spectacular Showdown', 'Corporeal Projection', 'Rise and Shine'}:
+                    self.assertTrue(any(r['kind'] == 'program_lowering' for r in program.residuals))
+                    self.assertFalse(binding['compatible_ready'])
+                if row['name'] in expected:
                     source = self.add(session.engine, row['name'], zone='hand', ref='overload-original-table-'+record.oracle_id)
                     self.assert_closed(session, source)
                     from quorune.rules.casting.overload_costs import normal_overload_program, select_overload_cast_program

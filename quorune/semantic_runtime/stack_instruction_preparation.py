@@ -245,6 +245,9 @@ def _prepare_cast_and_discard_instruction(host, item, raw_effect):
     from ..rules.snow_mana_search_life import FIELD as SNOW_SEARCH_LIFE, bind as bind_snow_search_life
 
     try:
+        if "source_time_reward" in raw_effect:
+            from ..rules.source_time_reward import bind
+            return True, bind(host, item, raw_effect)
         if SNOW_SEARCH_LIFE in raw_effect:
             return True, bind_snow_search_life(host, item, raw_effect)
         if CAST_LOCKED_RESULT_FIELD in raw_effect:

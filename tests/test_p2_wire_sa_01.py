@@ -219,7 +219,7 @@ class P2WireSa01CompilerTests(unittest.TestCase):
             )
             self.assertEqual(ir.faces[0].nodes[0].template_id, expected_exact_tpl)
             self.assertTrue(ir.faces[0].nodes[0].exact)
-            self.assertFalse(ir.faces[0].nodes[1].lowerable)
+            self.assertEqual(card_name == "B'Elanna Torres, Scrapper", ir.faces[0].nodes[1].lowerable)
 
         amanda = self.db.lookup("Amanda Grayson, Logic's Link")
         ir_amanda = compile_oracle_card(

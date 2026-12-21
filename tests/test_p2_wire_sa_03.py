@@ -186,7 +186,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
         kim_nodes = kim_ir.faces[0].nodes
         self.assertEqual(len(kim_nodes), 2)
         self.assertEqual(kim_nodes[0].template_id, "p2-sa-03-ensign-harry-kim-intervening-if-v1")
-        self.assertFalse(kim_nodes[0].lowerable)
+        self.assertTrue(kim_nodes[0].lowerable)
         self.assertEqual(kim_nodes[1].template_id, "draw-controller-v1")
         self.assertTrue(kim_nodes[1].lowerable)
 
@@ -229,7 +229,7 @@ class TestP2WireSa03Compiler(unittest.TestCase):
             "Concerted Effort": 0,
             "Conquest Mission": 0,
             "Curzon Dax, Bound by Blood": 2,
-            "Ensign Harry Kim, Operations": 1,
+            "Ensign Harry Kim, Operations": 2,
         }
         for card_name, expected in expected_counts.items():
             card = self.db.lookup(card_name)

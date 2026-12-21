@@ -139,6 +139,34 @@ class CardProgramFingerprintAuditTests(unittest.TestCase):
 
 
 class CardProgramTrustTests(unittest.TestCase):
+    def test_recognition_without_execution_cannot_hide_behind_a_working_sibling(self):
+        from dataclasses import replace
+        from unittest.mock import patch
+
+        from quorune.compiler import p2_wire_helpers
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from server.deck_readiness import programs_ready
+
+        deck = DeckDefinition("Trigger coverage", [DeckEntry("Jean-Luc Picard, Luminary")], [])
+        original = p2_wire_helpers._build_wired_node
+        for omitted in (0, 1, 2):
+            with self.subTest(omitted=omitted):
+                def lower(face, node, *, spec, **kwargs):
+                    if spec.node_index < omitted:
+                        spec = replace(spec, lowerable=False)
+                    return original(face, node, spec=spec, **kwargs)
+
+                with patch.object(p2_wire_helpers, "_build_wired_node", side_effect=lower):
+                    report = semantic_preflight(self.db, deck)
+                row, = report["cards"]
+                self.assertEqual("exact", row["oracle_ir"]["status"])
+                self.assertEqual(0, row["oracle_ir"]["material_residual_count"])
+                self.assertEqual(2 - omitted, len(row["programs"]))
+                self.assertEqual(omitted == 0, row["card_program_strict_capability_ready"])
+                self.assertEqual(omitted == 0, programs_ready(report))
+                self.assertEqual(omitted > 0, "program_lowering" in row["unresolved"])
+
     def test_deck_component_binding_snapshot_has_isolated_inputs_and_results(self):
         from dataclasses import replace
         from unittest.mock import Mock, patch

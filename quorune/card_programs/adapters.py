@@ -439,6 +439,7 @@ def _compile_card_program_from_ir(
         for face in ir.faces
         for residual in face.residuals
     )
+    residuals.extend(_source_residual_rows(deferred_effect_residuals(ir)))
     for face in ir.faces:
         spell_nodes = tuple(node for node in face.nodes if node.kind == 'spell_ability' and node.lowerable)
         if not spell_nodes or any(program.ability_id == 'spell:' + face.face_id for program in programs.values()):
@@ -628,6 +629,19 @@ def card_program_from_semantic_programs(
             ),
         },
     )
+
+
+def deferred_effect_residuals(ir):
+    """Keep recognized but unexecutable effects visible beside working siblings."""
+    for face in ir.faces:
+        for node in face.nodes:
+            if node.exact and "requires_effect_lowering" in node.runtime_coverage:
+                yield face.face_id, OracleResidual(
+                    residual_id="unlowered:" + node.node_id, kind="program_lowering",
+                    text=node.text, span=node.span, material=True,
+                    reason="Recognized effect has no executable lowering",
+                    blockers=(node.template_id or node.node_id,),
+                )
 
 
 def _source_residual_rows(

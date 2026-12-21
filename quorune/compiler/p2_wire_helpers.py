@@ -396,6 +396,10 @@ def _build_wired_node(
         if spec.runtime_coverage or "runtime_coverage" not in preserve
         else node.runtime_coverage
     )
+    # Exact recognition alone cannot certify an unexecuted effect. Preserve
+    # this distinction through CardProgram assembly, including mixed faces.
+    if spec.effects and (not spec.lowerable or spec.kind == "spell_effect"):
+        runtime_coverage = (*runtime_coverage, "requires_effect_lowering")
     handlers = (
         tuple(dict(h) for h in spec.handlers)
         if spec.handlers or "handlers" not in preserve

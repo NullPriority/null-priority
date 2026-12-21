@@ -2583,12 +2583,12 @@ def _collect_dynamic_runtime_requirements(program):
         blockers.add(f"runtime_hand_draw:invalid:{exc}")
 
 
-    for check in (_m2_rules_cast_hand_refill.program_dependencies, _m2_rules_matching_discard_counter.program_dependencies, _m2_rules_controller_end_step_hand_refill.program_dependencies,
-                  _m2_rules_controller_step_hand_refill.UPKEEP_HAND_REFILL.program_dependencies, _m2_rules_resolved_land_name.program_dependencies):
-        try:
-            required.update(check(program))
-        except (TypeError, ValueError, KeyError) as exc:
-            blockers.add(f"runtime_cast_hand_refill_or_matching_discard:invalid:{exc}")
+    from ..rules.trigger_counter_sources import check_hand_and_counter_requirements
+    check_hand_and_counter_requirements(program, required, blockers, (
+        _m2_rules_cast_hand_refill.program_dependencies, _m2_rules_matching_discard_counter.program_dependencies,
+        _m2_rules_controller_end_step_hand_refill.program_dependencies,
+        _m2_rules_controller_step_hand_refill.UPKEEP_HAND_REFILL.program_dependencies, _m2_rules_resolved_land_name.program_dependencies,
+    ))
     _battlefield_runtime_requirements(program, required, blockers)
     try:required.update(_m2_rules_colored_hand_reveals.colored_hand_reveal_program_dependencies(program))
     except (ValueError,TypeError,KeyError) as exc:blockers.add(f'runtime_colored_hand_reveal:invalid:{exc}')
