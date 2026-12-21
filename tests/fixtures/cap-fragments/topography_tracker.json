@@ -1,0 +1,91 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "noncreature permanents exploring",
+          "creatures controlled by opponents exploring",
+          "Topography Tracker instances that are not on the battlefield, are phased out, or are untrusted"
+        ],
+        "inputs": [
+          "active trusted battlefield source carrying replacement.explore.twice.v1",
+          "resolved explore instruction targeting or acting on a controlled creature"
+        ],
+        "outputs": [
+          "original explore event replaced with two sequential explore instructions per distinct applicable source (2^N for N sources) per CR 614.5 and CR 616.1",
+          "each resulting explore instruction retains entry_explore_subject LKI metadata so a creature leaving the battlefield between explores still resolves via CR 701.44c"
+        ],
+        "summary": "Static replacement effect (Topography Tracker): if a creature you control would explore, instead it explores, then it explores again. Reuses existing Map token creation (CR 111.10i) and ExploreChoiceHandler resolution (CR 701.44)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "keyword_action.explore.single",
+        "token.creation.fixed_definition"
+      ],
+      "dependency_fail_closed_rationale": "Topography Tracker's replacement_effect node remains gated behind dependency_contract residuals when replacement.explore.twice is absent or untrusted.",
+      "dependency_fail_closed_status": "passed",
+      "id": "replacement.explore.twice",
+      "implementation_components": [
+        "quorune.semantic_runtime.explore_replacements.ExploreTwiceReplacementHandler",
+        "quorune.semantic_runtime.explore_replacements.default_explore_replacement_registry",
+        "quorune.semantic_runtime.explore_replacements.expand_explore_replacement_effects",
+        "quorune.semantic_runtime.components.runtime_component_registries",
+        "quorune.semantic_choices.engine_coordination",
+        "quorune.compiler.p2_wire_specs.topography_tracker.json"
+      ],
+      "implementation_mutation_rationale": "End-to-end CommanderSession tests verify Map token ETB, single-apply replacement (CR 614.5), multiplicative stacking across multiple Trackers (2^N per CR 614.5/616.1), nonland left on top revealed twice, empty library double counter, creature departure between explores via LKI, trigger count doubling, opponent/noncreature/phased-out exclusions, privacy sanitization, and deterministic checkpoint/replay.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_nonland_left_on_top_reveals_same_card_twice",
+        "test_multiple_trackers_stack_multiplicatively_two_and_three",
+        "test_empty_library_explores_twice_grants_two_counters",
+        "test_creature_leaves_between_explores_still_resolves_via_lki",
+        "test_creature_explore_trigger_fires_twice"
+      ],
+      "multiplayer_tests": [
+        "test_opponent_creature_explore_is_not_replaced"
+      ],
+      "negative_tests": [
+        "test_unpromoted_registry_gates_replacement_fail_closed",
+        "test_noncreature_permanent_explore_is_not_replaced",
+        "test_phased_out_and_off_battlefield_tracker_do_not_replace"
+      ],
+      "official_rules": [
+        "111.10i",
+        "603.2",
+        "614.5",
+        "616.1",
+        "701.44a",
+        "701.44b",
+        "701.44c",
+        "701.44d"
+      ],
+      "positive_tests": [
+        "test_compiler_exact_under_fragment_capability",
+        "test_etb_creates_map_token_with_explore_ability",
+        "test_single_tracker_replaces_map_explore_twice_land_then_nonland"
+      ],
+      "privacy_tests": [
+        "test_opponent_projection_hides_private_library_and_internal_ledger"
+      ],
+      "replay_tests": [
+        "test_replay_deterministic_across_replaced_nonland_explores"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}

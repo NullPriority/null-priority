@@ -116,10 +116,13 @@ class ExploreChoiceHandler:
         context: SemanticChoiceContext,
     ) -> SemanticChoicePreparation:
         from ..rules.entry_explore import FIELD as ENTRY_EXPLORE_FIELD, entry_explore_subject
+        from ..semantic_runtime.explore_replacements import EXPLORE_REPLACEMENT_SUBJECT_FIELD
 
         explorer_ref = str(effect.get("card") or "")
         explorer = context.query.object(explorer_ref)
         entry = effect.get(ENTRY_EXPLORE_FIELD)
+        if entry is None:
+            entry = effect.get(EXPLORE_REPLACEMENT_SUBJECT_FIELD)
         if entry is not None:
             try:
                 reference, explorer_logical_object_id, _ = entry_explore_subject(entry)
@@ -292,12 +295,16 @@ class ExploreChoiceHandler:
 
 def _explore_resolution_types(query, effect, ref, logical_object_id):
     from ..rules.entry_explore import FIELD as ENTRY_EXPLORE_FIELD, entry_explore_subject
+    from ..semantic_runtime.explore_replacements import EXPLORE_REPLACEMENT_SUBJECT_FIELD
 
     current = explored_object_types(query, ref, logical_object_id)
-    if current is not None or ENTRY_EXPLORE_FIELD not in effect:
+    entry = effect.get(ENTRY_EXPLORE_FIELD)
+    if entry is None:
+        entry = effect.get(EXPLORE_REPLACEMENT_SUBJECT_FIELD)
+    if current is not None or entry is None:
         return current
     try:
-        subject_ref, subject_id, types = entry_explore_subject(effect[ENTRY_EXPLORE_FIELD])
+        subject_ref, subject_id, types = entry_explore_subject(entry)
     except ValueError as exc:
         raise SemanticChoiceError(str(exc)) from exc
     if (ref, logical_object_id) != (subject_ref, subject_id):

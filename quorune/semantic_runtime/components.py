@@ -28,6 +28,7 @@ from .counter_replacements import (
 from .damage_replacements import default_damage_replacement_registry
 from .damage_results import default_damage_result_replacement_registry
 from .draw_replacements import default_draw_replacement_registry
+from .explore_replacements import default_explore_replacement_registry
 from .mill_replacements import default_mill_amount_replacement_registry
 from .draw_reveals import default_draw_reveal_registry
 from .draw_restrictions import default_draw_restriction_registry
@@ -104,6 +105,7 @@ def _runtime_component_registries() -> tuple[Any, ...]:
         default_damage_replacement_registry(),
         default_damage_result_replacement_registry(),
         default_draw_replacement_registry(),
+        default_explore_replacement_registry(),
         default_mill_amount_replacement_registry(),
         default_draw_reveal_registry(),
         default_draw_restriction_registry(),
