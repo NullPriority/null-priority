@@ -22055,20 +22055,6 @@
       "assurance_kind": "fail_closed_runtime_admission",
       "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission",
       "piece_ids": [
-        "capability.continuous.characteristics.query_count_modifier",
-        "residual.replacement.regeneration"
-      ],
-      "capability_ids": [
-        "continuous.characteristics.query_count_modifier"
-      ],
-      "interaction_order": 2,
-      "assertion": "Pinned original records expose both declared pieces and reject normal strict and compatible complete-program admission for material unresolved siblings without construction failure. The same test normally admits a closed original control for each represented capability. This is admission-boundary evidence, not supported gameplay of the residual pair."
-    },
-    {
-      "evidence_class": "interaction",
-      "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission",
-      "piece_ids": [
         "capability.counter.lifecycle.fading",
         "residual.replacement.regeneration"
       ],
@@ -22382,20 +22368,6 @@
       ],
       "capability_ids": [
         "zone.entry.public_designation"
-      ],
-      "interaction_order": 2,
-      "assertion": "Pinned original records expose both declared pieces and reject normal strict and compatible complete-program admission for material unresolved siblings without construction failure. The same test normally admits a closed original control for each represented capability. This is admission-boundary evidence, not supported gameplay of the residual pair."
-    },
-    {
-      "evidence_class": "interaction",
-      "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "tests.test_high_risk_interaction_assurance.HighRiskInteractionAssuranceTests.test_current_original_material_siblings_fail_closed_at_normal_admission",
-      "piece_ids": [
-        "capability.zone.exile.resolving_spell",
-        "residual.target_or_choice.conditional-effect"
-      ],
-      "capability_ids": [
-        "zone.exile.resolving_spell"
       ],
       "interaction_order": 2,
       "assertion": "Pinned original records expose both declared pieces and reject normal strict and compatible complete-program admission for material unresolved siblings without construction failure. The same test normally admits a closed original control for each represented capability. This is admission-boundary evidence, not supported gameplay of the residual pair."

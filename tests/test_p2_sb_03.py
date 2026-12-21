@@ -60,23 +60,23 @@ SB03_CARDS = (
 )
 
 
-@pytest.fixture(scope="module")
 def card_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-@pytest.fixture(scope="module")
 def promoted_cap_registry() -> CapabilityRegistry:
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
     caps = list(raw["capabilities"])
     existing = {entry["id"] for entry in caps}
     stage_a_path = _ROOT / "local" / "cap-fragments" / "p2_b1_w03.json"
+    if not _FRAGMENT_PATH.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
+    if not stage_a_path.exists():
+        raise unittest.SkipTest(f"gitignored local fragment absent: {stage_a_path}")
     stage_a_by_id = {
         entry["id"]: entry
         for entry in json.loads(stage_a_path.read_text(encoding="utf-8"))["capabilities"]
     }
-    if not _FRAGMENT_PATH.exists():
-        raise unittest.SkipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
     frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
     for entry in frag["capabilities"]:
         cid = entry["id"]
@@ -232,13 +232,14 @@ def _effective_keywords(engine: CommanderEngine, card: CardInstance) -> set[str]
 # ---------------------------------------------------------------------------
 
 
-def test_native_extension_loaded_no_python_fallback() -> None:
+def _case_test_native_extension_loaded_no_python_fallback() -> None:
     mod_file = Path(_quorune_rules_native.__file__).resolve()
-    assert mod_file.suffix.lower() in {".pyd", ".so"}, f"Expected native binary, got {mod_file}"
-    assert "worktrees" in str(mod_file) and "p2-sb-03" in str(mod_file)
+    assert mod_file.name.startswith("_quorune_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}, (
+        f"Expected native binary, got {mod_file}"
+    )
 
 
-def test_sb03_fragment_schema_and_fail_closed_default(
+def _case_test_sb03_fragment_schema_and_fail_closed_default(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -328,7 +329,7 @@ def test_sb03_fragment_schema_and_fail_closed_default(
 # ---------------------------------------------------------------------------
 
 
-def test_strong_e2e_enrage_and_radiation_life_gain(
+def _case_test_strong_e2e_enrage_and_radiation_life_gain(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -367,7 +368,7 @@ def test_strong_e2e_enrage_and_radiation_life_gain(
     assert strong.zone == "battlefield"
 
 
-def test_strong_e2e_non_radiation_opponent_and_ability_loss(
+def _case_test_strong_e2e_non_radiation_opponent_and_ability_loss(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -408,7 +409,7 @@ def test_strong_e2e_non_radiation_opponent_and_ability_loss(
     assert engine.state.players["p1"].counters.get(RAD_COUNTER, 0) == 0
 
 
-def test_strong_e2e_short_library_and_life_gain_doubler(
+def _case_test_strong_e2e_short_library_and_life_gain_doubler(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -463,7 +464,7 @@ def _push_overseer_combat_trigger(engine: CommanderEngine, overseer: CardInstanc
     return item
 
 
-def test_overseer_e2e_remove_three_reflexive_buff_and_vigilance(
+def _case_test_overseer_e2e_remove_three_reflexive_buff_and_vigilance(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -515,7 +516,7 @@ def test_overseer_e2e_remove_three_reflexive_buff_and_vigilance(
     assert "vigilance" not in _effective_keywords(engine, opp_bear)
 
 
-def test_overseer_e2e_decline_and_negative_constraints(
+def _case_test_overseer_e2e_decline_and_negative_constraints(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -559,7 +560,7 @@ def test_overseer_e2e_decline_and_negative_constraints(
 # ---------------------------------------------------------------------------
 
 
-def test_vault_101_e2e_chapters_aura_hexproof_and_equipment(
+def _case_test_vault_101_e2e_chapters_aura_hexproof_and_equipment(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -629,7 +630,7 @@ def test_vault_101_e2e_chapters_aura_hexproof_and_equipment(
     assert equip_hand.attached_to == my_bear.object_id
 
 
-def test_vault_101_e2e_negative_protection_unhostable_and_decline(
+def _case_test_vault_101_e2e_negative_protection_unhostable_and_decline(
     card_db: CardDatabase,
     promoted_cap_registry: CapabilityRegistry,
 ) -> None:
@@ -712,3 +713,24 @@ def test_vault_101_e2e_negative_protection_unhostable_and_decline(
     h1 = authoritative_state_hash(engine.state)
     h2 = authoritative_state_hash(engine.state)
     assert h1 == h2
+
+
+class TestP2Sb03Tests(unittest.TestCase):
+    def test_native_extension_loaded_no_python_fallback(self) -> None:
+        _case_test_native_extension_loaded_no_python_fallback()
+    def test_sb03_fragment_schema_and_fail_closed_default(self) -> None:
+        _case_test_sb03_fragment_schema_and_fail_closed_default(card_db(), promoted_cap_registry())
+    def test_strong_e2e_enrage_and_radiation_life_gain(self) -> None:
+        _case_test_strong_e2e_enrage_and_radiation_life_gain(card_db(), promoted_cap_registry())
+    def test_strong_e2e_non_radiation_opponent_and_ability_loss(self) -> None:
+        _case_test_strong_e2e_non_radiation_opponent_and_ability_loss(card_db(), promoted_cap_registry())
+    def test_strong_e2e_short_library_and_life_gain_doubler(self) -> None:
+        _case_test_strong_e2e_short_library_and_life_gain_doubler(card_db(), promoted_cap_registry())
+    def test_overseer_e2e_remove_three_reflexive_buff_and_vigilance(self) -> None:
+        _case_test_overseer_e2e_remove_three_reflexive_buff_and_vigilance(card_db(), promoted_cap_registry())
+    def test_overseer_e2e_decline_and_negative_constraints(self) -> None:
+        _case_test_overseer_e2e_decline_and_negative_constraints(card_db(), promoted_cap_registry())
+    def test_vault_101_e2e_chapters_aura_hexproof_and_equipment(self) -> None:
+        _case_test_vault_101_e2e_chapters_aura_hexproof_and_equipment(card_db(), promoted_cap_registry())
+    def test_vault_101_e2e_negative_protection_unhostable_and_decline(self) -> None:
+        _case_test_vault_101_e2e_negative_protection_unhostable_and_decline(card_db(), promoted_cap_registry())

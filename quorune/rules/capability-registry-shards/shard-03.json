@@ -3,143 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
-          "Compiled card program node gated by spell.tokens_and_artifact_creature_protection_choice and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_sa_02_all_cards_exact_with_caps, test_p2_wire_sa_02_fail_closed_without_caps_or_none, test_p2_wire_sa_02_ruling_borg_incursion."
-        ],
-        "summary": "Hub-verified P2 wiring capability spell.tokens_and_artifact_creature_protection_choice (P2_wire_sa_02_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "continuous.ability.temporary_each_color_protection",
-        "token.creation.fixed_definition"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (continuous.ability.temporary_each_color_protection, token.creation.fixed_definition) are trusted and Hub-verified fail-closed gates passed in P2_wire_sa_02_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.tokens_and_artifact_creature_protection_choice",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_sa_02.compile_borg_incursion_faces",
-        "quorune.rules.p2_sa_02.resolve_borg_incursion"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_sa_02_ruling_borg_incursion"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_sa_02_ruling_borg_incursion"
-      ],
-      "negative_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
-      ],
-      "official_rules": [
-        "111.1",
-        "111.2",
-        "111.3",
-        "613.1f",
-        "702.16a",
-        "702.16b",
-        "702.16c",
-        "702.16d",
-        "702.16e"
-      ],
-      "positive_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_borg_incursion"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_sa_02_fail_closed_without_caps_or_none"
-      ],
-      "replay_tests": [
-        "test_p2_wire_sa_02_all_cards_exact_with_caps",
-        "test_p2_wire_sa_02_ruling_borg_incursion"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Illegal targets, invalid costs, or phased-out/absent sources."
-        ],
-        "inputs": [
-          "Stage B verified inputs for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
-        ],
-        "outputs": [
-          "Canonical CommanderEngine execution for spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any"
-        ],
-        "summary": "Stage B verified capability spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any (p2_sb_214)."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "Stage B fail-closed negative/boundary verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214.",
-      "dependency_fail_closed_status": "passed",
-      "id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
-      "implementation_components": [
-        "quorune.semantic_runtime.mana_casting_04_runtime"
-      ],
-      "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_214.TestP2Sb214.test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214",
-        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214",
-        "test_too_evil_to_stay_dead_without_and_with_teamwork_p2_sb_214"
-      ],
-      "multiplayer_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "negative_tests": [
-        "test_too_evil_to_stay_dead_no_legal_targets_fizzles_p2_sb_214"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2"
-      ],
-      "positive_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "privacy_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "replay_tests": [
-        "test_too_evil_to_stay_dead_keyword_and_bind_p2_sb_214"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -67969,6 +67832,75 @@
     {
       "applicability": {
         "exclusions": [
+          "black creatures entering",
+          "Grave Peril already left battlefield before resolution"
+        ],
+        "inputs": [
+          "nonblack creature entering the battlefield while Grave Peril is controlled"
+        ],
+        "outputs": [
+          "sacrifice Grave Peril and destroy the entering nonblack creature"
+        ],
+        "summary": "Grave Peril: when a nonblack creature enters, if Grave Peril is on the battlefield, sacrifice it and destroy that creature if it is still nonblack."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Verified in tests.test_p2_sb_166.TestP2Sb166.test_wire_spec_and_registry_p2_sb_166.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.grave_peril_sacrifice_destroy_nonblack",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b4_46",
+        "quorune.semantic_choices.damage_removal_16_choices",
+        "quorune.semantic_runtime.damage_removal_04_runtime"
+      ],
+      "implementation_mutation_rationale": "Verified simultaneous ETB, indestructible, and stack-binding behavior in test_p2_sb_166.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_grave_peril_indestructible_and_stack_binding_p2_sb_166"
+      ],
+      "multiplayer_tests": [
+        "test_grave_peril_triggers_and_simultaneous_etb_p2_sb_166"
+      ],
+      "negative_tests": [
+        "test_grave_peril_indestructible_and_stack_binding_p2_sb_166"
+      ],
+      "official_rules": [
+        "603.2",
+        "603.3",
+        "608.2",
+        "701.8",
+        "701.21"
+      ],
+      "positive_tests": [
+        "test_grave_peril_triggers_and_simultaneous_etb_p2_sb_166"
+      ],
+      "privacy_tests": [
+        "test_wire_spec_and_registry_p2_sb_166"
+      ],
+      "replay_tests": [
+        "test_grave_peril_triggers_and_simultaneous_etb_p2_sb_166"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -69884,6 +69816,71 @@
       "supported_profiles": [
         "traditional",
         "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.return_graveyard_creatures_put_this_turn_to_hand and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed, test_p2_wire_haste_combat_garna_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.return_graveyard_creatures_put_this_turn_to_hand (P2_wire_haste_combat_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.move.current_turn_graveyard_arrivals"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.move.current_turn_graveyard_arrivals) are trusted and Hub-verified fail-closed gates passed in P2_wire_haste_combat_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.rules.p2_haste_combat.garna_grants_haste",
+        "quorune.rules.p2_haste_combat.select_garna_return_cards"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
         "commander_review"
       ],
       "version": 1

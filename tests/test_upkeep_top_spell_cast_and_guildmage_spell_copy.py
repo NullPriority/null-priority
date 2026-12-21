@@ -4,6 +4,8 @@ you control with mana value 2 or less, optional new targets).
 """
 from __future__ import annotations
 
+import unittest
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -125,7 +127,7 @@ def _add_to_library_top(host: _StubHost, seat: str, card: _StubCard) -> None:
     host.state.players[seat].zones["library"].append(card.object_id)
 
 
-def test_upkeep_top_spell_and_guildmage_registry_and_exports() -> None:
+def _case_test_upkeep_top_spell_and_guildmage_registry_and_exports() -> None:
     registry = SemanticChoiceRegistry(())
     register_upkeep_top_spell_cast_and_guildmage_spell_copy_choices(registry)
     assert registry.handler_for_operation(GALVANOTH_OP).capability == GALVANOTH_CAPABILITY
@@ -137,7 +139,7 @@ def test_upkeep_top_spell_and_guildmage_registry_and_exports() -> None:
     assert len(UPKEEP_TOP_SPELL_CAST_AND_GUILDMAGE_SPELL_COPY_INTENT_TYPES) == 2
 
 
-def test_galvanoth_casts_top_instant_without_paying_mana_cost() -> None:
+def _case_test_galvanoth_casts_top_instant_without_paying_mana_cost() -> None:
     host = _make_host()
     bolt = _StubCard(
         object_id="obj_bolt",
@@ -182,7 +184,7 @@ def test_galvanoth_casts_top_instant_without_paying_mana_cost() -> None:
     assert host.state.players["p1"].stats[GALVANOTH_STATS_KEY][-1]["cast_spell"] is True
 
 
-def test_galvanoth_non_instant_stays_on_top_unrevealed() -> None:
+def _case_test_galvanoth_non_instant_stays_on_top_unrevealed() -> None:
     host = _make_host()
     bear = _StubCard(
         object_id="obj_bear",
@@ -211,7 +213,7 @@ def test_galvanoth_non_instant_stays_on_top_unrevealed() -> None:
     assert host.state.stack == []
 
 
-def test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required() -> None:
+def _case_test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required() -> None:
     host = _make_host()
     fireball = _StubCard(
         object_id="obj_fb",
@@ -257,7 +259,7 @@ def test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required() -> Non
     assert host.state.stack[-1].context["additional_costs_paid"] == ["sacrifice an artifact"]
 
 
-def test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontinues() -> None:
+def _case_test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontinues() -> None:
     host = _make_host()
     handler = GalvanothUpkeepTopSpellChoiceHandler()
     source = _StubStackItem("s1", "stack:s1", "ability", "p1", "Galvanoth")
@@ -290,7 +292,7 @@ def test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontin
     assert host.state.stack[-1].context["additional_costs_paid"] == ["kicker"]
 
 
-def test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy() -> None:
+def _case_test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy() -> None:
     host = _make_host()
     bolt = _StubCard(
         object_id="obj_bolt",
@@ -324,7 +326,7 @@ def test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy() -> No
     assert host.state.players["p1"].zones["library"] == ["obj_bolt"]
 
 
-def test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs() -> None:
+def _case_test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs() -> None:
     host = _make_host()
     bolt = _StubStackItem(
         stack_id="sp1",
@@ -385,7 +387,7 @@ def test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs()
     assert host.state.players["p1"].stats[IZZET_GUILDMAGE_STATS_KEY][-1]["copied"] is True
 
 
-def test_guildmage_respects_x_mana_value_type_and_controller_restrictions() -> None:
+def _case_test_guildmage_respects_x_mana_value_type_and_controller_restrictions() -> None:
     host = _make_host(("p1", "p2"))
     x_legal = _StubStackItem(
         stack_id="sp_x1",
@@ -440,7 +442,7 @@ def test_guildmage_respects_x_mana_value_type_and_controller_restrictions() -> N
         handler.complete(host, prep.request, prep.continuation_effect, {"target_stack_ref": "stack:sp_inst"})
 
 
-def test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle() -> None:
+def _case_test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle() -> None:
     host = _make_host()
     targetless = _StubStackItem(
         stack_id="sp_opt",
@@ -524,7 +526,7 @@ def test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle() -> None
     assert f_details["reason"] == "fizzled_target_left_stack"
 
 
-def test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution() -> None:
+def _case_test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution() -> None:
     host = _make_host()
     with pytest.raises(TypeError, match="Unsupported upkeep_top_spell_cast_and_guildmage_spell_copy intent"):
         execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent(host, object())
@@ -549,3 +551,26 @@ def test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution() -> None:
     )
     with pytest.raises(SemanticNodeError, match="X must be 0"):
         execute_upkeep_top_spell_cast_and_guildmage_spell_copy_intent(host, bad_intent)
+
+
+class TestUpkeepTopSpellCastAndGuildmageSpellCopyTests(unittest.TestCase):
+    def test_upkeep_top_spell_and_guildmage_registry_and_exports(self) -> None:
+        _case_test_upkeep_top_spell_and_guildmage_registry_and_exports()
+    def test_galvanoth_casts_top_instant_without_paying_mana_cost(self) -> None:
+        _case_test_galvanoth_casts_top_instant_without_paying_mana_cost()
+    def test_galvanoth_non_instant_stays_on_top_unrevealed(self) -> None:
+        _case_test_galvanoth_non_instant_stays_on_top_unrevealed()
+    def test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required(self) -> None:
+        _case_test_galvanoth_x_spell_must_choose_zero_and_mandatory_cost_required()
+    def test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontinues(self) -> None:
+        _case_test_galvanoth_optional_additional_cost_allowed_and_empty_library_autocontinues()
+    def test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy(self) -> None:
+        _case_test_galvanoth_declining_look_or_cast_preserves_top_card_and_privacy()
+    def test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs(self) -> None:
+        _case_test_guildmage_copies_instant_and_preserves_modes_divisions_and_paid_costs()
+    def test_guildmage_respects_x_mana_value_type_and_controller_restrictions(self) -> None:
+        _case_test_guildmage_respects_x_mana_value_type_and_controller_restrictions()
+    def test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle(self) -> None:
+        _case_test_guildmage_targetless_spell_and_illegal_target_keep_and_fizzle()
+    def test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution(self) -> None:
+        _case_test_guildmage_wrong_intent_type_and_galvanoth_bad_x_execution()

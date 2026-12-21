@@ -10,7 +10,9 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler import p2_wire_pw_loyalty as wire
+# Inlined from declarative spec p2_wire_specs/sb_4.json
+_WIRED_CARD_NAMES = ('Jace, Architect of Thought', 'Gideon Jura', 'Nahiri, the Harbinger', 'Nissa, Steward of Elements', 'Ral Zarek', 'Ugin, the Ineffable', 'Ajani, Strength of the Pride')
+_WIRED_CAPABILITY_IDS = ('trigger.delayed.until_next_turn_opponent_attack_shrink', 'library.select.reveal_top_three_opponent_two_piles', 'library.search.each_player_nonland_exile_free_cast', 'combat.requirement.target_opponent_attack_planeswalker_next_turn', 'permanent.exile.enchantment_or_tapped_artifact_or_creature', 'library.search.artifact_or_creature_entry_haste_delayed_return', 'library.look.top_land_or_loyalty_bounded_creature_entry', 'permanent.animate.up_to_two_lands_untap_5_5_flying_haste_eot', 'permanent.tap_then_untap_distinct_pair', 'turn.extra.uncalled_five_coin_flips', 'zone.exile.face_down_top_linked_spirit_departure_return', 'permanent.exile.life_threshold_self_and_opponent_artifacts_creatures')
 from quorune.model import CardInstance, GameConfig, GameState, PlayerState
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules import p2_pw_loyalty as pw
@@ -18,7 +20,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from common import resolve_pinned_card_db
 
 _DEFAULT_DB_PATH = resolve_pinned_card_db()
-_DEFAULT_REGISTRY_PATH = Path(wire.__file__).resolve().parents[1] / "rules" / "capability-registry.json"
+_DEFAULT_REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_pw_loyalty_capabilities.json")
 _PROFILE = "commander_review"
 
@@ -83,7 +85,7 @@ def _registry_with_fragment_caps_trusted() -> CapabilityRegistry:
 def _registry_without_fragment_caps() -> CapabilityRegistry:
     default_reg = load_default_capability_registry()
     raw = read_capability_registry_document(_DEFAULT_REGISTRY_PATH)
-    excluded = set(wire.WIRED_CAPABILITY_IDS)
+    excluded = set(_WIRED_CAPABILITY_IDS)
     raw["capabilities"] = [entry for entry in raw.get("capabilities", []) if entry.get("id") not in excluded]
     reg = CapabilityRegistry(raw)
     reg.mark_evidence_verified(default_reg.evidence_fingerprint)
@@ -194,7 +196,7 @@ class P2WirePwLoyaltyCompilerTests(unittest.TestCase):
             for h in handlers
             if h.source == "p2_wire_pw_loyalty"
         }
-        self.assertEqual(set(discovered_by_face), set(wire.WIRED_CARD_NAMES))
+        self.assertEqual(set(discovered_by_face), set(_WIRED_CARD_NAMES))
         self.assertEqual(len(discovered_by_face), 7)
         for card_name, handler in discovered_by_face.items():
             self.assertEqual(handler.face_names, frozenset({card_name}))
@@ -250,7 +252,7 @@ class P2WirePwLoyaltyCompilerTests(unittest.TestCase):
         default_reg = load_default_capability_registry()
         db = _load_db()
         try:
-            for card_name in wire.WIRED_CARD_NAMES:
+            for card_name in _WIRED_CARD_NAMES:
                 record = db.lookup(card_name)
                 for label, reg in (("without_caps", reg_without), ("none", None)):
                     ir = compile_oracle_card(

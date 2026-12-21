@@ -5,6 +5,8 @@ put the other on the top or bottom of the library).
 """
 from __future__ import annotations
 
+import unittest
+
 import pathlib
 from dataclasses import dataclass, field
 from typing import Any
@@ -130,7 +132,7 @@ def _make_stack_item(ref: str, name: str, controller: str = "P1") -> StackItem:
 # ---------------------------------------------------------------------------
 
 
-def test_sudden_reclamation_compile_and_choice_registration() -> None:
+def _case_test_sudden_reclamation_compile_and_choice_registration() -> None:
     handlers = load_p2_wire_spec_handlers()
     matched = [h for h in handlers if SUDDEN_RECLAMATION_NAME in h.face_names]
     assert len(matched) == 1
@@ -151,7 +153,7 @@ def test_sudden_reclamation_compile_and_choice_registration() -> None:
         assert SUDDEN_RECLAMATION_CAPABILITY in ir.faces[0].nodes[0].capability_dependencies
 
 
-def test_sudden_reclamation_mills_four_and_regrows_creature_and_land() -> None:
+def _case_test_sudden_reclamation_mills_four_and_regrows_creature_and_land() -> None:
     # Top of library is index -1 (lib_5, lib_4, lib_3, lib_2).
     cards = {
         "lib_1": _make_card("lib_1", "Forest", "Basic Land — Forest"),
@@ -205,7 +207,7 @@ def test_sudden_reclamation_mills_four_and_regrows_creature_and_land() -> None:
     assert state.players["P1"].zones["hand"] == ["lib_3", "lib_4"]
 
 
-def test_sudden_reclamation_returns_newly_milled_cards() -> None:
+def _case_test_sudden_reclamation_returns_newly_milled_cards() -> None:
     cards = {
         "m1": _make_card("m1", "Dryad Arbor", "Land Creature — Forest Dryad"),
         "m2": _make_card("m2", "Island", "Basic Land — Island"),
@@ -232,7 +234,7 @@ def test_sudden_reclamation_returns_newly_milled_cards() -> None:
     assert regrow_res["returned_refs"] == ("m1", "m2")
 
 
-def test_sudden_reclamation_handles_missing_land_or_creature_and_short_library() -> None:
+def _case_test_sudden_reclamation_handles_missing_land_or_creature_and_short_library() -> None:
     # Only a creature card in graveyard, no land card, and library has only 1 card.
     cards = {
         "only_c": _make_card("only_c", "Runeclaw Bear", "Creature — Bear"),
@@ -264,7 +266,7 @@ def test_sudden_reclamation_handles_missing_land_or_creature_and_short_library()
     assert res["returned_land_ref"] == ""
 
 
-def test_sudden_reclamation_only_affects_controller_graveyard() -> None:
+def _case_test_sudden_reclamation_only_affects_controller_graveyard() -> None:
     cards = {
         "opp_c": _make_card("opp_c", "Runeclaw Bear", "Creature — Bear", owner="P2", zone="graveyard"),
         "opp_l": _make_card("opp_l", "Forest", "Basic Land — Forest", owner="P2", zone="graveyard"),
@@ -288,7 +290,7 @@ def test_sudden_reclamation_only_affects_controller_graveyard() -> None:
     assert prep.auto_continue is not None
 
 
-def test_sudden_reclamation_rejects_same_card_as_both_and_illegal_refs() -> None:
+def _case_test_sudden_reclamation_rejects_same_card_as_both_and_illegal_refs() -> None:
     cards = {
         "dryad": _make_card("dryad", "Dryad Arbor", "Land Creature — Forest Dryad", zone="graveyard"),
         "spell": _make_card("spell", "Lightning Bolt", "Instant", zone="graveyard"),
@@ -314,7 +316,7 @@ def test_sudden_reclamation_rejects_same_card_as_both_and_illegal_refs() -> None
         )
 
 
-def test_sudden_reclamation_public_context_clean() -> None:
+def _case_test_sudden_reclamation_public_context_clean() -> None:
     cards = {
         "c1": _make_card("c1", "Grizzly Bears", "Creature — Bear", zone="graveyard"),
     }
@@ -339,7 +341,7 @@ def test_sudden_reclamation_public_context_clean() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_write_into_being_compile_and_choice_registration() -> None:
+def _case_test_write_into_being_compile_and_choice_registration() -> None:
     handlers = load_p2_wire_spec_handlers()
     matched = [h for h in handlers if WRITE_INTO_BEING_NAME in h.face_names]
     assert len(matched) == 1
@@ -360,7 +362,7 @@ def test_write_into_being_compile_and_choice_registration() -> None:
         assert WRITE_INTO_BEING_CAPABILITY in ir.faces[0].nodes[0].capability_dependencies
 
 
-def test_write_into_being_manifests_one_and_puts_other_top_or_bottom() -> None:
+def _case_test_write_into_being_manifests_one_and_puts_other_top_or_bottom() -> None:
     cards = {
         "bottom_c": _make_card("bottom_c", "Island", "Basic Land — Island"),
         "second_c": _make_card("second_c", "Air Elemental", "Creature — Elemental"),
@@ -408,7 +410,7 @@ def test_write_into_being_manifests_one_and_puts_other_top_or_bottom() -> None:
     assert snap["types"] == ("creature",)
 
 
-def test_write_into_being_single_card_and_empty_library() -> None:
+def _case_test_write_into_being_single_card_and_empty_library() -> None:
     # Empty library
     state_empty = _StubState(
         players={"P1": _StubPlayer(zones={"library": [], "battlefield": []})},
@@ -439,7 +441,7 @@ def test_write_into_being_single_card_and_empty_library() -> None:
     assert state_one.players["P1"].zones["library"] == []
 
 
-def test_write_into_being_hides_card_identities_and_slot_from_opponents() -> None:
+def _case_test_write_into_being_hides_card_identities_and_slot_from_opponents() -> None:
     cards = {
         "c_top": _make_card("c_top", "Secret Dragon", "Creature — Dragon"),
         "c_sec": _make_card("c_sec", "Secret Land", "Basic Land — Mountain"),
@@ -475,7 +477,7 @@ def test_write_into_being_hides_card_identities_and_slot_from_opponents() -> Non
     assert "Secret" not in res_text
 
 
-def test_write_into_being_rejects_illegal_ref_and_invalid_placement() -> None:
+def _case_test_write_into_being_rejects_illegal_ref_and_invalid_placement() -> None:
     cards = {
         "a": _make_card("a", "Island", "Basic Land — Island"),
         "b": _make_card("b", "Plains", "Basic Land — Plains"),
@@ -526,3 +528,30 @@ def test_write_into_being_rejects_illegal_ref_and_invalid_placement() -> None:
             },
             {"other_placement": "sideways"},
         )
+
+
+class TestMillRegrowPairAndLibraryManifestTests(unittest.TestCase):
+    def test_sudden_reclamation_compile_and_choice_registration(self) -> None:
+        _case_test_sudden_reclamation_compile_and_choice_registration()
+    def test_sudden_reclamation_mills_four_and_regrows_creature_and_land(self) -> None:
+        _case_test_sudden_reclamation_mills_four_and_regrows_creature_and_land()
+    def test_sudden_reclamation_returns_newly_milled_cards(self) -> None:
+        _case_test_sudden_reclamation_returns_newly_milled_cards()
+    def test_sudden_reclamation_handles_missing_land_or_creature_and_short_library(self) -> None:
+        _case_test_sudden_reclamation_handles_missing_land_or_creature_and_short_library()
+    def test_sudden_reclamation_only_affects_controller_graveyard(self) -> None:
+        _case_test_sudden_reclamation_only_affects_controller_graveyard()
+    def test_sudden_reclamation_rejects_same_card_as_both_and_illegal_refs(self) -> None:
+        _case_test_sudden_reclamation_rejects_same_card_as_both_and_illegal_refs()
+    def test_sudden_reclamation_public_context_clean(self) -> None:
+        _case_test_sudden_reclamation_public_context_clean()
+    def test_write_into_being_compile_and_choice_registration(self) -> None:
+        _case_test_write_into_being_compile_and_choice_registration()
+    def test_write_into_being_manifests_one_and_puts_other_top_or_bottom(self) -> None:
+        _case_test_write_into_being_manifests_one_and_puts_other_top_or_bottom()
+    def test_write_into_being_single_card_and_empty_library(self) -> None:
+        _case_test_write_into_being_single_card_and_empty_library()
+    def test_write_into_being_hides_card_identities_and_slot_from_opponents(self) -> None:
+        _case_test_write_into_being_hides_card_identities_and_slot_from_opponents()
+    def test_write_into_being_rejects_illegal_ref_and_invalid_placement(self) -> None:
+        _case_test_write_into_being_rejects_illegal_ref_and_invalid_placement()

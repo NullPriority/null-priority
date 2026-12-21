@@ -3,6 +3,8 @@ and P2 wire-spec compilation.
 """
 from __future__ import annotations
 
+import unittest
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -188,7 +190,7 @@ def _pair_creatures(host: _StubHost, c1: _StubCard, c2: _StubCard, controller: s
 # ---------------------------------------------------------------------------
 
 
-def test_regrow_edict_and_paired_pump_registry_and_exports() -> None:
+def _case_test_regrow_edict_and_paired_pump_registry_and_exports() -> None:
     registry = SemanticChoiceRegistry(())
     for handler in REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_CHOICE_HANDLERS:
         registry.register(handler)
@@ -200,7 +202,7 @@ def test_regrow_edict_and_paired_pump_registry_and_exports() -> None:
     assert JointAssaultIntent in REGROW_CREATURE_EDICT_AND_PAIRED_PUMP_EOT_INTENT_TYPES
 
 
-def test_grave_exchange_and_joint_assault_wire_specs_compile_exact() -> None:
+def _case_test_grave_exchange_and_joint_assault_wire_specs_compile_exact() -> None:
     handlers = load_p2_wire_spec_handlers()
     ge_handlers = [h for h in handlers if "Grave Exchange" in h.face_names]
     ja_handlers = [h for h in handlers if "Joint Assault" in h.face_names]
@@ -267,7 +269,7 @@ def test_grave_exchange_and_joint_assault_wire_specs_compile_exact() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_grave_exchange_cast_requires_gy_creature_and_allows_empty_board_player() -> None:
+def _case_test_grave_exchange_cast_requires_gy_creature_and_allows_empty_board_player() -> None:
     host = _StubHost()
     assert not can_cast_grave_exchange(host, "p1")
 
@@ -281,7 +283,7 @@ def test_grave_exchange_cast_requires_gy_creature_and_allows_empty_board_player(
     assert legal_graveyard_creature_refs(host, "p1") == ("gy_creat",)
 
 
-def test_grave_exchange_both_targets_legal_returns_card_and_sacrifices_choice() -> None:
+def _case_test_grave_exchange_both_targets_legal_returns_card_and_sacrifices_choice() -> None:
     host = _StubHost()
     gy_c = _add_card(host, "gy_zombie", "p1", "graveyard", "Creature — Zombie")
     opp_a = _add_card(host, "opp_bear", "p2", "battlefield", "Creature — Bear")
@@ -327,7 +329,7 @@ def test_grave_exchange_both_targets_legal_returns_card_and_sacrifices_choice() 
     assert host.logs[-1][1] == GRAVE_EXCHANGE_EVENT
 
 
-def test_grave_exchange_partial_resolution_only_card_legal() -> None:
+def _case_test_grave_exchange_partial_resolution_only_card_legal() -> None:
     host = _StubHost()
     gy_c = _add_card(host, "gy_imp", "p1", "graveyard", "Creature — Imp")
     item = _StubStackItem(
@@ -352,7 +354,7 @@ def test_grave_exchange_partial_resolution_only_card_legal() -> None:
     assert gy_c.zone == "hand"
 
 
-def test_grave_exchange_partial_resolution_only_player_legal() -> None:
+def _case_test_grave_exchange_partial_resolution_only_player_legal() -> None:
     host = _StubHost()
     opp_c = _add_card(host, "opp_ogre", "p2", "battlefield", "Creature — Ogre")
     item = _StubStackItem(
@@ -378,7 +380,7 @@ def test_grave_exchange_partial_resolution_only_player_legal() -> None:
     assert opp_c.zone == "graveyard"
 
 
-def test_grave_exchange_target_player_with_no_creatures_still_returns_gy_card() -> None:
+def _case_test_grave_exchange_target_player_with_no_creatures_still_returns_gy_card() -> None:
     host = _StubHost()
     gy_c = _add_card(host, "gy_bat", "p1", "graveyard", "Creature — Bat")
     assert legal_player_creature_refs(host, "p2") == ()
@@ -404,7 +406,7 @@ def test_grave_exchange_target_player_with_no_creatures_still_returns_gy_card() 
     assert gy_c.zone == "hand"
 
 
-def test_grave_exchange_both_targets_illegal_fizzles() -> None:
+def _case_test_grave_exchange_both_targets_illegal_fizzles() -> None:
     host = _StubHost()
     assert not is_grave_exchange_card_target_legal(host, "p1", "missing")
     item = _StubStackItem(
@@ -432,7 +434,7 @@ def test_grave_exchange_both_targets_illegal_fizzles() -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_joint_assault_unpaired_creature_gets_plus_two_eot() -> None:
+def _case_test_joint_assault_unpaired_creature_gets_plus_two_eot() -> None:
     host = _StubHost()
     c1 = _add_card(host, "elf", "p1", "battlefield", "Creature — Elf")
     assert legal_battlefield_creature_refs(host) == ("elf",)
@@ -458,7 +460,7 @@ def test_joint_assault_unpaired_creature_gets_plus_two_eot() -> None:
     assert host.logs[-1][1] == JOINT_ASSAULT_EVENT
 
 
-def test_joint_assault_paired_creature_pumps_both_and_locks_at_resolution() -> None:
+def _case_test_joint_assault_paired_creature_pumps_both_and_locks_at_resolution() -> None:
     host = _StubHost()
     c1 = _add_card(host, "paladin", "p1", "battlefield", "Creature — Human Knight", with_continuity=True)
     c2 = _add_card(host, "bear", "p1", "battlefield", "Creature — Bear", with_continuity=True)
@@ -496,7 +498,7 @@ def test_joint_assault_paired_creature_pumps_both_and_locks_at_resolution() -> N
     assert host.state.players["p1"].stats[JOINT_ASSAULT_STATS_KEY][-1]["duration"] == "until_end_of_turn"
 
 
-def test_joint_assault_illegal_target_fizzles_and_pumps_neither() -> None:
+def _case_test_joint_assault_illegal_target_fizzles_and_pumps_neither() -> None:
     host = _StubHost()
     c1 = _add_card(host, "hero", "p1", "graveyard", "Creature — Human", with_continuity=True)
     c2 = _add_card(host, "ally", "p1", "battlefield", "Creature — Elf", with_continuity=True)
@@ -524,3 +526,28 @@ def test_joint_assault_illegal_target_fizzles_and_pumps_neither() -> None:
     assert joint_assault_eot_bonus_for(host, c1.ref) == (0, 0)
     assert joint_assault_eot_bonus_for(host, c2.ref) == (0, 0)
     assert host.logs[-1][1] == JOINT_ASSAULT_FIZZLE_EVENT
+
+
+class TestRegrowCreatureEdictAndPairedPumpEotTests(unittest.TestCase):
+    def test_regrow_edict_and_paired_pump_registry_and_exports(self) -> None:
+        _case_test_regrow_edict_and_paired_pump_registry_and_exports()
+    def test_grave_exchange_and_joint_assault_wire_specs_compile_exact(self) -> None:
+        _case_test_grave_exchange_and_joint_assault_wire_specs_compile_exact()
+    def test_grave_exchange_cast_requires_gy_creature_and_allows_empty_board_player(self) -> None:
+        _case_test_grave_exchange_cast_requires_gy_creature_and_allows_empty_board_player()
+    def test_grave_exchange_both_targets_legal_returns_card_and_sacrifices_choice(self) -> None:
+        _case_test_grave_exchange_both_targets_legal_returns_card_and_sacrifices_choice()
+    def test_grave_exchange_partial_resolution_only_card_legal(self) -> None:
+        _case_test_grave_exchange_partial_resolution_only_card_legal()
+    def test_grave_exchange_partial_resolution_only_player_legal(self) -> None:
+        _case_test_grave_exchange_partial_resolution_only_player_legal()
+    def test_grave_exchange_target_player_with_no_creatures_still_returns_gy_card(self) -> None:
+        _case_test_grave_exchange_target_player_with_no_creatures_still_returns_gy_card()
+    def test_grave_exchange_both_targets_illegal_fizzles(self) -> None:
+        _case_test_grave_exchange_both_targets_illegal_fizzles()
+    def test_joint_assault_unpaired_creature_gets_plus_two_eot(self) -> None:
+        _case_test_joint_assault_unpaired_creature_gets_plus_two_eot()
+    def test_joint_assault_paired_creature_pumps_both_and_locks_at_resolution(self) -> None:
+        _case_test_joint_assault_paired_creature_pumps_both_and_locks_at_resolution()
+    def test_joint_assault_illegal_target_fizzles_and_pumps_neither(self) -> None:
+        _case_test_joint_assault_illegal_target_fizzles_and_pumps_neither()

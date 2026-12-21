@@ -62,12 +62,10 @@ SB04_CARDS = (
 )
 
 
-@pytest.fixture(scope="module")
 def card_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-@pytest.fixture(scope="module")
 def cap_registry():
     return load_default_capability_registry()
 
@@ -224,11 +222,12 @@ def _battlefield_cards(engine: CommanderEngine, controller: str, *, name: str | 
 # ---------------------------------------------------------------------------
 
 
-def test_native_module_loaded_without_python_fallback_p2_sb_04() -> None:
-    assert str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd")
+def _case_test_native_module_loaded_without_python_fallback_p2_sb_04() -> None:
+    mod_file = Path(_quorune_rules_native.__file__).resolve()
+    assert mod_file.name.startswith("_quorune_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}
 
 
-def test_cap_fragment_is_promotion_ready_p2_sb_04() -> None:
+def _case_test_cap_fragment_is_promotion_ready_p2_sb_04() -> None:
     if not CAP_FRAGMENT_PATH.exists():
         raise unittest.SkipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
@@ -249,7 +248,7 @@ def test_cap_fragment_is_promotion_ready_p2_sb_04() -> None:
         assert cap["evidence_tests"]
 
 
-def test_compile_register_and_bind_only_awaits_capability_promotion(card_db: CardDatabase, cap_registry) -> None:
+def _case_test_compile_register_and_bind_only_awaits_capability_promotion(card_db: CardDatabase, cap_registry) -> None:
     sem = SemanticRegistry()
     records = [card_db.lookup(name) for name in SB04_CARDS]
     for rec in records:
@@ -285,7 +284,7 @@ def _mana_zero() -> dict[str, int]:
     return dict.fromkeys(("GENERIC", "W", "U", "B", "R", "G", "C"), 0)
 
 
-def test_ruthless_radrat_cast_exile_and_simultaneous_copies(card_db: CardDatabase) -> None:
+def _case_test_ruthless_radrat_cast_exile_and_simultaneous_copies(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(card_db, cards_to_register=("Ruthless Radrat",), promote_provisional_for_test=True, seed=101)
     radrat = _add_card(engine, "p1", "Ruthless Radrat", zone="hand", suffix="orig")
     rec = card_db.lookup("Ruthless Radrat")
@@ -366,7 +365,7 @@ def test_ruthless_radrat_cast_exile_and_simultaneous_copies(card_db: CardDatabas
     assert h1 == authoritative_state_hash(engine.state)
 
 
-def test_ruthless_radrat_rulings_countered_lki_and_lost_squad(card_db: CardDatabase) -> None:
+def _case_test_ruthless_radrat_rulings_countered_lki_and_lost_squad(card_db: CardDatabase) -> None:
     # Ruling: If spell is countered, squad does NOT trigger and 0 tokens are created (exiled cards stay exiled).
     engine, _ = _make_engine(card_db, cards_to_register=("Ruthless Radrat",), promote_provisional_for_test=True, seed=102)
     radrat = _add_card(engine, "p1", "Ruthless Radrat", zone="hand", suffix="cnt")
@@ -430,7 +429,7 @@ def test_ruthless_radrat_rulings_countered_lki_and_lost_squad(card_db: CardDatab
     assert PAID_ENTRY_COPY_FIELD not in expanded_zero[0]
 
 
-def test_ruthless_radrat_negative_validation_and_rollback(card_db: CardDatabase) -> None:
+def _case_test_ruthless_radrat_negative_validation_and_rollback(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(card_db, cards_to_register=("Ruthless Radrat",), promote_provisional_for_test=True, seed=104)
     radrat = _add_card(engine, "p1", "Ruthless Radrat", zone="hand", suffix="neg")
     rec = card_db.lookup("Ruthless Radrat")
@@ -488,7 +487,7 @@ def _make_radgull_context(engine: CommanderEngine, actor: str, effect: dict, sou
     return engine._semantic_choice_context(item, actor, effect)
 
 
-def test_vexing_radgull_gives_rad_or_proliferates_live_on_resolution(card_db: CardDatabase) -> None:
+def _case_test_vexing_radgull_gives_rad_or_proliferates_live_on_resolution(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(card_db, cards_to_register=("Vexing Radgull",), promote_provisional_for_test=True, seed=201)
     radgull = _add_card(engine, "p1", "Vexing Radgull", zone="battlefield")
     bear = _add_card(engine, "p1", "Swamp", zone="battlefield", counters={"+1/+1": 1}, suffix="perm")
@@ -538,7 +537,7 @@ def test_vexing_radgull_gives_rad_or_proliferates_live_on_resolution(card_db: Ca
     assert bear.counters["+1/+1"] == 1
 
 
-def test_vexing_radgull_proliferate_rulings_and_negative_filters(card_db: CardDatabase) -> None:
+def _case_test_vexing_radgull_proliferate_rulings_and_negative_filters(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(card_db, cards_to_register=("Vexing Radgull",), promote_provisional_for_test=True, seed=202)
     radgull = _add_card(engine, "p1", "Vexing Radgull", zone="battlefield")
     gy_card = _add_card(engine, "p1", "Swamp", zone="graveyard", counters={"charge": 1}, suffix="gyc")
@@ -616,7 +615,7 @@ def test_vexing_radgull_proliferate_rulings_and_negative_filters(card_db: CardDa
     assert set(by_ref["p2"].counter_names) == {RAD_COUNTER}
 
 
-def test_rad_two_or_proliferate_rejects_tampered_descriptors() -> None:
+def _case_test_rad_two_or_proliferate_rejects_tampered_descriptors() -> None:
     with pytest.raises(ValueError):
         validate_rad_two_or_proliferate_effect({"op": "rad_two_or_proliferate", "player": "p2", "amount": 0, "rad_or_proliferate_version": 1})
     with pytest.raises(ValueError):
@@ -637,7 +636,7 @@ def _clues(engine: CommanderEngine, controller: str) -> list[CardInstance]:
     ]
 
 
-def test_erdwal_illuminator_first_investigate_and_once_per_turn(card_db: CardDatabase) -> None:
+def _case_test_erdwal_illuminator_first_investigate_and_once_per_turn(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(card_db, cards_to_register=("Erdwal Illuminator",), promote_provisional_for_test=True, seed=301)
     _add_card(engine, "p1", "Erdwal Illuminator", zone="battlefield")
     clue_eff = clue_token_effect(1)
@@ -667,7 +666,7 @@ def test_erdwal_illuminator_first_investigate_and_once_per_turn(card_db: CardDat
     assert len(_clues(engine, "p1")) == 6  # 3 from turn 1 + 1 + 2 from turn 2
 
 
-def test_erdwal_illuminator_multiplayer_next_turn_and_copy_exclusions(card_db: CardDatabase) -> None:
+def _case_test_erdwal_illuminator_multiplayer_next_turn_and_copy_exclusions(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(card_db, cards_to_register=("Erdwal Illuminator",), promote_provisional_for_test=True, seat_count=3, seed=302)
     clue_eff = clue_token_effect(1)
 
@@ -712,3 +711,28 @@ def test_erdwal_illuminator_multiplayer_next_turn_and_copy_exclusions(card_db: C
     assert engine.state.players["p1"].stats.get("investigated_count_by_turn", {}).get("4", 0) == 0
     # Deterministic state hash check.
     assert authoritative_state_hash(engine.state) == authoritative_state_hash(engine.state)
+
+
+class TestP2Sb04Tests(unittest.TestCase):
+    def test_native_module_loaded_without_python_fallback_p2_sb_04(self) -> None:
+        _case_test_native_module_loaded_without_python_fallback_p2_sb_04()
+    def test_cap_fragment_is_promotion_ready_p2_sb_04(self) -> None:
+        _case_test_cap_fragment_is_promotion_ready_p2_sb_04()
+    def test_compile_register_and_bind_only_awaits_capability_promotion(self) -> None:
+        _case_test_compile_register_and_bind_only_awaits_capability_promotion(card_db(), cap_registry())
+    def test_ruthless_radrat_cast_exile_and_simultaneous_copies(self) -> None:
+        _case_test_ruthless_radrat_cast_exile_and_simultaneous_copies(card_db())
+    def test_ruthless_radrat_rulings_countered_lki_and_lost_squad(self) -> None:
+        _case_test_ruthless_radrat_rulings_countered_lki_and_lost_squad(card_db())
+    def test_ruthless_radrat_negative_validation_and_rollback(self) -> None:
+        _case_test_ruthless_radrat_negative_validation_and_rollback(card_db())
+    def test_vexing_radgull_gives_rad_or_proliferates_live_on_resolution(self) -> None:
+        _case_test_vexing_radgull_gives_rad_or_proliferates_live_on_resolution(card_db())
+    def test_vexing_radgull_proliferate_rulings_and_negative_filters(self) -> None:
+        _case_test_vexing_radgull_proliferate_rulings_and_negative_filters(card_db())
+    def test_rad_two_or_proliferate_rejects_tampered_descriptors(self) -> None:
+        _case_test_rad_two_or_proliferate_rejects_tampered_descriptors()
+    def test_erdwal_illuminator_first_investigate_and_once_per_turn(self) -> None:
+        _case_test_erdwal_illuminator_first_investigate_and_once_per_turn(card_db())
+    def test_erdwal_illuminator_multiplayer_next_turn_and_copy_exclusions(self) -> None:
+        _case_test_erdwal_illuminator_multiplayer_next_turn_and_copy_exclusions(card_db())

@@ -1574,6 +1574,27 @@ _WITNESSES["zz-unresolved-graveyard-saga-sibling"] = _Witness(
     "III — Choose a card name.",
     "{3}{G}",
 )
+_WITNESSES["zz-tekuthal-replacement-sibling"] = _Witness(
+    "Generic Counter Indestructible Replacement Fixture",
+    "Creature — Horror",
+    "If you would draw a card, draw twice that many cards instead, then lose life equal to the number of cards drawn.\n"
+    "{2}: Put an indestructible counter on this creature.",
+    "{2}{U}",
+    power="2",
+    toughness="2",
+)
+_WITNESSES["zz-tapped-multiple-targets-sibling"] = _Witness(
+    "Generic Tapped Multiple Targets Fixture",
+    "Land",
+    "This land enters tapped.\n{T}: Add {G}.\n{2}{G}: Choose up to two target creatures you control and target player.",
+    "",
+)
+_WITNESSES["zz-tapped-random-outcome-sibling"] = _Witness(
+    "Generic Tapped Random Outcome Fixture",
+    "Artifact",
+    "This artifact enters tapped.\n{T}: Add {C}.\n{4}: Roll a d6 and choose a creature at random to gain flying until end of turn.",
+    "{2}",
+)
 
 _PAIR_WITNESS: dict[Pair, str] = {}
 
@@ -1644,7 +1665,7 @@ _bind(
     FIXED_CHARACTERISTIC_SET_AND_REGENERATION_PAIR,
 )
 _bind("serras-hymn", EFFECT_AND_REPLACEMENT_PAIRS[3])
-_bind("tekuthal", *EFFECT_AND_REPLACEMENT_PAIRS[4:6])
+_bind("zz-tekuthal-replacement-sibling", *EFFECT_AND_REPLACEMENT_PAIRS[4:6])
 _bind("zabaz", *EFFECT_AND_REPLACEMENT_PAIRS[6:8])
 _bind("damage-result-and-coin-replacement", *EFFECT_AND_REPLACEMENT_PAIRS[8:12])
 _bind("decode-transmissions", *EFFECT_AND_REPLACEMENT_PAIRS[12:14])
@@ -1653,7 +1674,7 @@ _bind("mana-replacement-boundary", *EFFECT_AND_REPLACEMENT_PAIRS[16:18])
 _bind("rancid-earth", *EFFECT_AND_REPLACEMENT_PAIRS[18:20])
 _bind("cleansing-meditation", *EFFECT_AND_REPLACEMENT_PAIRS[20:22])
 _bind("legacy-weapon", *EFFECT_AND_REPLACEMENT_PAIRS[22:24])
-_bind("tekuthal", *EFFECT_AND_REPLACEMENT_PAIRS[24:26])
+_bind("zz-tekuthal-replacement-sibling", *EFFECT_AND_REPLACEMENT_PAIRS[24:26])
 _bind("oko-trickster", EFFECT_AND_REPLACEMENT_PAIRS[26])
 _bind("vile-requiem", EFFECT_AND_REPLACEMENT_PAIRS[27])
 _bind("serras-hymn", EFFECT_AND_REPLACEMENT_PAIRS[28])
@@ -1678,8 +1699,8 @@ _bind("variable-divided-damage-draw-boundary", ZONE_AND_CHOICE_PAIRS[2], ZONE_AN
 _bind("variable-role-damage-draw-boundary", ZONE_AND_CHOICE_PAIRS[3])
 _bind("blink-draw-target-predicate", ZONE_AND_CHOICE_PAIRS[5])
 _bind("madblind-mountain", ZONE_AND_CHOICE_PAIRS[6])
-_bind("bretagard-stronghold", ZONE_AND_CHOICE_PAIRS[7])
-_bind("ebony-fly", ZONE_AND_CHOICE_PAIRS[8])
+_bind("zz-tapped-multiple-targets-sibling", ZONE_AND_CHOICE_PAIRS[7])
+_bind("zz-tapped-random-outcome-sibling", ZONE_AND_CHOICE_PAIRS[8])
 _bind("heartless-pillage", ZONE_AND_CHOICE_PAIRS[9])
 _bind("whirlwind-technique", ZONE_AND_CHOICE_PAIRS[10])
 _bind("madness-conditional-choice", MADNESS_AND_CHOICE_PAIRS[1])

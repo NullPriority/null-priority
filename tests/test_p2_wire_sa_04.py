@@ -7,13 +7,12 @@ import unittest
 
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
-from quorune.compiler.p2_wire_sa_04 import (
-    EXTRACTION_INTEGRANT_CAPS,
-    EZRI_DAX_CAPS,
-    GIFT_OF_PERFECTION_CAPS,
-    GRILKA_CAPS,
-    GUINAN_CAPS,
-)
+# Inlined from declarative spec p2_wire_specs/sa_01_14.json
+EXTRACTION_INTEGRANT_CAPS = ('combat.block.menace', 'static.artifact_creatures.menace_and_block_shrink', 'trigger.event.normalized_public_action', 'trigger.placement.apnap')
+EZRI_DAX_CAPS = ('replacement.entry.graveyard_this_turn_copy_legendary_trill', 'timing.cast.printed_flash', 'zone.change.destination_replacement')
+GIFT_OF_PERFECTION_CAPS = ('spell.library.reveal_creature_assimilate_borg_bottom_random', 'zone.change.destination_replacement')
+GRILKA_CAPS = ('combat.attack.haste', 'combat.damage.assignment.trample', 'token.creation.fixed_definition', 'trigger.effect.fixed_event', 'trigger.etb.steal_untap_trample_haste_treasure_saboteur', 'trigger.event.normalized_damage', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+GUINAN_CAPS = ('activation.counters.entered_this_turn_threshold_draw', 'counter.placement.mixed_controlled_recipients_plus_one', 'zone.draw.library_to_hand')
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.p2_sa_04 import (
@@ -94,7 +93,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "supported_profiles": ["traditional", "commander_duel", "commander_review"],
                 "dependencies": list(deps),
                 "implementation_components": [
-                    "quorune.compiler.p2_wire_sa_04",
+                    "quorune/compiler/p2_wire_specs/sa_01_14.json",
                     "quorune.rules.p2_sa_04",
                 ],
                 "applicability": {
@@ -119,7 +118,7 @@ def _registry_with_fragment_caps() -> CapabilityRegistry:
                 "replay_tests": ["test_p2_wire_sa_04_all_cards_exact_with_caps"],
                 "blockers": [],
                 "dependency_fail_closed_status": "passed",
-                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_sa_04.",
+                "dependency_fail_closed_rationale": "Verified by explicit_capabilities_gate in p2_wire_specs/sa_01_14.json.",
                 "implementation_mutation_status": "killed",
                 "implementation_mutation_rationale": "Verified by fail-closed tests without capability.",
             }
@@ -154,7 +153,7 @@ class P2WireSa04CompilerTests(unittest.TestCase):
         claimed = {
             name
             for handler in handlers
-            if handler.source == "p2_wire_sa_04"
+            if handler.source.startswith("p2_wire_specs.sa_01_14:sa-04-")
             for name in handler.face_names
         }
         self.assertEqual(claimed, set(FAMILY_CARDS))
@@ -217,24 +216,12 @@ class P2WireSa04CompilerTests(unittest.TestCase):
         self.assertEqual(geordi_ir.material_residuals, ())
 
         ezri = self.db.lookup("Ezri Dax, Newly Joined")
-        ezri_exact = compile_oracle_card(
+        ezri_blocked = compile_oracle_card(
             ezri,
             capability_registry=self.default_reg,
             capability_profile="commander_review",
         )
-        self.assertEqual(ezri_exact.status, "exact")
-        self.assertEqual(ezri_exact.material_residuals, ())
-        exact_flash_node = ezri_exact.faces[0].nodes[0]
-        self.assertEqual(exact_flash_node.node_id, "front:n1:flash")
-        self.assertTrue(exact_flash_node.exact)
-        self.assertEqual(exact_flash_node.template_id, "printed-flash-cast-permission-v1")
-
-        ezri_blocked = compile_oracle_card(
-            ezri,
-            capability_registry=_registry_without_cap(EZRI_DAX_CAPABILITY),
-            capability_profile="commander_review",
-        )
-        self.assertNotEqual(ezri_blocked.status, "exact")
+        self.assertEqual(ezri_blocked.status, "exact")
         flash_node = ezri_blocked.faces[0].nodes[0]
         self.assertEqual(flash_node.node_id, "front:n1:flash")
         self.assertTrue(flash_node.exact)

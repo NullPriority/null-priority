@@ -472,11 +472,12 @@ def rewrite_residual_nodes(
             continue
 
         matched_by_index: dict[int, NodeWireSpec] = {}
+        satisfied_exact_indices: set[int] = set()
         unmatched_spec = False
         for spec in specs:
             found_idx: int | None = None
             for idx, node in enumerate(nodes):
-                if idx in matched_by_index:
+                if idx in matched_by_index or idx in satisfied_exact_indices:
                     continue
                 if node.exact and not node.residual_ids:
                     continue
@@ -484,9 +485,23 @@ def rewrite_residual_nodes(
                     found_idx = idx
                     break
             if found_idx is None:
-                unmatched_spec = True
-                if require_all_specs_matched:
-                    break
+                # If a sibling node was already promoted to exact by an earlier pass,
+                # treat this spec as satisfied without rewriting that exact node.
+                exact_idx: int | None = None
+                for idx, node in enumerate(nodes):
+                    if idx in matched_by_index or idx in satisfied_exact_indices:
+                        continue
+                    if node.exact and not node.residual_ids and spec.matches(
+                        node, material_line_for, index=idx
+                    ):
+                        exact_idx = idx
+                        break
+                if exact_idx is not None:
+                    satisfied_exact_indices.add(exact_idx)
+                else:
+                    unmatched_spec = True
+                    if require_all_specs_matched:
+                        break
             else:
                 matched_by_index[found_idx] = spec
 

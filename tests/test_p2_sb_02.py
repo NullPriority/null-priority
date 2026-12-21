@@ -44,12 +44,10 @@ SB02_CARDS = (
 )
 
 
-@pytest.fixture(scope="module")
 def card_db() -> CardDatabase:
     return CardDatabase(resolve_pinned_card_db())
 
 
-@pytest.fixture(scope="module")
 def cap_registry():
     return load_default_capability_registry()
 
@@ -253,11 +251,12 @@ def _battlefield_cards(engine: CommanderEngine, controller: str, *, name: str | 
 # ---------------------------------------------------------------------------
 
 
-def test_native_module_loaded_without_python_fallback_p2_sb_02() -> None:
-    assert str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd")
+def _case_test_native_module_loaded_without_python_fallback_p2_sb_02() -> None:
+    mod_file = Path(_quorune_rules_native.__file__).resolve()
+    assert mod_file.name.startswith("_quorune_rules_native") and mod_file.suffix.lower() in {".pyd", ".so"}
 
 
-def test_cap_fragment_is_promotion_ready_p2_sb_02() -> None:
+def _case_test_cap_fragment_is_promotion_ready_p2_sb_02() -> None:
     if not CAP_FRAGMENT_PATH.exists():
         raise unittest.SkipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
     data = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
@@ -274,7 +273,7 @@ def test_cap_fragment_is_promotion_ready_p2_sb_02() -> None:
         assert cap["implementation_components"]
 
 
-def test_compile_register_and_bind_honesty_under_default_registry(
+def _case_test_compile_register_and_bind_honesty_under_default_registry(
     card_db: CardDatabase,
     cap_registry,
 ) -> None:
@@ -349,7 +348,7 @@ def _emit_creature_enter(engine: CommanderEngine, card: CardInstance) -> None:
         _flush_triggers(engine)
 
 
-def test_watchful_radstag_e2e_evolve_copy_and_recursive_token(card_db: CardDatabase) -> None:
+def _case_test_watchful_radstag_e2e_evolve_copy_and_recursive_token(card_db: CardDatabase) -> None:
     """Official ruling 2024-03-08: copy has printed copiable values (no counters) and can evolve too."""
     engine, _ = _make_engine(card_db, cards_to_register=("Watchful Radstag", "Grizzly Bears", "Hill Giant", "Rumbling Baloth"), seed=101)
     radstag = _put_on_battlefield(engine, "p1", "Watchful Radstag", suffix="orig")
@@ -390,7 +389,7 @@ def test_watchful_radstag_e2e_evolve_copy_and_recursive_token(card_db: CardDatab
     assert tok.counters.get("+1/+1", 0) == 1
 
 
-def test_watchful_radstag_e2e_no_trigger_when_left_before_evolve_and_non_evolve_counter(card_db: CardDatabase) -> None:
+def _case_test_watchful_radstag_e2e_no_trigger_when_left_before_evolve_and_non_evolve_counter(card_db: CardDatabase) -> None:
     """Official ruling 2024-03-08: 0 counters placed (left before evolve) or non-evolve counter -> no copy."""
     engine, _ = _make_engine(card_db, cards_to_register=("Watchful Radstag", "Rumbling Baloth"), seed=102)
     radstag = _put_on_battlefield(engine, "p1", "Watchful Radstag", suffix="orig")
@@ -410,7 +409,7 @@ def test_watchful_radstag_e2e_no_trigger_when_left_before_evolve_and_non_evolve_
     assert len(_battlefield_cards(engine, "p1", name="Watchful Radstag")) == 0
 
 
-def test_watchful_radstag_e2e_lki_copy_when_left_after_evolving(card_db: CardDatabase) -> None:
+def _case_test_watchful_radstag_e2e_lki_copy_when_left_after_evolving(card_db: CardDatabase) -> None:
     """CR 707.2 & 603.3: if Radstag evolves and leaves before the copy trigger resolves, LKI creates the copy."""
     engine, _ = _make_engine(card_db, cards_to_register=("Watchful Radstag", "Hill Giant"), seed=103)
     radstag = _put_on_battlefield(engine, "p1", "Watchful Radstag", suffix="orig")
@@ -435,7 +434,7 @@ def test_watchful_radstag_e2e_lki_copy_when_left_after_evolving(card_db: CardDat
 # ---------------------------------------------------------------------------
 
 
-def test_vault_12_chapter_1_and_3_e2e_trusted_default_registry(card_db: CardDatabase) -> None:
+def _case_test_vault_12_chapter_1_and_3_e2e_trusted_default_registry(card_db: CardDatabase) -> None:
     """Chapters I & III are 100% trusted under the default registry!
     Ruling 2024-03-08: Zombie Mutant gets EXACTLY two +1/+1 counters, not four.
     """
@@ -494,7 +493,7 @@ def test_vault_12_chapter_1_and_3_e2e_trusted_default_registry(card_db: CardData
     assert opp_zombie.counters.get("+1/+1", 0) == 0
 
 
-def test_vault_12_chapter_2_e2e_live_rad_count_and_eliminated_player(card_db: CardDatabase) -> None:
+def _case_test_vault_12_chapter_2_e2e_live_rad_count_and_eliminated_player(card_db: CardDatabase) -> None:
     """Ruling 2024-03-08: X is total rad counters among players still in the game at resolution."""
     engine, _ = _make_engine(
         card_db,
@@ -526,7 +525,7 @@ def test_vault_12_chapter_2_e2e_live_rad_count_and_eliminated_player(card_db: Ca
     assert "Zombie" in eff_data["type_line"] and "Mutant" in eff_data["type_line"]
 
 
-def test_vault_12_chapter_2_zero_rad_and_negative_tamper(card_db: CardDatabase) -> None:
+def _case_test_vault_12_chapter_2_zero_rad_and_negative_tamper(card_db: CardDatabase) -> None:
     engine, _ = _make_engine(
         card_db,
         cards_to_register=("Vault 12: The Necropolis",),
@@ -611,7 +610,7 @@ def _cast_dummy_spell(engine: CommanderEngine, caster: str, card_name: str, *, s
     return item
 
 
-def test_showdown_e2e_multi_chapter_stacking_sba_and_expiry(card_db: CardDatabase) -> None:
+def _case_test_showdown_e2e_multi_chapter_stacking_sba_and_expiry(card_db: CardDatabase) -> None:
     """CR 714.2b, 603.7, 714.4:
     - Jumping lore 1 -> 3 triggers BOTH chapters II and III.
     - Final-chapter SBA sacrifices Showdown after III resolves, yet delayed triggers still fire!
@@ -657,7 +656,7 @@ def test_showdown_e2e_multi_chapter_stacking_sba_and_expiry(card_db: CardDatabas
     assert bear.counters.get("+1/+1", 0) == 2
 
 
-def test_showdown_e2e_negative_opponent_cast_and_fizzle(card_db: CardDatabase) -> None:
+def _case_test_showdown_e2e_negative_opponent_cast_and_fizzle(card_db: CardDatabase) -> None:
     """Opponent casting a spell does NOT trigger; illegal/departed target fizzles cleanly."""
     engine, _ = _make_engine(
         card_db,
@@ -691,7 +690,7 @@ def test_showdown_e2e_negative_opponent_cast_and_fizzle(card_db: CardDatabase) -
     assert bear.counters.get("+1/+1", 0) == 0
 
 
-def test_deterministic_state_hashes_across_identical_runs(card_db: CardDatabase) -> None:
+def _case_test_deterministic_state_hashes_across_identical_runs(card_db: CardDatabase) -> None:
     hashes = []
     for _ in range(2):
         engine, _ = _make_engine(card_db, cards_to_register=("Watchful Radstag", "Hill Giant"), seed=777)
@@ -701,3 +700,30 @@ def test_deterministic_state_hashes_across_identical_runs(card_db: CardDatabase)
         _drain_stack(engine)
         hashes.append(authoritative_state_hash(engine.state))
     assert hashes[0] == hashes[1]
+
+
+class TestP2Sb02Tests(unittest.TestCase):
+    def test_native_module_loaded_without_python_fallback_p2_sb_02(self) -> None:
+        _case_test_native_module_loaded_without_python_fallback_p2_sb_02()
+    def test_cap_fragment_is_promotion_ready_p2_sb_02(self) -> None:
+        _case_test_cap_fragment_is_promotion_ready_p2_sb_02()
+    def test_compile_register_and_bind_honesty_under_default_registry(self) -> None:
+        _case_test_compile_register_and_bind_honesty_under_default_registry(card_db(), cap_registry())
+    def test_watchful_radstag_e2e_evolve_copy_and_recursive_token(self) -> None:
+        _case_test_watchful_radstag_e2e_evolve_copy_and_recursive_token(card_db())
+    def test_watchful_radstag_e2e_no_trigger_when_left_before_evolve_and_non_evolve_counter(self) -> None:
+        _case_test_watchful_radstag_e2e_no_trigger_when_left_before_evolve_and_non_evolve_counter(card_db())
+    def test_watchful_radstag_e2e_lki_copy_when_left_after_evolving(self) -> None:
+        _case_test_watchful_radstag_e2e_lki_copy_when_left_after_evolving(card_db())
+    def test_vault_12_chapter_1_and_3_e2e_trusted_default_registry(self) -> None:
+        _case_test_vault_12_chapter_1_and_3_e2e_trusted_default_registry(card_db())
+    def test_vault_12_chapter_2_e2e_live_rad_count_and_eliminated_player(self) -> None:
+        _case_test_vault_12_chapter_2_e2e_live_rad_count_and_eliminated_player(card_db())
+    def test_vault_12_chapter_2_zero_rad_and_negative_tamper(self) -> None:
+        _case_test_vault_12_chapter_2_zero_rad_and_negative_tamper(card_db())
+    def test_showdown_e2e_multi_chapter_stacking_sba_and_expiry(self) -> None:
+        _case_test_showdown_e2e_multi_chapter_stacking_sba_and_expiry(card_db())
+    def test_showdown_e2e_negative_opponent_cast_and_fizzle(self) -> None:
+        _case_test_showdown_e2e_negative_opponent_cast_and_fizzle(card_db())
+    def test_deterministic_state_hashes_across_identical_runs(self) -> None:
+        _case_test_deterministic_state_hashes_across_identical_runs(card_db())

@@ -6,71 +6,6 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
-          "Compiled card program node gated by trigger.etb.return_graveyard_creatures_put_this_turn_to_hand and its trusted dependencies."
-        ],
-        "outputs": [
-          "Exact trusted compilation and runtime execution verified by test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed, test_p2_wire_haste_combat_garna_rulings."
-        ],
-        "summary": "Hub-verified P2 wiring capability trigger.etb.return_graveyard_creatures_put_this_turn_to_hand (P2_wire_haste_combat_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
-      },
-      "blockers": [],
-      "dependencies": [
-        "trigger.event.normalized_zone_change",
-        "trigger.placement.apnap",
-        "zone.move.current_turn_graveyard_arrivals"
-      ],
-      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.move.current_turn_graveyard_arrivals) are trusted and Hub-verified fail-closed gates passed in P2_wire_haste_combat_capabilities.json.",
-      "dependency_fail_closed_status": "passed",
-      "id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
-      "implementation_components": [
-        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
-        "quorune.rules.p2_haste_combat.garna_grants_haste",
-        "quorune.rules.p2_haste_combat.select_garna_return_cards"
-      ],
-      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "multiplayer_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "negative_tests": [
-        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
-      ],
-      "official_rules": [
-        "603.2",
-        "608.2h"
-      ],
-      "positive_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "privacy_tests": [
-        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
-      ],
-      "replay_tests": [
-        "test_p2_wire_haste_combat_garna_rulings"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
-          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
-        ],
-        "inputs": [
           "Compiled card program node gated by trigger.etb.return_non_assassin_historic_graveyard_to_hand and its trusted dependencies."
         ],
         "outputs": [
@@ -23553,6 +23488,76 @@
     {
       "applicability": {
         "exclusions": [
+          "creatures destroyed",
+          "self-controlled destruction",
+          "damage or state-based destruction"
+        ],
+        "inputs": [
+          "noncreature permanent controlled by player destroyed by opponent spell or ability"
+        ],
+        "outputs": [
+          "optional destruction of target permanent controlled by that opponent"
+        ],
+        "summary": "Karmic Justice: whenever a spell or ability an opponent controls destroys a noncreature permanent you control, you may destroy target permanent that opponent controls."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.placement.apnap",
+        "target.revalidate_resolution"
+      ],
+      "dependency_fail_closed_rationale": "Verified in tests.test_p2_sb_167.TestP2Sb167.test_wire_spec_and_registration_p2_sb_167.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.permanent_destroyed.karmic_justice_destroy_opponent_permanent",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b4_47",
+        "quorune.semantic_choices.static_control_karmic_seal_choices",
+        "quorune.semantic_runtime.static_control_08_runtime"
+      ],
+      "implementation_mutation_rationale": "Verified trigger filtering and indestructible target handling in test_p2_sb_167.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_karmic_justice_indestructible_target_p2_sb_167"
+      ],
+      "multiplayer_tests": [
+        "test_karmic_justice_trigger_filters_and_resolution_p2_sb_167"
+      ],
+      "negative_tests": [
+        "test_karmic_justice_indestructible_target_p2_sb_167"
+      ],
+      "official_rules": [
+        "603.2",
+        "603.3",
+        "608.2",
+        "701.8"
+      ],
+      "positive_tests": [
+        "test_karmic_justice_trigger_filters_and_resolution_p2_sb_167"
+      ],
+      "privacy_tests": [
+        "test_binder_p2_sb_167"
+      ],
+      "replay_tests": [
+        "test_karmic_justice_trigger_filters_and_resolution_p2_sb_167"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "4th and subsequent resolutions in the same turn create no token",
           "count resets each turn"
         ],
@@ -34847,6 +34852,78 @@
       ],
       "replay_tests": [
         "test_tui_and_la_untapped_adds_counter_p2_sb_236"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "face-down creatures whose morph cost was not paid"
+        ],
+        "inputs": [
+          "face-up transition trigger with announced morph X value"
+        ],
+        "outputs": [
+          "temporary -X/-X continuous effect on all creatures until end of turn"
+        ],
+        "summary": "Bane of the Living: when turned face up, all creatures get -X/-X until end of turn using the announced morph X."
+      },
+      "blockers": [],
+      "dependencies": [
+        "casting.morph.variable_x"
+      ],
+      "dependency_fail_closed_rationale": "Verified in tests.test_p2_sb_151.TestP2Sb151.test_wire_specs_and_handlers_registered_p2_sb_151 and tests.test_p2_morph_flip_triggers.MorphFlipTestCase.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.turn_face_up.all_creatures_minus_x",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b4_31",
+        "quorune.rules.p2_morph_flip_triggers",
+        "quorune.semantic_choices.damage_removal_09_choices",
+        "quorune.semantic_runtime.damage_removal_bane_boneyard_runtime"
+      ],
+      "implementation_mutation_rationale": "Verified live morph X and LKI/phased-out edge cases in test_p2_sb_151 and test_p2_morph_flip_triggers.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_bane_of_the_living_minus_x_lki_phased_out_and_zero_x"
+      ],
+      "multiplayer_tests": [
+        "test_bane_of_the_living_morph_x_and_trigger_p2_sb_151"
+      ],
+      "negative_tests": [
+        "test_collect_ignores_face_down_phased_out_and_stale_logical_id",
+        "test_binding_round_trip_and_negative_validation"
+      ],
+      "official_rules": [
+        "603.2",
+        "603.3",
+        "613.4c",
+        "702.37a",
+        "702.37e",
+        "708.8"
+      ],
+      "positive_tests": [
+        "test_bane_of_the_living_morph_x_and_trigger_p2_sb_151",
+        "test_bane_of_the_living_minus_x_lki_phased_out_and_zero_x"
+      ],
+      "privacy_tests": [
+        "test_face_down_privacy_and_trigger_option_projection"
+      ],
+      "replay_tests": [
+        "test_replay_hash_determinism_and_checkpoint_round_trip"
       ],
       "required_evidence": [
         "positive",

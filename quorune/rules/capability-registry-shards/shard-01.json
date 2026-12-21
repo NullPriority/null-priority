@@ -3,89 +3,6 @@
     {
       "applicability": {
         "exclusions": [
-          "Battlefield recipients",
-          "Other objects",
-          "Unbounded numeric terms",
-          "Unsupported concurrency or selections"
-        ],
-        "inputs": [
-          "One exact source-bound off-battlefield declaration",
-          "Current source incarnation and its active face",
-          "Existing exact single-commander setup"
-        ],
-        "outputs": [
-          "A layer-four addition preserving existing types",
-          "A layer-7b base power and toughness setting",
-          "A prospective creature spell view and single-commander eligibility"
-        ],
-        "summary": "A typed self declaration adds a fixed creature subtype and base stats strictly outside the battlefield."
-      },
-      "blockers": [],
-      "dependencies": [],
-      "dependency_fail_closed_rationale": "The standalone typed descriptor has no child capability. The canonical source withdrawal and scoped runtime controls retain the whole-source boundary.",
-      "dependency_fail_closed_status": "not_applicable",
-      "id": "continuous.characteristics.off_battlefield_self_creature",
-      "implementation_components": [
-        "quorune.off_battlefield_creatures.OffBattlefieldSelfCreatureSpec",
-        "quorune.semantic_runtime.off_battlefield_creatures.OffBattlefieldSelfCreatureHandler",
-        "quorune.characteristic_evaluation.off_battlefield_self_creature_effects",
-        "quorune.commander_pairing._has_off_battlefield_creature_eligibility"
-      ],
-      "implementation_mutation_rationale": "The focused setup check rejects an exact source with the classifier removed.",
-      "implementation_mutation_status": "killed",
-      "interaction_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "multiplayer_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
-      ],
-      "negative_tests": [
-        "test_off_battlefield_gate_requires_canonical_current_complete_source",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "official_rules": [
-        "113.6b",
-        "205.1b",
-        "604.3a",
-        "613.1d",
-        "613.4b",
-        "903.3"
-      ],
-      "positive_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "privacy_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
-      ],
-      "replay_tests": [
-        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
-        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
-      ],
-      "required_evidence": [
-        "positive",
-        "negative",
-        "interaction",
-        "multiplayer",
-        "privacy",
-        "replay"
-      ],
-      "status": "trusted",
-      "supported_profiles": [
-        "traditional",
-        "commander_duel",
-        "commander_review"
-      ],
-      "version": 1
-    },
-    {
-      "applicability": {
-        "exclusions": [
           "The source itself, Humans, opponent-controlled creatures, and alternate stat or keyword combinations",
           "Treating the live +1/+1 bonus as a counter"
         ],
@@ -80124,6 +80041,202 @@
         "commander_review"
       ],
       "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "other permanent designations",
+          "effects that directly make a permanent renowned outside the represented typed intent",
+          "copied or granted Renown outside typed ability propagation",
+          "listeners whose own behavior is not capability closed"
+        ],
+        "inputs": [
+          "current physical permanent and logical incarnation",
+          "authoritative actor and resolution reason"
+        ],
+        "outputs": [
+          "one public renowned designation",
+          "normalized becomes-renowned semantic event",
+          "deterministic replay"
+        ],
+        "summary": "Mark one identity-pinned battlefield permanent renowned as a public noncopiable designation, preserve it across control changes and phasing, and clear it when that object changes zones."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The bounded renowned designation owner has no capability dependency and never discovers or mutates counters itself.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "permanent.designation.renowned",
+      "implementation_components": [
+        "quorune.permanent_designations.BecomeRenownedRequest",
+        "quorune.permanent_designations.become_renowned",
+        "quorune.semantic_runtime.intents.BecomeRenownedIntent",
+        "quorune.semantic_choices.intent_host.SemanticChoiceIntentHostMixin.become_renowned_intent",
+        "quorune.model.CardInstance.renowned"
+      ],
+      "implementation_mutation_rationale": "The focused designation mutation suppresses the typed transition and designation, event, projection, and replay assertions reject the survivor.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
+        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
+        "test_counter_replacement_and_zero_result_still_create_renowned_designation",
+        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
+        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
+        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
+        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
+        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
+        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
+      ],
+      "multiplayer_tests": [
+        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
+        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
+        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
+        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
+        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
+        "test_four_player_renown_trigger_is_public_and_replay_exact",
+        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
+        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
+        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
+      ],
+      "negative_tests": [
+        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
+        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
+        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
+        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
+        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
+        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
+        "test_renowned_designation_is_strict_identity_pinned_and_zone_scoped",
+        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
+        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
+      ],
+      "official_rules": [
+        "400.7",
+        "702.112b"
+      ],
+      "positive_tests": [
+        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
+        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
+        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
+        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
+        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
+        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
+        "test_renowned_designation_survives_control_change_and_phasing",
+        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
+        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
+      ],
+      "privacy_tests": [
+        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
+        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
+        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
+        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
+        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
+        "test_four_player_renown_trigger_is_public_and_replay_exact",
+        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
+        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
+        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
+      ],
+      "replay_tests": [
+        "test_actual_relic_and_valeron_public_designation_draw_and_private_equipment_search_compose",
+        "test_actual_valeron_observes_its_own_renown_but_not_foreign_renown",
+        "test_designation_occurrence_keeps_sealed_identity_and_strict_public_vocabulary",
+        "test_designation_publisher_preserves_legacy_payload_and_broadcasts_typed_creature_facts_once",
+        "test_designation_runtime_minimum_survives_missing_coverage_and_legacy_stream_is_distinct",
+        "test_four_player_renown_trigger_is_public_and_replay_exact",
+        "test_new_designation_compilation_keeps_actual_result_owners_and_old_enum_import",
+        "test_source_designation_and_public_renowned_heads_have_different_closed_predicates",
+        "test_verified_designation_owner_withdrawal_keeps_unrelated_entry_draw"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 2
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "destruction without an actual graveyard arrival, off-target copies, unrepresented result quantities and alternative outcomes"
+        ],
+        "inputs": [
+          "one revalidated battlefield creature target",
+          "the committed destruction death receipt and predestruction copiable values"
+        ],
+        "outputs": [
+          "two simultaneous copied objects for the last controller with new copiable base stats"
+        ],
+        "summary": "A single target creature destroyed into a graveyard creates two copies for its prior controller with both last battlefield stats halved and rounded up."
+      },
+      "blockers": [],
+      "dependencies": [
+        "permanent.destroy.effect",
+        "target.revalidate_resolution",
+        "token.creation.fixed_copy",
+        "token.creation.fixed_definition",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "The exact documented runtime binder rejects the absent destruction and copy authority.",
+      "dependency_fail_closed_status": "passed",
+      "id": "permanent.destroy.actual_death_copy_tokens",
+      "implementation_components": [
+        "quorune.compiler.destruction_followup_templates._destroyed_creature_half_copy_template",
+        "quorune.rules.destroyed_creature_copy.commit_destroyed_creature_copy",
+        "quorune.rules.destroyed_creature_copy.apply_committed_death_copy",
+        "quorune.token_copy_recipes.apply_copy_exception"
+      ],
+      "implementation_mutation_rationale": "Dropping the committed death receipt suppresses both expected native copies.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_actual_indestructible_and_redirected_destruction_never_copy",
+        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
+      ],
+      "multiplayer_tests": [
+        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
+      ],
+      "negative_tests": [
+        "test_exact_original_rejects_an_undeclared_death_copy_owner",
+        "test_actual_indestructible_and_redirected_destruction_never_copy"
+      ],
+      "official_rules": [
+        "107.1b",
+        "400.7",
+        "608.2h",
+        "700.4",
+        "701.8a",
+        "707.2",
+        "707.9"
+      ],
+      "positive_tests": [
+        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay"
+      ],
+      "privacy_tests": [],
+      "replay_tests": [
+        "test_actual_negative_last_known_stats_use_the_borrowing_controller_and_replay",
+        "test_actual_indestructible_and_redirected_destruction_never_copy",
+        "test_actual_copiable_aura_uses_the_death_controller_for_two_replayable_entries"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

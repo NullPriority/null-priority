@@ -167,7 +167,7 @@ class GalvanothUpkeepTopSpellChoiceHandler:
             }
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(),
+                auto_continue=AutoContinue(reason="empty_library"),
                 continuation_effect=FrozenMap(continuation),
                 preparation_intents=(),
             )
@@ -189,7 +189,7 @@ class GalvanothUpkeepTopSpellChoiceHandler:
                     }
                     return SemanticChoicePreparation(
                         request=None,
-                        auto_continue=AutoContinue(),
+                        auto_continue=AutoContinue(reason="declined_look"),
                         continuation_effect=FrozenMap(continuation),
                         preparation_intents=(),
                     )
@@ -239,7 +239,7 @@ class GalvanothUpkeepTopSpellChoiceHandler:
             }
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(),
+                auto_continue=AutoContinue(reason="top_card_not_instant_or_sorcery"),
                 continuation_effect=FrozenMap(continuation),
                 preparation_intents=(),
             )
@@ -503,7 +503,7 @@ class IzzetGuildmageCopySpellChoiceHandler:
                 }
                 return SemanticChoicePreparation(
                     request=None,
-                    auto_continue=AutoContinue(),
+                    auto_continue=AutoContinue(reason="no_legal_copy_target"),
                     continuation_effect=FrozenMap(continuation),
                     preparation_intents=(),
                 )
@@ -562,7 +562,7 @@ class IzzetGuildmageCopySpellChoiceHandler:
             }
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(),
+                auto_continue=AutoContinue(reason="copy_target_illegal_on_resolution"),
                 continuation_effect=FrozenMap(continuation),
                 preparation_intents=(),
             )
@@ -583,7 +583,7 @@ class IzzetGuildmageCopySpellChoiceHandler:
             }
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(),
+                auto_continue=AutoContinue(reason="targetless_spell_copy"),
                 continuation_effect=FrozenMap(continuation),
                 preparation_intents=(),
             )
@@ -604,7 +604,7 @@ class IzzetGuildmageCopySpellChoiceHandler:
             }
             return SemanticChoicePreparation(
                 request=None,
-                auto_continue=AutoContinue(),
+                auto_continue=AutoContinue(reason="new_targets_supplied"),
                 continuation_effect=FrozenMap(continuation),
                 preparation_intents=(),
             )

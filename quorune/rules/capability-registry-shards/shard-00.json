@@ -79743,6 +79743,89 @@
         "commander_review"
       ],
       "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Battlefield recipients",
+          "Other objects",
+          "Unbounded numeric terms",
+          "Unsupported concurrency or selections"
+        ],
+        "inputs": [
+          "One exact source-bound off-battlefield declaration",
+          "Current source incarnation and its active face",
+          "Existing exact single-commander setup"
+        ],
+        "outputs": [
+          "A layer-four addition preserving existing types",
+          "A layer-7b base power and toughness setting",
+          "A prospective creature spell view and single-commander eligibility"
+        ],
+        "summary": "A typed self declaration adds a fixed creature subtype and base stats strictly outside the battlefield."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "The standalone typed descriptor has no child capability. The canonical source withdrawal and scoped runtime controls retain the whole-source boundary.",
+      "dependency_fail_closed_status": "not_applicable",
+      "id": "continuous.characteristics.off_battlefield_self_creature",
+      "implementation_components": [
+        "quorune.off_battlefield_creatures.OffBattlefieldSelfCreatureSpec",
+        "quorune.semantic_runtime.off_battlefield_creatures.OffBattlefieldSelfCreatureHandler",
+        "quorune.characteristic_evaluation.off_battlefield_self_creature_effects",
+        "quorune.commander_pairing._has_off_battlefield_creature_eligibility"
+      ],
+      "implementation_mutation_rationale": "The focused setup check rejects an exact source with the classifier removed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "multiplayer_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
+      ],
+      "negative_tests": [
+        "test_off_battlefield_gate_requires_canonical_current_complete_source",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "official_rules": [
+        "113.6b",
+        "205.1b",
+        "604.3a",
+        "613.1d",
+        "613.4b",
+        "903.3"
+      ],
+      "positive_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "privacy_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_source_creature_codec_face_visibility_and_cast_view_boundaries"
+      ],
+      "replay_tests": [
+        "test_off_battlefield_commander_uses_stack_cost_then_enters_as_planeswalker",
+        "test_creature_counter_targets_actual_spell_then_public_graveyard_retains_the_type"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
     }
   ]
 }

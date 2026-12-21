@@ -3,6 +3,8 @@ handlers, and wire specifications.
 """
 from __future__ import annotations
 
+import unittest
+
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -170,7 +172,7 @@ def _make_host(
     )
 
 
-def test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry() -> None:
+def _case_test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry() -> None:
     handlers = load_p2_wire_spec_handlers()
     face_names = {face for h in handlers for face in h.face_names}
     assert SEARING_BLAZE_NAME in face_names
@@ -188,7 +190,7 @@ def test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry() -> None:
     )
 
 
-def test_searing_blaze_base_damage_and_landfall_replacement_at_resolution() -> None:
+def _case_test_searing_blaze_base_damage_and_landfall_replacement_at_resolution() -> None:
     bear = _StubCard("c1", "obj:c1", "Bear", "p2", "p2")
     host = _make_host(cards=[bear])
 
@@ -236,7 +238,7 @@ def test_searing_blaze_base_damage_and_landfall_replacement_at_resolution() -> N
     assert bear.marked_damage == 4  # 1 + 3
 
 
-def test_searing_blaze_planeswalker_and_partial_illegal_target_resolution() -> None:
+def _case_test_searing_blaze_planeswalker_and_partial_illegal_target_resolution() -> None:
     pw = _StubCard("pw1", "obj:pw1", "Jace", "p2", "p2", counters={"loyalty": 4})
     goblin = _StubCard("g1", "obj:g1", "Goblin", "p2", "p2")
     host = _make_host(seats=("p1", "p2", "p3"), cards=[pw, goblin])
@@ -286,7 +288,7 @@ def test_searing_blaze_planeswalker_and_partial_illegal_target_resolution() -> N
     assert goblin.marked_damage == 3
 
 
-def test_searing_blaze_requires_two_targets_and_rejects_illegal_choices() -> None:
+def _case_test_searing_blaze_requires_two_targets_and_rejects_illegal_choices() -> None:
     empty_host = _make_host(cards=[])
     assert can_cast_searing_blaze(empty_host, "p1") is False
 
@@ -314,7 +316,7 @@ def test_searing_blaze_requires_two_targets_and_rejects_illegal_choices() -> Non
     assert comp2.intents[0].creature_target_ref == "obj:c2"
 
 
-def test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy() -> None:
+def _case_test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy() -> None:
     bear = _StubCard("c1", "obj:c1", "Bear", "p2", "p2")
     host = _make_host(cards=[bear])
     host.state.players["p2"].stats["hexproof"] = True
@@ -346,7 +348,7 @@ def test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy() -> None:
     assert bound["creature_target_ref"] == "obj:c1"
 
 
-def test_stone_giant_targeting_and_self_target_when_pumped() -> None:
+def _case_test_stone_giant_targeting_and_self_target_when_pumped() -> None:
     giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
     goblin = _StubCard("g1", "obj:g1", "Goblin", "p1", "p1")
     bear = _StubCard("b1", "obj:b1", "Bear", "p1", "p1")
@@ -365,7 +367,7 @@ def test_stone_giant_targeting_and_self_target_when_pumped() -> None:
     assert "obj:h1" in legal_pumped
 
 
-def test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings() -> None:
+def _case_test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings() -> None:
     giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
     goblin = _StubCard("g1", "obj:g1", "Goblin", "p1", "p1")
     host = _make_host(cards=[giant, goblin], turn_sequence=2, step="main1")
@@ -395,7 +397,7 @@ def test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings() -> No
     assert goblin.zone == "graveyard"
 
 
-def test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible() -> None:
+def _case_test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible() -> None:
     giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
     bear = _StubCard("b1", "obj:b1", "Bear", "p1", "p1", annotations={"indestructible": True})
     host = _make_host(cards=[giant, bear], turn_sequence=3, step="end_step")
@@ -424,7 +426,7 @@ def test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_
     assert len(host.state.players["p1"].stats[STONE_GIANT_STATS_KEY]) >= 2
 
 
-def test_stone_giant_illegal_target_fizzles_and_choice_validation() -> None:
+def _case_test_stone_giant_illegal_target_fizzles_and_choice_validation() -> None:
     giant = _StubCard("sg", "obj:sg", "Stone Giant", "p1", "p1")
     hill = _StubCard("h1", "obj:h1", "Hill Giant", "p1", "p1")
     host = _make_host(cards=[giant, hill])
@@ -456,3 +458,24 @@ def test_stone_giant_illegal_target_fizzles_and_choice_validation() -> None:
     )
     assert dprep.request is None
     assert isinstance(dprep.preparation_intents[0], StoneGiantDelayedDestroyIntent)
+
+
+class TestLandfallPlayerCreatureBurnAndFlingSmallerAllyTests(unittest.TestCase):
+    def test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry(self) -> None:
+        _case_test_landfall_burn_and_fling_smaller_ally_wire_specs_and_registry()
+    def test_searing_blaze_base_damage_and_landfall_replacement_at_resolution(self) -> None:
+        _case_test_searing_blaze_base_damage_and_landfall_replacement_at_resolution()
+    def test_searing_blaze_planeswalker_and_partial_illegal_target_resolution(self) -> None:
+        _case_test_searing_blaze_planeswalker_and_partial_illegal_target_resolution()
+    def test_searing_blaze_requires_two_targets_and_rejects_illegal_choices(self) -> None:
+        _case_test_searing_blaze_requires_two_targets_and_rejects_illegal_choices()
+    def test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy(self) -> None:
+        _case_test_searing_blaze_all_targets_illegal_fizzles_and_replay_privacy()
+    def test_stone_giant_targeting_and_self_target_when_pumped(self) -> None:
+        _case_test_stone_giant_targeting_and_self_target_when_pumped()
+    def test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings(self) -> None:
+        _case_test_stone_giant_flying_evasion_and_end_step_delayed_destroy_rulings()
+    def test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible(self) -> None:
+        _case_test_stone_giant_activated_during_end_step_schedules_next_turn_and_respects_indestructible()
+    def test_stone_giant_illegal_target_fizzles_and_choice_validation(self) -> None:
+        _case_test_stone_giant_illegal_target_fizzles_and_choice_validation()
