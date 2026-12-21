@@ -1,6 +1,6 @@
-.deck-typography { margin: .5rem 0; padding: .65rem .9rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--panel); }
+.deck-typography { grid-column: 1/-1; min-width: 0; margin: .5rem 0; padding: .65rem .9rem; border: 1px solid var(--line); border-radius: .6rem; background: var(--panel); }
 .deck-typography summary { color: var(--accent); cursor: pointer; font-weight: 650; }
-.deck-typography form { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1rem; margin-top: .9rem; }
+.deck-typography .type-layout { display: grid; grid-template-columns: repeat(auto-fit,minmax(min(100%,22rem),1fr)); gap: 1rem; margin-top: .9rem; }
 .deck-typography fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .deck-typography :is(p,figcaption), .type-result { font-size: .88rem; line-height: 1.45; overflow-wrap: anywhere; }
 .deck-typography :is(p,figcaption) { color: var(--muted); }

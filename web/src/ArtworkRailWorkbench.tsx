@@ -72,7 +72,7 @@ type BulkArtworkResult = { revision: string | null; applied: AppliedDraft[]; man
 type QueueFace = { copy_number?: number; oracle: string; face: number };
 type Preview = { brief: string; name: string; waiting: QueueFace[]; names: string[]; sources: RecipeSourcePrinting[]; skipped: number };
 type Props = {
-  typographyVersion?: number;
+  typographyVersion?: number; onTypographySaved: () => void;
   path: string; workspace: ArtworkWorkspace; focusedOracle?: string; ingredients: RecipeIngredient[];
   saveIngredient: SaveArtworkIngredient;
   refresh: () => Promise<void>; onUnsaved: (count: number) => void; onRecipe: (brief: string, name: string, oracle?: string) => void;
@@ -218,7 +218,7 @@ function RenderList({ jobs, review }: { jobs: { face: WorkFace; job: Job }[]; re
 
 export function ArtworkRailWorkbench({
   path, workspace, focusedOracle, ingredients, saveIngredient, refresh, onUnsaved, onRecipe, onAdvanced, onGenerateAll,
-  queue, onStop, typographyVersion, deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
+  queue, onStop, typographyVersion, onTypographySaved, deckRunUnavailable, deckRunProblem, deckRunDraft, onDeckRunDraftOpened,
 }: Props) {
   const originals: WorkFace[] = workspace.cards.flatMap(card => {
     const boards = boardOrder.filter(board => card.boards?.includes(board) || board === "commander" && card.commander);
@@ -343,6 +343,8 @@ export function ArtworkRailWorkbench({
   const settings = exact ? { ...local, recipe: readArtworkRecipe(exact), preset: carried?.preset } : local;
   const selectedRecipe = settings?.recipe ?? emptyArtworkRecipe;
   const selectedBrief = exact ?? (settings?.recipe ? combineArtworkBrief(workspace.theme, settings.recipe) : "");
+  const latestBrief = useRef(selectedBrief);
+  latestBrief.current = selectedBrief;
   if (reused?.brief === selectedBrief) {
     for (const row of candidateRows) {
       const key = slot(row.oracle + "/" + row.face, row.copy_number ?? 0);
@@ -533,6 +535,7 @@ export function ArtworkRailWorkbench({
   function editRecipe(key: string, recipe: ArtworkRecipe, preset?: string) {
     setReuse(undefined);
     setEdited(old => new Set(old).add(key));
+    setReused(undefined); setPlan(undefined); setBulkNotice("");
     updateFace(key, card => ({ ...card, recipe, preset }));
   }
 
@@ -690,7 +693,7 @@ export function ArtworkRailWorkbench({
         method:"POST", body:JSON.stringify({deck_revision:workspace.deck_revision, selected_recipe:selectedBrief,
           scope:"all", faces, source_printings:input, preview_only:true}),
       });
-      if (typographyVersion !== currentTypography.current) return;
+      if (typographyVersion !== currentTypography.current || selectedBrief !== latestBrief.current) return;
       const reusable = result.faces.flatMap(row => row.state === "ready" && row.candidate ? [row.candidate] : []);
       setReused({ brief:selectedBrief, ids:new Set(reusable) });
       const waiting = faces.filter(f => result.faces.some(row => row.state === "waiting" && destination(row) === destination(f)));
@@ -879,7 +882,7 @@ export function ArtworkRailWorkbench({
       {exact ? <small role="status">Using the recipe from {carried?.from ?? focused.name}. Select unprinted cards to reuse it.</small>
         : original && <button type="button" className="quiet-button"
           onClick={() => setReuse({key:focused.key, brief:original, from:focused.name})}>Restore printing recipe</button>}
-      <ArtworkTemplateLab compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
+      <ArtworkTemplateLab key={focused.key} typographyDeck={{path, revision:workspace.deck_revision, onSaved:onTypographySaved}} compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
         savedIngredients={ingredients} saveIngredient={saveIngredient}
         onApplyIngredient={ingredient => editRecipe(focused.key, applyArtworkIngredient(selectedRecipe, ingredient))}
         onChange={value => editRecipe(focused.key, value, settings?.preset)}

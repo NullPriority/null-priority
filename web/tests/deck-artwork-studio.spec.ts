@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { findArtworkPreset, normalizeRecipeSearch, selectableArtworkRecipes } from "../src/artworkCuratedRecipes";
 import type { TemplateSource } from "../src/artworkGalleryManagement";
-import { applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
+import { defaultTypography, applyArtworkIngredient, artworkCreativeDistances, artworkEffects, combineArtworkBrief, readArtworkRecipe, selectArtworkIngredient } from "../src/artworkTemplates";
 
 const thalia = { oracle: "9b7f1d05-707c-4ed3-9f0e-8ced1232c2ee", name: "Thalia, Guardian of Thraben" };
 const vivi = { oracle: "0452be2a-e97a-4269-a9e3-b616265ecb2e", name: "Vivi Ornitier" };
@@ -257,6 +257,17 @@ test("@browser-lifecycle per-card artwork composes templates without changing th
   await expect(compare.getByRole("img", { name: /Previous draft for Thalia/ })).toBeVisible();
   await studio.getByRole("button", { name: "Original printing", exact: true }).click();
   await expect(compare.getByRole("img", { name: /Original printing of Thalia/ })).toBeVisible();
+});
+
+test("typography is part of recipe identity for every preset", () => {
+  for (const preset of selectableArtworkRecipes) {
+    const typography = { ...defaultTypography, title_size:80 };
+    const brief = combineArtworkBrief("", {...preset.recipe, typography});
+    expect(brief.length, preset.name).toBeLessThanOrEqual(4000);
+    expect(readArtworkRecipe(brief).typography).toEqual(typography);
+    expect(combineArtworkBrief("", readArtworkRecipe(brief))).toBe(brief);
+    expect(combineArtworkBrief("", {...preset.recipe, typography:defaultTypography})).not.toBe(brief);
+  }
 });
 
 test("built-in recipes round-trip at every creative distance", () => {
@@ -1156,6 +1167,8 @@ test("@browser-lifecycle deck typography persists across views and holds strict 
       case "/api/v1/public/decks": return route.fulfill({ json: { decks: [], has_more: false } });
       case deckPath: return route.fulfill({ json: { summary: deckSummary, deck: { name: deckSummary.name,
         entries: [{ name: thalia.name, quantity: 1, board: "commander" }], commanders: [thalia.name] }, card_details: {}, primer: null } });
+      case artworkPath + "/typography/preview":
+        return route.fulfill({ json: { profile:req.postDataJSON().profile, reference_url:"data:image/png;base64," + ink } });
       case artworkPath + "/typography":
         if (req.method() === "PUT") {
           expect(req.postDataJSON()).toEqual({ deck_revision: revision, profile: { ...profile, family: "mono", title_size: 80 } });
@@ -1176,7 +1189,7 @@ test("@browser-lifecycle deck typography persists across views and holds strict 
     }
   });
   await page.goto("/#/decks/" + deckId + "/artwork");
-  const panel = page.locator(".deck-typography");
+  const panel = page.locator(".artwork-ingredient-editor .deck-typography");
   await panel.locator("summary").click();
   await expect(panel.getByLabel("Consistency")).toHaveValue("auto");
   await panel.getByLabel("Font family").selectOption("mono");

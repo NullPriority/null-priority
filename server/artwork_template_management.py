@@ -88,6 +88,7 @@ class TemplateEdit(StrictModel):
     direction: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1800)] = ""
     creative_distance: Literal["restyle", "recompose", "new-scene", "interpretive"]
     lettering_integration: Integration | None = None
+    typography: TypographyProfile | None = None
     subject_direction: Annotated[str, StringConstraints(strip_whitespace=True, max_length=800, pattern=r"^[^\r\n]*$")] | None = None
     source: Source | None = None
     recipe: _RECIPE | None = None
@@ -376,7 +377,8 @@ async def _generate_drafts(
             style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
             printed = PrintedCardFace.from_view(fields)
             prompt = _template_prompt(printed, inputs["recipe"], has_style_reference=style is not None)
-            profile = TypographyProfile().resolved(ArtworkDirection.from_brief(inputs["recipe"]).integrated_lettering)
+            direction = ArtworkDirection.from_brief(inputs["recipe"])
+            profile = (direction.typography or TypographyProfile()).resolved(direction.integrated_lettering)
             if edit_styled_portrait and style:
                 edited, attached = typography.render(edit_styled_portrait, profile, prompt, image=original, style=style)
             else:
@@ -700,6 +702,25 @@ def register_artwork_template_management(
         if available and pairing is not None:
             available = has_permission(runtime.store, guest["guest_id"], "deck.codex_artwork")
         return _private({"run": _queue_status(library), **templates(True), "generation_available": available})
+
+    @admin.get("/showcase")
+    def showcase_templates(request: Request, guest: dict = Depends(_guest),
+                           runtime: RequestRuntime = Depends(_runtime)) -> JSONResponse:
+        _manager(request, guest, runtime)
+        root = runtime.settings.proxy_showcase_dir
+        if root is None:
+            return _private({"templates": []})
+        try:
+            text = (root / "artwork-templates" / "recipes.js").read_text(encoding="utf-8").strip()
+            rows = json.loads(text.removeprefix("window.templateGalleryRecipes = ").removesuffix(";"))
+            identifiers = [row["id"] for row in rows]
+            catalog = load_artwork_recipes(artwork.path.parent)
+            if (not catalog or not identifiers or len(set(identifiers)) != len(identifiers)
+                    or not set(identifiers) <= {preset.id for preset in catalog.presets}):
+                raise ValueError
+        except (KeyError, TypeError, OSError, ValueError) as exc:
+            raise HTTPException(409, "Check the public showcase list against the current artwork catalog.") from exc
+        return _private({"templates": identifiers})
 
     register_artwork_recipe_catalog(public, artwork.path.parent)
     _register_template_queue(admin, artwork, library, queue, edit_portrait, edit_styled_portrait, pairing)

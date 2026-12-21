@@ -76,6 +76,8 @@ def checked_theme_brief(value: str) -> str:
     brief = value.strip()
     if len(brief) > ARTWORK_THEME_LENGTH_LIMIT or len(artwork_brief_base(brief).split()) > ARTWORK_THEME_WORD_LIMIT:
         raise ValueError("Keep the freeform theme to 200 words and the full direction to 4,000 characters.")
+    if "Typography: {" in brief:
+        typography.recipe_profile(brief, None)
     return brief
 
 
@@ -449,9 +451,10 @@ class ArtworkStore:
         matches = typography.cache_filter(db, deck, brief)
         changed = set()
         for row in db.execute(
-            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, c.asset, source.specification, target.copy_number
+            """SELECT c.oracle, c.face, c.id, c.origin, c.theme, c.approved, c.asset, source.specification, target.copy_number, tp.profile
                FROM art_candidates c LEFT JOIN art_candidate_copy_targets target ON target.candidate=c.id
                JOIN art_candidate_presentations p ON p.candidate=c.id AND p.kind='full_card'
+               LEFT JOIN art_candidate_typography tp ON tp.candidate=c.id
                LEFT JOIN art_candidate_source_printings source ON source.candidate=c.id
                LEFT JOIN art_overart_blanks b ON b.candidate=c.id
                LEFT JOIN art_overart_sources overart ON overart.candidate=c.id
@@ -468,7 +471,7 @@ class ArtworkStore:
             ):
                 changed.add(key)
                 continue
-            if row["theme"] == brief and matches(row["asset"]):
+            if row["theme"] == brief and matches(row["asset"], row["profile"]):
                 drafts[key] = row["id"]
         return drafts, changed
 

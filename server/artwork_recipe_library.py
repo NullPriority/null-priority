@@ -238,7 +238,7 @@ class ArtworkRecipeLibrary:
                 raise ArtworkConflict("Save a recipe for this deck group first.")
             brief = selected_recipe if selected_recipe is not None else assignment["brief"]
             lease = uuid4().hex
-            profile = typography.current(db, deck).model_dump_json()
+            profile = typography.recipe_profile(brief, typography.current(db, deck)).model_dump_json()
             if (selected_recipe is None and existing and existing["scope"] == scope and existing["brief"] == brief
                     and db.execute("SELECT 1 FROM art_run_typography WHERE run=? AND profile=?",
                                    (existing["id"], profile)).fetchone()):

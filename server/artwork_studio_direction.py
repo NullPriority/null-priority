@@ -4,6 +4,8 @@ from dataclasses import dataclass
 from typing import Literal
 import re
 
+from .artwork_typography import TypographyProfile
+
 
 _RECIPE_HEADING = re.compile(r"(?:^|\n\n)Template recipe:\n")
 _RECIPE_LINE = re.compile(
@@ -97,6 +99,7 @@ class ArtworkDirection:
     deck_style: str = ""
     lettering_integration: int | None = None
     subject_direction: str = ""
+    typography: TypographyProfile | None = None
 
     @property
     def composition_guidance(self) -> str:
@@ -124,7 +127,16 @@ class ArtworkDirection:
         deck_style = ""
         lettering_integration = None
         subject_direction = ""
+        typography = None
         for line in recipe.splitlines():
+            if line.startswith("Typography: {"):
+                if typography is not None:
+                    raise ValueError("Use one typography ingredient per recipe.")
+                try:
+                    typography = TypographyProfile.model_validate_json(line.removeprefix("Typography: "))
+                except ValueError as exc:
+                    raise ValueError("Check the typography ingredient settings.") from exc
+                continue
             if line.startswith("Subject direction: "):
                 subject_direction = line.removeprefix("Subject direction: ").strip()
                 continue
@@ -147,7 +159,7 @@ class ArtworkDirection:
                     parts[key] = (label, identifier or "", text)
             elif line.strip():
                 general.append(line.strip())
-        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style, lettering_integration, subject_direction)
+        return cls("\n".join(general), tuple(parts.values()), override, distance, deck_style, lettering_integration, subject_direction, typography)
 
     @property
     def borderless(self) -> bool:

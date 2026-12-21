@@ -1019,7 +1019,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
             db.execute("INSERT INTO access_grants (guest_id, role_id) VALUES (?, ?)",
                        (manager["guest_id"], "a" * 32))
         app = FastAPI()
-        app.state.runtime = SimpleNamespace(store=store)
+        app.state.runtime = SimpleNamespace(store=store, settings=SimpleNamespace(proxy_showcase_dir=root))
         register_artwork_template_management(app, artwork)
         client = self.enterContext(TestClient(app))
         admin = "/api/v1/admin/artwork/templates"
@@ -1029,6 +1029,14 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         auth = {"Authorization": "Bearer " + manager_key}
         viewer = {"Authorization": "Bearer " + guest_key}
         self.assertEqual(403, client.get(admin, headers=viewer).status_code)
+        showcase = root / "artwork-templates"
+        showcase.mkdir()
+        listing = showcase / "recipes.js"
+        listing.write_text('window.templateGalleryRecipes = [{"id":"optical-spell-diagram"}];', encoding="utf-8")
+        self.assertEqual(403, client.get(admin + "/showcase", headers=viewer).status_code)
+        self.assertEqual({"templates": [template]}, client.get(admin + "/showcase", headers=auth).json())
+        listing.write_text('window.templateGalleryRecipes = [{"id":"unknown-template"}];', encoding="utf-8")
+        self.assertEqual(409, client.get(admin + "/showcase", headers=auth).status_code)
         body = {"version": 0, "name": "Prismatic Ink Wash", "direction": "Blue and amber washes.",
                 "creative_distance": "new-scene"}
         saved = client.put(path, headers=auth, json=body)

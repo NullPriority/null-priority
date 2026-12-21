@@ -4,7 +4,7 @@ import { api, request, type CatalogDeckCard } from "./api";
 import type { ArtworkFace } from "./ArtworkCardFace";
 import { DeckCardSearch } from "./DeckCardSearch";
 import { ArtworkBaseControls, ArtworkSourceImage, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
-import { TypographyResult } from "./DeckTypography";
+import { DeckTypography, TypographyResult } from "./DeckTypography";
 import { ArtworkLetteringSlider } from "./ArtworkLetteringSlider";
 import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
 import {
@@ -58,6 +58,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
   const [direction, setDirection] = useState(initial.direction);
   const [distance, setDistance] = useState(initial.distance);
   const [source, setSource] = useState(initial.source);
+  const [typography, setTypography] = useState(current.recipe.typography);
   const [lettering, setLettering] = useState(initial.lettering);
   const [subject, setSubject] = useState(initial.subject);
   const [ingredients, setIngredients] = useState<TemplateIngredients>(initial.ingredients);
@@ -71,7 +72,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
   const endpoint = adminTemplatesPath + "/" + preset.id;
   const version = row?.version ?? 0;
   const draft = row?.draft;
-  const dirty = subject.trim() !== initial.subject || name.trim() !== initial.name || direction.trim() !== initial.direction || distance !== initial.distance || lettering !== initial.lettering
+  const dirty = JSON.stringify(typography) !== JSON.stringify(current.recipe.typography) || subject.trim() !== initial.subject || name.trim() !== initial.name || direction.trim() !== initial.direction || distance !== initial.distance || lettering !== initial.lettering
     || source.oracle !== initial.source.oracle || source.face !== initial.source.face
     || source.printing.scryfall_id !== initial.source.printing.scryfall_id
     || artworkTemplateGroups.some(([group]) => group !== "overlap" && ingredients[group] !== initial.ingredients[group]);
@@ -159,7 +160,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
     </div>
     <form className="artwork-template-management-settings" hidden={view !== "recipe"} onSubmit={event => {
       event.preventDefault();
-      const settings = {name, direction, creative_distance:distance, lettering_integration:lettering, subject_direction:subject, source, ingredients};
+      const settings = {name, direction, creative_distance:distance, lettering_integration:lettering,typography, subject_direction:subject, source, ingredients};
       const recipe = combineArtworkBrief("", customizeArtworkTemplate(preset, {template:preset.id,published:null,settings}).recipe);
       if (draft && draftCurrent) {
         void update("PUT", "/draft/recipe", () => ({version, digest:draft, ...settings, recipe}),
@@ -178,6 +179,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
         onChange={event => setSubject(event.currentTarget.value)} /></label>
       <label>Visual direction<textarea rows={4} value={direction} maxLength={1800} disabled={busy}
         onChange={event => setDirection(event.currentTarget.value)} /></label>
+      <DeckTypography value={typography} onChange={setTypography} disabled={busy} />
       <ArtworkLetteringSlider value={lettering} disabled={busy} onChange={setLettering} />
       <div className="artwork-template-management-source">
         <ArtworkSourceImage label="Selected printing" name={sourceName} src={sourceImage(source, sourceName)} />
@@ -224,7 +226,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
           })}
         </div>
         <ul>{recipeDirections(customizeArtworkTemplate(preset, {template:preset.id,published:null,
-          settings:{ingredients,creative_distance:distance,lettering_integration:lettering,subject_direction:subject}}).recipe).map((line,index) => <li key={index}>{line}</li>)}</ul>
+          settings:{ingredients,creative_distance:distance,lettering_integration:lettering,typography,subject_direction:subject}}).recipe).map((line,index) => <li key={index}>{line}</li>)}</ul>
       </details>
       <div className="admin-actions">
         <button type="submit" disabled={busy || jobPending || !name.trim() || !dirty}>

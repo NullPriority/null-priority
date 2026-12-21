@@ -13,6 +13,7 @@ from fastapi.responses import Response
 from pydantic import Field, StringConstraints, model_validator
 
 from .request_auth import StrictModel
+from .artwork_typography import TypographyProfile
 
 _BUNDLED = Path(__file__).resolve().parents[1] / "web/src/artwork-recipe-catalog.json"
 _OVERRIDE = "artwork-recipe-catalog.json"
@@ -57,6 +58,7 @@ class Recipe(StrictModel):
     override: Annotated[str, StringConstraints(max_length=1800)] = ""
     creativeDistance: Literal["restyle", "recompose", "new-scene", "interpretive"] | None = None
     letteringIntegration: Integration | None = None
+    typography: TypographyProfile | None = None
     subjectDirection: _DIRECTION | None = None
     deckStyle: _DIRECTION | None = None
     blend: StyleBlend | None = None
@@ -180,6 +182,10 @@ def artwork_recipe_brief(preset: Preset, ingredients: dict[tuple[str, str], str]
     distance = settings.get("creative_distance", recipe.creativeDistance)
     if distance:
         lines.append("Creative distance: " + distance)
+    profile = settings.get("typography", recipe.typography)
+    if profile is not None:
+        profile = TypographyProfile.model_validate(profile)
+        lines.append("Typography: " + profile.model_dump_json())
     override = settings.get("direction", recipe.override).strip()
     if override:
         lines.append("Custom direction (takes precedence over template styling): " + override)

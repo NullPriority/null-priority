@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { defaultTypography } from "./artworkTemplates";
+import { useEffect, useRef, useState } from "react";
 import { request } from "./api";
 import type { ArtworkGenerationStatus } from "./artworkGeneration";
 import "./deck-typography.css";
@@ -29,28 +30,50 @@ export function TypographyResult({ check }: { check: ArtworkGenerationStatus["ty
   </div>;
 }
 
-export function DeckTypography({ path, revision, disabled, onSaved }: { path: string; revision: string; disabled: boolean; onSaved: () => void }) {
+export type TypographyDeck = { path: string; revision: string; onSaved: () => void };
+export function DeckTypography({ deck, value, onChange, disabled }: {
+  deck?: TypographyDeck; value?: Profile; onChange: (profile?: Profile) => void; disabled: boolean;
+}) {
   const [saved, setSaved] = useState<Settings>();
-  const [draft, setDraft] = useState<Profile>();
+  const [open, setOpen] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [updated, setUpdated] = useState(false);
+  const [preview, setPreview] = useState<Settings>();
+  const fields = useRef<HTMLFieldSetElement>(null);
+  const draft = value ?? saved?.profile ?? defaultTypography;
   const dirty = JSON.stringify(saved?.profile) !== JSON.stringify(draft);
   async function sync(profile?: Profile) {
-    if (working) return;
+    if (!deck || working) return;
     setWorking(true);
     setError("");
     try {
-      const result = await request<Settings>(path + "/typography", profile
-        ? { method: "PUT", body: JSON.stringify({ deck_revision: revision, profile }) }
+      const result = await request<Settings>(deck.path + "/typography", profile
+        ? { method: "PUT", body: JSON.stringify({ deck_revision: deck.revision, profile }) }
         : { cache: "no-store" });
       setSaved(result);
-      setDraft(result.profile);
       setUpdated(Boolean(profile));
-      if (profile) onSaved();
+      if (profile) deck.onSaved();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Could not load deck typography.");
     } finally { setWorking(false); }
+  }
+  useEffect(() => {
+    setPreview(undefined);
+    if (!deck || !open || !saved || !dirty || fields.current?.querySelector(":invalid")) return;
+    const controller = new AbortController();
+    const timer = setTimeout(() => {
+      void request<Settings>(deck.path + "/typography/preview", {
+        method:"POST", signal:controller.signal, body:JSON.stringify({deck_revision:deck.revision, profile:draft}),
+      }).then(result => { if (!controller.signal.aborted) setPreview(result); })
+        .catch(() => { if (!controller.signal.aborted) setError("Could not preview this typography."); });
+    }, 350);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [open, saved, dirty, deck?.path, deck?.revision, JSON.stringify(draft)]);
+  function setDraft(next: Profile) {
+    setUpdated(false);
+    setError("");
+    onChange(next);
   }
   function choice(field: "mode" | "family" | "title_case", label: string, options: Record<string, string>) {
     return draft && <label>{label}<select value={draft[field]}
@@ -60,18 +83,16 @@ export function DeckTypography({ path, revision, disabled, onSaved }: { path: st
   }
 
   return <details className="deck-typography" onToggle={event => {
-    if (event.currentTarget.open && !saved && !working) void sync();
+    setOpen(event.currentTarget.open);
+    if (deck && event.currentTarget.open && !saved && !working) void sync();
   }}>
-    <summary>Deck typography {dirty ? "· Unsaved" : saved && "· " + modes[saved.profile.mode]}</summary>
+    <summary>Typography · {value ? modes[value.mode] : deck ? "Deck default" : "Auto"}</summary>
     {error && <p className="error-banner" role="alert">{error}</p>}
-    {!draft && (working ? <p role="status">Loading typography…</p> :
+    {deck && !saved && (working ? <p role="status">Loading typography…</p> :
       <button type="button" onClick={() => void sync()}>Retry</button>)}
-    {draft && saved && <form onSubmit={event => {
-      event.preventDefault();
-      if (dirty && !disabled) void sync(draft);
-    }}>
-      <fieldset disabled={disabled || working}>
-        <legend>New single cards and deck runs</legend>
+    {(!deck || saved) && <div className="type-layout">
+      <fieldset ref={fields} disabled={disabled || working}>
+        <legend>Recipe typography</legend>
         <p>Auto uses Strict for integrated lettering and Balanced otherwise. Sizes are targets in pixels on a 1008 × 1408 card. Generated lettering can vary.</p>
         <div className="type-fields">
           {choice("mode", "Consistency", modes)}
@@ -87,16 +108,19 @@ export function DeckTypography({ path, revision, disabled, onSaved }: { path: st
           </label>)}
         </div>
         <div className="deck-artwork-actions">
-          <button type="submit" disabled={!dirty}>Save deck typography</button>
-          <button type="button" className="quiet-button" disabled={!dirty} onClick={() => setDraft(saved.profile)}>Revert</button>
+          {deck && <button type="button" disabled={!dirty} onClick={() => {
+            if (!fields.current?.querySelector(":invalid")) void sync(draft);
+          }}>Save deck typography</button>}
+          <button type="button" className="quiet-button" disabled={!value}
+            onClick={() => { setUpdated(false); onChange(undefined); }}>{deck ? "Use deck default" : "Use template default"}</button>
         </div>
-        <small role="status">{working ? "Saving…" : dirty ? "Save before generating to use your changes."
-          : updated ? "Saved for future renders. Existing artwork is unchanged." : "Changes apply to future renders only."}</small>
+        {deck && <small role="status">{working ? "Saving…" : updated ? "Saved for future renders. Existing artwork is unchanged."
+          : "Edits apply to this recipe. Save as the deck default to use these settings in other recipes."}</small>}
       </fieldset>
-      <figure>
-        <figcaption>Saved reference</figcaption>
-        <img src={saved.reference_url} alt="Shared visual reference for deck lettering" />
-      </figure>
-    </form>}
+      {deck && <figure>
+        <figcaption>Typography reference</figcaption>
+        {(dirty ? preview : saved) && <img src={(dirty ? preview : saved)?.reference_url} alt="Shared visual reference for deck lettering" />}
+      </figure>}
+    </div>}
   </details>;
 }

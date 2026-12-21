@@ -321,7 +321,10 @@ class OwnedArtworkDeck:
     cards: CardDatabase
 
     def face_choices(self) -> list[dict]:
-        return saved_deck_artwork_faces(self.cards, self.definition.entries)
+        choices = saved_deck_artwork_faces(self.cards, self.definition.entries)
+        for card in choices:
+            card["copy_count"] = sum(self.definition.entries[i].quantity for i in card["entry_indices"])
+        return choices
 
     def artwork_card_choices(self) -> list[dict]:
         choices = self.face_choices()
@@ -334,7 +337,6 @@ class OwnedArtworkDeck:
             faces = [_face_fields(self.cards, card["oracle"], index) for index in range(len(card["faces"]))]
             card["type_lines"] = [face["type_line"] for face in faces]
             card["boards"] = list(dict.fromkeys(entry.board for entry in entries))
-            card["copy_count"] = sum(entry.quantity for entry in entries)
             card["mana_value"] = self.cards.by_oracle_id(card["oracle"]).mana_value
             card["layout_names"] = [face["layout_name"] for face in faces]
             if faces and faces[0]["shared_print"]:
@@ -348,7 +350,7 @@ class OwnedArtworkDeck:
         if card is None or not 0 <= face < len(card["faces"]):
             raise ArtworkNotFound("This card face is outside the saved deck.")
         if copy_number is not None:
-            count = sum(self.definition.entries[index].quantity for index in card["entry_indices"])
+            count = card["copy_count"]
             if count < 2 or not 1 <= copy_number <= count:
                 raise ArtworkNotFound("This card copy is outside the saved deck.")
 
@@ -717,7 +719,7 @@ def _register_recipe_generation_routes(
         shared_prints = set()
         copy_counts = {}
         for choice in owned.face_choices():
-            copy_counts[choice["oracle"]] = choice.get("copy_count", 1)
+            copy_counts[choice["oracle"]] = choice["copy_count"]
             oracle = choice["oracle"]
             for index in range(len(choice["faces"])):
                 fields = _face_fields(owned.cards, oracle, index)
@@ -1508,6 +1510,26 @@ def _register_storage_routes(router: APIRouter, store: ArtworkStore, owned_deck,
                             background=BackgroundTask(path.unlink, missing_ok=True))
 
 
+def _register_typography_routes(router: APIRouter, store: ArtworkStore, owned_deck, write) -> None:
+    @router.get("/typography")
+    def read_typography(owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        with store.connection() as db:
+            profile = typography.current(db, owned.key)
+        return _private(typography.view(profile))
+
+    @router.post("/typography/preview", dependencies=write)
+    def preview_typography(body: TypographyRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        return _private(typography.view(body.profile))
+
+    @router.put("/typography", dependencies=write)
+    def save_typography(body: TypographyRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
+        owned.check_revision(body)
+        result = typography.view(body.profile)
+        typography.save(store, owned.key, body.profile)
+        return _private(result)
+
+
 def register_deck_artwork_routes(
     app: FastAPI, storage: Path, *, provider: ArtworkProvider | None = None,
     codex_pairing: CodexArtworkPairing | None = None,
@@ -1628,23 +1650,12 @@ def register_deck_artwork_routes(
             borderless=direction.borderless, integrated_lettering=direction.integrated_lettering,
         )
         with store.connection() as db:
-            profile = typography.current(db, owned.key).resolved(direction.integrated_lettering)
+            profile = (direction.typography or typography.current(db, owned.key)).resolved(direction.integrated_lettering)
         prompt += "\n\n" + typography_prompt(profile)
         guidance = (ARTWORK_DIRECTION_PRIORITY if direction.parts else "", direction.composition_guidance)
         return _private({"card": fields, "prompt": "\n\n".join(filter(None, (*guidance, prompt)))})
 
-    @router.get("/typography")
-    def read_typography(owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        with store.connection() as db:
-            profile = typography.current(db, owned.key)
-        return _private(typography.view(profile))
-
-    @router.put("/typography", dependencies=write)
-    def save_typography(body: TypographyRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:
-        owned.check_revision(body)
-        result = typography.view(body.profile)
-        typography.save(store, owned.key, body.profile)
-        return _private(result)
+    _register_typography_routes(router, store, owned_deck, write)
 
     @router.put("/theme", dependencies=write)
     def save_theme(body: ThemeRequest, owned: OwnedArtworkDeck = Depends(owned_deck)) -> JSONResponse:

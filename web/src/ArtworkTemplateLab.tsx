@@ -1,3 +1,4 @@
+import { DeckTypography, type TypographyDeck } from "./DeckTypography";
 import { ArtworkLetteringSlider } from "./ArtworkLetteringSlider";
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from "react";
 import { createPortal } from "react-dom";
@@ -48,7 +49,8 @@ const conciseDescriptions: Record<string, string> = {
   "light-ribbons": "One connected trail passes in front of and behind the frame.",
 };
 export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSelectPreset, onSaveTheme, sectionRef, savedIngredients = [], compact = false, presetName,
-  saveIngredient, onApplyIngredient }: {
+  typographyDeck, saveIngredient, onApplyIngredient }: {
+  typographyDeck: TypographyDeck;
   recipe: ArtworkRecipe; disabled: boolean; canSave: boolean; onChange: (recipe: ArtworkRecipe) => void;
   onSelectPreset: (recipe: ArtworkRecipe, presetId: string) => void; onSaveTheme?: () => void; sectionRef?: Ref<HTMLElement>;
   savedIngredients?: RecipeIngredient[]; compact?: boolean; presetName?: string;
@@ -302,6 +304,8 @@ export function ArtworkTemplateLab({ recipe, disabled, canSave, onChange, onSele
         </label>
         <small id={ingredientHint + "-overlap"}>{ingredientPurpose.overlap}</small></div>
       </div>
+      <DeckTypography deck={typographyDeck} value={recipe.typography} disabled={disabled}
+        onChange={typography => onChange({...recipe, typography})} />
       <ArtworkIngredientEditor saveIngredient={saveIngredient} onApply={onApplyIngredient} disabled={disabled} />
       <details className="artwork-ingredient-browser">
         <summary>Browse ingredient descriptions</summary>

@@ -103,7 +103,8 @@ export default function ArtworkTemplateManagement() {
   const [query, setQuery] = useState("");
   const [collection, setCollection] = useState<TemplateCollection>("");
   const [filter, setFilter] = useState<StatusFilter>("all");
-  const [bulkAction, setBulkAction] = useState<"generate" | "publish" | "discard" | "retry">();
+  const [showcase, setShowcase] = useState<Preset[]>([]);
+  const [bulkAction, setBulkAction] = useState<"showcase" | "generate" | "publish" | "discard" | "retry">();
   const [review, setReview] = useState<Review>();
   const [editorState, setEditorState] = useState({dirty:false, busy:false});
   const [error, setError] = useState("");
@@ -151,6 +152,21 @@ export default function ArtworkTemplateManagement() {
     changes.current += 1;
     setRows(current => new Map(current).set(next.template, next));
     setNotice(message);
+  }
+
+  async function planShowcase() {
+    if (writing.current) return;
+    setDispatching(true);
+    setError("");
+    try {
+      const {templates} = await request<{templates:string[]}>(adminTemplatesPath + "/showcase", {cache:"no-store"});
+      const selected = selectableArtworkRecipes.filter(item => templates.includes(item.id));
+      if (!selected.length || selected.length !== templates.length) throw new Error("The showcase and this catalog differ. Reload before generating.");
+      setShowcase(selected);
+      setBulkAction("showcase");
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "Could not load showcase templates.");
+    } finally { setDispatching(false); }
   }
 
   async function dispatch(presets?: readonly Preset[], all = false, failedRun?: string) {
@@ -273,22 +289,24 @@ export default function ArtworkTemplateManagement() {
 
   const bulkNames = bulkAction === "publish" ? pendingApproval.map(row => row.template)
     : bulkAction === "discard" ? presets.filter(({preset}) => rows?.get(preset.id)?.draft || ["working", "waiting"].includes(states.get(preset.id) ?? "")).map(({preset}) => preset.id)
-    : (bulkAction === "retry" ? failed : selectableArtworkRecipes).map(preset => preset.id);
+    : (bulkAction === "retry" ? failed : bulkAction === "showcase" ? showcase : selectableArtworkRecipes).map(preset => preset.id);
   return <section className="admin-panel artwork-template-management" aria-label="Artwork templates">
     {bulkAction && <ArtworkBatchReview key={bulkAction + JSON.stringify(pendingApproval)}
-      title={{ generate:"Generate all template drafts?", retry:"Retry failed drafts?", publish:"Publish reviewed previews?", discard:"Discard drafts?" }[bulkAction]}
+      title={{ showcase:"Regenerate public showcase drafts?", generate:"Generate all template drafts?", retry:"Retry failed drafts?", publish:"Publish reviewed previews?", discard:"Discard drafts?" }[bulkAction]}
       scope="Templates" items={bulkNames.map(id => presets.find(({preset}) => preset.id === id)?.display.name ?? id)}
       detail={bulkAction === "publish" ? "These previews will become public. Drafts with outdated recipes are excluded."
         : bulkAction === "discard" ? "Generation will stop and all drafts will be discarded. Current and previous approvals are kept."
+        : bulkAction === "showcase" ? "Uses one render per listed template. Replaces their drafts only. Published previews stay unchanged."
         : "This uses generation requests for the listed templates, including any outside your current filters."}
       acknowledge={bulkAction === "publish" ? "I reviewed these drafts for publication." : undefined}
-      action={{generate:"Generate drafts", retry:"Retry drafts", publish:"Publish previews", discard:"Discard all drafts"}[bulkAction]}
+      action={{showcase:"Generate showcase drafts",generate:"Generate drafts", retry:"Retry drafts", publish:"Publish previews", discard:"Discard all drafts"}[bulkAction]}
       disabled={dispatching || (bulkAction !== "discard" && active)}
       onCancel={() => setBulkAction(undefined)} onConfirm={() => {
         setBulkAction(undefined);
         if (bulkAction === "publish") void approveAllDrafts();
         else if (bulkAction === "discard") void discardAllDrafts();
         else if (bulkAction === "retry" && run) void dispatch(failed, false, run.id);
+        else if (bulkAction === "showcase") void dispatch(showcase, true);
         else if (bulkAction === "generate") void dispatch(selectableArtworkRecipes, true);
       }} />}
     <div className="artwork-template-toolbar">
@@ -296,6 +314,8 @@ export default function ArtworkTemplateManagement() {
       <div className="artwork-template-batch-actions" role="group" aria-label="Batch actions">
         <button type="button" disabled={!available || active || dispatching || !rows}
           onClick={() => setBulkAction("generate")}>Generate all drafts</button>
+        <button type="button" className="secondary-button" disabled={!available || active || dispatching || !rows}
+          onClick={() => void planShowcase()}>Generate showcase drafts</button>
         {run && failed.length > 0 && <button type="button" className="secondary-button"
           disabled={!available || dispatching || run.stopping}
           onClick={() => setBulkAction("retry")}>Retry failed ({failed.length})</button>}

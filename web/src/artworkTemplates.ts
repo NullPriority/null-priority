@@ -41,7 +41,21 @@ export const artworkCreativeDistances = [
 export type ArtworkCreativeDistance = typeof artworkCreativeDistances[number]["id"];
 
 export type RecipeIngredient = { id: string; name: string; category: ArtworkTemplateGroup; direction: string };
+type Profile = import("./DeckTypography").Profile;
+export const defaultTypography: Profile = { mode:"auto", family:"serif", title_case:"canonical",
+  title_size:72, type_size:48, rules_size:44, stats_size:68, line_height:1.12, weight:600, max_reduction:12 };
+
+function readTypography(line?: string): Profile | undefined {
+  if (!line) return;
+  try {
+    const profile = JSON.parse(line.slice("Typography: ".length));
+    if (Object.entries(defaultTypography).every(([key,value]) => typeof profile?.[key] === typeof value))
+      return profile;
+  } catch { /* Legacy prose is not a profile. */ }
+}
+
 export type ArtworkRecipe = {
+  typography?: Profile;
   ingredients?: RecipeIngredient[];
   choices: Partial<Record<ArtworkTemplateGroup, string>>;
   override: string;
@@ -128,6 +142,9 @@ export function recipeDirections(recipe: ArtworkRecipe, persistIds = false) {
     const distance = artworkCreativeDistances.find(option => option.id === recipe.creativeDistance);
     if (distance) result.push("Creative distance: " + (persistIds ? distance.id : distance.label));
   }
+  const p = recipe.typography;
+  if (p) result.push("Typography: " + (persistIds ? JSON.stringify(p, Object.keys(defaultTypography))
+    : p.mode + " · " + p.family + " · " + p.title_case.replace("_", " ") + " · " + [p.title_size,p.type_size,p.rules_size,p.stats_size].join("/") + " px"));
   return recipe.override.trim() ? [...result, overridePrefix + recipe.override.trim()] : result;
 }
 
@@ -182,7 +199,8 @@ export function readArtworkRecipe(brief: string): ArtworkRecipe {
   const subjectDirection = lines.find(line => line.startsWith("Subject direction: "))?.slice("Subject direction: ".length).trim();
   const integration = lines.find(line => /^Lettering integration: (?:[0-9]|[1-9][0-9]|100)$/.test(line));
   const letteringIntegration = integration === undefined ? undefined : Number(integration.split(": ")[1]);
-  return { choices, override, ...(distance ? { creativeDistance: distance.id } : {}), ...(deckStyle ? { deckStyle } : {}),
+  const typography = readTypography(lines.find(line => line.startsWith("Typography: ")));
+  return { choices, override, ...(typography ? { typography } : {}), ...(distance ? { creativeDistance: distance.id } : {}), ...(deckStyle ? { deckStyle } : {}),
     ...(effects.length ? { effects } : {}), ...(blend ? { blend } : {}), ...(ingredients.length ? { ingredients } : {}),
     ...(letteringIntegration !== undefined ? { letteringIntegration } : {}), ...(subjectDirection ? { subjectDirection } : {}) };
 }

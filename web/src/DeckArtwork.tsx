@@ -1,5 +1,5 @@
 import { readPng, readIllustration } from "./artworkUploadImage";
-import { DeckTypography, TypographyResult, type Profile } from "./DeckTypography";
+import { TypographyResult, type Profile } from "./DeckTypography";
 import { ArtworkUpload } from "./ArtworkUpload";
 import { DeckTabs } from "./DeckTabs";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
@@ -1068,8 +1068,6 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
     {!data && !error && <p role="status">Loading artwork…</p>}
     {error && <p role="alert" className="error-banner">{error}</p>}
     {data && <>
-      <DeckTypography onSaved={() => setTypographyVersion(value => value + 1)} key={path + data.deck_revision} path={path} revision={data.deck_revision}
-        disabled={busy || Boolean(library.run?.active || library.run?.stopping)} />
       {!data.selected_revision && <small>Applying approved art shows it to deck viewers. Unapplied drafts stay private.</small>}
       {data.previous_selection && <div className="deck-artwork-actions">
         <button type="button" className="secondary-button" disabled={busy}
@@ -1096,7 +1094,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
           setStudioPage("advanced");
           await readPreview("/candidates/" + candidate + "/image", { oracle: id, face: imported, name: target.faces[imported], candidate });
         })} />}
-      {studioPage === "cards" && <ArtworkRailWorkbench typographyVersion={typographyVersion} key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
+      {studioPage === "cards" && <ArtworkRailWorkbench typographyVersion={typographyVersion} onTypographySaved={() => setTypographyVersion(v => v + 1)} key={data.deck_revision} path={path} workspace={data} focusedOracle={focusedOracle}
           ingredients={library.data.ingredients} saveIngredient={library.saveIngredient}
           onUnsaved={setUnapplied} deckRunDraft={deckRunDraft}
           onDeckRunDraftOpened={() => setDeckRunDraft(undefined)}
@@ -1254,7 +1252,7 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
               setFlavorDrafts(current => ({ ...current, [faceKey]: value }));
             }} placeholder="A line of lore, printed separately from the rules." />
         </label>}
-        {!overartImport && <ArtworkTemplateLab recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
+        {!overartImport && <ArtworkTemplateLab typographyDeck={{path, revision:data.deck_revision, onSaved:() => setTypographyVersion(v => v + 1)}} recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
           saveIngredient={library.saveIngredient} onApplyIngredient={useIngredient} canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
           setRecipe(value);
           setPrompt("");

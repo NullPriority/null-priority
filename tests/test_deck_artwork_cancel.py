@@ -152,7 +152,7 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         catalog = self.enterContext(CardDatabase(DB_PATH))
         store = ServerStore(self.root / "server.sqlite3")
         owner, token = store.create_guest("Type designer")
-        deck = DeckDefinition("Proof", [DeckEntry("Forest"), DeckEntry("Sol Ring")], [])
+        deck = DeckDefinition("Proof", [DeckEntry("Forest", quantity=2), DeckEntry("Forest"), DeckEntry("Sol Ring")], [])
         saved = store.save_library_deck(owner["guest_id"], deck, fingerprint=deck_list_fingerprint(deck), previous_id=None)
         key = ArtworkDeck.from_deck(owner["guest_id"], saved["id"], deck)
         original = self.root / "original.png"
@@ -211,6 +211,62 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertEqual(specimen, reference_png(pinned(art, key, rows[0]["id"])))
         preview = client.post(base + "/recipes/queue", json={**plan, "preview_only": True}).json()
         self.assertEqual(["waiting", "waiting"], [f["state"] for f in preview["faces"]])
+
+        # The native face list has entry indices, not a quantity. Combine all entries
+        # exactly as the editor does, including copies that were split across printings.
+        forest = catalog.lookup("Forest", fuzzy=False).oracle_id
+        faces = [{"oracle": forest, "face": 0, "copy_number": n} for n in (1, 2, 3)]
+        recipe_profile = {**profile, "title_size": 76, "mode": "strict"}
+        spec = client.post(endpoint + "/preview", json={**revision, "profile": recipe_profile})
+        self.assertEqual(profile, client.get(endpoint).json()["profile"])
+        planned = {**plan, "faces": faces, "selected_recipe": recipe + "\nTypography: " + json.dumps(recipe_profile)}
+        def states(payload):
+            response = client.post(base + "/recipes/queue", json={**payload, "preview_only": True})
+            self.assertEqual(200, response.status_code, response.text)
+            return [item["state"] for item in response.json()["faces"]]
+
+        self.assertEqual(["waiting"] * 3, states(planned))
+        invalid = [{**faces[0], "copy_number": 4}]
+        self.assertEqual(409, client.post(base + "/recipes/queue", json={
+            **planned, "faces": invalid, "preview_only": True}).status_code)
+        with patch("server.deck_artwork_routes.fit_generated_portrait", return_value=_GENERATED), \
+                patch("server.artwork_typography._reader", return_value=None):
+            client.post(base + "/recipes/queue", json=planned).raise_for_status()
+        self.assertEqual(5, len(calls))
+        for prompt, sheet in calls[-3:]:
+            self.assertIn("Title 76px", prompt)
+            self.assertNotIn("Typography: {", prompt)
+            self.assertEqual(base64.b64decode(spec.json()["reference_url"].split(",")[1]), sheet)
+        self.assertEqual(["ready"] * 3, states(planned))
+        changed = {**recipe_profile, "title_size": 78}
+        self.assertEqual(["waiting"] * 3, states({**planned, "selected_recipe":
+                                                 recipe + "\nTypography: " + json.dumps(changed)}))
+
+    def test_typography_mode_is_part_of_draft_and_applied_recipe_identity(self):
+        from server.artwork_recipe_library import ArtworkRecipeLibrary
+        from server.artwork_type_policy import save
+        from server.artwork_typography import TypographyProfile
+
+        art = ArtworkStore(self.root / "identity.sqlite3")
+        library = ArtworkRecipeLibrary(art)
+        deck = ArtworkDeck("owner", "deck", "f" * 64)
+        brief = "Template recipe:\nLettering integration: 90"
+        face = ArtworkPresentation("full_card", "a" * 64, None)
+        save(art, deck, TypographyProfile())
+        identifier, attempt, *_ = art.begin_generation(deck, "forest", 0, "", presentation=face, art_direction=brief)
+        art.finish_generation(deck, identifier, attempt, _GENERATED, typography_check={"mode": "strict", "status": "pass"})
+
+        def state():
+            return library.preview(deck, [("forest", 0)], brief, {}, set())["faces"][0]["state"]
+
+        self.assertEqual("ready", state())
+        save(art, deck, TypographyProfile(mode="strict"))
+        self.assertEqual("waiting", state())
+        save(art, deck, TypographyProfile())
+        art.apply_ready_faces(deck, None, [(identifier, attempt)], lambda *_: ("a" * 64, False))
+        self.assertEqual("skipped", state())
+        save(art, deck, TypographyProfile(mode="strict"))
+        self.assertEqual("waiting", state())
 
     def test_numbered_printing_survives_refresh_and_cannot_replace_the_shared_input(self):
         from server.deck_artwork import ArtworkNotFound

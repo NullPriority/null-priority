@@ -53,8 +53,14 @@ def view(profile):
     return {"profile": profile.model_dump(), "reference_url": "data:image/png;base64," + encoded}
 
 
+def recipe_profile(brief, fallback):
+    return ArtworkDirection.from_brief(brief).typography or fallback
+
+
 def pin(db, deck, candidate, theme):
-    profile = current(db, deck).resolved(ArtworkDirection.from_brief(theme).integrated_lettering)
+    # Store the selected mode before resolving Auto. Auto and an explicit mode
+    # are distinct recipes even when both currently render as Strict.
+    profile = recipe_profile(theme, current(db, deck))
     db.execute("INSERT OR REPLACE INTO art_candidate_typography(candidate,profile) VALUES(?,?)",
                (candidate, profile.model_dump_json()))
 
@@ -63,29 +69,35 @@ def pinned(store, deck, candidate):
     with store.connection() as db:
         row = store._candidate(db, deck, candidate)
         saved = db.execute("SELECT profile FROM art_candidate_typography WHERE candidate=?", (candidate,)).fetchone()
-        if saved:
-            return TypographyProfile.model_validate_json(saved[0])
-        return current(db, deck).resolved(ArtworkDirection.from_brief(row["theme"]).integrated_lettering)
+        direction = ArtworkDirection.from_brief(row["theme"])
+        chosen = TypographyProfile.model_validate_json(saved[0]) if saved else direction.typography or current(db, deck)
+        return chosen.resolved(direction.integrated_lettering)
 
 
 def matches_profile(row, active):
-    return active.resolved(ArtworkDirection.from_brief(row["theme"]).integrated_lettering) == (
+    return recipe_profile(row["theme"], active) == (
         TypographyProfile.model_validate_json(row["typography_profile"])
     )
 
 
 def cache_filter(db, deck, brief):
-    profile = current(db, deck)
-    resolved = profile.resolved(ArtworkDirection.from_brief(brief).integrated_lettering)
-    allow_legacy = profile == TypographyProfile() and resolved.mode != "strict"
+    direction = ArtworkDirection.from_brief(brief)
+    profile = direction.typography or current(db, deck)
+    allow_legacy = (direction.typography is None and not direction.integrated_lettering
+                    and not db.execute("SELECT 1 FROM art_typography WHERE (owner,deck,digest)=(?,?,?)", deck.key).fetchone())
     rows = db.execute("SELECT asset,profile FROM art_asset_typography WHERE (owner,deck,digest)=(?,?,?)", deck.key)
     known, matches = set(), set()
-    key = resolved.model_dump_json()
+    key = profile.model_dump_json()
     for asset, value in rows:
         known.add(asset)
         if value == key:
             matches.add(asset)
-    return lambda asset: asset in matches or (allow_legacy and asset not in known)
+    def matches_asset(asset, pinned_profile=None):
+        if pinned_profile is not None:
+            return pinned_profile == key
+        return asset in matches or (allow_legacy and asset not in known)
+
+    return matches_asset
 
 
 def record(db, deck, candidate, asset, report):
