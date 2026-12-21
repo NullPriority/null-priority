@@ -456,5 +456,75 @@ class P2WireSA12RulesTests(unittest.TestCase):
         self.assertEqual(etb_miss.plus_one_counters_added, 0)
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class DeclarationSubtypeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Declaration", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_source_stun_program_requires_the_exact_declaration(self):
+        from test_qualified_zone_event_queries import query_record
+        from quorune.rules.qualified_attacks import no_other_dinosaur_attack_condition
+
+        record = self.db.lookup("Pugnacious Hammerskull", fuzzy=False)
+        ir = compile_oracle_card(record, capability_registry=self.registry, capability_profile="commander_review")
+        self.assertEqual("exact", ir.status, ir.material_residuals)
+        node, = ir.faces[0].nodes
+        self.assertTrue(node.lowerable)
+        self.assertEqual(no_other_dinosaur_attack_condition(), node.event_condition)
+        self.assertIn(PUGNACIOUS_HAMMERSKULL_CAPABILITY, node.capability_dependencies)
+        self.assertEqual(({"op": "place_counters", "card": "$source.zone_object",
+                           "counter": "stun", "amount": 1, "source": "$source"},), node.effects)
+        for altered in ("another Elf", "another attacking Dinosaur"):
+            neighbor = query_record(record.oracle_text.replace("another Dinosaur", altered))
+            other = compile_oracle_card(neighbor, capability_registry=self.registry, capability_profile="commander_review")
+            self.assertNotEqual("exact", other.status)
+
+    def test_other_dinosaur_need_not_attack_and_late_entry_does_not_cancel_stun(self):
+        # WotC 2023-11-10. This is a declaration qualification, not an intervening if.
+        for mode in ("nonattacker", "foreign", "late", "departed"):
+            with self.subTest(mode=mode):
+                game = self.session(12211201)
+                source = self.add(game.engine, "Pugnacious Hammerskull")
+                source.acquired_control_turn_count = -1
+                other = self.add(game.engine, "Colossal Dreadmaw", seat="A" if mode == "nonattacker" else "B")
+                hidden = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="private-answer")
+                self.add(game.engine, "Island", seat="B")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                # attack() also submits the declaration as the wrong principal and checks rollback.
+                self.attack(game, [(source, "C")])
+                self.assertEqual(int(mode != "nonattacker"), self.trigger_count(game, source))
+                self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:C", full=True)))
+                if mode == "late":
+                    self.replay(game)
+                    game.engine.create_token("A", name="Late Dinosaur", copy_of=other.ref,
+                                             reason="Dinosaur entry after declaration")
+                    self.checkpoint(game)
+                if mode == "departed":
+                    self.cast(game, "B", hidden, [source.ref])
+                    self.resolve_top(game)
+                    self.assertEqual("hand", game.state.cards[source.object_id].zone)
+                game = self.replay(game, load=True)
+                if mode != "nonattacker":
+                    self.resolve_top(game)
+                self.assertEqual(int(mode in ("foreign", "late")),
+                                 game.state.cards[source.object_id].counters.get("stun", 0))
+                self.replay(game)
+
+
 if __name__ == "__main__":
     unittest.main()

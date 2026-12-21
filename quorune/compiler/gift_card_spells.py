@@ -235,6 +235,52 @@ def permanent_gift_etb_effect(kind: GiftKind) -> dict:
     }
 
 
+GIFT_ENTRY_DESTROY_CAPABILITY = "trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment"
+GIFT_ENTRY_DESTROY_TEMPLATE = "gift-promised-opposing-permanent-destruction-v1"
+_GIFT_DESTROY_BODY = "Destroy target artifact or enchantment an opponent controls."
+
+
+def _promised_entry_destruction(*, node_id, record, text, span, capability_registry, capability_profile, residuals):
+    # The promise is one paid fact. Its recipient and the destruction target are independent.
+    if (text.casefold() != "when this creature enters, if the gift was promised, " + _GIFT_DESTROY_BODY.casefold()
+            or "creature" not in type_parts(record.type_line)[0]
+            or not any(line.split(" (", 1)[0].casefold() == _GIFT_LINE
+                       for line in record.oracle_text.splitlines())):
+        return None
+    from .destruction_templates import targeted_destruction_effect_template
+    from ..rules.destruction_regeneration_capability_shapes import targeted_destruction_node_capabilities
+
+    destruction = targeted_destruction_effect_template(_GIFT_DESTROY_BODY)
+    if destruction is None:
+        return None
+    dependencies = targeted_destruction_node_capabilities(
+        effects=destruction.effects, target_schema=destruction.target_schema, mechanic_ids=destruction.mechanics,
+    )
+    if not dependencies:
+        return None
+    gate = explicit_capabilities_gate(
+        (GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_CARD_CAPABILITY, "trigger.event.normalized_zone_change",
+         "trigger.placement.apnap", *dependencies),
+        capability_registry=capability_registry, capability_profile=capability_profile,
+    )
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=text, span=span,
+        reason="Promised Gift entry destruction requires trusted payment, entry and targeting",
+        blockers=gate.blockers,
+    ),) if gate.blockers and residuals is not None else ()
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=text, span=span, active_zone="battlefield",
+        event="permanent.enter.self", event_condition=dict(PERMANENT_GIFT_ETB_CONDITION),
+        lowerable=True, exact=not gate.blockers, template_id=GIFT_ENTRY_DESTROY_TEMPLATE,
+        effects=destruction.effects, target_schema=destruction.target_schema,
+        mechanics=("cr-603-handling-triggered-abilities", *destruction.mechanics),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=gate.closure.reachable if gate.closure else (),
+        capability_profile=gate.closure.profile if gate.closure else None,
+        capability_fingerprint=gate.closure.fingerprint if gate.closure else None,
+    )
+
+
 def compile_permanent_gift_etb_trigger_node(
     *, node_id: str, record, keyword_line: str, span: SourceSpan,
     capability_registry=None, capability_profile=None, residuals=None,
@@ -247,6 +293,11 @@ def compile_permanent_gift_etb_trigger_node(
     types, _, _ = type_parts(record.type_line)
     if not _PERMANENT_TYPES.intersection(types):
         return None
+    if isinstance(keyword_line, str) and keyword_line.casefold().startswith("when this creature enters, if the gift was promised, "):
+        return _promised_entry_destruction(
+            node_id=node_id, record=record, text=keyword_line, span=span,
+            capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+        )
     kind = gift_kind_from_keyword_line(keyword_line)
     if kind is None:
         return None
@@ -259,7 +310,7 @@ def compile_permanent_gift_etb_trigger_node(
     closure_fingerprint: str | None = None
     if capability_registry is not None and capability_profile is not None:
         gate = explicit_capabilities_gate(
-            (GIFT_CARD_CAPABILITY,),
+            (GIFT_CARD_CAPABILITY, "zone.draw.library_to_hand") if kind is GiftKind.CARD else (GIFT_CARD_CAPABILITY,),
             capability_registry=capability_registry,
             capability_profile=capability_profile,
         )

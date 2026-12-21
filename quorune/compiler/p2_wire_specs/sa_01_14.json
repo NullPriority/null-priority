@@ -2721,45 +2721,6 @@
       ]
     },
     {
-      "handler_id": "sa-12-pugnacious-hammerskull",
-      "card_name": "Pugnacious Hammerskull",
-      "face_name": "Pugnacious Hammerskull",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever this creature attacks while you don't control another Dinosaur, put a stun counter on it. (If a permanent with a stun counter would become untapped, remove one from it instead.)"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-12-pugnacious-hammerskull-v1",
-          "effects": [
-            {
-              "op": "p2_sa_12_pugnacious_hammerskull",
-              "p2_sa_12_version": 1
-            }
-          ],
-          "mechanics": [
-            "attack-trigger-condition",
-            "stun-counter",
-            "cr-603-triggers"
-          ],
-          "capability_deps": [
-            "counter.producer.fixed_effect",
-            "trigger.attack.intervening_if_no_other_dinosaur_stun_counter",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Pugnacious Hammerskull requires an attack trigger checking whether you control another Dinosaur on declaration and placing a stun counter.",
-          "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-12-sarkhan-dragon-ascendant",
       "card_name": "Sarkhan, Dragon Ascendant",
       "face_name": "Sarkhan, Dragon Ascendant",
@@ -2828,84 +2789,6 @@
           "preserve_fields": [
             "event_condition"
           ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-13-scrapshooter",
-      "card_name": "Scrapshooter",
-      "face_name": "Scrapshooter",
-      "expected_node_count": 3,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "When this creature enters, if the gift was promised, destroy target artifact or enchantment an opponent controls."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "zone.enter",
-          "template_id": "p2-scrapshooter-gift-etb-destroy-v1",
-          "effects": [
-            {
-              "op": "p2_scrapshooter_gift_etb_destroy",
-              "p2_sa_13_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-13",
-            "cr-702-174-gift",
-            "cr-603-handling-triggered-abilities"
-          ],
-          "capability_deps": [
-            "casting.additional_cost.gift_card_spell",
-            "trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Scrapshooter requires gift-promised ETB conditional destruction of opponent artifact or enchantment.",
-          "node_index": 2,
-          "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
-          }
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-13-tangleweave-armor",
-      "card_name": "Tangleweave Armor",
-      "face_name": "Tangleweave Armor",
-      "expected_node_count": 3,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "Equipped creature gets +X/+X, where X is the greatest mana value among your commanders."
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-tangleweave-armor-commander-mv-pump-v1",
-          "effects": [
-            {
-              "op": "p2_tangleweave_armor_pump",
-              "p2_sa_13_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-13",
-            "cr-613-4c-pt-modifying-effects",
-            "cr-903-3-commander"
-          ],
-          "capability_deps": [
-            "attachment.equip.fixed_mana",
-            "continuous.equipment.pump_greatest_commander_mana_value",
-            "format.commander.designated_construction"
-          ],
-          "lowerable": false,
-          "reason": "Tangleweave Armor requires dynamic +X/+X based on the greatest mana value among your commanders.",
-          "node_index": 1
         }
       ]
     },

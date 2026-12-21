@@ -1948,7 +1948,7 @@ def _revalidate_cast_contracts(
         raise CastProposalError(str(exc), reason="stale_multikicker_targets") from exc
     from .gift_card_costs import validate_gift_commit
     try:
-        validate_gift_commit(host, proposal.seat, program, selected_option)
+        validate_gift_commit(host, proposal.seat, program, selected_option, card=card)
     except (TypeError, ValueError) as exc:
         raise CastProposalError(str(exc), reason="stale_gift_option") from exc
     from .fixed_text_variant_costs import validate_text_variant_commit

@@ -114,6 +114,17 @@ def _attachment_quantity_object_ids(host, source, scope, *, enforce_applicabilit
                  and host.state.cards[object_id].attached_to == recipient.object_id)
 
 
+def greatest_owned_commander_mana_value(host, owner: str) -> int:
+    """Commander designation persists through zone and control changes (CR 903.3)."""
+    from .public_quantity_reductions import public_mana_value
+
+    return max((
+        public_mana_value(host._effective_card_data(card, maximum_layer=Layer.COPY))
+        for card in host.state.cards.values()
+        if card.is_commander and card.owner == owner
+    ), default=0)
+
+
 def query_characteristic_count(
     host: DynamicCharacteristicHost,
     source: Any,
@@ -137,6 +148,8 @@ def query_characteristic_count(
             return quantity.offset
         if quantity.query is None or quantity.query.zones == ("hand",):
             return len(host.state.players[linked_seat].zones["hand"]) + quantity.offset
+    if quantity.scope is CharacteristicQuantityScope.OWNED_COMMANDERS:
+        return greatest_owned_commander_mana_value(host, contextual_you(source))
     if quantity.schema_version == 8:
         from .commander_cast_counts import controller_commander_cast_count
         return controller_commander_cast_count(host.state, contextual_you(source))

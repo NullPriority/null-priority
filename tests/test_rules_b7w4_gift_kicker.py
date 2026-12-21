@@ -408,5 +408,93 @@ class PermanentGiftWiringTests(unittest.TestCase):
         self.assertNotIn(GIFT_CARD_PROMISE_FIELD, card_missing.annotations)
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class PromisedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Promised entry", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_promised_entry_rejects_unpaid_or_broader_target_programs(self):
+        from quorune.compiler.gift_card_spells import GIFT_ENTRY_DESTROY_CAPABILITY
+        from quorune.rules.gift_card_spells import gift_card_runtime_dependencies
+
+        game = self.session(12211301)
+        card = self.add(game.engine, "Scrapshooter", zone="hand")
+        self.assert_closed(game, card)
+        programs = game.engine.semantics.programs_for_oracle(card.oracle_id, event="permanent.enter.self")
+        self.assertEqual(2, len(programs))
+        bonus, = [p for p in programs if p.target_schema]
+        self.assertIn(GIFT_ENTRY_DESTROY_CAPABILITY, gift_card_runtime_dependencies(bonus))
+        for changes in ({"event_condition": None}, {"target_schema": None},
+                        {"effects": [{"op": "destroy", "card": "$source"}]}):
+            with self.assertRaises(ValueError):
+                gift_card_runtime_dependencies(replace(bonus, **changes))
+
+    def test_promised_card_is_separate_from_the_entry_target(self):
+        import json
+        from quorune.record import authoritative_state_hash
+
+        # WotC 2024-07-26. The gift may be promised even if there is no legal ETB target.
+        for mode in ("decline", "artifact", "enchantment", "no-target"):
+            with self.subTest(mode=mode):
+                game = self.session(12211302)
+                spell = self.add(game.engine, "Scrapshooter", zone="hand")
+                own = self.add(game.engine, "Sol Ring")
+                other = self.add(game.engine, "Grizzly Bears", seat="B")
+                target = None if mode == "no-target" else self.add(
+                    game.engine, "Propaganda" if mode == "enchantment" else "Mind Stone", seat="C",
+                )
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 1, "G": 2})
+                self.checkpoint(game)
+                offer = self.action(game, "A", spell)
+                before = authoritative_state_hash(game.state)
+                invalid = game.act("pilot:A", {"action_id": offer["id"], "cost_option": "normal+gift:A", "pay": "auto"})
+                self.assertFalse(invalid.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                option = "normal" if mode == "decline" else "normal+gift:B"
+                hand = set(game.state.players["B"].zones["hand"])
+                result = game.act("pilot:A", {"action_id": offer["id"], "cost_option": option, "pay": "auto"})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(hand, set(game.state.players["B"].zones["hand"]))
+                self.resolve_top(game)
+                if game.state.pending_decision.kind == "trigger.order":
+                    batch, = game.state.pending_trigger_batches
+                    group, = batch.groups
+                    result = game.act("pilot:A", {"action_id": "order", "triggers": [i.ref for i in group.items]})
+                    self.assertTrue(result.ok, result.summary)
+                if mode in ("artifact", "enchantment"):
+                    self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                    for illegal in (own, other):
+                        before = authoritative_state_hash(game.state)
+                        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [illegal.ref]}).ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                    self.target(game, "A", [target.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("battlefield", game.state.cards[spell.object_id].zone)
+                if target:
+                    self.assertEqual("battlefield" if mode == "decline" else "graveyard",
+                                     game.state.cards[target.object_id].zone)
+                draws = set(game.state.players["B"].zones["hand"]) - hand
+                self.assertEqual(int(mode != "decline"), len(draws))
+                for key in draws:
+                    for seat in "ACD":
+                        self.assertNotIn(game.state.cards[key].ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+                self.replay(game)
+
+
 if __name__ == "__main__":
     unittest.main()

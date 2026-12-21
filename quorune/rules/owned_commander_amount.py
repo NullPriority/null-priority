@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from ..characteristic_fragments import OWNED_COMMANDER_AMOUNT_CAPABILITY
 from .effect_shape_walkers import nested_effects
 
 
 OWNED_COMMANDER_AMOUNT_FIELD = "owned_commander_mana_value"
 OWNED_COMMANDER_AMOUNT_MECHANIC = "owned-commander-mana-value"
-OWNED_COMMANDER_AMOUNT_CAPABILITY = "quantity_expression.owned_commander_mana_value"
 
 
 def owned_commander_amount_effect(player="$controller"):

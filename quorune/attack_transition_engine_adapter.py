@@ -295,12 +295,26 @@ def attack_transition_stack_items(engine: Any) -> tuple[Any, ...]:
         groups = declared_attack_groups(event)
         members = tuple(groups.members())
         characteristic_contexts = {}
+        from .rules.qualified_attacks import (
+            NO_OTHER_DINOSAUR_CAPABILITY, NO_OTHER_DINOSAUR_FIELD, controlled_dinosaur_ids,
+        )
+
+        observe_dinosaurs = any(
+            NO_OTHER_DINOSAUR_CAPABILITY in program.capability_dependencies
+            for program in engine.semantics.programs_for_event("creature.attacks")
+        )
+        dinosaur_ids = {}
         saddled_attackers = set()
         for member, _recipient in members:
             card = engine.state.cards.get(member.object_id)
             if card is None or (card.ref, card.logical_object_id) != (member.reference, member.logical_object_id):
                 raise AttackTransitionError("A declared attacker changed incarnation during capture")
             characteristic_contexts[member.object_id] = attack_characteristic_context(engine, card)
+            if observe_dinosaurs:
+                if card.controller not in dinosaur_ids:
+                    dinosaur_ids[card.controller] = controlled_dinosaur_ids(engine, card.controller)
+                if not dinosaur_ids[card.controller].difference((card.object_id,)):
+                    characteristic_contexts[member.object_id][NO_OTHER_DINOSAUR_FIELD] = True
             if is_saddled(card):
                 saddled_attackers.add(member.object_id)
         occurrences = derive_attack_keyword_trigger_occurrences(event)

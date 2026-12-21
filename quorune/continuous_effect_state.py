@@ -528,9 +528,9 @@ def apply_fixed_resolution_characteristics(
             amount = (public_mana_value(host._effective_card_data(affected[0], maximum_layer=Layer.COPY))
                       if spec.quantity == RECIPIENT_MANA_VALUE else spec.quantity)
             if spec.quantity == "greatest_owned_commander_mana_value":
-                amount = max((public_mana_value(host._effective_card_data(card, maximum_layer=Layer.COPY))
-                              for card in host.state.cards.values()
-                              if card.is_commander and card.owner == actor), default=0)
+                from .dynamic_characteristics import greatest_owned_commander_mana_value
+
+                amount = greatest_owned_commander_mana_value(host, actor)
             spec = spec.materialize(amount)
         if isinstance(spec, CountedTargetLandAnimationSpec):
             from .live_battlefield_quantities import current_live_battlefield_count

@@ -646,7 +646,7 @@ def _initial_options(
         mechanics=mechanics, mandatory=mandatory, cast_type_line=cast_type_line, declared_schema=program.cost_schema if program else None)
     from .gift_card_costs import expand_gift_card_costs
 
-    expanded = expand_gift_card_costs(host, seat, program, expanded, suppress_source_costs=suppress_source_costs)
+    expanded = expand_gift_card_costs(host, seat, program, expanded, suppress_source_costs=suppress_source_costs, card=card)
     from .option_expansion import attach_cast_context
     expanded = attach_cast_context(host, card, expanded, schema, temporary_permission,
                                    exclude_loyalty=force_without_mana_cost or alternative_base is not None)

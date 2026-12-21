@@ -13,12 +13,12 @@ from quorune.carddb import CardDatabase
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
 CAPABILITY_SCRAPSHOOTER = 'trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment'
 CAPABILITY_SERRA_AVENGER = 'casting.prohibition.own_first_three_turns'
-CAPABILITY_TANGLEWEAVE_ARMOR = 'continuous.equipment.pump_greatest_commander_mana_value'
+CAPABILITY_TANGLEWEAVE_ARMOR = 'quantity_expression.owned_commander_mana_value'
 CAPABILITY_UNDEAD_BUTLER = 'trigger.dies.optional_exile_self_reflexive_return_creature'
 CAPABILITY_WOJEK_INVESTIGATOR = 'trigger.upkeep.investigate_per_opponent_larger_hand'
-SCRAPSHOOTER_DEPS = ('trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment', 'casting.additional_cost.gift_card_spell', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
+SCRAPSHOOTER_DEPS = ('trigger.etb.gift_promised_destroy_opponent_artifact_or_enchantment', 'casting.additional_cost.gift_card_spell', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap', 'permanent.destroy.effect', 'target.revalidate_resolution', 'target.permanent.characteristic_predicate')
 SERRA_AVENGER_DEPS = (CAPABILITY_SERRA_AVENGER, 'casting.restriction.self_fixed_public_condition', 'continuous.characteristics.fixed_public_state')
-TANGLEWEAVE_ARMOR_DEPS = ('continuous.equipment.pump_greatest_commander_mana_value', 'attachment.equip.fixed_mana', 'format.commander.designated_construction')
+TANGLEWEAVE_ARMOR_DEPS = ('continuous.attached.fixed_characteristics', CAPABILITY_TANGLEWEAVE_ARMOR)
 UNDEAD_BUTLER_DEPS = ('trigger.dies.optional_exile_self_reflexive_return_creature', 'trigger.event.normalized_zone_change', 'trigger.placement.apnap')
 WOJEK_INVESTIGATOR_DEPS = ('condition.player.opponent_greater_metric', 'keyword_action.investigate.fixed', 'token.creation.fixed_definition', 'trigger.event.normalized_public_action', 'trigger.placement.apnap', CAPABILITY_WOJEK_INVESTIGATOR)
 from quorune.oracle_ir import compile_oracle_card, generated_programs
@@ -280,7 +280,7 @@ class P2WireSa13Tests(unittest.TestCase):
         for idx in wired_indices:
             node = ir.faces[0].nodes[idx]
             self.assertTrue(node.exact)
-            self.assertEqual(name in {"Serra Avenger", "Wojek Investigator"}, node.lowerable)
+            self.assertEqual(name in {"Serra Avenger", "Wojek Investigator", "Scrapshooter", "Tangleweave Armor"}, node.lowerable)
             self.assertEqual(tuple(sorted(deps)), node.capability_dependencies)
             self.assertEqual(PROFILE, node.capability_profile)
             self.assertTrue(node.capability_closure)
@@ -292,6 +292,12 @@ class P2WireSa13Tests(unittest.TestCase):
             capability_profile=PROFILE,
         )
         self.assertEqual(expected_program_count, len(programs))
+        if name == "Tangleweave Armor":
+            catalog, = (p for p in programs if p.ability_id == "ability:catalog:front:ab3")
+            equip, = catalog.handlers
+            self.assertEqual("activation.catalog.pinned.v1", equip["handler_id"])
+            self.assertEqual("builtin:equip", equip["ability"]["builtin_semantic_key"])
+            self.assertEqual("Equip {4}", equip["ability"]["oracle_line"])
         for prog in programs:
             self.assertEqual(rec.oracle_id, prog.oracle_id)
             self.assertTrue(prog.key)
@@ -325,7 +331,7 @@ class P2WireSa13Tests(unittest.TestCase):
                 (1, "printed-keyword-list-v1"),
             ),
             wired_indices=(2,),
-            expected_program_count=2,
+            expected_program_count=3,
         )
 
     def test_p2_wire_sa_13_serra_avenger_exact_and_fail_closed(self) -> None:
@@ -350,7 +356,7 @@ class P2WireSa13Tests(unittest.TestCase):
                 (2, "printed-keyword-list-v1"),
             ),
             wired_indices=(1,),
-            expected_program_count=3,
+            expected_program_count=4,
         )
 
     def test_p2_wire_sa_13_the_elder_dragon_war_already_exact(self) -> None:

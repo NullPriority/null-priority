@@ -884,6 +884,21 @@ def attached_fixed_characteristics_handler(
         re.I,
     ):
         return _equipped_creature_type_modifier()
+    if re.fullmatch(
+        r"Equipped creature gets \+X/\+X, where X is the greatest mana value among your commanders\.?",
+        text, re.I,
+    ):
+        from ..characteristic_fragments import (
+            CharacteristicQuantityReduction, CharacteristicQuantityScope, CharacteristicQuantitySpec,
+        )
+
+        quantity = CharacteristicQuantitySpec(
+            CharacteristicQuantityScope.OWNED_COMMANDERS, schema_version=4,
+            reduction=CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE,
+        )
+        modifier = _attached_modifier()
+        modifier.update(quantity=quantity.to_dict(), quantity_power=1, quantity_toughness=1)
+        return _attached_characteristics_descriptor(["creature"], modifier)
     match = _ATTACHED_FIXED_CHARACTERISTICS.fullmatch(text)
     object_keyword = _ATTACHED_OBJECT_KEYWORD_GRANT.fullmatch(text) if match is None else None
     if object_keyword is not None:match=object_keyword

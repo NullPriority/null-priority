@@ -52,6 +52,27 @@ def _gift_destruction_dependencies(program, cost):
 def gift_card_runtime_dependencies(program):
     from .gift_extra_turn_spells import gift_extra_turn_runtime_dependencies
 
+    from ..compiler.gift_card_spells import (
+        GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_ENTRY_DESTROY_TEMPLATE, PERMANENT_GIFT_ETB_CONDITION,
+    )
+
+    if ((program.provenance or {}).get("template_id") == GIFT_ENTRY_DESTROY_TEMPLATE
+            or GIFT_ENTRY_DESTROY_CAPABILITY in getattr(program, "capability_dependencies", ())):
+        from ..compiler.direct_target import DirectPermanentTargetSpec
+
+        expected = DirectPermanentTargetSpec(
+            types_any=("artifact", "enchantment"), controller_relation="opponent",
+        ).to_target_schema()
+        if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+                or (program.provenance or {}).get("template_id") != GIFT_ENTRY_DESTROY_TEMPLATE
+                or program.cost_schema is not None or program.handlers
+                or not gift_target_matches(thaw_value(program.event_condition), PERMANENT_GIFT_ETB_CONDITION)
+                or not gift_target_matches(thaw_value(program.target_schema), expected)
+                or not gift_target_matches(tuple(thaw_value(program.effects)), ({"op": "destroy", "card": "$target.0"},))):
+            raise ValueError("Promised entry destruction requires its paid condition and opposing permanent target")
+        return (GIFT_ENTRY_DESTROY_CAPABILITY, GIFT_CARD_CAPABILITY, "trigger.event.normalized_zone_change",
+                "trigger.placement.apnap", "permanent.destroy.effect", "target.revalidate_resolution",
+                "target.permanent.characteristic_predicate")
     if required := gift_extra_turn_runtime_dependencies(program):
         return required
     cost = program.cost_schema
@@ -89,6 +110,11 @@ def bind_gift_stack_schema(program, item, schema):
 
     if program is None:
         return schema
+    if getattr(item, "kind", None) == "triggered_ability":
+        from .casting.gift_card_costs import _permanent_gift_kind
+
+        if _permanent_gift_kind(program) is not None:
+            return schema
     variant = _gift_variant(program)
     if variant is None:
         return schema
@@ -125,9 +151,16 @@ def deliver_gift(host, promise: GiftCardPromise, kind: GiftKind):
 
 def prepare_gift_card_resolution(host, item, effects):
     """Validate even without a Gift observer. Only closed spells deliver inline."""
-    from .casting.gift_card_costs import _gift_variant, resolving_spell_gift
+    from .casting.gift_card_costs import _gift_variant, _permanent_gift_kind, resolving_spell_gift
 
     program = host.semantics.get(item.semantic_key)
+    if getattr(item, "kind", None) == "triggered_ability" and (kind := _permanent_gift_kind(program)) is not None:
+        recipient = item.context.get("gift_recipient")
+        if (item.context.get("gift_cost_paid") is not True or not recipient
+                or not host.semantic_program_is_current_trusted(program)
+                or not gift_target_matches(tuple(thaw_value(program.effects)), tuple(effects))):
+            raise ValueError("Permanent Gift must retain its entry promise and recipient effect")
+        return deliver_gift(host, GiftCardPromise(recipient), kind)
     if GIFT_CARD_PROMISE_FIELD not in item.context:
         if program is not None and _gift_variant(program) is not None:
             raise ValueError("A Gift spell lost its original declaration")

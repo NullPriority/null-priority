@@ -60,14 +60,14 @@ def _permanent_gift_kind(program) -> GiftKind | None:
     return kind
 
 
-def permanent_gift_etb_kind_for_oracle(host, oracle_id: str | None) -> GiftKind | None:
-    """Return the unique trusted CR 702.174b GiftKind for an oracle ID, if present."""
+def _permanent_gift_program(host, oracle_id):
+    """Return the unique trusted CR 702.174b subscription for an oracle ID, if present."""
     if not oracle_id:
         return None
     semantics = getattr(host, "semantics", None)
     if semantics is None:
         return None
-    kinds: list[GiftKind] = []
+    subscriptions = []
     for program in semantics.programs_for_oracle(
         oracle_id, active_zone="battlefield", event="permanent.enter.self",
     ):
@@ -76,12 +76,23 @@ def permanent_gift_etb_kind_for_oracle(host, oracle_id: str | None) -> GiftKind 
             continue
         if not host.semantic_program_is_current_trusted(program):
             raise ValueError("The permanent lost its current Gift ETB trigger authority")
-        kinds.append(kind)
-    if not kinds:
+        subscriptions.append(program)
+    if not subscriptions:
         return None
-    if len(kinds) != 1:
+    if len(subscriptions) != 1:
         raise ValueError("Ambiguous permanent Gift ETB trigger programs")
-    return kinds[0]
+    return subscriptions[0]
+
+
+def permanent_gift_etb_kind_for_oracle(host, oracle_id: str | None) -> GiftKind | None:
+    return _permanent_gift_kind(_permanent_gift_program(host, oracle_id))
+
+
+def _gift_cost_program(host, program, card):
+    # A permanent's trigger declares its optional price, but never resolves as its spell.
+    if program is not None or card is None:
+        return program
+    return _permanent_gift_program(host, card.oracle_id)
 
 
 def permanent_gift_promise_for_stack_item(host, item) -> GiftCardPromise | None:
@@ -116,6 +127,8 @@ def _gift_variant(program) -> GiftSpell | None:
     if gift_counter_runtime_dependencies(program):
         return GiftSpell.COUNTER
     if program is not None and gift_card_runtime_dependencies(program):
+        if program.event == "permanent.enter.self":
+            return None
         if GIFT_DESTRUCTION_COST_FIELD in program.cost_schema:
             return GiftSpell.DESTRUCTION
         return GiftSpell.EXTRA_TURN if GIFT_EXTRA_TURN_COST_FIELD in program.cost_schema else GiftSpell.PROTECTION
@@ -158,10 +171,13 @@ def _gift_opponents(host, seat):
     ))
 
 
-def expand_gift_card_costs(host, seat, program, options, *, suppress_source_costs):
-    if suppress_source_costs or program is None:
+def expand_gift_card_costs(host, seat, program, options, *, suppress_source_costs, card=None):
+    if suppress_source_costs:
         return options
     try:
+        program = _gift_cost_program(host, program, card)
+        if program is None:
+            return options
         permanent_kind = _permanent_gift_kind(program)
         if permanent_kind is not None:
             variant = None
@@ -220,7 +236,9 @@ def _selected_gift(option):
     return promise
 
 
-def validate_gift_commit(host, seat, program, option):
+def validate_gift_commit(host, seat, program, option, *, card=None):
+    if GIFT_CARD_PROMISE_FIELD in option:
+        program = _gift_cost_program(host, program, card)
     permanent_kind = _permanent_gift_kind(program)
     if permanent_kind is not None:
         recipients = _gift_opponents(host, seat)
