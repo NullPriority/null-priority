@@ -899,7 +899,9 @@ The actor’s `ctx.attacker_previews` maps issued slot keys to display-only
 token faces. Generated tokens may include an `art_key` for their exact
 characteristics. A copy can reference its public, face-up battlefield source
 using `copy_of` and `cid`. Use the source only for artwork. Read the
-preview’s own power and toughness and omit unavailable details. Hidden and
+preview’s own power and toughness and omit unavailable details. The
+preview’s `tap` flag comes from the planned entry, independently of the
+source’s orientation. Hidden and
 departed sources have no preview. The command still contains only the
 issued `attacking` assignments.
 

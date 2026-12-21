@@ -13,6 +13,14 @@ from quorune.match_artwork_subject import public_token_art_keys
 
 
 class AttackerPreviewTests(unittest.TestCase):
+    def test_attacking_alone_does_not_turn_the_preview_sideways(self):
+        from quorune.match_artwork_subject import _attacker_face
+
+        row = {"name": "Cat Token", "characteristics": {"type_line": "Token Creature — Cat"},
+               "_attacking_group": "any", "tapped": False}
+        self.assertNotIn("tap", _attacker_face(row, {}, {}))
+        self.assertEqual(1, _attacker_face({**row, "tapped": True}, {}, {})["tap"])
+
     def test_sparse_slots_and_replacement_expansion_keep_the_issued_order(self):
         from quorune.match_artwork_subject import _pending_rows
 
@@ -85,7 +93,7 @@ class AttackerPreviewTests(unittest.TestCase):
         fixture.resolve(game)
         art = token_art_key("Token Creature — Cat", 1, 1, ["W"], ["Lifelink"])
         self.assertRegex(art, "^[0-9a-f]{24}$")
-        expected = {slot: {"n": "Cat Token", "p": 1, "q": 1, "tok": 1, "art_key": art}
+        expected = {slot: {"n": "Cat Token", "p": 1, "q": 1, "tok": 1, "tap": 1, "art_key": art}
                     for slot in ("attacking:0", "attacking:1")}
         self.check_offer(game, expected)
         restored = fixture.replay(game, load=True)
@@ -118,7 +126,7 @@ class AttackerPreviewTests(unittest.TestCase):
         board = game.packet("spectator", full=True)["state"]["players"]["A"]["bf"]
         visible, = [row for row in board if row["id"] == bearer.ref]
         self.assertEqual((3, 3), (visible["p"], visible["q"]))
-        expected = {slot: {"n": "Grizzly Bears", "p": 2, "q": 2, "tok": 1, "cid": visible["cid"], "copy_of": bearer.ref}
+        expected = {slot: {"n": "Grizzly Bears", "p": 2, "q": 2, "tok": 1, "tap": 1, "cid": visible["cid"], "copy_of": bearer.ref}
                     for slot in ("myriad:C:0", "myriad:D:0")}
         self.check_offer(game, expected)
         restored = fixture.replay(game, load=True)

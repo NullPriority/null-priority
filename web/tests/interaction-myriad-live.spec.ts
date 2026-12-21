@@ -102,9 +102,16 @@ test.describe("@interaction-live Myriad", () => {
       await expect(creatures.locator('[data-card-ref="A92"]')).toHaveCount(1);
       await expect(A.locator(".entering-attackers")).toHaveCount(0);
       await expect(tokens.first()).toHaveAccessibleName(/Copy of Grizzly Bears · 2\/2/);
+      for (const card of await tokens.all()) {
+        await expect(card).toHaveAttribute("data-tapped", "true");
+        await expect(card).toHaveAccessibleName(/Tapped/);
+        await expect.poll(() => card.evaluate(node => node.clientWidth > node.clientHeight)).toBe(true);
+        await expect.poll(() => card.locator("img").evaluate(img =>
+          Math.abs(new DOMMatrix(getComputedStyle(img).transform).b))).toBeCloseTo(1);
+      }
       const original = (await projectedPacket(A)).state.players.A.bf.find((card: { id: string }) => card.id === "A92");
       expect(Object.values(second.ctx.attacker_previews)).toContainEqual(
-        expect.objectContaining({ n: original.n, cid: original.cid, copy_of: original.id }));
+        expect.objectContaining({ n: original.n, cid: original.cid, tap: 1, copy_of: original.id }));
       const copyArt = tokens.first().locator(".attacker-card img");
       await expect(copyArt).toBeVisible();
       expect(await copyArt.getAttribute("src")).toContain("/cards/" + original.cid + "/image");

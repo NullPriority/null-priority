@@ -90,7 +90,7 @@ export function useEnteringAttackers(view: ProjectedView | null, enabled: boolea
 // permanent reference and must never be sent through the card-action path.
 export function withEnteringCreatures(seats: readonly SceneSeat[], local: string, group: PendingAttackers) {
   const cards = group.tokens.map(({ ref, number, target, face, image }): SceneCard => ({
-    id: ref, name: typeof face.n === "string" ? face.n : "Token",
+    id: ref, tapped: face.tap === 1, name: typeof face.n === "string" ? face.n : "Token",
     stats: face.p != null && face.q != null ? String(face.p) + "/" + face.q : undefined,
     art: visibleCardImageUrl(image, "png", group, 976),
     fallbackArt: visibleCardImageUrl(image, "normal", group),

@@ -517,7 +517,8 @@
   inset-block-end: 1.1rem;
 }
 
-.flatCard[data-sideways] > img {
+.flatCard[data-sideways] > img,
+.flatCard[data-sideways] > :global(.attacker-card) > img {
   position: absolute;
   top: 50%;
   left: 50%;

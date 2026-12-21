@@ -74,7 +74,8 @@ their arrows.
 
 For Myriad, select the opposing seats that should receive copies. Confirm
 the number of copies or decline all. If the game then asks where the copies
-attack, each card offers only its own legal defenders. Once they enter,
+attack, each card offers only its own legal defenders. Myriad copies appear
+sideways because they enter tapped and attacking. Once they enter,
 the copies are creatures on the battlefield. Players can target them as
 usual when they have priority. The Myriad trigger exiles the copies when
 it resolves at end of combat.

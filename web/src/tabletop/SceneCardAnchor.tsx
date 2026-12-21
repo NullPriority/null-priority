@@ -133,8 +133,9 @@ export function SceneCardAnchor({ row, sleeve, library, style, tabIndex, flat, m
     const action = pending.defender ?? "Choose defender";
     return <button ref={register} type="button" className={styles.flatCard} style={style}
       tabIndex={tabIndex} data-board-nav-key={row.key} data-entering-attacker={card.id}
+      data-tapped={card.tapped || undefined} data-sideways={card.tapped || undefined}
       data-assigned-target={pending.target} data-fan-occluder="" disabled={!pending.enabled}
-      aria-label={["Attacker " + pending.number, name, stats, action].filter(Boolean).join(" · ")}
+      aria-label={["Attacker " + pending.number, name, stats, card.tapped && "Tapped", action].filter(Boolean).join(" · ")}
       title={name + " · " + action} aria-pressed={pending.active}
       onClick={event => choose(row, event.currentTarget, false, event.detail)}>
       <span className="attacker-card" aria-hidden="true">

@@ -27,6 +27,7 @@ test.describe("@interaction-live attacking token destinations", () => {
         if (request.method() === "POST" && request.url().endsWith("/commands")) writes.push(request.url());
       });
       await expect(field.locator("[data-entering-attacker]")).toHaveCount(2);
+      await expect(first).toHaveAttribute("data-tapped", "true");
       await expect(first).toHaveAccessibleName(/Cat Token · 1\/1/);
       await expect(second).toHaveAccessibleName(/Cat Token/);
       await expect(first.locator("[data-power-toughness]")).toHaveText("1/1");
@@ -35,7 +36,7 @@ test.describe("@interaction-live attacking token destinations", () => {
       await expect(creatures.locator('[data-card-ref="A91"]')).toHaveCount(1);
       await expect(A.locator(".entering-attackers")).toHaveCount(0);
       const token = decision.ctx.attacker_previews["attacking:0"];
-      expect(token).toMatchObject({ n: "Cat Token", p: 1, q: 1, tok: 1 });
+      expect(token).toMatchObject({ n: "Cat Token", p: 1, q: 1, tok: 1, tap: 1 });
       const art = first.locator(".attacker-card img");
       await expect(art).toBeVisible();
       expect(new URL(await art.evaluate((img: HTMLImageElement) => img.src)).searchParams.get("token_art"))
@@ -138,7 +139,10 @@ test.describe("@interaction-live attacking token destinations", () => {
       await A.mouse.down();
       await A.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
       await A.mouse.up();
-      await expect(slot(1)).toHaveAttribute("data-assigned-target", "B");
+      // A sideways token can occupy a whole page. The first assignment
+      // must survive automatic paging and is checked again after rotation.
+      await expect(confirm).toHaveText("Assign attacks · 1/2");
+      await expect(slot(2)).toHaveAttribute("aria-pressed", "true");
       await expect(confirm).toBeDisabled();
       await A.setViewportSize({ width: 760, height: 390 });
       // A short landscape lane may fit only one card. Its normal pager
@@ -158,7 +162,7 @@ test.describe("@interaction-live attacking token destinations", () => {
       await expect(slot(2)).toHaveAccessibleName(/Seat C/);
       await expect(slot(2)).toBeInViewport();
       if (!await slot(1).isVisible()) {
-        const pager = lane.getByLabel("Creatures page");
+        const pager = lane.getByLabel("Creatures page", { exact: true });
         await pager.selectOption(String(Number(await pager.inputValue()) - 1));
       }
       await expect(slot(1)).toHaveAccessibleName(/Seat B/);

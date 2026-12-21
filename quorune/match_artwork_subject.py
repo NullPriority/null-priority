@@ -149,7 +149,7 @@ def _pending_rows(effect, keys):
         batch, counts = effect.get("batch", ()), effect.get("slot_counts", ())
         if len(batch) != len(counts):
             return {}
-        rows = ({"quantity": count, "copy_of": item["source_ref"], "_attacking_group": "any",
+        rows = ({"quantity": count, "copy_of": item["source_ref"], "_attacking_group": "any", "tapped": True,
                  "copy_snapshot": item["copy_snapshot"]} for item, count in zip(batch, counts))
     wanted = set(keys)
     offset = 0
@@ -197,6 +197,8 @@ def _attacker_face(row, sources, effect):
             traits["type_line"], traits.get("power"), traits.get("toughness"),
             traits.get("colors") or (), traits.get("keywords") or (),
         )}
+    if row.get("tapped") is True:
+        result["tap"] = 1
     for key, stat in (("p", "power"), ("q", "toughness")):
         value = traits.get(stat)
         if type(value) is int or isinstance(value, str) and value.lstrip("-").isdigit():
