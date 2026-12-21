@@ -855,25 +855,9 @@ class SemanticChoiceIntentHostMixin:
     def reveal_each_library_top_intent(
         self, intent: RevealEachLibraryTopIntent,
     ) -> CommittedQuantityFollowup:
-        self._require_seat(intent.actor, in_game=True)
-        reveals = []
-        land_count = 0
-        for seat in self.apnap_order():
-            library = self.state.players[seat].zones["library"]
-            if not library:
-                continue
-            card = self.state.cards[library[-1]]
-            record = self.card_db.by_oracle_id(card.oracle_id)
-            name, type_line = library_reveal_printed_identity(record)
-            land_count += "land" in self._type_parts(type_line)[0]
-            reveals.append((seat, card.ref, name))
+        from .revealed_library_top import reveal_each_library_top
 
-        for seat, ref, name in reveals:
-            self.reveal_library_cards_intent(
-                RevealLibraryCardsIntent(intent.actor, seat, seat, (ref,), intent.reason, public=True),
-                public_top_name=name,
-            )
-        return intent.followup.from_revealed_counts(lands=land_count, nonlands=len(reveals) - land_count)
+        return reveal_each_library_top(self, intent)
 
     def inspect_hand_intent(
         self,

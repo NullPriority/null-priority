@@ -9857,6 +9857,7 @@
     "tests/fixtures/commander-cast-both-modes-cards.json",
     "tests/fixtures/commander-cast-quantity-cards.json",
     "tests/fixtures/commander-characteristic-grants.json",
+    "tests/fixtures/commander-combat-support-cards.json",
     "tests/fixtures/commander-complement-protection-cards.json",
     "tests/fixtures/commander-deck-card-support-cards.json",
     "tests/fixtures/commander-entry-mana-cards.json",

@@ -2111,7 +2111,7 @@ class CommanderEngine(
                 sides = self._combat_sides()
                 if sides.shared or getattr(self.state.config, "multiplayer", None) is not None:
                     context["combat_sides"] = sides.snapshot()
-            queue = self.state.main_phase_extra_combats
+            queue = self.state.main_phase_combat_schedule or self.state.main_phase_extra_combats
             if step == "beginning_combat" and queue is not None and queue.combat_grant is not None:
                 from .extra_combat_model import MAIN_PHASE_COMBAT_GRANT_FIELD
 

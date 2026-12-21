@@ -133,14 +133,20 @@ class P2WireSa06CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-06-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS) - {KOLOTH_NAME})
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {KOLOTH_NAME, KANG_NAME})
         for already_exact in ALREADY_EXACT_CARDS:
             self.assertNotIn(already_exact, claimed)
 
     def test_p2_wire_sa_06_all_cards_exact_with_caps(self) -> None:
         expected_caps_by_node: dict[tuple[str, str], tuple[str, ...]] = {
-            (KANG_NAME, "front:n1"): KANG_ETB_CAPS,
-            (KANG_NAME, "front:n2"): KANG_ATTACK_CAPS,
+            (KANG_NAME, "front:n1"): tuple(sorted((
+                *KANG_ETB_CAPS, "combat.declaration.typed_components",
+                "continuous.resolution.declaration_rule_while_source_controlled", "target.revalidate_resolution",
+            ))),
+            (KANG_NAME, "front:n2"): tuple(sorted((
+                *KANG_ATTACK_CAPS, "counter.producer.fixed_effect",
+                "counter.producer.fixed_event_trigger", "target.revalidate_resolution",
+            ))),
             (KES_NAME, "front:n1"): KES_END_STEP_CAPS,
             (KOLOTH_NAME, "front:n2"): KOLOTH_STATIC_CAPS,
             (KOR_NAME, "front:n1"): KOR_ATTACK_CAPS,
@@ -174,7 +180,7 @@ class P2WireSa06CompilerTests(unittest.TestCase):
                         self.assertTrue(node.exact)
                         expected = expected_caps_by_node.get((card_name, node.node_id))
                         if expected is not None:
-                            self.assertEqual(card_name in (KES_NAME, KOR_NAME, KOLOTH_NAME), node.lowerable)
+                            self.assertTrue(node.lowerable)
                             if card_name == KOLOTH_NAME:
                                 expected = tuple(sorted(("static.all_tribbles_plus_one_zero_and_goaded",
                                                          "combat.goad.fixed_instruction",
@@ -455,6 +461,105 @@ class P2WireSa06RulingsTests(unittest.TestCase):
         self.assertEqual(pumped.cards_drawn, 1)
         self.assertEqual(pumped.pumped_refs, ("ally#1", "kor#1"))
         self.assertEqual((pumped.power_bonus, pumped.toughness_bonus), (2, 2))
+
+
+from inherited_composition_fixture import InheritedNativeFixture as _KangFixture
+
+
+class ControlledGoadTests(_KangFixture, unittest.TestCase):
+    import test_qualified_public_history as _history
+    until = _history.QualifiedPublicHistoryNativeTests.until
+
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        leader = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Paired goad", [DeckEntry(leader, 1, "commander"),
+                                  DeckEntry("Plains", 30)], [leader])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_paired_goad_lifetime_and_single_counter_for_two_attackers(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.preflight import semantic_preflight
+        from quorune.record import authoritative_state_hash
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+        row, = semantic_preflight(self.db, DeckDefinition(KANG_NAME, [DeckEntry(KANG_NAME, 1, "commander")],
+                                                       [KANG_NAME]))["cards"]
+        self.assertEqual(("fully_playable", "trusted", True),
+                         (row["status"], row["trust_level"], row["source_hash_match"]))
+        game = self.session(701150301)
+        engine = game.engine
+        source = self.add(engine, KANG_NAME, zone="hand", ref="captain")
+        first = self.add(engine, "Grizzly Bears", seat="B", ref="first")
+        other = self.add(engine, "Memnite", seat="B", ref="second")
+        mass = self.add(engine, "Disrupt Decorum", zone="hand", ref="goad-others")
+        hidden = self.add(engine, "Lightning Bolt", seat="C", zone="hand", ref="unseen")
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"R": 8})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [source.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        self.target(game, "A", [first.ref])
+        self.assertIsNone(self.resolve(game))
+        def goaders(card):
+            return active_goading_players(engine, game.state.cards[card.object_id])
+        self.assertEqual([("A",), ("A",), ()], [goaders(c) for c in (source, first, other)])
+        self.cast(game, "A", mass)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("A",), goaders(other))
+        self.assertNotIn(hidden.ref, json.dumps(game.packet("spectator", full=True)))
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.pending_decision is not None
+                   and s.state.pending_decision.kind == "combat.attackers")
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:B", {"action_id": "attack", "attackers": {
+            first.ref: "A", other.ref: "D"}}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:B", {"action_id": "attack", "attackers": {first.ref: "C", other.ref: "D"}})
+        self.assertTrue(result.ok, result.summary)
+        self.target(game, "A", [source.ref])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(1, game.state.cards[source.object_id].counters.get("+1/+1"))
+        self.replay(game, load=True)
+        engine.move_card(source.object_id, "graveyard", reason="Controlled source departed")
+        self.assertFalse(goaders(first))
+        self.assertEqual(("A",), goaders(other))
+
+    def test_control_change_ends_both_designations_permanently(self):
+        from quorune.semantic_runtime.combat_metadata import active_goading_players
+        game = self.session(701150302)
+        engine = game.engine
+        captain = self.add(engine, KANG_NAME, zone="hand", ref="captain")
+        target = self.add(engine, "Grizzly Bears", seat="B", ref="bear")
+        steal = self.add(engine, "Act of Treason", zone="hand", seat="B", ref="theft")
+        for i in range(3):
+            self.add(engine, "Mountain", seat="B", ref="mana-" + str(i))
+        self.prepare(game, mana={"R": 4})
+        self.checkpoint(game)
+        self.cast(game, "A", captain)
+        self.assertEqual("semantic.target", self.resolve(game).kind)
+        self.target(game, "A", [target.ref])
+        self.assertIsNone(self.resolve(game))
+        def designations():
+            return [active_goading_players(engine, game.state.cards[c.object_id]) for c in (captain, target)]
+        self.assertEqual([("A",), ("A",)], designations())
+        self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
+        self.cast(game, "B", steal, [captain.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("B", game.state.cards[captain.object_id].controller)
+        self.assertEqual([(), ()], designations())
+        self.until(game, lambda s: s.state.active_player == "C")
+        self.assertEqual("A", game.state.cards[captain.object_id].controller)
+        self.assertEqual([(), ()], designations())
+        self.replay(game)
 
 
 if __name__ == "__main__":

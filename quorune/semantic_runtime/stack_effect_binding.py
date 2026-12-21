@@ -177,6 +177,19 @@ def _bind_combat_and_chapter_effect(host, item, raw_effect):
     return None
 
 
+def _bind_combat_occurrence(host, item, raw_effect):
+    if "destroy_combat_damage_source" in raw_effect:
+        from ..rules.combat_damage_controller_reflection import bind_damage_source_destroy
+        return item, bind_damage_source_destroy(host, item, raw_effect)
+    bound = _bind_combat_and_chapter_effect(host, item, raw_effect)
+    if bound is not None:
+        return item, bound
+    from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
+    if HIT_FIELD in raw_effect:
+        return item, bind_hit(host, item, raw_effect)
+    return None
+
+
 def _bind_original_occurrence_result(host, item, raw_effect):
     from ..rules.minus_counter_death import FIELD as MINUS_DEATH_RESULT, bind as bind_minus_death
     from ..rules.source_death_power_rad import FIELD as DEATH_POWER_RAD, bind as bind_death_power_rad
@@ -193,12 +206,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
     )
 
     try:
-        bound = _bind_combat_and_chapter_effect(host, item, raw_effect)
-        if bound is not None:
-            return item, bound
-        from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
-        if HIT_FIELD in raw_effect:
-            return item, bind_hit(host, item, raw_effect)
+        combat = _bind_combat_occurrence(host, item, raw_effect)
+        if combat is not None:
+            return combat
         if MINUS_DEATH_RESULT in raw_effect:
             return item, bind_minus_death(host, item, raw_effect)
         if DEATH_POWER_RAD in raw_effect:
@@ -2427,6 +2437,15 @@ def _bind_event_resolution_results(host, item, raw_effect):
     return _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction)
 
 
+def _bind_scheduled_and_attack_results(host, scoped_item, raw_effect):
+    raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
+    raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
+    if raw_effect is None:
+        return None
+    from ..rules.attacking_token_results import bind_attack_history_tokens
+    return bind_attack_history_tokens(host, scoped_item, raw_effect)
+
+
 def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric, bind_damaged_player_artifact_treasures, bind_emblem_cast_target_control, bind_event_player_count_effect, bind_grouped_controlled_tap_state, item, raw_effect, scoped_cast_text_instruction):
     from ..rules.fractional_player_result_shapes import bind_half_library_draw
     from ..rules.other_spell_history_shapes import bind_other_spell_draw
@@ -2570,8 +2589,7 @@ def _bind_referenced_resolution_results(host, bind_combat_damaged_player_metric,
                 if saddled
                 else revealed_top_hand_life_effect()
             )
-        raw_effect = bind_experience_graveyard_return(host, scoped_item, raw_effect)
-        raw_effect = bind_experience_scheduled_result(host, scoped_item, raw_effect)
+        raw_effect = _bind_scheduled_and_attack_results(host, scoped_item, raw_effect)
         if raw_effect is None:
             return scoped_item, None
         raw_effect = bind_upkeep_source_counter_sacrifice(host, scoped_item, raw_effect)

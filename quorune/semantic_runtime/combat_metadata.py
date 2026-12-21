@@ -312,8 +312,11 @@ def _subtype_goaders(host, card):
 
 
 def active_goading_players(host: CombatMetadataHost, card: Any) -> tuple[str, ...]:
+    from ..rules.temporary_declaration_restrictions import controlled_goaders
+
     timed = tuple(designation.player for designation in host._active_goad_designations(card))
-    return tuple(dict.fromkeys((*timed, *active_attached_goaders(host, card), *_subtype_goaders(host, card))))
+    return tuple(dict.fromkeys((*timed, *active_attached_goaders(host, card), *_subtype_goaders(host, card),
+                                *controlled_goaders(host.state, card))))
 
 
 __all__ = [

@@ -955,3 +955,88 @@ class DeclaredDefenderAttackingTokenTests(InheritedNativeFixture, unittest.TestC
         self.assertTrue(copied.tapped)
         self.assertIsNone(copied.attacking)
         self.replay(session, load=True)
+
+
+class AttackHistoryTokenTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Attack history", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_planeswalker_only_attack_creates_no_tokens(self):
+        game = self.session(50830802)
+        source = self.add(game.engine, "Rite of Ascension")
+        attacker = self.add(game.engine, "Grizzly Bears")
+        attacker.acquired_control_turn_count = -1
+        walker = self.add(game.engine, "Chandra Nalaar", seat="B")
+        walker.counters["loyalty"] = 6
+        self.prepare(game)
+        self.checkpoint(game)
+        self.attack(game, [(attacker, walker.ref)])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertFalse(any(c.is_token for c in game.state.cards.values()))
+        self.replay(game, load=True)
+
+    def test_rite_declared_opponents_then_independent_destinations(self):
+        from quorune.haste import has_effective_haste
+        from quorune.rules.opponents_attacked import opponents_attacked
+
+        # CR 508.3d and 508.4. A defender counts once. New attackers were never declared.
+        for second, count in (("B", 1), ("C", 2)):
+            with self.subTest(second=second):
+                game = self.session(50830801)
+                source = self.add(game.engine, "Rite of Ascension")
+                foreign = self.add(game.engine, "Rite of Ascension", seat="D", ref="foreign-rite")
+                first = self.add(game.engine, "Goblin Piker")
+                other = self.add(game.engine, "Grizzly Bears")
+                first.acquired_control_turn_count = other.acquired_control_turn_count = -1
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(first, "B"), (other, second)])
+                self.assertEqual(1, self.trigger_count(game, source))
+                self.assertEqual(0, self.trigger_count(game, foreign))
+                pending = self.resolve(game)
+                self.assertEqual(["A"], pending.actors)
+                ids = pending.continuation["effect"]["_token_ids"]
+                self.assertEqual(count, len(ids))
+                game = self.replay(game, load=True)
+                for principal in ("pilot:B", "spectator"):
+                    packet = json.dumps(game.packet(principal, full=True))
+                    for oid in game.state.players["A"].zones["hand"]:
+                        self.assertNotIn(game.state.cards[oid].ref, packet)
+                for actor, target in (("B", "D"), ("A", "A"), ("A", "D")):
+                    before = authoritative_state_hash(game.state)
+                    result = game.act("pilot:" + actor, {
+                        "action_id": "choose", "attacking": dict.fromkeys(ids, target),
+                    })
+                    if actor == "A" and target == "D":
+                        self.assertTrue(result.ok, result.summary)
+                    else:
+                        self.assertFalse(result.ok)
+                        self.assertEqual(before, authoritative_state_hash(game.state))
+                self.assertIsNone(self.resolve(game))
+                tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+                self.assertEqual(count, len(tokens))
+                for token in tokens:
+                    self.assertEqual(("Klingon Warrior Token", "A", True, "D"),
+                                     (token.printed_name, token.controller, token.tapped, token.attacking))
+                    self.assertTrue(has_effective_haste(game.engine, token))
+                    self.assertEqual([2, 1], [game.engine._numeric_stat(token.object_id, stat)
+                                              for stat in ("power", "toughness")])
+                self.assertEqual(count, opponents_attacked(game.state, "A"))
+                self.replay(game, load=True)
+
+    def test_attack_history_owner_required(self):
+        self.assert_shared_capability_required("08c6ca45-09ff-4fe4-bc9b-45876e94f430",
+                                               "quantity_expression.opponents_attacked_this_turn")

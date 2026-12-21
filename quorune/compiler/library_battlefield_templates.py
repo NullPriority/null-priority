@@ -100,6 +100,8 @@ def library_battlefield_selection_effect_template(text):
     proxy=re.sub(r'onto the battlefield(?: tapped)?','into your hand',proxy,flags=re.I)
     proxy=re.sub(r'Put all (.+?) cards from among them into your hand',
         r'Put all \1 cards revealed this way into your hand',proxy,flags=re.I)
+    # Both alternatives share the trailing creature-card requirement.
+    proxy = proxy.replace("a Klingon or Warrior creature card", "a Klingon creature or Warrior creature card")
     fixed=fixed_library_selection_effect_template(proxy)
     if fixed is None:return None
     effect={**fixed.compiled()[1][0],'schema_version':3,'selected_destination':'battlefield',

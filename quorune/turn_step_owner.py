@@ -343,6 +343,24 @@ class TurnStepOwner:
                 or queue.engaged and not queue.reached_added_main):
             raise StateInvariantError("The scheduled phases belong to a different main-phase boundary")
 
+    def insert_second_main_combat(self, grant: str) -> None:
+        """Insert the granted pair immediately after the second main, newest first."""
+        if (self.state.phase, self.state.step) != (POSTCOMBAT_MAIN, "main"):
+            raise StateInvariantError("A second-main combat must be anchored to its main phase")
+        schedule = self.state.main_phase_combat_schedule
+        if schedule is None and self.state.main_phase_extra_combats is not None:
+            self.schedule_main_phase_combat(self.state.active_player, source=grant, grant=grant, follow_with_main=True)
+            return
+        phases = MainPhaseCombatInstruction.SECOND_MAIN_DELAYED_UNTAP.phases
+        if schedule is None:
+            beginning = self.state.additional_beginning_phases
+            earlier = ("beginning",) * beginning.pending if beginning is not None else ()
+            schedule = MainPhaseCombatSchedule(POSTCOMBAT_MAIN, (*phases, *earlier),
+                                               pending_grants=(grant, None, *(None for _ in earlier)))
+        else:
+            schedule = schedule.prepend(*phases, grant=grant)
+        self.state.main_phase_combat_schedule = schedule
+
     def schedule_fixed_combats_after_main(
         self, actor: str, *, source: str, instruction: MainPhaseCombatInstruction,
     ) -> bool:
@@ -898,6 +916,16 @@ class TurnStepOwner:
         )
         self.enter_step()
 
+    def _enter_scheduled_main(self, phase: str, step: str) -> None:
+        schedule = self.state.main_phase_combat_schedule
+        if (phase, step) == (POSTCOMBAT_MAIN, "main") and schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN:
+            self.state.inserted_main_phase_count += 1
+        if (phase, step) == (POSTCOMBAT_MAIN, "main") and self.state.delayed_triggers:
+            from .rules.main_phase_combat_runtime import pending_second_main_grants
+
+            for grant in pending_second_main_grants(self.state):
+                self.insert_second_main_combat(grant)
+
     def enter_step(
         self,
         *,
@@ -952,9 +980,7 @@ class TurnStepOwner:
         if step == "cleanup":
             self.state.annotations[:] = [m for m in self.state.annotations if m.get("kind") != "turn.insert_steps"]
             self.state.additional_end_steps = None
-        schedule = self.state.main_phase_combat_schedule
-        if (phase, step) == (POSTCOMBAT_MAIN, "main") and schedule is not None and schedule.active_phase == POSTCOMBAT_MAIN:
-            self.state.inserted_main_phase_count += 1
+        self._enter_scheduled_main(phase, step)
         if step == "upkeep":
             self._expire_boundary(ContinuousEffectDuration.UNTIL_NEXT_UPKEEP)
         if step == "untap":

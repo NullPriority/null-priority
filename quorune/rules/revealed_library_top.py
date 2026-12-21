@@ -27,6 +27,39 @@ _ATTACKERS = ObjectQuerySpec(
 )
 
 
+MAX_DAMAGE_CAPABILITY = "activation.reveal_top_each_player_draw_random_opponent_max_mv_damage"
+MAX_DAMAGE_FIELD = "draw_then_random_opponent_max_mana_value"
+
+
+@dataclass(frozen=True, slots=True)
+class RevealedMaximumDamage:
+    """The statistic is committed by the reveal, not by what ends up drawn."""
+
+    capability_dependencies = (
+        MAX_DAMAGE_CAPABILITY, REVEAL_TOP_CAPABILITY, "zone.draw.library_to_hand",
+        "damage.amount.positive", "damage.result.player_life", "damage.source.stack_current_or_lki",
+        "damage.result.random_opponent_creature",
+    )
+
+    @staticmethod
+    def effect():
+        return {"op": REVEAL_TOP_OPERATION, "followup": {MAX_DAMAGE_FIELD: 1}}
+
+    @staticmethod
+    def committed(maximum):
+        from .random_opponent_damage import RANDOM_OPPONENT_DAMAGE_FIELD
+
+        if type(maximum) is not int or maximum < 0:
+            raise ValueError("Invalid maximum library mana value")
+        effects = [FrozenMap({"op": "draw_each_player", "count": 1})]
+        if maximum:
+            effects.append(FrozenMap({
+                "op": "damage", "source": "$source", "amount": maximum,
+                RANDOM_OPPONENT_DAMAGE_FIELD: 2,
+            }))
+        return CommittedQuantityFollowup(tuple(effects))
+
+
 @dataclass(frozen=True, slots=True)
 class RevealedLibraryTopSpec:
     followups: tuple[tuple[str, FrozenMap], ...]
@@ -43,6 +76,9 @@ class RevealedLibraryTopSpec:
 
     @classmethod
     def from_effect(cls, effect):
+        if (effect == RevealedMaximumDamage.effect()
+                and type(effect["followup"][MAX_DAMAGE_FIELD]) is int):
+            return RevealedMaximumDamage()
         return _native.reveal_all_from_effect(cls, effect, globals())
 
     def from_revealed_counts(self, *, lands, nonlands):

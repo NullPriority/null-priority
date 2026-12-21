@@ -153,7 +153,7 @@ class P2WireSA10CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-10-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {"The Sword of Kahless"})
 
     def test_p2_wire_sa_10_all_cards_exact_with_caps(self) -> None:
         for card_name in FAMILY_CARDS:
@@ -193,8 +193,14 @@ class P2WireSA10CompilerTests(unittest.TestCase):
         sword_nodes = {n.node_id: n for n in sword_ir.faces[0].nodes}
         self.assertEqual(sword_nodes["front:n2"].template_id, "printed-keyword-list-v1")
         self.assertTrue(sword_nodes["front:n2"].lowerable)
-        self.assertEqual(sword_nodes["front:n1"].template_id, "p2-sa-10-sword-of-kahless-v1")
-        self.assertFalse(sword_nodes["front:n1"].lowerable)
+        attachment = sword_nodes["front:n1"]
+        self.assertEqual(attachment.template_id, "continuous-attached-fixed-characteristics-granted-ability-v1")
+        self.assertTrue(attachment.lowerable)
+        self.assertIn(SWORD_OF_KAHLESS_CAPABILITY, attachment.capability_dependencies)
+        granted = sword_nodes["front:n1:granted"]
+        self.assertEqual(granted.kind, "granted_triggered_ability")
+        self.assertEqual(granted.event, "creature.attacks")
+        self.assertTrue(granted.lowerable)
 
         tribble_ir = compile_oracle_card(
             self.db.lookup("Tribble Cluster"),
@@ -267,7 +273,11 @@ class P2WireSA10CompilerTests(unittest.TestCase):
                 blockers_none = {
                     b for res in ir_none.material_residuals for b in res.blockers
                 }
-                self.assertIn(f"capability:{cap_id}", blockers_none)
+                if cap_id == SWORD_OF_KAHLESS_CAPABILITY:
+                    self.assertIn("capability:attachment.equip.fixed_mana", blockers_none)
+                    self.assertIn("continuous-effect layers and dependencies", blockers_none)
+                else:
+                    self.assertIn(f"capability:{cap_id}", blockers_none)
 
 
 from inherited_composition_fixture import InheritedNativeFixture

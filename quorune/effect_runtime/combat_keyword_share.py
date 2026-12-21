@@ -6,7 +6,7 @@ from ..continuous_effect_state import (
 )
 from ..errors import GameRuleError
 from ..rules.combat_keyword_share import (
-    combat_keyword_share_effect_is_exact, combat_keyword_share_query, shared_creature_keywords,
+    combat_keyword_share_effect_is_exact, combat_keyword_share_query, shared_creature_keywords, upkeep_share_operations, VERSION,
 )
 
 
@@ -18,12 +18,13 @@ def apply_combat_keyword_share(host, effect, *, actor):
     try:
         source = ResolutionEffectSource.from_effect(effect)
         affected = matching_battlefield_objects(host, combat_keyword_share_query(actor))
-        keywords = shared_creature_keywords(host, affected)
-        if not keywords:
+        operations = (upkeep_share_operations(host, affected) if instruction[VERSION] == 2 else
+                      tuple(ContinuousOperation("add_ability", word) for word in shared_creature_keywords(host, affected)))
+        if not operations:
             return []
         create_resolution_continuous_effect(
             host, source=source, targets=affected, layer=Layer.ABILITY, sublayer="6",
-            operations=tuple(ContinuousOperation("add_ability", keyword) for keyword in keywords),
+            operations=operations,
         )
     except ValueError as exc:
         raise GameRuleError(str(exc)) from exc

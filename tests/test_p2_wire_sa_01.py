@@ -219,7 +219,7 @@ class P2WireSa01CompilerTests(unittest.TestCase):
             )
             self.assertEqual(ir.faces[0].nodes[0].template_id, expected_exact_tpl)
             self.assertTrue(ir.faces[0].nodes[0].exact)
-            self.assertEqual(card_name == "B'Elanna Torres, Scrapper", ir.faces[0].nodes[1].lowerable)
+            self.assertEqual(card_name != "Assimilation Assessor", ir.faces[0].nodes[1].lowerable)
 
         amanda = self.db.lookup("Amanda Grayson, Logic's Link")
         ir_amanda = compile_oracle_card(
@@ -229,6 +229,72 @@ class P2WireSa01CompilerTests(unittest.TestCase):
         )
         self.assertEqual(ir_amanda.status, "exact")
         self.assertEqual(ir_amanda.material_residuals, ())
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class RevealedMaximumDamageTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Library maximum", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_reveal_draw_then_damage_one_opponent(self):
+        from quorune.record import authoritative_state_hash
+
+        # CR 202.3e, 701.20, 121.2c. X is zero in a library. Each player draws
+        # the revealed card absent replacement. Random damage is not targeted.
+        for fourth, maximum in (("Plains", 0), ("Banefire", 1), ("Serra Angel", 5)):
+            with self.subTest(fourth=fourth):
+                game = self.session(20230101)
+                source = self.add(game.engine, "Alexander, Ship's Fool")
+                self.assert_closed(game, source)
+                tops = {}
+                for seat in "ABCD":
+                    name = fourth if seat == "D" else "Banefire" if seat == "C" and maximum else "Plains"
+                    tops[seat] = self.add(game.engine, name, seat=seat, ref="top-" + seat, zone="library")
+                self.prepare(game)
+                self.checkpoint(game)
+                self.priority(game, "A")
+                packet = game.packet("pilot:A", full=True)
+                action, = [row for row in packet["decision"]["legal_actions"]
+                           if row["id"].startswith("activate:" + source.ref + ":")]
+                command = {"action_id": action["id"], "pay": "auto"}
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:B", command).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertTrue(game.state.cards[source.object_id].tapped)
+                self.assertFalse(game.state.stack[-1].targets)
+                for principal in ("pilot:A", "pilot:C", "spectator"):
+                    view = json.dumps(game.packet(principal, full=True))
+                    self.assertNotIn(tops["D"].ref, view)
+                life = {s: game.state.players[s].life for s in tops}
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                for seat, top in tops.items():
+                    self.assertIn(top.object_id, game.state.players[seat].zones["hand"])
+                    hidden = game.state.players[seat].zones["library"][-1]
+                    self.assertNotIn(game.state.cards[hidden].ref, json.dumps(game.packet("spectator", full=True)))
+                self.assertEqual(life["A"], game.state.players["A"].life)
+                self.assertEqual([0, 0, maximum],
+                                 sorted(life[s] - game.state.players[s].life for s in "BCD"))
+                self.replay(game, load=True)
+
+    def test_reveal_damage_dependencies(self):
+        self.assert_shared_capability_required("d629311f-a7fc-4af5-91ce-5bf506a3cdb3",
+                                               "library.top.reveal_each_player_result")
 
 
 class P2WireSa01RulingsTests(unittest.TestCase):

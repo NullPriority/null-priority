@@ -7,6 +7,25 @@ ATTACKING_TOKEN_MECHANIC = 'fixed-attacking-token-result'
 ATTACKER_CONTROLLER_TOKEN_VERSION = 6
 
 
+def _uses_attack_history(effect):
+    return (isinstance(effect, Mapping) and effect.get("op") == ATTACKING_TOKEN_OPERATION
+            and isinstance(effect.get("quantity"), Mapping)
+            and effect["quantity"].get("kind") == "opponents_attacked_this_turn")
+
+
+def bind_attack_history_tokens(host, item, effect):
+    """CR 508.3d, 508.4. Count declared opponents before choosing new recipients."""
+    if not _uses_attack_history(effect):
+        return effect
+    from .opponents_attacked import opponents_attacked
+
+    attacking_token_result_closure(effect)
+    if item.context.get("event") != "player.attacks" or item.context.get("player") != item.controller:
+        raise ValueError("Attack history tokens require their controller's declaration")
+    count = opponents_attacked(host.state, item.controller)
+    return {**effect, "quantity": count} if count else None
+
+
 def attacking_token_result_closure(effect):
     from .token_creation_capability_shapes import _fixed_token_effect_closure
     from ..replacement.immutable import FrozenMap, thaw_value
@@ -22,6 +41,14 @@ def attacking_token_result_closure(effect):
 
     from .graveyard_mobilize import closure as graveyard_mobilize_closure, uses_graveyard_mobilize
 
+    if _uses_attack_history(effect):
+        from .opponents_attacked import CAPABILITY, OpponentsAttacked
+
+        OpponentsAttacked.from_dict(effect["quantity"])
+        if type(version) is not int or version != 1 or effect.get("tapped") is not True:
+            raise ValueError("Attack history requires a tapped permanent attacking token")
+        required, mechanics = attacking_token_result_closure({**effect, "quantity": 1})
+        return (*required, CAPABILITY), mechanics
     if uses_graveyard_mobilize(effect):
         return graveyard_mobilize_closure(effect)
     from .graveyard_attack_tokens import uses_count, closure

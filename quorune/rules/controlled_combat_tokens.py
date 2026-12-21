@@ -49,6 +49,13 @@ def controlled_combat_token_node_capabilities(*, effects, target_schema, mechani
 
 
 def controlled_combat_token_program_dependencies(program):
+    from .combat_damage_controller_reflection import DESTROY_TOKEN_CAPABILITY, reflection_runtime_dependencies
+
+    if DESTROY_TOKEN_CAPABILITY in program.capability_dependencies:
+        required = reflection_runtime_dependencies(program)
+        if COMBAT_TOKEN_CAPABILITY not in required:
+            raise ValueError("Unbound combat damage token result")
+        return required
     schema = program.target_schema
     if not (contains_nested_key((program.effects, program.handlers, schema), COMBAT_TOKEN_FIELD)
             or COMBAT_TOKEN_CAPABILITY in program.capability_dependencies):

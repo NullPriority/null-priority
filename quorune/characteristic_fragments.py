@@ -454,6 +454,15 @@ class CharacteristicQuantitySpec:
             )
         )
 
+    def _is_commander_mana_maximum(self, query: ObjectQuerySpec) -> bool:
+        return (
+            self.schema_version == 2 and self.scope is CharacteristicQuantityScope.CONTROLLER_ZONE
+            and self.reduction is CharacteristicQuantityReduction.MAXIMUM_MANA_VALUE
+            and query == ObjectQuerySpec(zones=("battlefield",), commander=True)
+            and not self.exclude_source and not self.exclude_attached_object
+            and self.multiplier == 1 and self.offset == 0
+        )
+
     def _validate_object_query(self) -> None:
         if self.reduction is CharacteristicQuantityReduction.NAMED_COUNTER_TOTAL:
             query = self.query
@@ -530,7 +539,7 @@ class CharacteristicQuantitySpec:
             len(query.zones) != 1
             or query.zones[0] not in {"battlefield", "graveyard", "hand"}
             or query.owner is not None
-            or query.commander is not None
+            or (query.commander is not None and not self._is_commander_mana_maximum(query))
             or query.controller is not None
             or query.exclude_ref is not None
             or query.known_to_actor is not None

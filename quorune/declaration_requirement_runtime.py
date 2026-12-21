@@ -65,7 +65,7 @@ def typed_attacker_requirements(
         )
     ))
     resolved = tuple((f"resolved:{effect.effect_id}", effect.restriction) for effect in matched
-                     if isinstance(effect.restriction, DeclarationRequirementTemplate))
+                     if isinstance(effect.restriction, DeclarationRequirementTemplate) and effect.controlled_source is None)
     for effect in matched:
         if (effect.live_query is None or not isinstance(effect.restriction, DeclarationRequirementTemplate)
                 or effect.expires_on_next_turn_of is None):

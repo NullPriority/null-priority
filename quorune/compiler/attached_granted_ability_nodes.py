@@ -561,6 +561,17 @@ def compile_attached_granted_ability_nodes(
     )
     if quoted is None:
         return None
+    extra_dependencies = ()
+    if (source_attachment_relation is AttachmentReferenceKind.EQUIPPED
+            and material_line.startswith('Equipped creature gets +2/+2 and has "')
+            and quoted == (
+                "Whenever this creature attacks, look at the top five cards of your library. "
+                "You may put a Klingon or Warrior creature card from among them onto the battlefield. "
+                "Put the rest on the bottom of your library in a random order."
+            )):
+        from ..rules.p2_sa_10 import SWORD_OF_KAHLESS_CAPABILITY
+
+        extra_dependencies = (SWORD_OF_KAHLESS_CAPABILITY,)
     payment_quote = None
     if paired is None and source_attachment_relation is AttachmentReferenceKind.EQUIPPED:
         payment_quote = (_granting_equipment_payment_quote(quoted, source_name)
@@ -591,7 +602,7 @@ def compile_attached_granted_ability_nodes(
             (paired_quoted_handler if paired is not None else attached_quoted_ability_handler)(
                 material_line,
                 fragment=fragment,
-                fragment_capabilities=fragment_capabilities,
+                fragment_capabilities=(*fragment_capabilities, *extra_dependencies),
                 source_name=source_name,
             )
         ),

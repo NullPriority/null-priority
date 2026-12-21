@@ -14,25 +14,32 @@
           },
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
+          "event": "activate",
           "template_id": "p2-sa-01-alexander-ships-fool-v1",
           "effects": [
             {
-              "op": "p2_sa_01_alexander_ships_fool_activate",
-              "p2_sa_01_version": 1
+              "op": "reveal_each_library_top",
+              "followup": {
+                "draw_then_random_opponent_max_mana_value": 1
+              }
             }
           ],
           "mechanics": [
             "p2-sa-01-alexander-reveal-draw-random-damage",
             "cr-202-3e-x-mana-value-zero",
-            "cr-701-20-reveal"
+            "cr-701-20-reveal",
+            "public-library-top-result"
           ],
           "capability_deps": [
             "activation.reveal_top_each_player_draw_random_opponent_max_mv_damage",
             "damage.result.random_opponent_creature",
-            "zone.draw.library_to_hand"
+            "zone.draw.library_to_hand",
+            "library.top.reveal_each_player_result",
+            "damage.amount.positive",
+            "damage.result.player_life",
+            "damage.source.stack_current_or_lki"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Alexander, Ship's Fool requires each player to reveal the top card of their library, draw a card, and deal damage equal to the greatest revealed mana value to a random opponent.",
           "node_index": 1,
           "preserve_fields": [
@@ -593,49 +600,6 @@
       ]
     },
     {
-      "handler_id": "sa-03-concerted-effort",
-      "card_name": "Concerted Effort",
-      "face_name": "Concerted Effort",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "equals": "At the beginning of each upkeep, creatures you control gain flying until end of turn if a creature you control has flying. The same is true for fear, first strike, double strike, landwalk, protection, trample, and vigilance."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "step.begin",
-          "template_id": "p2-sa-03-concerted-effort-upkeep-v1",
-          "effects": [
-            {
-              "op": "p2_sa_03_concerted_effort_upkeep",
-              "p2_sa_03_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-03-concerted-effort-keyword-share",
-            "cr-503-1-upkeep",
-            "cr-611-2c-continuous-effect-lock",
-            "cr-613-1f-layer-6-abilities"
-          ],
-          "capability_deps": [
-            "combat.block.landwalk.basic_type",
-            "continuous.ability.fixed_query_keyword_grant",
-            "trigger.placement.apnap",
-            "trigger.upkeep.share_keywords_until_eot"
-          ],
-          "lowerable": false,
-          "reason": "Concerted Effort requires sharing flying, fear, first strike, double strike, all landwalk variants, all protection variants, trample, and vigilance across creatures you control until end of turn at each upkeep.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-03-conquest-mission",
       "card_name": "Conquest Mission",
       "face_name": "Conquest Mission",
@@ -1175,83 +1139,6 @@
       ]
     },
     {
-      "handler_id": "sa-06-kang-suspicious-captain",
-      "card_name": "Kang, Suspicious Captain",
-      "face_name": "Kang, Suspicious Captain",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "equals": "When Kang enters, choose target creature an opponent controls. Kang and that creature are goaded for as long as you control Kang."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enters_battlefield",
-          "template_id": "p2-sa-06-kang-etb-goad-v1",
-          "effects": [
-            {
-              "op": "p2_sa_06_kang_etb_goad",
-              "p2_sa_06_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-06-kang-etb-goad",
-            "cr-603-2-triggered-abilities",
-            "cr-611-2a-duration",
-            "cr-701-15-goad"
-          ],
-          "capability_deps": [
-            "combat.goad.fixed_instruction",
-            "trigger.etb.kang_goad_self_and_target_while_controlled",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Kang, Suspicious Captain requires goading both Kang and a target creature an opponent controls for as long as you control Kang.",
-          "node_index": 0,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        },
-        {
-          "match": {
-            "equals": "Whenever one or more goaded creatures attack, put a +1/+1 counter on target creature you control."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "combat.goaded_creatures_attack",
-          "template_id": "p2-sa-06-kang-goaded-attack-v1",
-          "effects": [
-            {
-              "op": "p2_sa_06_kang_goaded_attack",
-              "p2_sa_06_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-06-kang-goaded-attack",
-            "cr-603-2c-batch-trigger",
-            "cr-701-15-goad"
-          ],
-          "capability_deps": [
-            "combat.goad.fixed_instruction",
-            "trigger.attack.goaded_creatures_plus_one_counter",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Kang, Suspicious Captain requires triggering once when one or more goaded creatures attack to put a +1/+1 counter on target creature you control.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-06-kes-evolving-telepath",
       "card_name": "Kes, Evolving Telepath",
       "face_name": "Kes, Evolving Telepath",
@@ -1654,8 +1541,10 @@
           "template_id": "p2-sa-08-right-of-vengeance-v1",
           "effects": [
             {
-              "op": "p2_sa_08_right_of_vengeance_resolve",
-              "p2_sa_08_version": 1
+              "op": "delayed_trigger",
+              "controller": "$controller",
+              "combat_damage_controller_reflection_version": 2,
+              "result": "destroy_source_then_create_token"
             }
           ],
           "mechanics": [
@@ -1669,9 +1558,10 @@
             "token.creation.fixed_definition",
             "trigger.delayed.combat_damage_controller_reflection",
             "trigger.delayed.controlled_opponent_combat_token",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "trigger.event.normalized_damage"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Right of Vengeance requires an until-end-of-turn delayed trigger that destroys a creature dealing combat damage to you and creates a 2/1 red Klingon Warrior token with haste regardless of destruction.",
           "node_index": 0,
           "preserve_fields": [
@@ -1690,7 +1580,7 @@
       "nodes": [
         {
           "match": {
-            "equals": "Battlefront — Whenever you attack, for each opponent you attacked this turn, create a tapped and attacking 2/1 red Klingon Warrior creature token with haste."
+            "equals": "Battlefront \u2014 Whenever you attack, for each opponent you attacked this turn, create a tapped and attacking 2/1 red Klingon Warrior creature token with haste."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -1698,29 +1588,57 @@
           "template_id": "p2-sa-08-rite-of-ascension-battlefront-v1",
           "effects": [
             {
-              "op": "p2_sa_08_rite_of_ascension_battlefront",
-              "p2_sa_08_version": 1
+              "op": "choose_fixed_attacking_token_destinations",
+              "player": "$controller",
+              "quantity": {
+                "kind": "opponents_attacked_this_turn",
+                "schema_version": 1
+              },
+              "name": "Klingon Warrior Token",
+              "characteristics": {
+                "type_line": "Token Creature \u2014 Klingon Warrior",
+                "literal_token_name_version": 1,
+                "power": "2",
+                "toughness": "1",
+                "colors": [
+                  "R"
+                ],
+                "keywords": [
+                  "Haste"
+                ]
+              },
+              "tapped": true,
+              "token_entry_version": 1
             }
           ],
           "mechanics": [
             "p2-sa-08-rite-of-ascension-battlefront",
             "cr-508-3a-you-attack",
-            "cr-508-4-tapped-and-attacking-token"
+            "cr-508-4-tapped-and-attacking-token",
+            "fixed-attacking-token-result",
+            "cr-111-tokens",
+            "haste"
           ],
           "capability_deps": [
             "token.creation.fixed_definition",
             "trigger.attack.battlefront_klingon_warrior_tokens",
             "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "token.creation.fixed_attacking_definition",
+            "quantity_expression.opponents_attacked_this_turn"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Rite of Ascension requires counting opponents attacked directly this turn (including those who left the game) and creating tapped and attacking 2/1 red Klingon Warrior tokens with haste.",
           "node_index": 0,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
         }
       ]
     },
@@ -2035,45 +1953,6 @@
           ],
           "lowerable": true,
           "reason": "The Promise of Kahless requires optional Klingon/Warrior sacrifice followed by mass reanimation of all other Klingon/Warrior creature cards.",
-          "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-10-the-sword-of-kahless",
-      "card_name": "The Sword of Kahless",
-      "face_name": "The Sword of Kahless",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Equipped creature gets +2/+2 and has \"Whenever this creature attacks, look at the top five cards of your library. You may put a Klingon or Warrior creature card from among them onto the battlefield. Put the rest on the bottom of your library in a random order.\""
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-10-sword-of-kahless-v1",
-          "effects": [
-            {
-              "op": "p2_sa_10_sword_of_kahless",
-              "p2_sa_10_version": 1
-            }
-          ],
-          "mechanics": [
-            "equipment-static-grant",
-            "attack-look-top-five",
-            "cr-613-continuous-effects"
-          ],
-          "capability_deps": [
-            "continuous.attached.fixed_characteristics",
-            "static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "The Sword of Kahless requires equipped +2/+2 and granted attack trigger looking at top five for a Klingon or Warrior creature card.",
           "node_id": "front:n1",
           "preserve_fields": [
             "event_condition"
@@ -2492,8 +2371,8 @@
           "template_id": "p2-sa-11-world-at-war-v1",
           "effects": [
             {
-              "op": "world_at_war_extra_combat",
-              "p2_sa_11_version": 1
+              "op": "delayed_trigger",
+              "fixed_combats_after_main": 7
             }
           ],
           "mechanics": [
@@ -2503,11 +2382,15 @@
           ],
           "capability_deps": [
             "spell.extra_combat_and_main_after_second_main_delayed_untap_attackers",
+            "turn.phase.extra_combat_and_main_after_main",
             "trigger.event.normalized_public_action",
-            "trigger.placement.apnap",
-            "turn.phase.extra_combat_and_main_after_main"
+            "turn.phase.fixed_combats_after_main",
+            "trigger.delayed.untap_turn_attackers",
+            "condition.history.fixed_public_query",
+            "permanent.tap_state.fixed_set",
+            "trigger.placement.apnap"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "World at War extra combat requires trusted sa-11 capability closure.",
           "node_id": "front:n1",
           "preserve_fields": [
