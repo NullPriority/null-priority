@@ -1957,6 +1957,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_pc_pcb = bind_protection_choice_and_phyrexian_cast_burn_effect(host, item, raw_effect)
             if bound_pc_pcb is not None:
                 return item, bound_pc_pcb
+        from .attack_defender_graveyard_reanimate import ATTACK_DEFENDER_GY_REANIMATE_OPS, bind_attack_defender_graveyard_reanimate_effect
+        if raw_effect.get("op") in ATTACK_DEFENDER_GY_REANIMATE_OPS:
+            bound_adgr = bind_attack_defender_graveyard_reanimate_effect(host, item, raw_effect)
+            if bound_adgr is not None:
+                return item, bound_adgr
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)
