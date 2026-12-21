@@ -79,6 +79,7 @@ from .damage_removal_04_runtime import P2_B3_09_INTENT_TYPES, execute_p2_b3_09_i
 from .bounce_exile_war_how_runtime import P2_B3_04_INTENT_TYPES, execute_p2_b3_04_intent
 from .tokens_counters_17_runtime import P2_B3_06_INTENT_TYPES, execute_p2_b3_06_intent
 from .combat_triggers_06_runtime import P2_B3_01_INTENT_TYPES, execute_p2_b3_01_intent
+from .fireflux_squad import FIREFLUX_SQUAD_INTENT_TYPES, execute_fireflux_squad_intent
 from .draw_library_elven_erestor_runtime import P2_B3_13_INTENT_TYPES, execute_p2_b3_13_intent
 from .static_control_03_runtime import P2_B3_29_INTENT_TYPES, execute_p2_b3_29_intent
 from .draw_library_travel_azor_runtime import P2_B3_19_INTENT_TYPES, execute_p2_b3_19_intent
@@ -1203,6 +1204,8 @@ def execute_creation_intent(sink,intent):
         return execute_p2_b4_40_intent(sink, intent)
     if isinstance(intent, P2_B4_51_INTENT_TYPES):
         return execute_p2_b4_51_intent(sink, intent)
+    if isinstance(intent, FIREFLUX_SQUAD_INTENT_TYPES):
+        return execute_fireflux_squad_intent(sink, intent)
     if isinstance(intent,IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
         return intent.controller,execute_incubate_intent(sink,intent)

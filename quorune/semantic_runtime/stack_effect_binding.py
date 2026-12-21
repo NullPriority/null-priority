@@ -2227,6 +2227,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_01 = bind_p2_b3_01_effect(host, item, raw_effect)
             if bound_b3_01 is not None:
                 return item, bound_b3_01
+        from .fireflux_squad import FIREFLUX_SQUAD_OPS, bind_fireflux_squad_effect
+        if raw_effect.get("op") in FIREFLUX_SQUAD_OPS:
+            bound_fireflux = bind_fireflux_squad_effect(host, item, raw_effect)
+            if bound_fireflux is not None:
+                return item, bound_fireflux
         from .draw_library_elven_erestor_runtime import P2_B3_13_OPS, bind_p2_b3_13_effect
         if raw_effect.get("op") in P2_B3_13_OPS:
             bound_b3_13 = bind_p2_b3_13_effect(host, item, raw_effect)
