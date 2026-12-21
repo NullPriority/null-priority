@@ -358,7 +358,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         )
         c_p1_at_p2 = _add_card(
             state,
-            "c_p1_at_p2",
+            "card_p1_at_p2",
             name="Rebel",
             type_line="Creature — Rebel",
             owner="p1",
@@ -366,7 +366,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         )
         c_p1_at_pw2 = _add_card(
             state,
-            "c_p1_at_pw2",
+            "card_p1_at_pw2",
             name="Soldier",
             type_line="Creature — Soldier",
             owner="p1",
@@ -374,7 +374,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         )
         c_p2_at_p3 = _add_card(
             state,
-            "c_p2_at_p3",
+            "card_p2_at_p3",
             name="Goblin",
             type_line="Creature — Goblin",
             owner="p2",
@@ -382,7 +382,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         )
         c_p2_at_pw3 = _add_card(
             state,
-            "c_p2_at_pw3",
+            "card_p2_at_pw3",
             name="Knight",
             type_line="Creature — Knight",
             owner="p2",
@@ -399,7 +399,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         self.assertTrue(can_pay_roar_of_resistance_cost(host, "p1"))
         self.assertEqual(
             roar_of_resistance_pump_target_refs(host, "p1"),
-            ("c_p1_at_p2", "c_p1_at_pw2", "c_p2_at_p3", "c_p2_at_pw3"),
+            ("card_p1_at_p2", "card_p1_at_pw2", "card_p2_at_p3", "card_p2_at_pw3"),
         )
 
         handler = RoarOfResistanceChoiceHandler()
