@@ -15,12 +15,10 @@ def main():
         parser.error("Run in the requested repo root with a real offline card catalog")
     sys.path.insert(0, str(Path.cwd()))
     from quorune.carddb import CardDatabase
-    from quorune.deck import DeckLoader
     from quorune.mtgjson_precons import build_scryfall_id_index, load_precon_cache, resolve_precon_cards
-    from scripts.deck_clause_audit import inspect_card
+    from scripts.deck_clause_audit import assess_commander_list, inspect_card
     from scripts.deck_priority import isolate_deck_issues
     from quorune.rules.capabilities import load_default_capability_registry
-    from server.deck_readiness import assess_deck, programs_ready
 
     decks = {d.precon_id: d for d in load_precon_cache(args.precons)}
     unknown = set(args.ids) - set(decks)
@@ -37,12 +35,8 @@ def main():
                 if resolved.unresolved_cards:
                     raise ValueError("Unresolved catalog references")
                 deck = resolved.deck
-                result["format_issues"] = DeckLoader(db).validate_commander_deck(deck)
-                programs = {}
-                report = assess_deck(db, resolved.deck, checked_card_programs=programs)
-                result["programs_ready"] = programs_ready(report)
-                result["card_rules_ready"] = report.get("card_rules_ready")
-                result["trusted_only_ready"] = report.get("trusted_only_ready")
+                report, programs, checks = assess_commander_list(db, deck)
+                result.update(checks)
                 result["match_blockers"] = report.get("strict_binding_blockers", [])
                 result["copies"] = sum(r["quantity"] for r in report["cards"])
                 for row in report["cards"]:
@@ -52,7 +46,7 @@ def main():
                         result["issues"].append(issue)
             except (KeyError, RuntimeError, ValueError) as exc:
                 result["error"] = str(exc)
-                result.update(programs_ready=False, card_rules_ready=False, trusted_only_ready=False)
+                result.update(registration_ready=False, programs_ready=False, card_rules_ready=False, trusted_only_ready=False)
                 if deck is not None:
                     try:
                         result["issues"] = isolate_deck_issues(db, deck, registry)

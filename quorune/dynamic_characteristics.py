@@ -365,10 +365,13 @@ def _quantity_attachment_state(host, candidate, quantity, *, enforce_applicabili
 
 
 def current_opponent_count(state,controller: str) -> int:
-    """Count active opponents in the represented free-for-all roster."""
+    """Count active opponents using the same team relations as opponent effects."""
+    from .team import TeamLedger
+
     if controller not in state.players or any(type(player.in_game) is not bool for player in state.players.values()):
         raise ValueError('A public opponent quantity requires a known controller and current roster')
-    return sum(player.in_game for seat,player in state.players.items() if seat!=controller)
+    teams = TeamLedger.read(state)
+    return sum(player.in_game and teams.are_opponents(controller, seat) for seat, player in state.players.items())
 
 
 def _has_card_type(

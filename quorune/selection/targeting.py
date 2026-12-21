@@ -761,16 +761,10 @@ class TargetSelectionOwnerMixin:
         ):
             return False
         card = row.get("card")
-        if group.unique_controlled_rules_name:
-            from ..rules.unique_enchantment_copy import unique_controlled_public_name
+        from .attachment_targets import matches_attachment_and_name
 
-            if not unique_controlled_public_name(self, card, controller):
-                return False
-        if group.graveyard_attachment_entry is not None:
-            from ..rules.graveyard_attached_return import attached_graveyard_target_matches
-
-            if not attached_graveyard_target_matches(self, group.graveyard_attachment_entry, card, controller):
-                return False
+        if not matches_attachment_and_name(self, group, card, controller):
+            return False
         if not _current_combat_target_matches(self,group,card,controller,source_ref):
             return False
         if group.tapped is not None and (

@@ -93,3 +93,28 @@ def inspect_card(db, card, row, program, registry):
                 preflight=row.get("status"), reasons=row.get("unresolved", []),
                 bindings=len(bound), check_native_or_missing=deferred, unmatched=unmatched,
                 failures=problems, disposition="blocked" if problems else "review_owner")
+
+
+def assess_commander_list(db, deck):
+    """Keep entry legality, commander eligibility, card rules and format admission independent."""
+    from quorune.commander_pairing import validated_commander_counts
+    from quorune.deck import DeckLoader
+    from quorune.semantics import SemanticRegistry
+    from server.deck_readiness import assess_deck, programs_ready
+
+    registry = SemanticRegistry()
+    programs = {}
+    report = assess_deck(db, deck, registry=registry, checked_card_programs=programs)
+    try:
+        validated_commander_counts(db, registry, deck, strict_profile="commander_review",
+                                   registration_seat="A", mainboard_only=True)
+        registered = True
+    except ValueError:
+        registered = False
+    return report, programs, dict(
+        format_issues=DeckLoader(db).validate_commander_deck(deck),
+        registration_ready=registered,
+        programs_ready=programs_ready(report),
+        card_rules_ready=report.get("card_rules_ready") is True,
+        trusted_only_ready=report.get("trusted_only_ready") is True,
+    )

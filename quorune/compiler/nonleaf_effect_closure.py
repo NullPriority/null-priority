@@ -35,6 +35,7 @@ def _is_closed_variable_library_selection_program(program):
 
 
 def _is_closed_typed_combat_or_loyalty_result(program):
+    from ..rules.tribal_sacrifice import dependencies as tribal_dependencies
     from ..rules.master_warcraft import runtime_dependencies as combat_override_dependencies
     from ..rules.mythos_keep_types import runtime_dependencies as mythos_dependencies
     from ..rules.narset_discard_reflexive import runtime_dependencies as discard_dependencies
@@ -44,7 +45,7 @@ def _is_closed_typed_combat_or_loyalty_result(program):
     from ..rules.opponent_defensive_removal import runtime_dependencies as defensive_dependencies
     from ..rules.sacrificed_source_inheritance import runtime_dependencies as inheritance_dependencies
 
-    for resolver in (combat_override_dependencies, block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
+    for resolver in (tribal_dependencies, combat_override_dependencies, block_dependencies, loyalty_mana_dependencies, discard_dependencies, mythos_dependencies,
                      defensive_dependencies, inheritance_dependencies, nonland_discard_dependencies):
         try:
             required = resolver(program)

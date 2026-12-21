@@ -37,7 +37,10 @@ from ..rules.shrine_reveal_entry import runtime_dependencies as shrine_reveal_en
 from ..rules.dack_fayden_helping_hand import runtime_dependencies as dack_fayden_helping_hand_dependencies
 from ..rules.aurora_awakener_vivid import runtime_dependencies as aurora_awakener_vivid_dependencies
 
+from ..rules.tribal_sacrifice import dependencies as tribal_sacrifice_dependencies
+
 _DECODERS = (
+    (tribal_sacrifice_dependencies, "tribal_sacrifice"),
     (combat_ending_dependencies, "optional_combat_ending"),
     (targeted_greatest_mana_sacrifice_dependencies, "targeted_greatest_mana"),
     (first_main_named_copy_dependencies, "first_main_named_copy"),

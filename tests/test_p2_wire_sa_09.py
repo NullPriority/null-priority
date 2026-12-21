@@ -10,6 +10,7 @@ import random
 from typing import Any
 import unittest
 
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_face_registry import discover_p2_face_handlers
 # Inlined from declarative spec p2_wire_specs/sa_01_14.json
@@ -163,7 +164,8 @@ class TestP2WireSa09Compiler(unittest.TestCase):
     def test_p2_wire_sa_09_all_handlers_autodiscovered(self) -> None:
         handlers = discover_p2_face_handlers()
         registered_faces = {name for h in handlers for name in h.face_names}
-        for name in P2_SA_09_CAPABILITIES:
+        self.assertNotIn(SINS_OF_THE_FATHER_NAME, registered_faces)
+        for name in set(P2_SA_09_CAPABILITIES) - {SINS_OF_THE_FATHER_NAME}:
             self.assertIn(name, registered_faces)
 
     def test_p2_wire_sa_09_all_cards_compile_exact(self) -> None:
@@ -219,6 +221,113 @@ class TestP2WireSa09Compiler(unittest.TestCase):
             rec = self.db.lookup(card_name)
             programs = generated_programs(self.db, rec, capability_registry=self.reg_with_caps)
             self.assertGreaterEqual(len(programs), 1, f"{card_name} should keep existing lowerable programs")
+
+
+class RegisteredSacrificeSagaTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.rules.capabilities import load_default_capability_registry
+
+        cls.db = CardDatabase(_DB_PATH)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Sacrifice Saga", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _advance_lore(self, game, saga, plan):
+        self.cast(game, "A", plan)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        result = game.act("pilot:A", {"action_id": "choose", "objects": [saga.ref], "plan": "PROLIFERATE"})
+        self.assertTrue(result.ok, result.summary)
+
+    def test_registered_sacrifice_saga_then_tokens_and_graveyard_result(self):
+        from quorune.deck import DeckDefinition, DeckEntry
+        from quorune.haste import has_effective_haste
+        from quorune.preflight import semantic_preflight
+        from quorune.record import authoritative_state_hash
+
+        deck = DeckDefinition("Sacrifice Saga", [DeckEntry(SINS_OF_THE_FATHER_NAME)], [])
+        row, = semantic_preflight(self.db, deck)["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        game = self.session(70302140)
+        saga = self.add(game.engine, SINS_OF_THE_FATHER_NAME, zone="hand", ref="saga")
+        plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3)]
+        army = {seat: self.add(game.engine, "Grizzly Bears", seat=seat, ref="bear-" + seat) for seat in "ABCD"}
+        old = self.add(game.engine, "Grizzly Bears", seat="B", zone="graveyard", ref="old-bear")
+        land = self.add(game.engine, "Mountain", seat="B", zone="graveyard")
+        private = self.add(game.engine, "Island", seat="D", zone="hand", ref="private-d")
+        self.assert_closed(game, saga)
+        self.prepare(game, mana={"C": 5, "B": 1, "R": 1, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", saga)
+        self.assertEqual("choice.apnap", self.resolve(game).kind)
+        for seat in "BCD":
+            self.assertEqual(["pilot:" + seat], list(game.pending_principals()))
+            if seat != "D":
+                self.assertNotIn(private.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+            before = authoritative_state_hash(game.state)
+            rejected = game.act("pilot:" + seat, {"action_id": "choose", "cards": [army["A"].ref]})
+            self.assertFalse(rejected.ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            result = game.act("pilot:" + seat, {"action_id": "choose", "cards": [army[seat].ref]})
+            self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("battlefield", game.state.cards[army["A"].object_id].zone)
+        self._advance_lore(game, saga, plans[0])
+        self.assertIsNone(self.resolve(game))
+        tokens = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"]
+        self.assertEqual(3, len(tokens))
+        for token in tokens:
+            self.assertEqual("A", token.controller)
+            self.assertEqual({"klingon", "warrior"}, game.engine._effective_type_parts(token)[1])
+            self.assertEqual(["R"], list(game.engine._effective_card_data(token)["colors"]))
+            self.assertTrue(has_effective_haste(game.engine, token))
+            self.assertEqual((2, 1), tuple(game.engine._numeric_stat(token.object_id, k) for k in ("power", "toughness")))
+        self._advance_lore(game, saga, plans[1])
+        self.target(game, "A", ["B"])
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card in (army["B"], old, land):
+            self.assertEqual("exile", game.state.cards[card.object_id].zone)
+        for card in (army["C"], army["D"], saga):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.assertEqual([40, 38, 38, 38], [game.state.players[s].life for s in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_saga_opponent_quantity_excludes_teammate(self):
+        from dataclasses import replace
+
+        game = self.session(70302141)
+        game.state.config = replace(game.state.config, format_name="two_headed_giant",
+                                    giant_teams=dict(zip("ABCD", "xxyy")))
+        saga = self.add(game.engine, SINS_OF_THE_FATHER_NAME, zone="hand", ref="saga")
+        plan = self.add(game.engine, "Contentious Plan", zone="hand")
+        self.prepare(game, mana={"C": 4, "B": 1, "R": 1, "U": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", saga)
+        self.assertIsNone(self.resolve(game))
+        self._advance_lore(game, saga, plan)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, sum(card.is_token and card.zone == "battlefield" for card in game.state.cards.values()))
+
+    def test_only_committed_creature_cards_can_drive_opponent_loss(self):
+        from quorune.rules.public_exile_result_model import PublicExileFollowup
+
+        result = PublicExileFollowup.creature_card_opponent_loss()
+        self.assertEqual((), result.from_committed_count(0).effects)
+        for value in (-1, True, 1.5):
+            with self.assertRaises(ValueError):
+                result.from_committed_count(value)
+        wire = result.to_dict()
+        for invalid in ({"schema_version": 1}, {"effect": {"op": "lose_life_each_opponent", "amount": True}}):
+            with self.assertRaises(ValueError):
+                PublicExileFollowup.from_dict({**wire, **invalid})
 
 
 class TestP2WireSa09Rulings(unittest.TestCase):

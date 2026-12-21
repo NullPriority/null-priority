@@ -1014,6 +1014,34 @@ class DeckClauseAuditTests(unittest.TestCase):
         self.assertEqual(["first", "second"], [row["oracle_id"] for row in rows])
         self.assertEqual(["assessment_error"], rows[0]["failures"])
 
+    def test_summary_requires_registered_commander_and_hides_lists(self):
+        from common import resolve_pinned_card_db
+        from scripts.deck_priority import saved_deck_summary
+
+        with tempfile.TemporaryDirectory() as root:
+            store = Path(root) / "decks.sqlite"
+            db = sqlite3.connect(store)
+            with db:
+                db.execute("create table decks(definition_json,library_removed_at)")
+                for name, land, removed in (("Isamaru, Hound of Konda", "Plains", None),
+                                            ("Grizzly Bears", "Forest", None),
+                                            ("Grizzly Bears", "Forest", "removed")):
+                    deck = dict(name="private name", commanders=[name], entries=[
+                        dict(name=name, quantity=1, board="commander"),
+                        dict(name=land, quantity=99, board="mainboard")])
+                    db.execute("insert into decks values (?,?)", (json.dumps(deck), removed))
+            db.close()
+            original = store.read_bytes()
+            result = saved_deck_summary(store, resolve_pinned_card_db())
+            self.assertEqual(2, result["rows"])
+            self.assertEqual(0, result["errors"])
+            self.assertEqual(2, result["card_rules_ready"])
+            self.assertEqual(1, result["registration_ready"])
+            self.assertEqual(1, result["legal_with_rules"])
+            self.assertNotIn("private name", json.dumps(result))
+            self.assertNotIn("Grizzly", json.dumps(result))
+            self.assertEqual(original, store.read_bytes())
+
     def test_error_is_isolated_and_private(self):
         from types import SimpleNamespace
         from scripts.deck_priority import screen_batch

@@ -733,9 +733,9 @@ def is_closed_fixed_event_player_result_program(program):
                 and native.native_opponent_land_counter_scope(
                     program.event, program.active_zone, program.event_condition,
                 ))
-    from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, program_dependencies
+    from .combat_damaged_player_metrics import CAPABILITY as METRIC_CAPABILITY, LAND_COUNTER_CAPABILITY, program_dependencies
 
-    if METRIC_CAPABILITY in required:
+    if METRIC_CAPABILITY in required or LAND_COUNTER_CAPABILITY in required:
         return _program_dependencies_satisfied(program, program_dependencies)
     if DAMAGED_PLAYER_ARTIFACT_TREASURE_CAPABILITY in required:
         return _program_dependencies_satisfied(program, damaged_player_artifact_treasure_runtime_dependencies)

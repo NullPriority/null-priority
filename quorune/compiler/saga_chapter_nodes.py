@@ -306,38 +306,129 @@ def _special_chapter_body(
     return prepared, children, grant_dependencies
 
 
-def ordinary_saga_chapter_nodes(
-    *,
-    node_id: str,
-    line: str,
-    material_line: str,
-    span: SourceSpan,
-    card_name: str,
-    printed_subtypes: Sequence[str],
-    declared_chapters: Sequence[int],
-    trusted_mechanics: frozenset[str],
-    capability_registry: CapabilityRegistry | None,
-    capability_profile: str,
-    residuals: list[OracleResidual],
-    effect_template: EffectCompiler,
-    grant: tuple[CompiledEffectTemplate, tuple[OracleNode, ...], tuple[str, ...]] | None = None,
-) -> tuple[OracleNode, ...] | None:
-    """Lower one ordinary printed chapter into one node per event threshold."""
+def _opponent_token_or_exile_chapter(parsed):
+    from ..rules.p2_sa_09 import SINS_OF_THE_FATHER_CAPABILITY
 
-    parsed = saga_chapter_line(material_line)
-    if parsed is None:
-        return None
-    printed_saga = "saga" in {value.casefold() for value in printed_subtypes}
-    declared = tuple(declared_chapters)
-    chapter_set_closed = bool(declared) and set(parsed.chapters).issubset(declared)
+    shared = (SINS_OF_THE_FATHER_CAPABILITY, "counter.producer.saga_lore", "trigger.placement.apnap")
+    if parsed.chapters == (2,) and parsed.body == (
+        "For each opponent, you create a 2/1 red Klingon Warrior creature token with haste."
+    ):
+        from ..characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
+        from ..query_effect_amount_model import PublicQueryAmountSpec, PUBLIC_QUERY_AMOUNT_CAPABILITY
+        from ..rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
+        from .token_templates import fixed_token_creation_effect_template
+
+        definition = fixed_token_creation_effect_template(parsed.body.removeprefix("For each opponent, "))
+        if definition is None:
+            return None
+        token_caps = fixed_token_creation_node_capabilities(
+            effects=(definition.effect,), target_schema=None, mechanic_ids=set(definition.mechanics),
+        )
+        if not token_caps:
+            return None
+        quantity = PublicQueryAmountSpec(CharacteristicQuantitySpec(
+            scope=CharacteristicQuantityScope.CONTROLLER_OPPONENT_COUNT, schema_version=2,
+        ))
+        return ("sins-of-the-father-chapter-2-v1", {**definition.effect, "quantity": quantity.to_dict()},
+                None, ("public-query-effect-amount", *definition.mechanics),
+                (*shared, *token_caps, PUBLIC_QUERY_AMOUNT_CAPABILITY, "quantity_expression.public_player_count"))
+    if parsed.chapters == (3,) and parsed.body == (
+        "Exile target player's graveyard. Each opponent loses life equal to the number of creature cards exiled this way."
+    ):
+        from ..rules.public_exile_result_model import PublicExileFollowup, PUBLIC_EXILE_RESULT_MECHANIC
+        from ..rules.public_zone_move_capability_shapes import fixed_public_zone_move_set_node_capabilities
+        from .public_zone_move_templates import _graveyard_set_template
+
+        movement = _graveyard_set_template("Exile target player's graveyard.")
+        followup = PublicExileFollowup.creature_card_opponent_loss()
+        followup.validate_move(movement.spec)
+        effect = {"op": "move_public_zone_set", "source": "$source", "set": movement.spec.to_dict(),
+                  "followup": followup.to_dict()}
+        mechanics = ("fixed-public-zone-move", "fixed-public-zone-move-set", "exile", "cr-115-targets",
+                     PUBLIC_EXILE_RESULT_MECHANIC)
+        required = fixed_public_zone_move_set_node_capabilities(
+            effects=(effect,), target_schema=movement.target_schema, mechanic_ids=mechanics,
+        )
+        if not required:
+            return None
+        return ("sins-of-the-father-chapter-3-v1", effect, movement.target_schema, mechanics,
+                (*shared, *required, "zone.change.destination_replacement"))
+    return None
+
+
+def _repeated_chapter_instructions(parsed, *, printed_saga, chapter_set_closed, declared, node_id,
+                                   line, span, capability_registry, capability_profile, residuals):
+    """Bind each chapter threshold, including repeated printed instructions."""
+    if printed_saga and chapter_set_closed and declared == (1, 2, 3):
+        if result := _opponent_token_or_exile_chapter(parsed):
+            from .gated_node import build_gated_triggered_node
+
+            template, effect, target, mechanics, dependencies = result
+            return (build_gated_triggered_node(
+                node_id=node_id, line=line, span=span, dependencies=dependencies,
+                capability_registry=capability_registry, capability_profile=capability_profile,
+                residuals=residuals, event=f"saga.chapter.{parsed.chapters[0]}",
+                reason="This chapter needs the complete token or committed graveyard result.",
+                template_id=template, effects=(effect,), target_schema=target,
+                mechanics=(SAGA_CHAPTER_TRIGGER_MECHANIC, "cr-714-sagas", *mechanics),
+                runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "saga_chapter_dispatch", "apnap_trigger_placement"),
+            ),)
+    if printed_saga and chapter_set_closed and declared == (1, 2, 3, 4) and (
+        parsed.chapters == (1, 2, 3) and parsed.body == (
+            "Exile cards from the top of your library until you exile a legendary card. "
+            "You may play that card for as long as this Saga remains on the battlefield. "
+            "Put the rest of those exiled cards on the bottom of your library in a random order."
+        ) or parsed.chapters == (4,) and parsed.body == (
+            "Choose up to three Doctors. You may exile all other creatures. If you do, this Saga deals 13 damage to you."
+        )
+    ):
+        from ..semantic_runtime.tokens_counters_01_runtime import (
+            DAY_OF_DOCTOR_CH123_CAPABILITY, DAY_OF_DOCTOR_CH123_OP, DAY_OF_DOCTOR_CH123_RUNTIME_DEPS,
+            DAY_OF_DOCTOR_CH123_TEMPLATE_ID, DAY_OF_DOCTOR_CH4_CAPABILITY, DAY_OF_DOCTOR_CH4_OP,
+            DAY_OF_DOCTOR_CH4_RUNTIME_DEPS, DAY_OF_DOCTOR_CH4_TEMPLATE_ID,
+        )
+        from .gated_node import build_gated_triggered_node
+
+        final = parsed.chapters == (4,)
+        dependencies = ((DAY_OF_DOCTOR_CH4_CAPABILITY, *DAY_OF_DOCTOR_CH4_RUNTIME_DEPS)
+                        if final else (DAY_OF_DOCTOR_CH123_CAPABILITY, *DAY_OF_DOCTOR_CH123_RUNTIME_DEPS))
+        return tuple(build_gated_triggered_node(
+            node_id=node_id if index == 0 else f"{node_id}:chapter:{chapter}",
+            line=line, span=span, dependencies=dependencies, capability_registry=capability_registry,
+            capability_profile=capability_profile, residuals=residuals, event=f"saga.chapter.{chapter}",
+            reason="A Saga chapter requires the complete original exile and play permission or Doctor choice.",
+            template_id=DAY_OF_DOCTOR_CH4_TEMPLATE_ID if final else DAY_OF_DOCTOR_CH123_TEMPLATE_ID,
+            effects=({"op": DAY_OF_DOCTOR_CH4_OP if final else DAY_OF_DOCTOR_CH123_OP, "p2_b2_17_version": 1},),
+            mechanics=(SAGA_CHAPTER_TRIGGER_MECHANIC, "cr-714-sagas", "cr-406-exile",
+                       "cr-120-damage" if final else "cr-610-3-duration"),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "saga_chapter_dispatch", "apnap_trigger_placement"),
+        ) for index, chapter in enumerate(parsed.chapters))
+    if (printed_saga and chapter_set_closed and parsed.chapters == (2, 3)
+            and parsed.body == "For each non-Saga permanent, choose a counter on it. "
+            "You may put an additional counter of that kind on that permanent."):
+        from ..semantic_runtime.tokens_counters_06_runtime import (
+            CAVES_CH23_CAPABILITY, CAVES_CH23_OP, CAVES_CH23_RUNTIME_DEPS, CAVES_CH23_TEMPLATE_ID,
+        )
+        from .gated_node import build_gated_triggered_node
+
+        return tuple(build_gated_triggered_node(
+            node_id=node_id if index == 0 else f"{node_id}:chapter:{chapter}",
+            line=line, span=span, dependencies=(CAVES_CH23_CAPABILITY, *CAVES_CH23_RUNTIME_DEPS),
+            capability_registry=capability_registry, capability_profile=capability_profile,
+            residuals=residuals, event=f"saga.chapter.{chapter}",
+            reason="The chapter requires a separate optional counter choice for each non-Saga permanent.",
+            template_id=CAVES_CH23_TEMPLATE_ID, effects=({"op": CAVES_CH23_OP, "p2_b2_28_version": 1},),
+            mechanics=(SAGA_CHAPTER_TRIGGER_MECHANIC, "cr-714-sagas", "cr-122-counters"),
+            runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "saga_chapter_dispatch", "apnap_trigger_placement"),
+        ) for index, chapter in enumerate(parsed.chapters))
+    return None
+
+
+def _resolve_chapter_template(parsed, *, line, card_name, printed_saga, declared, chapter_set_closed,
+                              grant, effect_template):
     prepared, children, grant_dependencies = _special_chapter_body(
-        parsed,
-        line=line,
-        card_name=card_name,
-        printed_saga=printed_saga,
-        declared=declared,
-        chapter_set_closed=chapter_set_closed,
-        grant=grant,
+        parsed, line=line, card_name=card_name, printed_saga=printed_saga,
+        declared=declared, chapter_set_closed=chapter_set_closed, grant=grant,
     )
     chapter_body = without_ability_word_label(parsed.body) or parsed.body
     if printed_saga and chapter_body.casefold().startswith("this saga "):
@@ -365,6 +456,44 @@ def ordinary_saga_chapter_nodes(
             elif day_of_the_moon := day_of_the_moon_chapter_template(chapter_body):
                 template, effects, target_schema, mechanics = day_of_the_moon
                 grant_dependencies = (*grant_dependencies, DAY_OF_THE_MOON_CAPABILITY, *DAY_OF_THE_MOON_RUNTIME_DEPS)
+    return template, effects, target_schema, mechanics, children, grant_dependencies
+
+
+def ordinary_saga_chapter_nodes(
+    *,
+    node_id: str,
+    line: str,
+    material_line: str,
+    span: SourceSpan,
+    card_name: str,
+    printed_subtypes: Sequence[str],
+    declared_chapters: Sequence[int],
+    trusted_mechanics: frozenset[str],
+    capability_registry: CapabilityRegistry | None,
+    capability_profile: str,
+    residuals: list[OracleResidual],
+    effect_template: EffectCompiler,
+    grant: tuple[CompiledEffectTemplate, tuple[OracleNode, ...], tuple[str, ...]] | None = None,
+) -> tuple[OracleNode, ...] | None:
+    """Lower one ordinary printed chapter into one node per event threshold."""
+
+    parsed = saga_chapter_line(material_line)
+    if parsed is None:
+        return None
+    printed_saga = "saga" in {value.casefold() for value in printed_subtypes}
+    declared = tuple(declared_chapters)
+    chapter_set_closed = bool(declared) and set(parsed.chapters).issubset(declared)
+    repeated = _repeated_chapter_instructions(
+        parsed, printed_saga=printed_saga, chapter_set_closed=chapter_set_closed, declared=declared,
+        node_id=node_id, line=line, span=span, capability_registry=capability_registry,
+        capability_profile=capability_profile, residuals=residuals,
+    )
+    if repeated is not None:
+        return repeated
+    template, effects, target_schema, mechanics, children, grant_dependencies = _resolve_chapter_template(
+        parsed, line=line, card_name=card_name, printed_saga=printed_saga, declared=declared,
+        chapter_set_closed=chapter_set_closed, grant=grant, effect_template=effect_template,
+    )
     recognized = printed_saga and chapter_set_closed and template is not None
     dependencies = (
         "cr-603-handling-triggered-abilities",

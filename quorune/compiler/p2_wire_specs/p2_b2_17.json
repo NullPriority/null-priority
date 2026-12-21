@@ -17,6 +17,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "saga.chapter.1",
+          "target_schema": {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "distinct_controllers": true, "retain_controller": true, "count_parameter": {"schema_version": 2, "selection": "up_to", "parameter": "any_number"}},
           "template_id": "p2-b2-17-curse-of-fenric-ch1-v1",
           "effects": [
             {
@@ -32,6 +33,10 @@
             "cr-111-tokens"
           ],
           "capability_deps": [
+            "target.revalidate_resolution",
+            "target.set.one_per_player",
+            "target.cardinality.any_number",
+            "permanent.destroy.effect",
             "saga.curse_of_fenric.ch1_destroy_up_to_one_each_player_mutant_tokens",
             "counter.producer.saga_lore",
             "token.creation.fixed_definition",
@@ -48,6 +53,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "saga.chapter.2",
+          "target_schema": {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1, "token": false},
           "template_id": "p2-b2-17-curse-of-fenric-ch2-v1",
           "effects": [
             {
@@ -63,6 +69,7 @@
             "cr-205-1b-type-change"
           ],
           "capability_deps": [
+            "target.revalidate_resolution",
             "saga.curse_of_fenric.ch2_transform_target_to_fenric_horror",
             "counter.producer.saga_lore",
             "trigger.placement.apnap"
@@ -78,6 +85,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "saga.chapter.3",
+          "target_schema": {"globally_distinct": true, "groups": [{"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1, "id": "mutant", "subtypes_any": ["mutant"]}, {"zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"], "count": 1, "id": "named", "required_rules_name": "Fenric"}]},
           "template_id": "p2-b2-17-curse-of-fenric-ch3-v1",
           "effects": [
             {
@@ -92,6 +100,7 @@
             "cr-701-12-fight"
           ],
           "capability_deps": [
+            "target.revalidate_resolution",
             "saga.curse_of_fenric.ch3_mutant_fights_other_fenric",
             "counter.producer.saga_lore",
             "trigger.placement.apnap"

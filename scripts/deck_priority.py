@@ -39,6 +39,33 @@ def demand(store, catalog=None, *, include_removed=False):
     return counts
 
 
+def saved_deck_summary(store, catalog, *, include_removed=False):
+    """Return aggregate production checks, without names, IDs, card lists or exception messages."""
+    from quorune.carddb import CardDatabase
+    from quorune.deck import DeckDefinition
+    from scripts.deck_clause_audit import assess_commander_list
+
+    where = "" if include_removed else " WHERE library_removed_at IS NULL"
+    with closing(sqlite3.connect(Path(store).resolve().as_uri() + "?mode=ro", uri=True)) as store_db:
+        rows = store_db.execute("SELECT definition_json FROM decks" + where).fetchall()
+    totals = Counter(rows=len(rows), errors=0, legal=0, registration_ready=0,
+                     card_rules_ready=0, trusted_only_ready=0, legal_with_rules=0)
+    with CardDatabase(catalog) as db, db.pinned_reads():
+        for raw, in rows:
+            try:
+                deck = DeckDefinition.from_dict(json.loads(raw))
+                _, _, state = assess_commander_list(db, deck)
+            except (LookupError, TypeError, ValueError, RuntimeError):
+                totals["errors"] += 1
+                continue
+            legal = not state["format_issues"] and state["registration_ready"]
+            totals["legal"] += int(legal)
+            totals["legal_with_rules"] += int(legal and state["card_rules_ready"])
+            for flag in ("registration_ready", "card_rules_ready", "trusted_only_ready"):
+                totals[flag] += int(state[flag])
+    return dict(totals)
+
+
 def ordered_candidates(counts, ranked, check, excluded=()):
     """Count each card once per deck. Keep original ranks for existing assignments."""
     by_id = {r["oracle_id"]: r for r in ranked}
@@ -166,6 +193,8 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--store", type=Path, help="read the saved-deck store in read-only mode")
     source.add_argument("--priority-file", type=Path, help="reuse completed deck-only JSONL")
+    parser.add_argument("--deck-summary", action="store_true",
+                        help="report whole-list checks including commander eligibility, without ranking")
     parser.add_argument("--all-cards", action="store_true", help="audit even supplemental and non-Commander IDs")
     parser.add_argument("--include-removed", action="store_true", help="also inspect removed deck definitions")
     parser.add_argument("--db", type=Path, help="pinned card catalog for --store")
@@ -176,10 +205,15 @@ def main():
         parser.error("--include-removed and --all-cards require --store")
     if args.store and not args.db:
         parser.error("--store requires --db")
+    if args.deck_summary and (not args.store or args.all_cards or args.ranking):
+        parser.error("--deck-summary requires --store and is separate from card ranking")
     ranked = read_rows(args.ranking) if args.ranking else []
     if args.store:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        rows = deck_first(args.store, args.db, ranked, include_removed=args.include_removed, all_cards=args.all_cards)
+        if args.deck_summary:
+            rows = [saved_deck_summary(args.store, args.db, include_removed=args.include_removed)]
+        else:
+            rows = deck_first(args.store, args.db, ranked, include_removed=args.include_removed, all_cards=args.all_cards)
     else:
         rows = merge_snapshot(read_rows(args.priority_file), ranked)
     if not args.output:
@@ -189,7 +223,8 @@ def main():
     payload = b"".join((json.dumps(row) + "\n").encode() for row in rows)
     with args.output.open("xb") as output:
         output.write(payload)
-    print(json.dumps({"ranking": str(args.output.resolve()), "ranking_sha256": hashlib.sha256(payload).hexdigest()}))
+    label = "summary" if args.deck_summary else "ranking"
+    print(json.dumps({label: str(args.output.resolve()), label + "_sha256": hashlib.sha256(payload).hexdigest()}))
 
 
 if __name__ == "__main__":

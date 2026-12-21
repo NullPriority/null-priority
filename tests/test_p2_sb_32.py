@@ -29,7 +29,8 @@ from pathlib import Path
 import re
 import unittest
 
-from tests.common import resolve_pinned_card_db
+from tests.common import register_current_fixture_programs, resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
@@ -91,27 +92,6 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb32_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (CURSE_OF_FENRIC_CH1_CAPABILITY, list(CURSE_OF_FENRIC_CH1_RUNTIME_DEPS)),
-        (CURSE_OF_FENRIC_CH2_CAPABILITY, list(CURSE_OF_FENRIC_CH2_RUNTIME_DEPS)),
-        (CURSE_OF_FENRIC_CH3_CAPABILITY, list(CURSE_OF_FENRIC_CH3_RUNTIME_DEPS)),
-        (DAY_OF_DOCTOR_CH123_CAPABILITY, list(DAY_OF_DOCTOR_CH123_RUNTIME_DEPS)),
-        (DAY_OF_DOCTOR_CH4_CAPABILITY, list(DAY_OF_DOCTOR_CH4_RUNTIME_DEPS)),
-        (FIFTH_DOCTOR_CAPABILITY, list(FIFTH_DOCTOR_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
-
-
-def _is_sb32_program(prog) -> bool:
-    return any(hasattr(e, "get") and e.get("op") in P2_B2_17_OPS for e in (prog.effects or ()))
-
-
 def _build_session(db: CardDatabase, seed: int = 20261220) -> tuple[CommanderSession, CapabilityRegistry]:
     deck = DeckDefinition(
         "P2 SB32 Test",
@@ -120,38 +100,10 @@ def _build_session(db: CardDatabase, seed: int = 20261220) -> tuple[CommanderSes
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb32_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-    ensure_day_of_the_doctor_chapter_programs(sem)
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb32_program(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
+    register_current_fixture_programs(db, sem, records, capability_registry=default_reg)
     engine = CommanderEngine.create(db, decks, first_player="A", config=GameConfig(seed=seed), semantics=sem)
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(16):
         dec = session.state.pending_decision
@@ -166,7 +118,7 @@ def _build_session(db: CardDatabase, seed: int = 20261220) -> tuple[CommanderSes
             break
         if not res.ok:
             break
-    return session, trusted_reg
+    return session, default_reg
 
 
 def _attach_card(
@@ -304,6 +256,124 @@ def _tokens_for(engine: CommanderEngine, seat: str, subtype: str) -> list[CardIn
     return out
 
 
+class RegisteredDoctorTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Doctors", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_fenric_cast_announces_targets_before_each_chapter(self):
+        game = self.session(70302133)
+        saga = self.add(game.engine, CURSE_OF_FENRIC_NAME, zone="hand", ref="curse")
+        bear = self.add(game.engine, "Grizzly Bears", seat="A", ref="bear")
+        other = self.add(game.engine, "Grizzly Bears", seat="A", ref="other")
+        angel = self.add(game.engine, "Serra Angel", seat="B", ref="angel")
+        plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{i}") for i in (1, 2)]
+        self.assert_closed(game, saga)
+        self.prepare(game, mana={"C": 4, "G": 1, "W": 1, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", saga)
+        for chapter in (1, 2, 3):
+            self.assertEqual("semantic.target", self.resolve(game).kind)
+            if chapter == 1:
+                good, bad = [bear.ref], [bear.ref, other.ref]
+            else:
+                mutant, = _tokens_for(game.engine, "A", "mutant")
+                if chapter == 2:
+                    good, bad = [angel.ref], [mutant.ref]
+                else:
+                    good, bad = [mutant.ref, angel.ref], [mutant.ref, other.ref]
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": bad}).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            self.target(game, "A", good)
+            if chapter == 3:
+                game = self.replay(game, load=True)
+            self.assertIsNone(self.resolve(game))
+            if chapter != 3:
+                self.cast(game, "A", plans[chapter - 1])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                result = game.act("pilot:A", {"action_id": "choose", "objects": [saga.ref], "plan": "PROLIFERATE"})
+                self.assertTrue(result.ok, result.summary)
+        self.assertFalse(_tokens_for(game.engine, "A", "mutant"))
+        for card in (saga, bear, angel):
+            self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[other.object_id].zone)
+        self.replay(game, load=True)
+
+    def test_fifth_doctor_cast_excludes_entrants_and_attackers(self):
+        game = self.session(70302130)
+        source = self.add(game.engine, FIFTH_DOCTOR_NAME, zone="hand")
+        idle = self.add(game.engine, "Grizzly Bears", ref="idle")
+        idle.tapped = True
+        attacker = self.add(game.engine, "Grizzly Bears", ref="attacker")
+        attacker.acquired_control_turn_count = -1
+        self.assert_closed(game, source)
+        self.prepare(game, mana={"C": 2, "U": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", source)
+        self.assertIsNone(self.resolve(game))
+        self.attack(game, [(attacker, "B")])
+        self.until(game, lambda g: g.state.step == "end_step" and self.trigger_count(g, source) == 1)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        for card, counter, tapped in ((source, 0, False), (idle, 1, False), (attacker, 0, True)):
+            current = game.state.cards[card.object_id]
+            self.assertEqual((counter, tapped), (current.counters.get("+1/+1", 0), current.tapped))
+        self.replay(game, load=True)
+
+    def test_day_cast_all_four_chapters_and_revoke_permissions(self):
+        game = self.session(70302131)
+        saga = self.add(game.engine, DAY_OF_DOCTOR_NAME, zone="hand", ref="day")
+        doctor = self.add(game.engine, FIFTH_DOCTOR_NAME, ref="doctor")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{i}") for i in (1, 2, 3)]
+        legends = []
+        for i in (3, 2, 1):
+            self.add(game.engine, "Island", zone="library", ref=f"private-draw-{i}")
+            legends.append(self.add(game.engine, "Isamaru, Hound of Konda", zone="library", ref=f"legend-{i}"))
+        self.add(game.engine, "Forest", zone="library", ref="bottom-me")
+        self.assert_closed(game, saga)
+        self.prepare(game, mana={"C": 6, "U": 3, "R": 1, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", saga)
+        for chapter, plan in enumerate(plans, 1):
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(chapter, game.state.cards[saga.object_id].counters["lore"])
+            current = game.state.cards[legends[-chapter].object_id]
+            self.assertEqual("exile", current.zone)
+            self.assertIsNotNone(current_temporary_play_permission(game.state, "A", current))
+            self.assertIsNone(current_temporary_play_permission(game.state, "B", current))
+            self.cast(game, "A", plan)
+            self.assertEqual("semantic.choice", self.resolve(game).kind)
+            result = game.act("pilot:A", {"action_id": "choose", "objects": [saga.ref], "plan": "PROLIFERATE"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", {"action_id": "choose", "cards": [bear.ref]}).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+        result = game.act("pilot:A", {"action_id": "choose", "cards": [doctor.ref]})
+        self.assertTrue(result.ok, result.summary)
+        game = self.replay(game, load=True)
+        result = game.act("pilot:A", {"action_id": "choose", "exile_others": "yes"})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(27, game.state.players["A"].life)
+        self.assertEqual("battlefield", game.state.cards[doctor.object_id].zone)
+        self.assertEqual("exile", game.state.cards[bear.object_id].zone)
+        self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+        for legend in legends:
+            self.assertIsNone(current_temporary_play_permission(game.state, "A", game.state.cards[legend.object_id]))
+        self.replay(game, load=True)
+
+
 class P2Sb32RegistryAndCompileTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -320,7 +390,7 @@ class P2Sb32RegistryAndCompileTests(unittest.TestCase):
         fenric = compile_oracle_card(self.db.by_oracle_id(CURSE_OF_FENRIC_ORACLE_ID))
         self.assertEqual(len(fenric.faces[0].nodes), 3)
         dotd = compile_oracle_card(self.db.by_oracle_id(DAY_OF_DOCTOR_ORACLE_ID))
-        self.assertEqual(len(dotd.faces[0].nodes), 2)
+        self.assertEqual([n.event for n in dotd.faces[0].nodes], [f"saga.chapter.{n}" for n in (1, 2, 3, 4)])
         fifth = compile_oracle_card(self.db.by_oracle_id(FIFTH_DOCTOR_ORACLE_ID))
         self.assertEqual(len(fifth.faces[0].nodes), 1)
         if not _FRAGMENT_PATH.exists():
@@ -343,11 +413,7 @@ class P2Sb32CurseOfFenricEngineTests(unittest.TestCase):
         ind_c = _add_card(eng, "Darksteel Myr", "C", "battlefield", ref="C-myr")
 
         _trigger_saga_chapter(eng, saga, 1)
-        answers = [
-            ("A", {"cards": [bear_a.ref]}),
-            ("A", {"cards": [bear_b.ref]}),
-            ("A", {"cards": [ind_c.ref]}),
-        ]
+        answers = [("A", {"targets": [bear_a.ref, bear_b.ref, ind_c.ref]})]
         _pass_priority_or_answer(session, answers)
 
         self.assertEqual(bear_a.zone, "graveyard")
@@ -368,7 +434,7 @@ class P2Sb32CurseOfFenricEngineTests(unittest.TestCase):
         target = _add_card(eng, "Serra Angel", "B", "battlefield", ref="B-angel")
 
         _trigger_saga_chapter(eng, saga, 2)
-        _pass_priority_or_answer(session, [("A", {"cards": [target.ref]})])
+        _pass_priority_or_answer(session, [("A", {"targets": [target.ref]})])
 
         eff = eng._effective_card_data(target)
         types, subtypes, supertypes = eng._effective_type_parts(target)
@@ -388,14 +454,14 @@ class P2Sb32CurseOfFenricEngineTests(unittest.TestCase):
         angel_b = _add_card(eng, "Serra Angel", "B", "battlefield", ref="B-angel")
 
         _trigger_saga_chapter(eng, saga, 1)
-        _pass_priority_or_answer(session, [("A", {"cards": [bear_a.ref]}), ("A", {"cards": []})])
+        _pass_priority_or_answer(session, [("A", {"targets": [bear_a.ref]})])
         mut_a = _tokens_for(eng, "A", "mutant")[0]
 
         _trigger_saga_chapter(eng, saga, 2)
-        _pass_priority_or_answer(session, [("A", {"cards": [angel_b.ref]})])
+        _pass_priority_or_answer(session, [("A", {"targets": [angel_b.ref]})])
 
         _trigger_saga_chapter(eng, saga, 3)
-        _pass_priority_or_answer(session, [("A", {"cards": [mut_a.ref]}), ("A", {"cards": [angel_b.ref]})])
+        _pass_priority_or_answer(session, [("A", {"targets": [mut_a.ref, angel_b.ref]})])
 
         # 3/3 deathtouch Mutant vs 6/6 Fenric -> both take lethal damage and die via SBA.
         self.assertEqual(angel_b.zone, "graveyard")

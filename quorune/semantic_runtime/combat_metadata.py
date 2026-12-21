@@ -254,9 +254,66 @@ def active_attached_goaders(host: CombatMetadataHost, card: Any) -> tuple[str, .
     return tuple(sorted(goaders))
 
 
+@dataclass(frozen=True, slots=True)
+class SubtypeGoadAnthemHandler:
+    """One live subtype predicate owns both the anthem and the goad designation."""
+
+    handler_id: str = "continuous.anthem.subtype-goad.v1"
+    schema_version: int = 1
+    family: str = "continuous.subtype_goad_anthem"
+    event: str = "characteristics.evaluate"
+    rule_references: tuple[str, ...] = ("611.3a", "613.4c", "701.15b", "701.15c")
+    capability_dependencies: tuple[str, ...] = (
+        "combat.goad.fixed_instruction", "continuous.characteristics.fixed_public_state",
+        "continuous.power_toughness.fixed_anthem", "static.all_tribbles_plus_one_zero_and_goaded",
+    )
+
+    def descriptor(self):
+        return {"handler_id": self.handler_id, "schema_version": self.schema_version, "event": self.event,
+                "subtype": "tribble", "power": 1, "toughness": 0}
+
+    def validate(self, descriptor):
+        from ..object_predicate import ObjectQuerySpec
+        if (descriptor != self.descriptor()
+                or any(type(descriptor[key]) is not int for key in ("schema_version", "power", "toughness"))):
+            raise SemanticNodeError("Live subtype goad requires its complete fixed anthem")
+        return ObjectQuerySpec(zones=("battlefield",), subtypes_all=(descriptor["subtype"],))
+
+    def lower(self, descriptor, context):
+        from .continuous_components import FixedQueryPowerToughnessAnthemHandler
+        predicate = self.validate(descriptor)
+        return FixedQueryPowerToughnessAnthemHandler().lower({
+            "handler_id": "continuous.anthem.fixed-query.v2", "schema_version": 2, "event": self.event,
+            "condition": {"target_controller": "any", "predicate": predicate.to_dict(), "exclude_source": False},
+            "modifier": {"power": descriptor["power"], "toughness": descriptor["toughness"]},
+        }, context)
+
+
+def _subtype_goaders(host, card):
+    if card.zone != "battlefield" or card.phased_out:
+        return ()
+    handler = SubtypeGoadAnthemHandler()
+    programs = host.semantics.programs_for_handler(handler.handler_id)
+    if not programs:
+        return ()
+    types, subtypes, _ = type_parts(str(host._effective_card_data(card).get("type_line") or ""))
+    if "creature" not in types:
+        return ()
+    keys = {program.key for program in programs
+            if host.semantic_program_is_current_trusted(program)
+            for descriptor in program.handlers
+            if descriptor.get("handler_id") == handler.handler_id
+            and set(handler.validate(descriptor).subtypes_all) <= set(subtypes)}
+    if not keys or host._goad_prohibition_source(card) is not None:
+        return ()
+    return tuple(sorted({source.controller for source in host._semantic_event_sources(zones={"battlefield"})
+                         if source.zone == "battlefield" and not source.phased_out
+                         and keys.intersection(host._effective_static_component_keys(source))}))
+
+
 def active_goading_players(host: CombatMetadataHost, card: Any) -> tuple[str, ...]:
     timed = tuple(designation.player for designation in host._active_goad_designations(card))
-    return tuple(dict.fromkeys((*timed, *active_attached_goaders(host, card))))
+    return tuple(dict.fromkeys((*timed, *active_attached_goaders(host, card), *_subtype_goaders(host, card))))
 
 
 __all__ = [

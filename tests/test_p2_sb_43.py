@@ -25,7 +25,8 @@ from pathlib import Path
 import re
 import unittest
 
-from tests.common import resolve_pinned_card_db
+from tests.common import register_current_fixture_programs, resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
@@ -69,26 +70,8 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_43.json"
 _TARGET_ORACLE_IDS = (BEAST_ORACLE_ID, DALEK_ORACLE_ID)
 
 
-def _cloned_registry_with_sb43_trusted_p2_sb_43() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (BEAST_CAPABILITY, list(BEAST_RUNTIME_DEPS)),
-        (DALEK_CAPABILITY, list(DALEK_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
-
-
 def _is_sb43_program_p2_sb_43(prog) -> bool:
-    caps = set(prog.capability_dependencies or ())
-    return bool(caps & set(P2_B2_26_CAPABILITIES))
+    return bool(set(prog.capability_dependencies or ()) & set(P2_B2_26_CAPABILITIES))
 
 
 def _build_session_p2_sb_43(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
@@ -98,42 +81,12 @@ def _build_session_p2_sb_43(db: CardDatabase, seed: int) -> tuple[CommanderSessi
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    trusted_reg = _cloned_registry_with_sb43_trusted_p2_sb_43()
+    trusted_reg = load_default_capability_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=trusted_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            deps = tuple(prog.capability_dependencies or ())
-            if _is_sb43_program_p2_sb_43(prog) or (
-                deps and trusted_reg.closure(deps, profile="commander_review").trusted
-            ):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
+    register_current_fixture_programs(db, sem, records, capability_registry=trusted_reg)
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(16):
         dec = session.state.pending_decision
@@ -324,7 +277,7 @@ class P2Sb43RegistryAndFragmentTests(unittest.TestCase):
                 self.assertTrue(cap[key], f"missing {key} for {cap['id']}")
 
         db = CardDatabase(resolve_pinned_card_db())
-        reg = _cloned_registry_with_sb43_trusted_p2_sb_43()
+        reg = load_default_capability_registry()
         for name, oid, expected_tmpl in (
             (BEAST_NAME, BEAST_ORACLE_ID, BEAST_TEMPLATE_ID),
             (DALEK_NAME, DALEK_ORACLE_ID, DALEK_TEMPLATE_ID),
@@ -337,6 +290,87 @@ class P2Sb43RegistryAndFragmentTests(unittest.TestCase):
             self.assertEqual(len(ir.faces[0].nodes), 3)
             self.assertTrue(all(n.exact for n in ir.faces[0].nodes))
             self.assertEqual(ir.faces[0].nodes[2].template_id, expected_tmpl)
+
+
+class RegisteredCombatTriggerTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Combat triggers", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_beast_cast_steals_attacker_then_owner_hit_removes_stun_and_draws(self):
+        from quorune.haste import has_effective_haste
+
+        game = self.session(70302122)
+        beast = self.add(game.engine, BEAST_NAME, zone="hand", ref="beast")
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        drawn = self.add(game.engine, "Island", zone="library", ref="private-draw")
+        self.assert_closed(game, beast)
+        self.prepare(game, mana={"C": 2, "B": 1, "R": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", beast)
+        self.target(game, "A", [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("A", "B"), (bear.controller, bear.owner))
+        self.assertTrue(has_effective_haste(game.engine, bear))
+        self.assertIn("menace", {k.casefold() for k in game.engine._effective_card_data(bear)["keywords"]})
+        self.assertEqual((True, 6), (beast.tapped, beast.counters["stun"]))
+        self.attack(game, [(bear, "B")])
+        self.until(game, lambda g: self.trigger_count(g, beast) == 1)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        current = game.state.cards[beast.object_id]
+        self.assertEqual((True, 5), (current.tapped, current.counters["stun"]))
+        self.assertEqual("hand", game.state.cards[drawn.object_id].zone)
+        for seat in "BCD":
+            self.assertNotIn(drawn.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
+        self.replay(game, load=True)
+
+    def test_emperor_cast_then_each_opponent_faces_a_choice(self):
+        from quorune.haste import has_effective_haste
+
+        game = self.session(70302121)
+        emperor = self.add(game.engine, DALEK_NAME, zone="hand", ref="emperor")
+        bears = [self.add(game.engine, "Grizzly Bears", seat="B", ref=f"bear-{i}") for i in range(2)]
+        secret = self.add(game.engine, "Island", seat="D", zone="hand", ref="secret-d")
+        self.assert_closed(game, emperor)
+        self.prepare(game, mana={"C": 5, "B": 1, "R": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", emperor)
+        self.assertIsNone(self.resolve(game))
+        self.until(game, lambda g: g.state.pending_decision.kind == "semantic.choice")
+        for seat in "BCD":
+            self.assertEqual(["pilot:" + seat], list(game.pending_principals()))
+            packet = game.packet("pilot:" + seat, full=True)
+            if seat != "D":
+                self.assertNotIn(secret.ref, json.dumps(packet))
+            options = packet["decision"]["legal_actions"][0]["choice_schema"]["legal_values"]
+            self.assertEqual(2, len(options))
+            command = {"action_id": "choose", "value": options[1 if seat == "D" else 0]}
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:A", command).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+            result = game.act("pilot:" + seat, command)
+            self.assertTrue(result.ok, result.summary)
+            if seat == "B":
+                game = self.replay(game, load=True)
+                result = game.act("pilot:B", {"action_id": "choose", "cards": [bears[0].ref]})
+                self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[bears[0].object_id].zone)
+        self.assertEqual("battlefield", game.state.cards[bears[1].object_id].zone)
+        token, = _dalek_tokens_p2_sb_43(game.engine, "A")
+        self.assertTrue(has_effective_haste(game.engine, token))
+        self.assertIn("menace", {k.casefold() for k in game.engine._effective_card_data(token)["keywords"]})
+        self.assertEqual((3, 3), tuple(game.engine._numeric_stat(token.object_id, k) for k in ("power", "toughness")))
+        self.replay(game, load=True)
 
 
 class P2Sb43TheBeastEngineTests(unittest.TestCase):

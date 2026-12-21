@@ -133,7 +133,7 @@ class P2WireSa06CompilerTests(unittest.TestCase):
             if handler.source.startswith("p2_wire_specs.sa_01_14:sa-06-")
             for name in handler.face_names
         }
-        self.assertEqual(claimed, set(FAMILY_CARDS))
+        self.assertEqual(claimed, set(FAMILY_CARDS) - {KOLOTH_NAME})
         for already_exact in ALREADY_EXACT_CARDS:
             self.assertNotIn(already_exact, claimed)
 
@@ -174,7 +174,15 @@ class P2WireSa06CompilerTests(unittest.TestCase):
                         self.assertTrue(node.exact)
                         expected = expected_caps_by_node.get((card_name, node.node_id))
                         if expected is not None:
-                            self.assertEqual(card_name == KES_NAME, node.lowerable)
+                            self.assertEqual(card_name in (KES_NAME, KOR_NAME, KOLOTH_NAME), node.lowerable)
+                            if card_name == KOLOTH_NAME:
+                                expected = tuple(sorted(("static.all_tribbles_plus_one_zero_and_goaded",
+                                                         "combat.goad.fixed_instruction",
+                                                         "continuous.power_toughness.fixed_anthem",
+                                                         "continuous.characteristics.fixed_public_state")))
+                            if card_name == KOR_NAME:
+                                from quorune.rules.tribal_sacrifice import ATTACK_DEPS
+                                expected = ATTACK_DEPS
                             if card_name == KES_NAME:
                                 from quorune.rules.source_time_reward import DEPS
                                 expected = DEPS
@@ -191,9 +199,9 @@ class P2WireSa06CompilerTests(unittest.TestCase):
         self.assertEqual(n1.template_id, "fixed-typed-effect-step-trigger-v1")
         self.assertTrue(n1.exact)
         self.assertTrue(n1.lowerable)
-        self.assertEqual(n2.template_id, "p2-sa-06-koloth-tribbles-static-v1")
+        self.assertEqual(n2.template_id, "continuous-subtype-goad-anthem-v1")
         self.assertTrue(n2.exact)
-        self.assertFalse(n2.lowerable)
+        self.assertTrue(n2.lowerable)
 
         for card_name, expected_count in (
             ("K'Vort-Class Raider", 4),
@@ -234,6 +242,88 @@ class P2WireSa06CompilerTests(unittest.TestCase):
                     b for res in ir_none.material_residuals for b in res.blockers
                 }
                 self.assertIn(f"capability:{cap_id}", blockers_none)
+
+
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class AttackSacrificeSubtypeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Attack sacrifice", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_one_declaration_sacrifice_draw_then_subtype_union_or_decline(self):
+        from quorune.record import authoritative_state_hash
+
+        # CR 508.3d, 118.12 and 611.2c. A two-subtype permanent gets the bonus once.
+        for pay in (False, True):
+            with self.subTest(pay=pay):
+                game = self.session(50830601)
+                source = self.add(game.engine, KOR_NAME)
+                warrior = self.add(game.engine, "Goblin Piker")
+                other = self.add(game.engine, "Grizzly Bears")
+                price = self.add(game.engine, "Ornithopter")
+                foreign = self.add(game.engine, "Coral Commando", seat="B")
+                self.assert_closed(game, source)
+                warrior.acquired_control_turn_count = other.acquired_control_turn_count = -1
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(warrior, "C"), (other, "D")])
+                self.assertEqual(1, self.trigger_count(game, source))
+                pending = self.resolve(game)
+                self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
+                hand = set(game.state.players["A"].zones["hand"])
+                game = self.replay(game, load=True)
+                for actor, ref in (("A", source.ref), ("A", foreign.ref), ("B", price.ref)):
+                    before = authoritative_state_hash(game.state)
+                    result = game.act("pilot:" + actor, {"action_id": "choose", "cards": [ref]})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", {"action_id": "choose", "cards": [price.ref] if pay else []})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if pay else "battlefield", game.state.cards[price.object_id].zone)
+                draws = set(game.state.players["A"].zones["hand"]) - hand
+                self.assertEqual(int(pay), len(draws))
+                for oid in draws:
+                    for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                        self.assertNotIn(game.state.cards[oid].ref, json.dumps(game.packet(principal, full=True)))
+                for card, base, affected in ((source, 4, True), (warrior, 2, True),
+                                             (other, 2, False), (foreign, 3, False)):
+                    self.assertEqual(base + (2 if affected and pay else 0),
+                                     game.engine._numeric_stat(card.object_id, "power"))
+                # The paid draw can leave eight cards at cleanup. Submit the required discard.
+                from test_qualified_public_history import QualifiedPublicHistoryNativeTests
+                QualifiedPublicHistoryNativeTests.until(
+                    self, game, lambda g: g.state.active_player == "B" and g.state.step == "upkeep",
+                )
+                self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+                self.replay(game)
+
+    def test_no_other_creature_cannot_pay_and_withdrawn_price_fails_closed(self):
+        game = self.session(50830602)
+        source = self.add(game.engine, KOR_NAME)
+        self.assert_shared_capability_required(source.oracle_id, "cost.sacrifice.another_fixed_resolution")
+        source.acquired_control_turn_count = -1
+        self.prepare(game)
+        self.checkpoint(game)
+        hand = list(game.state.players["A"].zones["hand"])
+        self.attack(game, [(source, "B")])
+        self.assertEqual(1, self.trigger_count(game, source))
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(hand, game.state.players["A"].zones["hand"])
+        self.assertEqual(4, game.engine._numeric_stat(source.object_id, "power"))
+        self.replay(game)
 
 
 class P2WireSa06RulingsTests(unittest.TestCase):

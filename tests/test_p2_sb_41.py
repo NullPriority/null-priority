@@ -29,6 +29,7 @@ import re
 import unittest
 
 from tests.common import resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.program_generation import register_generated_programs
@@ -375,6 +376,103 @@ class P2Sb41WireSpecAndFragmentTests(unittest.TestCase):
                 self.assertEqual(cap["dependency_fail_closed_status"], "passed")
             for rule_id in cap["official_rules"]:
                 self.assertIn(rule_id, valid_rules, f"Unknown rule {rule_id}")
+
+
+def _clue_tokens(engine, actor):
+    return [card for card in engine.state.cards.values()
+            if card.zone == "battlefield" and card.controller == actor and card.is_token
+            and "clue" in engine._effective_type_parts(card)[1]]
+
+
+class RegisteredSagaChapterTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Saga chapters", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def _proliferate(self, game, saga, plan):
+        self.cast(game, "A", plan)
+        self.assertEqual("semantic.choice", self.resolve(game).kind)
+        command = {"action_id": "choose", "objects": [saga.ref], "plan": "PROLIFERATE"}
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+
+    def test_heaven_sent_cast_investigates_twice_then_exiles_or_draws(self):
+        for lethal in (False, True):
+            with self.subTest(lethal=lethal):
+                game = self.session(70302102 + lethal)
+                saga = self.add(game.engine, HEAVEN_SENT_NAME, zone="hand", ref="heaven")
+                plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3)]
+                if lethal:
+                    game.state.players["B"].life = 1
+                self.assert_closed(game, saga)
+                self.prepare(game, mana={"U": 4, "R": 2, "C": 2})
+                self.checkpoint(game)
+                self.cast(game, "A", saga)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(1, len(_clue_tokens(game.engine, "A")))
+                self._proliferate(game, saga, plans[0])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(2, len(_clue_tokens(game.engine, "A")))
+                self._proliferate(game, saga, plans[1])
+                game = self.replay(game, load=True)
+                size = len(game.state.players["A"].zones["library"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(39, game.state.players["C"].life)
+                self.assertEqual(39, game.state.players["D"].life)
+                self.assertEqual(size - (7 if lethal else 0), len(game.state.players["A"].zones["library"]))
+                current = game.state.cards[saga.object_id]
+                if lethal:
+                    self.assertFalse(game.state.players["B"].in_game)
+                    self.assertEqual("graveyard", current.zone)
+                else:
+                    self.assertEqual("exile", current.zone)
+                    self.cast(game, "A", current)
+                    self.assertIsNone(self.resolve(game))
+                    self.assertEqual(3, len(_clue_tokens(game.engine, "A")))
+                self.replay(game, load=True)
+
+    def test_caves_cast_stuns_and_later_chapters_offer_current_counters(self):
+        game = self.session(70302101)
+        saga = self.add(game.engine, CAVES_NAME, zone="hand", ref="caves")
+        plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3)]
+        bear = self.add(game.engine, "Grizzly Bears", seat="B")
+        bear.tapped = True
+        hidden = self.add(game.engine, "Island", seat="C", zone="hand", ref="private-island")
+        self.assert_closed(game, saga)
+        self.prepare(game, mana={"W": 1, "C": 5, "U": 2})
+        self.checkpoint(game)
+        self.cast(game, "A", saga)
+        self.target(game, "A", [bear.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(2, game.state.cards[bear.object_id].counters["stun"])
+        for chapter, plan in enumerate(plans, 2):
+            self._proliferate(game, saga, plan)
+            self.assertEqual(chapter, game.state.cards[saga.object_id].counters["lore"])
+            decision = self.resolve(game)
+            self.assertIsNotNone(decision, f"Chapter {chapter} must offer a counter")
+            self.assertEqual("semantic.choice", decision.kind)
+            packet = game.packet("pilot:A", full=True)
+            self.assertNotIn(hidden.ref, json.dumps(packet))
+            self.assertEqual(bear.ref, packet["decision"]["ctx"]["permanent_ref"])
+            before = authoritative_state_hash(game.state)
+            for seat, value in (("C", "add:stun"), ("A", "add:lore")):
+                self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "value": value}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            game = self.replay(game, load=True)
+            value = "add:stun" if chapter == 2 else "decline"
+            result = game.act("pilot:A", {"action_id": "choose", "value": value})
+            self.assertTrue(result.ok, result.summary)
+            self.assertIsNone(self.resolve(game))
+            self.assertEqual(3, game.state.cards[bear.object_id].counters["stun"])
+        self.replay(game, load=True)
 
 
 class P2Sb41HeavenSentTests(unittest.TestCase):

@@ -14,6 +14,28 @@ from .opponent_exile_draw_results import OPPONENT_EXILE_DRAW_FIELD, opponent_exi
 
 
 def per_player_target_node_capabilities(*,effects,target_schema,mechanic_ids):
+    if len(effects) == 1 and effects[0].get("op") == "p2_b2_17_curse_of_fenric_ch1":
+        from ..semantic_runtime.tokens_counters_01_runtime import (
+            CURSE_OF_FENRIC_CH1_CAPABILITY, CURSE_OF_FENRIC_CH1_RUNTIME_DEPS,
+        )
+        from ..target_cardinality import AnnouncedTargetCardinality
+
+        expected = {
+            "zones": ["battlefield"], "categories": ["permanent"], "types_any": ["creature"],
+            "distinct_controllers": True, "retain_controller": True,
+            "count_parameter": AnnouncedTargetCardinality(selection="up_to", parameter="any_number",
+                                                         schema_version=2).to_dict(),
+        }
+        if (not isinstance(target_schema, Mapping) or FrozenMap(target_schema) != FrozenMap(expected)
+                or target_schema.get("distinct_controllers") is not True
+                or target_schema.get("retain_controller") is not True
+                or type(target_schema["count_parameter"]["schema_version"]) is not int
+                or set(effects[0]) != {"op", "p2_b2_17_version"}
+                or type(effects[0]["p2_b2_17_version"]) is not int or effects[0]["p2_b2_17_version"] != 1):
+            return ()
+        return (CURSE_OF_FENRIC_CH1_CAPABILITY, *CURSE_OF_FENRIC_CH1_RUNTIME_DEPS,
+                "target.revalidate_resolution", PER_PLAYER_TARGET_CAPABILITY, "target.cardinality.any_number",
+                "permanent.destroy.effect")
     from .opponent_graveyard_trigger_return import (
         is_opponent_graveyard_return, opponent_graveyard_return_node_capabilities,
     )
@@ -102,6 +124,10 @@ def per_player_target_runtime_dependencies(program):
     instructions = tuple(nested_effects((program.effects, handlers)))
     announced_exile = any(is_announced_opponent_exile(effect) for effect in instructions)
     draw_outcome = any(OPPONENT_EXILE_DRAW_FIELD in effect for effect in instructions)
+    if any(effect.get("op") == "p2_b2_17_curse_of_fenric_ch1" for effect in instructions):
+        if (not constrained(schema) or (program.event, program.active_zone) != ("saga.chapter.1", "battlefield")
+                or program.cost_schema is not None or program.event_condition is not None or handlers):
+            raise ValueError("The per-controller destruction requires the original first chapter")
     if not constrained(schema) and not announced_copy and not announced_exile and not draw_outcome:
         return ()
     if draw_outcome and (

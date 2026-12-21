@@ -270,6 +270,79 @@ class P2WireSA10CompilerTests(unittest.TestCase):
                 self.assertIn(f"capability:{cap_id}", blockers_none)
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class SubtypeSacrificeReturnTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db = CardDatabase(_PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Subtype return", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_one_sacrifice_returns_only_other_owned_matching_creatures(self):
+        from quorune.record import authoritative_state_hash
+
+        for pay in (True, False):
+            with self.subTest(pay=pay):
+                game = self.session(50831010)
+                spell = self.add(game.engine, "The Promise of Kahless", zone="hand")
+                price = self.add(game.engine, "Goblin Piker")
+                foreign = self.add(game.engine, "Coral Commando", seat="B", ref="foreign-cost")
+                excluded = self.add(game.engine, "Grizzly Bears")
+                warrior = self.add(game.engine, "Coral Commando", zone="graveyard", ref="own-warrior")
+                dual = self.add(game.engine, "Kor, Cause of Vengeance", zone="graveyard")
+                wrong_type = self.add(game.engine, "Hill Giant", zone="graveyard")
+                wrong_owner = self.add(game.engine, "Canyon Minotaur", zone="graveyard", seat="B")
+                secret = self.add(game.engine, "Opt", zone="hand", ref="unrevealed-return-test")
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 4, "B": 1})
+                self.checkpoint(game)
+                self.cast_for(game, "A", spell)
+                self.assertEqual(["A"], self.resolve(game).actors)
+                game = self.replay(game, load=True)
+                for actor, ref in (("B", price.ref), ("A", excluded.ref), ("A", foreign.ref)):
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:" + actor, {"action_id": "choose", "cards": [ref]}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", {"action_id": "choose", "cards": [price.ref] if pay else []})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if pay else "battlefield", game.state.cards[price.object_id].zone)
+                for card in (warrior, dual):
+                    current = game.state.cards[card.object_id]
+                    self.assertEqual("battlefield" if pay else "graveyard", current.zone)
+                    self.assertFalse(current.tapped)
+                    if pay:
+                        self.assertEqual(1, game.state.players["A"].zones["battlefield"].count(current.object_id))
+                for card in (spell, wrong_type, wrong_owner):
+                    self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
+                for principal in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
+                    self.assertNotIn(secret.ref, json.dumps(game.packet(principal, full=True)))
+                self.replay(game, load=True)
+
+    def test_no_qualifying_payment_leaves_graveyard_unchanged(self):
+        game = self.session(50831011)
+        spell = self.add(game.engine, "The Promise of Kahless", zone="hand")
+        self.assert_shared_capability_required(spell.oracle_id, "zone.move.fixed_public_set")
+        self.add(game.engine, "Grizzly Bears")
+        warrior = self.add(game.engine, "Goblin Piker", zone="graveyard")
+        self.prepare(game, mana={"C": 4, "B": 1})
+        self.checkpoint(game)
+        self.cast_for(game, "A", spell)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[warrior.object_id].zone)
+        self.replay(game)
+
+
 class P2WireSA10RulesTests(unittest.TestCase):
     def test_p2_wire_sa_10_promise_and_sword_of_kahless(self) -> None:
         bf = [

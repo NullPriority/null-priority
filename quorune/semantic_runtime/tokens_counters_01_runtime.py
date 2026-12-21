@@ -263,63 +263,10 @@ def bind_p2_b2_17_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
     actor = item.controller
     src_oid, src_lid = _source_ids_from_item(host, item)
 
-    if op == CURSE_OF_FENRIC_CH1_OP:
-        seat_order = _active_seat_order(host, actor)
-        seat_candidates: dict[str, dict[str, str]] = {}
-        for seat in seat_order:
-            cands: dict[str, str] = {}
-            for card in host.state.cards.values():
-                if card.zone != "battlefield" or card.phased_out or card.controller != seat:
-                    continue
-                types, _, _ = host._effective_type_parts(card)
-                if "creature" in types and _is_targetable_by(host, card, actor):
-                    cands[card.ref] = card.logical_object_id
-            seat_candidates[seat] = cands
+    if op in {CURSE_OF_FENRIC_CH1_OP, CURSE_OF_FENRIC_CH2_OP, CURSE_OF_FENRIC_CH3_OP}:
         return {
-            **dict(raw_effect),
-            "player": actor,
-            "_seat_order": seat_order,
-            "_seat_candidates": seat_candidates,
-            "_source_object_id": src_oid,
-            "_source_logical_object_id": src_lid,
-        }
-
-    if op == CURSE_OF_FENRIC_CH2_OP:
-        candidates: dict[str, str] = {}
-        for card in host.state.cards.values():
-            if card.zone != "battlefield" or card.phased_out or card.is_token:
-                continue
-            types, _, _ = host._effective_type_parts(card)
-            if "creature" in types and _is_targetable_by(host, card, actor):
-                candidates[card.ref] = card.logical_object_id
-        return {
-            **dict(raw_effect),
-            "player": actor,
-            "_candidates": candidates,
-            "_source_object_id": src_oid,
-            "_source_logical_object_id": src_lid,
-        }
-
-    if op == CURSE_OF_FENRIC_CH3_OP:
-        mutants: dict[str, str] = {}
-        fenrics: dict[str, str] = {}
-        for card in host.state.cards.values():
-            if card.zone != "battlefield" or card.phased_out:
-                continue
-            types, subtypes, _ = host._effective_type_parts(card)
-            if "creature" not in types or not _is_targetable_by(host, card, actor):
-                continue
-            if "mutant" in subtypes:
-                mutants[card.ref] = card.logical_object_id
-            if _effective_name(host, card).casefold() == "fenric":
-                fenrics[card.ref] = card.logical_object_id
-        return {
-            **dict(raw_effect),
-            "player": actor,
-            "_mutant_candidates": mutants,
-            "_fenric_candidates": fenrics,
-            "_source_object_id": src_oid,
-            "_source_logical_object_id": src_lid,
+            **dict(raw_effect), "player": actor, "cards": list(item.targets),
+            "_source_object_id": src_oid, "_source_logical_object_id": src_lid,
         }
 
     if op == DAY_OF_DOCTOR_CH123_OP:

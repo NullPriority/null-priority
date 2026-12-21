@@ -534,3 +534,66 @@ __all__ = [
     "resolve_guinan_activation",
     "validate_grilka_target",
 ]
+
+ENTRY_GRANT_TEMPLATE = "entry-temporary-control-combat-reward-v1"
+ENTRY_GRANT_TARGET = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1,
+                      "types_any": ["creature"], "controller_relation": "opponent"}
+ENTRY_GRANT_CAPS = (
+    GRILKA_CAPABILITY, "trigger.event.normalized_zone_change", "trigger.placement.apnap",
+    "continuous.control.fixed_resolution", "permanent.untap.effect", "target.revalidate_resolution",
+    "continuous.ability.temporary_quoted_grant", "continuous.resolution.fixed_characteristics_until_end_of_turn",
+    "activation.tap_untap_cost.haste", "combat.attack.haste", "combat.damage.assignment.trample",
+)
+
+
+def entry_control_grant_effects(fragment):
+    return (
+        {"op": "gain_control", "card": "$target.0", "controller": "$controller",
+         "duration": "until_end_of_turn", "source": "$source"},
+        {"op": "untap", "card": "$target.0"},
+        {"op": "apply_source_characteristics_until_end_of_turn", "schema_version": 7,
+         "card": "$target.0", "keywords": ["Trample", "Haste"], "ability_fragments": [fragment],
+         "exclude_source": False, "printed_only": False},
+    )
+
+
+def entry_control_grant_dependencies(program):
+    from ..replacement.immutable import FrozenMap
+    from .temporary_ability_grant import decode_temporary_ability_grant
+    if (program.provenance.get("template_id") != ENTRY_GRANT_TEMPLATE
+            and GRILKA_CAPABILITY not in program.capability_dependencies):
+        return ()
+    if ((program.event, program.active_zone) != ("permanent.enter.self", "battlefield")
+            or program.event_condition is not None or program.cost_schema is not None or program.handlers
+            or program.trigger_limit is not None or len(program.effects) != 3
+            or FrozenMap(program.target_schema or {}) != FrozenMap(ENTRY_GRANT_TARGET)
+            or type(program.target_schema["count"]) is not int):
+        raise ValueError("Control and combat reward require one opposing creature on source entry")
+    _, fragments = decode_temporary_ability_grant(program.effects[2])
+    if (len(fragments) != 1 or fragments[0]["kind"] != "granted_triggered"
+            or fragments[0]["value"]["event"] != "damage.dealt.self"
+            or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, entry_control_grant_effects(fragments[0])))):
+        raise ValueError("Control, untap and temporary combat reward must resolve in order")
+    return ENTRY_GRANT_CAPS
+
+
+def validate_entry_control_child(program, lookup):
+    if program is None or not entry_control_grant_dependencies(program):
+        return
+    from ..fixed_token_production import treasure_token_effect
+    from ..replacement.immutable import FrozenMap
+    from ..scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
+    from .combat_damage_library_access import COMBAT_DAMAGE_LIBRARY_CONDITION
+    fragment = program.effects[2]["ability_fragments"][0]["value"]
+    child = lookup(fragment["semantic_key"])
+    expected = {**treasure_token_effect(1), "tapped": True,
+                "quantity": ScalarEffectAmountSpec(ScalarAmountOrigin.EVENT_AMOUNT).to_dict()}
+    if (child is None or child.oracle_id != program.oracle_id or child.ability_id != fragment["ability_id"]
+            or child.provenance.get("granted_only") is not True or "granted_triggered_ability" not in child.coverage
+            or (child.event, child.active_zone) != ("damage.dealt.self", "battlefield")
+            or child.handlers or child.cost_schema is not None or child.target_schema is not None
+            or child.trigger_limit is not None or FrozenMap(child.event_condition or {}) != COMBAT_DAMAGE_LIBRARY_CONDITION
+            or tuple(map(FrozenMap, child.effects)) != (FrozenMap(expected),)
+            or child.effects[0]["tapped"] is not True
+            or not set(child.capability_dependencies) <= set(program.capability_dependencies)):
+        raise ValueError("Temporary grant requires its original tapped Treasure combat-damage result")

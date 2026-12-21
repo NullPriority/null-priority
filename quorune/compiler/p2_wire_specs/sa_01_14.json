@@ -839,49 +839,6 @@
       ]
     },
     {
-      "handler_id": "sa-04-grilka-widowed-warrior",
-      "card_name": "Grilka, Widowed Warrior",
-      "face_name": "Grilka, Widowed Warrior",
-      "expected_node_count": 1,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "When Grilka enters, gain control of target creature an opponent controls until end of turn. Untap it. Until end of turn, it gains trample, haste, and \"Whenever this creature deals combat damage to a player, create that many tapped Treasure tokens.\""
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enters_battlefield",
-          "template_id": "p2-sa-04-grilka-widowed-warrior-v1",
-          "effects": [
-            {
-              "op": "grilka_etb_steal_treasure_saboteur",
-              "p2_sa_04_version": 1
-            }
-          ],
-          "mechanics": [
-            "grilka-widowed-warrior",
-            "haste",
-            "trample",
-            "treasure",
-            "cr-603-triggers"
-          ],
-          "capability_deps": [
-            "combat.attack.haste",
-            "combat.damage.assignment.trample",
-            "token.creation.fixed_definition",
-            "trigger.effect.fixed_event",
-            "trigger.etb.steal_untap_trample_haste_treasure_saboteur",
-            "trigger.event.normalized_damage",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Grilka, Widowed Warrior requires temporary control steal, keyword grants, and tapped Treasure saboteur trigger.",
-          "node_index": 0
-        }
-      ]
-    },
-    {
       "handler_id": "sa-04-guinan-ancient-advisor",
       "card_name": "Guinan, Ancient Advisor",
       "face_name": "Guinan, Ancient Advisor",
@@ -1370,49 +1327,6 @@
       ]
     },
     {
-      "handler_id": "sa-06-koloth-tribble-hunter",
-      "card_name": "Koloth, Tribble Hunter",
-      "face_name": "Koloth, Tribble Hunter",
-      "expected_node_count": 2,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "equals": "All Tribbles get +1/+0 and are goaded."
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-06-koloth-tribbles-static-v1",
-          "effects": [
-            {
-              "op": "p2_sa_06_koloth_tribbles_static",
-              "p2_sa_06_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-06-koloth-tribbles-static",
-            "cr-613-1f-layer-6-abilities",
-            "cr-613-4c-layer-7c-pt-mod",
-            "cr-701-15-goad"
-          ],
-          "capability_deps": [
-            "combat.goad.fixed_instruction",
-            "continuous.characteristics.fixed_public_state",
-            "static.all_tribbles_plus_one_zero_and_goaded"
-          ],
-          "lowerable": false,
-          "reason": "Koloth, Tribble Hunter requires giving all Tribbles +1/+0 and designating them as goaded while Koloth is on the battlefield.",
-          "node_index": 1,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-06-kor-cause-of-vengeance",
       "card_name": "Kor, Cause of Vengeance",
       "face_name": "Kor, Cause of Vengeance",
@@ -1428,8 +1342,11 @@
           "template_id": "p2-sa-06-kor-attack-v1",
           "effects": [
             {
-              "op": "p2_sa_06_kor_attack",
-              "p2_sa_06_version": 1
+              "op": "offer_optional_mana_payment",
+              "action": "attack_sacrifice_draw_subtype_bonus",
+              "schema_version": 64,
+              "player": "$controller",
+              "exclude": "$source.zone_object"
             }
           ],
           "mechanics": [
@@ -1441,16 +1358,26 @@
           "capability_deps": [
             "trigger.attack.optional_sacrifice_draw_klingon_warrior_pump",
             "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
+            "trigger.placement.apnap",
+            "effect.choice.optional_fixed_mana_payment",
+            "choice.affected_player.fixed_sacrifice",
+            "cost.sacrifice.another_fixed_resolution",
+            "zone.change.destination_replacement",
+            "zone.draw.library_to_hand",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "Kor, Cause of Vengeance requires an attack trigger allowing optional sacrifice of another creature to draw a card and pump Klingons and Warriors +2/+2.",
           "node_index": 0,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
         }
       ]
     },
@@ -1874,66 +1801,6 @@
       ]
     },
     {
-      "handler_id": "sa-09-sins-of-the-father",
-      "card_name": "Sins of the Father",
-      "face_name": "Sins of the Father",
-      "expected_node_count": 3,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "II — For each opponent, you create a 2/1 red Klingon Warrior creature token with haste."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "saga.chapter.2",
-          "template_id": "sins-of-the-father-chapter-2-v1",
-          "effects": [
-            {
-              "op": "sins_of_the_father_chapter_2_tokens",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "saga-chapter-2",
-            "cr-111-tokens",
-            "cr-714-sagas"
-          ],
-          "capability_deps": [
-            "saga.result.klingon_tokens_and_graveyard_exile_drain"
-          ],
-          "lowerable": false,
-          "reason": "Sins of the Father chapter II requires creating a 2/1 red Klingon Warrior token with haste per opponent.",
-          "node_index": 1
-        },
-        {
-          "match": {
-            "exact_material": "III — Exile target player's graveyard. Each opponent loses life equal to the number of creature cards exiled this way."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "saga.chapter.3",
-          "template_id": "sins-of-the-father-chapter-3-v1",
-          "effects": [
-            {
-              "op": "sins_of_the_father_chapter_3_exile_drain",
-              "version": 1
-            }
-          ],
-          "mechanics": [
-            "saga-chapter-3",
-            "cr-406-exile",
-            "cr-714-sagas"
-          ],
-          "capability_deps": [
-            "saga.result.klingon_tokens_and_graveyard_exile_drain"
-          ],
-          "lowerable": false,
-          "reason": "Sins of the Father chapter III requires exiling target graveyard and draining each opponent per creature card exiled.",
-          "node_index": 2
-        }
-      ]
-    },
-    {
       "handler_id": "sa-09-starfleet-communicator",
       "card_name": "Starfleet Communicator",
       "face_name": "Starfleet Communicator",
@@ -2142,12 +2009,14 @@
           },
           "kind": "spell_ability",
           "active_zone": "stack",
-          "event": "spell.resolve",
+          "event": "resolve",
           "template_id": "p2-sa-10-promise-of-kahless-v1",
           "effects": [
             {
-              "op": "p2_sa_10_promise_of_kahless",
-              "p2_sa_10_version": 1
+              "op": "offer_optional_mana_payment",
+              "action": "sacrifice_subtype_return_others",
+              "schema_version": 65,
+              "player": "$controller"
             }
           ],
           "mechanics": [
@@ -2158,9 +2027,13 @@
           "capability_deps": [
             "spell.reanimate.optional_sac_klingon_or_warrior_return_all_other",
             "zone.reanimate.after_mandatory_creature_sacrifice",
-            "zone.reanimate.fixed_target_set"
+            "zone.reanimate.fixed_target_set",
+            "effect.choice.optional_fixed_mana_payment",
+            "choice.affected_player.fixed_sacrifice",
+            "zone.change.destination_replacement",
+            "zone.move.fixed_public_set"
           ],
-          "lowerable": false,
+          "lowerable": true,
           "reason": "The Promise of Kahless requires optional Klingon/Warrior sacrifice followed by mass reanimation of all other Klingon/Warrior creature cards.",
           "node_id": "front:n1",
           "preserve_fields": [
