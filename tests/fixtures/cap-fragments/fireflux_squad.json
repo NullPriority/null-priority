@@ -1,0 +1,54 @@
+{
+  "wave": "fireflux-squad",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-fireflux-squad",
+  "branch": "card-fireflux-squad",
+  "status": "ready-to-wire",
+  "scope": "Full exact implementation of Fireflux Squad (C20 Ruthless Regiment)",
+  "cards": [
+    {
+      "name": "Fireflux Squad",
+      "oracle_id": "d53fecd7-aa12-482e-8f45-5efe6348070d"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "trigger.attack.exile_other_reveal_creature_tapped_attacking",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "111.7",
+        "400.7",
+        "508.1",
+        "508.4",
+        "603.2",
+        "603.5",
+        "701.10a",
+        "701.20a"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "activation.tap_untap_cost.haste",
+        "combat.attack.haste"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.fireflux_squad.bind_fireflux_squad_effect",
+        "quorune.semantic_runtime.fireflux_squad.execute_fireflux_squad_attack_intent",
+        "quorune.semantic_choices.fireflux_squad.FirefluxSquadChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_fireflux_squad.FirefluxSquadCompilerTests.test_fireflux_squad_exact_with_fragment_cap",
+        "tests.test_fireflux_squad.FirefluxSquadCompilerTests.test_fireflux_squad_fail_closed_without_cap",
+        "tests.test_fireflux_squad.FirefluxSquadRuntimeTests.test_exile_other_attacker_reveals_creature_tapped_and_attacking_same_defender",
+        "tests.test_fireflux_squad.FirefluxSquadRuntimeTests.test_declining_optional_trigger_is_noop",
+        "tests.test_fireflux_squad.FirefluxSquadRuntimeTests.test_token_target_exiles_and_ceases_to_exist",
+        "tests.test_fireflux_squad.FirefluxSquadRuntimeTests.test_no_creature_in_library_bottoms_all_revealed",
+        "tests.test_fireflux_squad.FirefluxSquadRuntimeTests.test_choice_handler_validation_and_roundtrip"
+      ],
+      "blockers": []
+    }
+  ]
+}

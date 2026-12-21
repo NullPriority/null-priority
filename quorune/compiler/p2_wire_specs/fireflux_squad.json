@@ -1,0 +1,66 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "fireflux-squad-attack-exile-reveal",
+      "card_name": "Fireflux Squad",
+      "face_name": "Fireflux Squad",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever this creature attacks, you may exile another target attacking creature you control. If you do, reveal cards from the top of your library until you reveal a creature card. Put that card onto the battlefield tapped and attacking and the rest on the bottom of your library in a random order."
+          },
+          "node_index": 1,
+          "kind": "triggered_ability",
+          "active_zone": "battlefield",
+          "event": "creature.attacks",
+          "expected_event": "creature.attacks",
+          "template_id": "fireflux-squad-attack-exile-reveal-v1",
+          "target_schema": {
+            "kind": "object",
+            "zone": "battlefield",
+            "card_types": [
+              "creature"
+            ],
+            "controller": "self",
+            "exclude_source": true,
+            "attacking": true,
+            "min_targets": 1,
+            "max_targets": 1
+          },
+          "effects": [
+            {
+              "op": "fireflux_squad_attack_exile_reveal",
+              "player": "$controller",
+              "source": "$source",
+              "optional": true,
+              "schema_version": 1
+            }
+          ],
+          "handlers": [],
+          "mechanics": [
+            "fireflux-squad",
+            "cr-400-7",
+            "cr-508-1",
+            "cr-508-4",
+            "cr-603-2",
+            "cr-603-5",
+            "cr-701-10a",
+            "cr-701-20a"
+          ],
+          "capability_deps": [
+            "trigger.attack.exile_other_reveal_creature_tapped_attacking"
+          ],
+          "preserve_fields": [
+            "event_condition"
+          ],
+          "lowerable": true,
+          "reason": "Runtime wired via FirefluxSquadChoiceHandler: on self attack, optionally exiles another target attacking creature you control; if exiled, reveals from top of library until a creature card is revealed, puts that card onto the battlefield tapped and attacking the same defender (without triggering attack triggers), and bottoms the rest in a deterministic random order."
+        }
+      ]
+    }
+  ]
+}
