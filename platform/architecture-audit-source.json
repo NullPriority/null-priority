@@ -505,10 +505,6 @@
       "context": {
         "prohibited_runtime_oracle_text_symbols": [
           {
-            "file": "quorune/rules/casting/base_cost_options.py",
-            "symbol": "_has_before_attackers_cast_restriction"
-          },
-          {
             "file": "quorune/rules/casting/beam_me_up.py",
             "symbol": "_oracle_text_for_card"
           },
