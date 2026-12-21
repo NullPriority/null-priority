@@ -18,6 +18,7 @@ def main():
     from quorune.deck import DeckLoader
     from quorune.mtgjson_precons import build_scryfall_id_index, load_precon_cache, resolve_precon_cards
     from scripts.deck_clause_audit import inspect_card
+    from scripts.deck_priority import isolate_deck_issues
     from quorune.rules.capabilities import load_default_capability_registry
     from server.deck_readiness import assess_deck, programs_ready
 
@@ -30,11 +31,13 @@ def main():
         registry = load_default_capability_registry()
         for deck_id in dict.fromkeys(args.ids):
             result = {"precon": deck_id, "evidence": "triage_only", "issues": []}
+            deck = None
             try:
                 resolved = resolve_precon_cards(decks[deck_id], db, scryfall_id_index=index)
                 if resolved.unresolved_cards:
                     raise ValueError("Unresolved catalog references")
-                result["format_issues"] = DeckLoader(db).validate_commander_deck(resolved.deck)
+                deck = resolved.deck
+                result["format_issues"] = DeckLoader(db).validate_commander_deck(deck)
                 programs = {}
                 report = assess_deck(db, resolved.deck, checked_card_programs=programs)
                 result["programs_ready"] = programs_ready(report)
@@ -49,7 +52,12 @@ def main():
                         result["issues"].append(issue)
             except (KeyError, RuntimeError, ValueError) as exc:
                 result["error"] = str(exc)
-                result["programs_ready"] = False
+                result.update(programs_ready=False, card_rules_ready=False, trusted_only_ready=False)
+                if deck is not None:
+                    try:
+                        result["issues"] = isolate_deck_issues(db, deck, registry)
+                    except (KeyError, RuntimeError, ValueError) as detail:
+                        result["diagnostic_error"] = type(detail).__name__
             print(json.dumps(result, ensure_ascii=True, separators=(",", ":")), flush=True)
 
 

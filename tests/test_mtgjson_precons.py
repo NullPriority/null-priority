@@ -969,6 +969,26 @@ class DeckClauseAuditTests(unittest.TestCase):
         owners[1]["face_id"] = "back"
         self.assertFalse(intrinsic_owner(node, face, owners, line))
 
+    def test_failed_deck_retains_every_unique_playable_card_for_diagnosis(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.deck_priority import isolate_deck_issues
+
+        cards = {name: SimpleNamespace(name=name, oracle_id=name.lower()) for name in ("First", "Second")}
+        db = SimpleNamespace(lookup=lambda name, fuzzy: cards[name])
+        deck = SimpleNamespace(entries=[
+            SimpleNamespace(name="First", board="commander"),
+            SimpleNamespace(name="First", board="mainboard"),
+            SimpleNamespace(name="Second", board="mainboard"),
+            SimpleNamespace(name="Sticker", board="stickers")])
+        expected = {"first": {"review": {"disposition": "blocked", "failures": ["assessment_error"]}},
+                    "second": {"review": {"disposition": "review_owner"}}}
+        with patch("scripts.deck_priority.screen_cards", return_value=expected) as screen:
+            rows = isolate_deck_issues(db, deck, "registry")
+            screen.assert_called_once_with(db, list(cards.values()), "registry")
+        self.assertEqual(["first", "second"], [row["oracle_id"] for row in rows])
+        self.assertEqual(["assessment_error"], rows[0]["failures"])
+
     def test_error_is_isolated_and_private(self):
         from types import SimpleNamespace
         from scripts.deck_priority import screen_batch

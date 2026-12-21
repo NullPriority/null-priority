@@ -75,12 +75,48 @@ def screen_batch(cards, assess):
         return {**screen_batch(cards[:mid], assess), **screen_batch(cards[mid:], assess)}
 
 
-def deck_first(store, catalog, ranked, excluded=(), *, include_removed=False, all_cards=False):
-    from quorune.carddb import CardDatabase
+def screen_cards(db, cards, caps):
+    """Reassess a batch, isolating exceptions to one Oracle ID at a time."""
     from quorune.deck import DeckDefinition, DeckEntry
-    from quorune.rules.capabilities import load_default_capability_registry
     from scripts.deck_clause_audit import inspect_card
     from server.deck_readiness import assess_deck, has_integrity_blocker
+
+    def assess(cards):
+        programs = {}
+        deck = DeckDefinition("Review", [DeckEntry(c.name) for c in cards], [])
+        report = assess_deck(db, deck, checked_card_programs=programs)
+        rows = {row["oracle_id"]: row for row in report["cards"]}
+        if set(rows) != {card.oracle_id for card in cards} or has_integrity_blocker(report):
+            raise ValueError("Incomplete card assessment")
+        issues = {}
+        for card in cards:
+            oid = card.oracle_id
+            row, program = rows[oid], programs.get(oid)
+            issue = inspect_card(db, card, row, program, caps)
+            if issue:
+                binding = row.get("card_program_runtime_binding") or {}
+                issues[oid] = dict(name=card.name, pinned_name=card.name, oracle=card.oracle_text,
+                    status="candidate", review=issue, blockers=binding.get("blockers", []),
+                    residuals=program.to_dict()["residuals"] if program else [])
+        return issues
+
+    return screen_batch(cards, assess)
+
+
+def isolate_deck_issues(db, deck, caps):
+    """Retain blocked-deck diagnostics without inferring readiness from independent cards."""
+    cards = {}
+    for entry in deck.entries:
+        if entry.board in {"mainboard", "commander", "companion"}:
+            card = db.lookup(entry.name, fuzzy=False)
+            cards.setdefault(card.oracle_id, card)
+    issues = screen_cards(db, list(cards.values()), caps)
+    return [dict(row["review"], oracle_id=oid, name=cards[oid].name) for oid, row in issues.items()]
+
+
+def deck_first(store, catalog, ranked, excluded=(), *, include_removed=False, all_cards=False):
+    from quorune.carddb import CardDatabase
+    from quorune.rules.capabilities import load_default_capability_registry
 
     caps = load_default_capability_registry()
     with CardDatabase(catalog) as db, db.pinned_reads():
@@ -88,29 +124,10 @@ def deck_first(store, catalog, ranked, excluded=(), *, include_removed=False, al
         # Batch distinct cards for the server. This is triage, not whole-deck certification.
         ids = sorted(counts.keys() - set(excluded), key=lambda i: (-counts[i], i))
         candidates = {}
-        def assess(cards):
-            programs = {}
-            deck = DeckDefinition("Review", [DeckEntry(c.name) for c in cards], [])
-            report = assess_deck(db, deck, checked_card_programs=programs)
-            rows = {row["oracle_id"]: row for row in report["cards"]}
-            if set(rows) != {card.oracle_id for card in cards} or has_integrity_blocker(report):
-                raise ValueError("Incomplete saved-card assessment")
-            issues = {}
-            for card in cards:
-                oid = card.oracle_id
-                row, program = rows[oid], programs.get(oid)
-                issue = inspect_card(db, card, row, program, caps)
-                if issue:
-                    binding = row.get("card_program_runtime_binding") or {}
-                    issues[oid] = dict(name=card.name, pinned_name=card.name, oracle=card.oracle_text,
-                        status="candidate", review=issue, blockers=binding.get("blockers", []),
-                        residuals=program.to_dict()["residuals"] if program else [])
-            return issues
-
         for start in range(0, len(ids), 90):
             cards = [db.by_oracle_id(i) for i in ids[start:start + 90]]
             selected = cards if all_cards else [c for c in cards if c.legalities.get("commander") == "legal"]
-            candidates.update(screen_batch(selected, assess))
+            candidates.update(screen_cards(db, selected, caps))
         yield from ordered_candidates(counts, ranked, candidates.get, excluded)
 
 
