@@ -24,7 +24,6 @@ Covers:
 from __future__ import annotations
 
 import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -99,22 +98,6 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb19_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    template = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (IMMORTAL_OBLIGATION_CAPABILITY, list(IMMORTAL_OBLIGATION_RUNTIME_DEPS)),
-        (INNOCUOUS_PARLEY_CAPABILITY, list(INNOCUOUS_PARLEY_RUNTIME_DEPS)),
-        (INNOCUOUS_END_STEP_CAPABILITY, list(INNOCUOUS_END_STEP_RUNTIME_DEPS)),
-        (KAUST_DAMAGE_CAPABILITY, list(KAUST_DAMAGE_RUNTIME_DEPS)),
-        (KAUST_TURN_UP_CAPABILITY, list(KAUST_TURN_UP_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
-
-
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     deck = DeckDefinition(
         "P2 SB19 Test",
@@ -122,7 +105,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    cap_reg = _cloned_registry_with_sb19_trusted()
+    cap_reg = load_default_capability_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -130,29 +113,13 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         sem,
         records,
         trust_level="provisional",
+        promote_exact_runtime_handlers=True, promote_exact_effect_programs=True,
+        promote_exact_trigger_programs=True, promote_exact_capability_declarations=True,
         capability_registry=cap_reg,
         capability_profile="commander_review",
     )
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if any(isinstance(eff, dict) and eff.get("op") in P2_B2_04_OPS for eff in prog.effects):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(replace(prog, trust_level="trusted", requires_arbiter=False, capability_closure=closure))
-                target_keys.add(prog.key)
-
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(16):
         dec = session.state.pending_decision
@@ -282,15 +249,19 @@ class P2Sb19CompilationAndFragmentTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_compile_register_bind_all_three_cards(self) -> None:
-        default_reg = load_default_capability_registry()
-        trusted_reg = _cloned_registry_with_sb19_trusted()
+        trusted_reg = load_default_capability_registry()
+        raw = read_capability_registry_document(_REGISTRY_PATH)
+        for row in raw["capabilities"]:
+            if row["id"] in P2_B2_04_CAPABILITIES:
+                row.update(status="blocked", blockers=["test withdrawal"])
+        withdrawn = CapabilityRegistry(raw)
         for name, oid in P2_B2_04_ORACLE_IDS.items():
             rec = self.db.by_oracle_id(oid)
-            ir_default = compile_oracle_card(
-                rec, capability_registry=default_reg, capability_profile="commander_review"
+            ir_withdrawn = compile_oracle_card(
+                rec, capability_registry=withdrawn, capability_profile="commander_review"
             )
-            self.assertTrue(ir_default.faces[0].nodes, f"{name} compiled no nodes")
-            for node in ir_default.faces[0].nodes:
+            self.assertTrue(ir_withdrawn.faces[0].nodes, f"{name} compiled no nodes")
+            for node in ir_withdrawn.faces[0].nodes:
                 self.assertFalse(node.exact, f"{name}:{node.node_id} should fail closed without trusted cap")
 
             ir_trusted = compile_oracle_card(
