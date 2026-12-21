@@ -24,6 +24,23 @@ canonical checkout's pinned database, select that file with `--db` or
 Keep one substantive branch under certification and at most one independent
 next-batch worktree. Do not mix their changes.
 
+## Local SpannerCG census
+
+Run this optional command from the repository root with Node.js 22.16+
+on the 22.x line or Node.js 24+ and npm. The first run downloads the
+[SpannerCG CLI](https://github.com/cloudspannerecosystem/spannercg) from npm.
+
+~~~powershell
+npx --yes @google-cloud/spannercg@0.1.19 census .
+~~~
+
+The census reports indexable files by language and directory. The
+[repository settings](../../spannercg.json) identify this checkout across
+worktrees and exclude generated browser types and test fixture data.
+Tests and production code remain in scope. The CLI may report that no
+backend is configured. The census runs locally without provisioning an
+instance, uploading source, or creating a searchable graph.
+
 ## Shared development and scope
 
 When the user authorizes two developers, both share the development checkout
