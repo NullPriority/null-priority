@@ -278,8 +278,59 @@ def _artifact_counter_choice_node(*, node_id, line, material_line, span,
     )
 
 
-def early_typed_event_node(*, node_id, line, material_line, span, card_name,
+def _subtype_entry_result(*, node_id, line, material_line, span, card_name,
+                          capability_registry, capability_profile, residuals):
+    from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
+    from ..rules import p2_sa_12 as owner
+    from ..rules.colored_hand_reveals import colored_reveal_result_dependencies
+    from ..rules.source_references import SourceReferenceSpec
+    from .dependency_gate import explicit_capabilities_gate
+    from .ir_model import OracleNode, append_residual
+
+    source = rf"(?:This creature|{SourceReferenceSpec(card_name).regex_pattern})"
+    if re.fullmatch(
+        rf"When {source} enters, you may behold a Dragon\. If you do, create a Treasure token\."
+        r"(?: \(To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand\.\))?",
+        material_line, re.I,
+    ):
+        spec = owner.OptionalBeholdTreasure()
+        template, event, condition = owner.BEHOLD_TEMPLATE, "permanent.enter.self", None
+        effects, capabilities = (spec.effect(),), colored_reveal_result_dependencies(spec)
+    elif re.fullmatch(
+        rf"Whenever a Dragon you control enters, put a \+1/\+1 counter on {source}\. "
+        rf"Until end of turn, {source} becomes a Dragon in addition to his other types and gains flying\.",
+        material_line, re.I,
+    ):
+        template, event, condition = owner.FORM_TEMPLATE, "permanent.enter", owner.form_condition()
+        effects, capabilities = owner.form_effects(), owner.FORM_CAPS
+    else:
+        return None
+    gate = explicit_capabilities_gate(capabilities, capability_registry=capability_registry,
+                                      capability_profile=capability_profile)
+    blocked = (append_residual(
+        residuals, kind="dependency_contract", text=line, span=span,
+        reason="Subtype entry requires its complete choice and result owners", blockers=gate.blockers,
+    ),) if gate.blockers else ()
+    closure = gate.closure
+    return OracleNode(
+        node_id=node_id, kind="triggered_ability", text=line, span=span, active_zone="battlefield",
+        event=event, event_condition=condition, lowerable=True, exact=not blocked,
+        template_id=template, effects=effects, mechanics=("cr-603-handling-triggered-abilities",),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        residual_ids=blocked, capability_dependencies=gate.capabilities,
+        capability_closure=closure.reachable if closure else (),
+        capability_profile=closure.profile if closure else None,
+        capability_fingerprint=closure.fingerprint if closure else None,
+    )
+
+
+def _early_subtype_and_attack_node(*, node_id, line, material_line, span, card_name,
                            capability_registry, capability_profile, residuals):
+    if "a Dragon" in material_line:
+        if node := _subtype_entry_result(node_id=node_id, line=line, material_line=material_line,
+                span=span, card_name=card_name, capability_registry=capability_registry,
+                capability_profile=capability_profile, residuals=residuals):
+            return node
     if "winota" in material_line.casefold() or "non-human creature you control attacks" in material_line.casefold():
         from ..rules.winota_attack_trigger import winota_trigger_node
         if node := winota_trigger_node(node_id=node_id, line=line, material_line=material_line, span=span,
@@ -295,6 +346,17 @@ def early_typed_event_node(*, node_id, line, material_line, span, card_name,
         )
         if node is not None:
             return node
+    return None
+
+
+def early_typed_event_node(*, node_id, line, material_line, span, card_name,
+                           capability_registry, capability_profile, residuals):
+    early = _early_subtype_and_attack_node(
+        node_id=node_id, line=line, material_line=material_line, span=span, card_name=card_name,
+        capability_registry=capability_registry, capability_profile=capability_profile, residuals=residuals,
+    )
+    if early is not None:
+        return early
     global _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE
     if _LAZY_IMPORTS_EARLY_TYPED_EVENT_NODE is None:
         from . import (

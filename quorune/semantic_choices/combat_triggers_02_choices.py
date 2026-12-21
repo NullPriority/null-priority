@@ -447,6 +447,25 @@ class KamizAttackChoiceHandler:
             raise SemanticChoiceError("Kamiz attack trigger requires a valid actor")
         source_ref = effect.get("_source_ref") or ""
         explicit_attackers = effect.get("_attacking_refs")
+        if "_announced_attacker" in effect:
+            from ..connive import FixedConniveSpec, connive_effect
+
+            ref = effect["_announced_attacker"]
+            if actor != context.stack_controller or effect["_conniving_player"] not in context.query.active_seats:
+                raise SemanticChoiceError("Invalid controller for the declared attacker")
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue(
+                    reason="The announced attacker cannot be blocked, then connives.",
+                    prepend_effects=(
+                        FrozenMap({"op": "grant_declaration_restriction_until_end_of_turn",
+                                   "card": ref, "restriction": "unblockable"}),
+                        FrozenMap(connive_effect(FixedConniveSpec(), card=ref, player=effect["_conniving_player"])),
+                        FrozenMap({"op": KAMIZ_DOUBLE_STRIKE_OP, "p2_b3_47_version": 1,
+                                   "player": actor, "_connive_target_ref": ref}),
+                    ),
+                ),
+            )
         query = getattr(context, "query", None) or context
         legal_refs = legal_attacking_creature_refs(query, explicit_refs=explicit_attackers)
         if not legal_refs:
@@ -738,11 +757,15 @@ class KamizDoubleStrikeChoiceHandler:
         ):
             raise SemanticChoiceError("Kamiz double strike requires valid actor and connive target")
         query = getattr(context, "query", None) or context
-        legal_refs = legal_lesser_power_attacking_creature_refs(
-            query,
-            connive_target_ref,
-            explicit_refs=explicit_attackers,
-        )
+        if "_lesser_attackers" in effect:
+            legal_refs = tuple(effect["_lesser_attackers"])
+            if not legal_refs:
+                return SemanticChoicePreparation(request=None, continuation_effect=FrozenMap(effect),
+                    auto_continue=AutoContinue(reason="No other attacking creature has lesser power."))
+        else:
+            legal_refs = legal_lesser_power_attacking_creature_refs(
+                query, connive_target_ref, explicit_refs=explicit_attackers,
+            )
         if not legal_refs:
             return SemanticChoicePreparation(
                 request=SemanticChoiceRequest(
@@ -826,6 +849,12 @@ class KamizDoubleStrikeChoiceHandler:
             raise SemanticChoiceError(
                 f"Invalid Kamiz double strike target {selected!r}; must choose one of {legal_refs}"
             )
+        if "_lesser_attackers" in effect:
+            if actor != continuation.semantic_frame.controller:
+                raise SemanticChoiceError("Only the resolving controller chooses the lesser attacker")
+            return SemanticChoiceCompletion(prepend_effects=(FrozenMap({
+                "op": "grant_keyword_until_end_of_turn", "card": selected[0], "keyword": "Double strike",
+            }),))
         return SemanticChoiceCompletion(
             intents=(
                 KamizDoubleStrikeIntent(

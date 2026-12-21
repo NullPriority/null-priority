@@ -155,6 +155,22 @@ def _is_zero_declared_result(host, effect, raw_effect, item):
     )
 
 
+def _bind_combat_and_chapter_effect(host, item, raw_effect):
+    """Bind the original occurrence before any optional decision is opened."""
+    from .draw_library_01_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
+    from .static_control_09_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
+    from .tokens_counters_13_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
+
+    for operations, bind in (
+        (P2_B2_08_OPS, bind_p2_b2_08_effect),
+        (P2_B2_22_OPS, bind_p2_b2_22_effect),
+        (P2_B2_30_OPS, bind_p2_b2_30_effect),
+    ):
+        if raw_effect.get("op") in operations:
+            return bind(host, item, raw_effect)
+    return None
+
+
 def _bind_original_occurrence_result(host, item, raw_effect):
     from ..rules.minus_counter_death import FIELD as MINUS_DEATH_RESULT, bind as bind_minus_death
     from ..rules.source_death_power_rad import FIELD as DEATH_POWER_RAD, bind as bind_death_power_rad
@@ -171,6 +187,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
     )
 
     try:
+        bound = _bind_combat_and_chapter_effect(host, item, raw_effect)
+        if bound is not None:
+            return item, bound
         from ..rules.combat_hit_results import FIELD as HIT_FIELD, bind as bind_hit
         if HIT_FIELD in raw_effect:
             return item, bind_hit(host, item, raw_effect)
@@ -437,9 +456,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .draw_library_04_runtime import P2_B2_05_OPS, bind_p2_b2_05_effect
         if raw_effect.get("op") in P2_B2_05_OPS:
             bound = bind_p2_b2_05_effect(host, item, raw_effect)
-        from .draw_library_01_runtime import P2_B2_08_OPS, bind_p2_b2_08_effect
-        if raw_effect.get("op") in P2_B2_08_OPS:
-            bound = bind_p2_b2_08_effect(host, item, raw_effect)
         from .tokens_counters_01_runtime import P2_B2_17_OPS, bind_p2_b2_17_effect
         if raw_effect.get("op") in P2_B2_17_OPS:
             bound = bind_p2_b2_17_effect(host, item, raw_effect)
@@ -519,9 +535,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
         from .tokens_counters_06_runtime import P2_B2_28_OPS, bind_p2_b2_28_effect
         if raw_effect.get("op") in P2_B2_28_OPS:
             bound = bind_p2_b2_28_effect(host, item, raw_effect)
-        from .tokens_counters_13_runtime import P2_B2_30_OPS, bind_p2_b2_30_effect
-        if raw_effect.get("op") in P2_B2_30_OPS:
-            bound = bind_p2_b2_30_effect(host, item, raw_effect)
         from .mana_casting_02_runtime import P2_B2_34_OPS, bind_p2_b2_34_effect
         if raw_effect.get("op") in P2_B2_34_OPS:
             bound_b2_34 = bind_p2_b2_34_effect(host, item, raw_effect)
@@ -554,9 +567,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_43 = bind_p2_b2_43_effect(host, item, raw_effect)
             if bound_b2_43 is not None:
                 return item, bound_b2_43
-        from .static_control_09_runtime import P2_B2_22_OPS, bind_p2_b2_22_effect
-        if raw_effect.get("op") in P2_B2_22_OPS:
-            bound = bind_p2_b2_22_effect(host, item, raw_effect)
         from .static_control_07_runtime import P2_B2_36_OPS, bind_p2_b2_36_effect
         if raw_effect.get("op") in P2_B2_36_OPS:
             bound = bind_p2_b2_36_effect(host, item, raw_effect)

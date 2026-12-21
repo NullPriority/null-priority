@@ -34,6 +34,7 @@ import unittest
 from tests.common import resolve_pinned_card_db
 
 import _quorune_rules_native  # noqa: F401
+from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.characteristic_evaluation import type_parts
 from quorune.combat_evasion_engine_adapter import engine_combat_evasion_verdict
@@ -64,7 +65,6 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from quorune.saga_progression import (
-    advance_active_player_sagas,
     dispatch_saga_chapters,
     represented_chapter_numbers,
 )
@@ -84,7 +84,6 @@ from quorune.semantic_runtime.tokens_counters_13_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
-from quorune.turn_history import roll_turn_history
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
 
@@ -95,26 +94,6 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_45.json"
 _TARGET_ORACLE_IDS = (GENESIS_ORACLE_ID, FLOOD_OF_MARS_ORACLE_ID)
 
 
-def _cloned_registry_with_sb45_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (GENESIS_CH4_CAPABILITY, list(GENESIS_CH4_RUNTIME_DEPS)),
-        (FLOOD_OF_MARS_CAPABILITY, list(FLOOD_OF_MARS_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
-
-
-def _is_sb45_program(prog) -> bool:
-    return any(
-        (isinstance(e, dict) or hasattr(e, "get")) and e.get("op") in P2_B2_30_OPS
-        for e in (prog.effects or ())
-    )
-
-
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
     deck = DeckDefinition(
         "P2 SB45 Test",
@@ -123,46 +102,13 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb45_trusted()
+    from common import register_current_fixture_programs
+
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: set[str] = set()
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb45_program(prog) or prog.event.startswith("saga.chapter."):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                target_keys.add(prog.key)
-
+    register_current_fixture_programs(db, sem, records, capability_registry=default_reg)
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(16):
         dec = session.state.pending_decision
@@ -177,7 +123,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
             break
         if not res.ok:
             break
-    return session, trusted_reg
+    return session, default_reg
 
 
 def _attach_card(
@@ -250,17 +196,6 @@ def _grant_keyword(engine: CommanderEngine, card: CardInstance, keyword: str) ->
     commit_continuous_effect(engine.state, effect)
 
 
-def _advance_to_next_turn(engine: CommanderEngine, active_player: str) -> None:
-    prev_player = engine.state.active_player
-    engine.state.turn_sequence += 1
-    engine.state.active_player = active_player
-    engine.state.turn_history = roll_turn_history(
-        engine.state.turn_history,
-        next_turn_sequence=engine.state.turn_sequence,
-        previous_active_player=prev_player,
-    )
-
-
 def _eff_types(eff: dict) -> set[str]:
     return type_parts(str(eff.get("type_line") or ""))[0]
 
@@ -294,11 +229,12 @@ def _resolve_stack_with_choices(
         if engine.state.pending_trigger_batches and (
             engine.state.pending_decision is None or engine.state.pending_decision.kind == "priority"
         ):
-            begin_pending_trigger_batch(engine)
-            if engine.state.pending_decision is None:
-                engine._grant_priority(engine.state.active_player)
-            elif engine.state.pending_decision.kind == "priority":
-                engine._grant_priority(engine.state.active_player)
+            # These fixtures injected a batch after the engine offered priority.
+            # Retire that offer before stabilization issues trigger placement.
+            if engine.state.pending_decision is not None:
+                engine.permissions.close_decision()
+                engine.state.pending_decision = None
+            engine._grant_priority(engine.state.active_player)
             continue
         dec = session.state.pending_decision
         if dec is None:
@@ -390,11 +326,93 @@ class P2Sb45SpecAndFragmentTests(unittest.TestCase):
                     self.assertTrue(callable(_resolve_test_method(dotted)), dotted)
 
 
-class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
+class _RegisteredChapterFixture(InheritedNativeFixture):
     @classmethod
-    def setUpClass(cls) -> None:
+    def setUpClass(cls):
         cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Saga chapters", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
 
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+
+class RegisteredChapterAndAttackTests(_RegisteredChapterFixture, unittest.TestCase):
+    def test_cast_genesis_opponent_decides_after_chapter_targeting(self):
+        for branch in ("A.", "B."):
+            with self.subTest(branch=branch):
+                game = self.session(70302105)
+                saga = self.add(game.engine, "Genesis of the Daleks", zone="hand", ref="genesis")
+                plans = [self.add(game.engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3, 4)]
+                bear = self.add(game.engine, "Grizzly Bears", seat="D")
+                private = self.add(game.engine, "Island", seat="D", zone="hand", ref="dalek-private")
+                self.assert_closed(game, saga)
+                self.prepare(game, mana={"C": 7, "B": 2, "U": 3})
+                self.checkpoint(game)
+                self.cast(game, "A", saga)
+                self.assertIsNone(self.resolve(game))
+                for plan, expected in zip(plans, (1, 3, 6)):
+                    self.assertEqual(expected, len(_dalek_tokens(game.engine, "A")))
+                    self.cast(game, "A", plan)
+                    self.assertEqual("semantic.choice", self.resolve(game).kind)
+                    result = game.act("pilot:A", {"action_id": "choose", "objects": [saga.ref], "plan": "PROLIFERATE"})
+                    self.assertTrue(result.ok, result.summary)
+                    if expected != 6:
+                        self.assertIsNone(self.resolve(game))
+                self.target(game, "A", ["B"])
+                self.assertEqual("semantic.choice", self.resolve(game).kind)
+                self.assertEqual(["pilot:B"], list(game.pending_principals()))
+                packet = game.packet("pilot:B", full=True)
+                self.assertNotIn(private.ref, json.dumps(packet))
+                options = packet["decision"]["legal_actions"][0]["choice_schema"]["legal_values"]
+                selected, = (value for value in options if value.startswith(branch))
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": "choose", "value": selected}).ok)
+                self.assertFalse(game.act("pilot:B", {"action_id": "choose", "value": "invalid"}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                game = self.replay(game, load=True)
+                result = game.act("pilot:B", {"action_id": "choose", "value": selected})
+                self.assertTrue(result.ok, result.summary)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard", game.state.cards[saga.object_id].zone)
+                self.assertEqual("battlefield" if branch == "A." else "graveyard", game.state.cards[bear.object_id].zone)
+                self.assertEqual(0 if branch == "A." else 6, len(_dalek_tokens(game.engine, "A")))
+                for seat in "BCD":
+                    self.assertEqual(22 if branch == "A." else 40, game.state.players[seat].life)
+                self.replay(game, load=True)
+
+    def test_flood_attack_announces_another_land_or_creature(self):
+        for name in ("Mountain", "Dryad Arbor"):
+            with self.subTest(name=name):
+                game = self.session(70302106)
+                source = self.add(game.engine, "The Flood of Mars", ref="flood-source")
+                source.acquired_control_turn_count = -1
+                target = self.add(game.engine, name, seat="B")
+                self.assert_closed(game, source)
+                self.prepare(game)
+                self.checkpoint(game)
+                self.attack(game, [(source, "C")])
+                before = authoritative_state_hash(game.state)
+                self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [source.ref]}).ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+                self.target(game, "A", [target.ref])
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                current = game.state.cards[target.object_id]
+                self.assertEqual(1, current.counters["flood"])
+                data = game.engine._effective_card_data(current)
+                if name == "Mountain":
+                    self.assertTrue({"mountain", "island"} <= _eff_subtypes(data))
+                else:
+                    self.assertEqual(FLOOD_OF_MARS_ORACLE_ID, copiable_oracle_id(current))
+                    self.assertNotIn("land", _eff_types(data))
+                self.replay(game, load=True)
+
+
+class P2Sb45GenesisOfTheDaleksTests(_RegisteredChapterFixture, unittest.TestCase):
     def _trigger_ch4(self, engine: CommanderEngine, saga: CardInstance) -> None:
         saga.counters["lore"] = 4
         batch: list = []
@@ -422,10 +440,8 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         def _choose(dec, principal, schema):
             values = schema.get("legal_values", [])
             if principal == "pilot:A":
-                self.assertIn("B", values)
-                self.assertIn("C", values)
-                self.assertIn("D", values)
-                return {"action_id": "choose", "value": "B"}
+                self.assertEqual("semantic.target", dec.kind)
+                return {"action_id": "choose", "targets": ["B"]}
             self.assertEqual(principal, "pilot:B")
             self.assertEqual(len(values), 2)
             # Option A starts with "A."
@@ -444,60 +460,48 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         self.assertEqual(saga.zone, "graveyard")
 
     def test_genesis_option_b_destroys_non_daleks_and_chapters_make_menace_daleks_p2_sb_45(self) -> None:
-        session, _ = _build_session(self.db, 4502)
+        session = self.session(4502)
         engine = session.engine
-        saga = _add_card(engine, GENESIS_ORACLE_ID, seat="A", zone="battlefield", by_oid=True, ref="gen-a")
-
-        # Chapter I -> 1 Dalek token
-        saga.counters["lore"] = 1
-        b1: list = []
-        dispatch_saga_chapters(engine, saga, previous_lore=0, trigger_batch=b1)
-        if b1:
-            enqueue_trigger_batch(engine, b1)
-        _resolve_stack_with_choices(session)
-        self.assertEqual(len(_dalek_tokens(engine, "A")), 1)
-
-        # Chapter II -> +2 Dalek tokens (total 3)
-        _advance_to_next_turn(engine, "A")
-        advance_active_player_sagas(engine, "A")
-        _resolve_stack_with_choices(session)
-        self.assertEqual(saga.counters.get("lore"), 2)
-        self.assertEqual(len(_dalek_tokens(engine, "A")), 3)
-
-        # Chapter III -> +3 Dalek tokens (total 6)
-        _advance_to_next_turn(engine, "A")
-        advance_active_player_sagas(engine, "A")
-        _resolve_stack_with_choices(session)
-        self.assertEqual(saga.counters.get("lore"), 3)
-        tokens = _dalek_tokens(engine, "A")
-        self.assertEqual(len(tokens), 6)
-        tok_eff = engine._effective_card_data(tokens[0])
-        self.assertIn("artifact", _eff_types(tok_eff))
-        self.assertIn("creature", _eff_types(tok_eff))
-        self.assertIn("dalek", _eff_subtypes(tok_eff))
-        self.assertIn("menace", {str(k).casefold() for k in (tok_eff.get("keywords") or ())})
-
-        # Add non-Dalek creatures and trigger Chapter IV -> Option B.
-        bear_b = _add_card(engine, "Grizzly Bears", seat="B", zone="battlefield", ref="bear-b")
-        isa_a = _add_card(engine, "Isamaru, Hound of Konda", seat="A", zone="battlefield", ref="isa-a")
-        _advance_to_next_turn(engine, "A")
-        advance_active_player_sagas(engine, "A")
-
-        def _choose_b(dec, principal, schema):
-            values = schema.get("legal_values", [])
-            if principal == "pilot:A":
-                return {"action_id": "choose", "value": "C"}
-            self.assertEqual(principal, "pilot:C")
-            opt_b = next(v for v in values if v.startswith("B."))
-            return {"action_id": "choose", "value": opt_b}
-
-        _resolve_stack_with_choices(session, _choose_b)
-        self.assertEqual(bear_b.zone, "graveyard")
-        self.assertEqual(isa_a.zone, "graveyard")
+        saga = self.add(engine, "Genesis of the Daleks", zone="hand", ref="gen-a")
+        bear_b = self.add(engine, "Grizzly Bears", seat="B", ref="bear-b")
+        isa_a = self.add(engine, "Isamaru, Hound of Konda", ref="isa-a")
+        plans = [self.add(engine, "Contentious Plan", zone="hand", ref=f"plan-{n}") for n in (2, 3, 4)]
+        self.assert_closed(session, saga)
+        self.prepare(session, mana={"C": 7, "B": 2, "U": 3})
+        self.checkpoint(session)
+        self.cast(session, "A", saga)
+        self.assertIsNone(self.resolve(session))
+        for chapter, plan in enumerate(plans, 1):
+            self.assertEqual(chapter, session.state.cards[saga.object_id].counters["lore"])
+            tokens = _dalek_tokens(engine, "A")
+            self.assertEqual((1, 3, 6)[chapter - 1], len(tokens))
+            for token in tokens:
+                tok_eff = engine._effective_card_data(token)
+                self.assertIn("artifact", _eff_types(tok_eff))
+                self.assertIn("creature", _eff_types(tok_eff))
+                self.assertIn("dalek", _eff_subtypes(tok_eff))
+                self.assertIn("menace", {str(k).casefold() for k in (tok_eff.get("keywords") or ())})
+            self.cast(session, "A", plan)
+            self.assertEqual("semantic.choice", self.resolve(session).kind)
+            result = session.act("pilot:A", {"action_id": "choose", "objects": [saga.ref], "plan": "PROLIFERATE"})
+            self.assertTrue(result.ok, result.summary)
+            if chapter != 3:
+                self.assertIsNone(self.resolve(session))
+        self.target(session, "A", ["C"])
+        self.assertEqual("semantic.choice", self.resolve(session).kind)
+        self.assertEqual(["pilot:C"], list(session.pending_principals()))
+        packet = session.packet("pilot:C", full=True)
+        choices = packet["decision"]["legal_actions"][0]["choice_schema"]["legal_values"]
+        option, = (value for value in choices if value.startswith("B."))
+        result = session.act("pilot:C", {"action_id": "choose", "value": option})
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(session))
+        self.assertEqual(session.state.cards[bear_b.object_id].zone, "graveyard")
+        self.assertEqual(session.state.cards[isa_a.object_id].zone, "graveyard")
         self.assertEqual(len(_dalek_tokens(engine, "A")), 6)
         self.assertEqual(engine.state.players["B"].life, 40)
-        engine._stabilize()
-        self.assertEqual(saga.zone, "graveyard")
+        self.assertEqual(session.state.cards[saga.object_id].zone, "graveyard")
+        self.replay(session, load=True)
 
     def test_genesis_invalid_choice_rejected_and_empty_board_options_legal_p2_sb_45(self) -> None:
         session, _ = _build_session(self.db, 4503)
@@ -508,7 +512,7 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         # Reject invalid option first.
         def _bad(dec, principal, schema):
             if principal == "pilot:A":
-                return {"action_id": "choose", "value": "B"}
+                return {"action_id": "choose", "targets": ["B"]}
             return {"action_id": "choose", "value": "NOT_A_REAL_OPTION"}
 
         with self.assertRaisesRegex(AssertionError, r"choice .* failed"):
@@ -523,7 +527,7 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         def _pick_empty_a(dec, principal, schema):
             values = schema.get("legal_values", [])
             if principal == "pilot:A":
-                return {"action_id": "choose", "value": "B"}
+                return {"action_id": "choose", "targets": ["B"]}
             self.assertEqual(len(values), 2)
             opt_a = next(v for v in values if v.startswith("A."))
             return {"action_id": "choose", "value": opt_a}
@@ -555,7 +559,7 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         def _pick_a(dec, principal, schema):
             values = schema.get("legal_values", [])
             if principal == "pilot:A":
-                return {"action_id": "choose", "value": "B"}
+                return {"action_id": "choose", "targets": ["B"]}
             return {"action_id": "choose", "value": next(v for v in values if v.startswith("A."))}
 
         _resolve_stack_with_choices(session, _pick_a)
@@ -584,7 +588,7 @@ class P2Sb45GenesisOfTheDaleksTests(unittest.TestCase):
         def _pick_a(dec, principal, schema):
             values = schema.get("legal_values", [])
             if principal == "pilot:A":
-                return {"action_id": "choose", "value": "B"}
+                return {"action_id": "choose", "targets": ["B"]}
             return {"action_id": "choose", "value": next(v for v in values if v.startswith("A."))}
 
         hashes: list[str] = []
@@ -618,8 +622,8 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
 
         def _choose_plains(dec, principal, schema):
             self.assertEqual(principal, "pilot:A")
-            self.assertIn(plains_b.ref, schema["legal_refs"])
-            return {"action_id": "choose", "cards": [plains_b.ref]}
+            self.assertEqual("semantic.target", dec.kind)
+            return {"action_id": "choose", "targets": [plains_b.ref]}
 
         _resolve_stack_with_choices(session, _choose_plains)
 
@@ -662,7 +666,7 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
         engine._dispatch_semantic_event("creature.attacks", {"card": flood.ref, "controller": "A"})
         _resolve_stack_with_choices(
             session,
-            lambda dec, p, s: {"action_id": "choose", "cards": [bear.ref]},
+            lambda dec, p, s: {"action_id": "choose", "targets": [bear.ref]},
         )
 
         self.assertEqual(bear.counters.get("flood"), 1)
@@ -678,7 +682,7 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
         engine._dispatch_semantic_event("creature.attacks", {"card": bear.ref, "controller": "B"})
         _resolve_stack_with_choices(
             session,
-            lambda dec, p, s: {"action_id": "choose", "cards": [mountain_c.ref]},
+            lambda dec, p, s: {"action_id": "choose", "targets": [mountain_c.ref]},
         )
         self.assertEqual(mountain_c.counters.get("flood"), 1)
         self.assertIn("island", _eff_subtypes(engine._effective_card_data(mountain_c)))
@@ -694,11 +698,11 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
         engine._dispatch_semantic_event("creature.attacks", {"card": flood.ref, "controller": "A"})
 
         def _check_targets(dec, principal, schema):
-            refs = schema["legal_refs"]
+            refs = json.dumps(dec.payload_by_actor["A"]["target_schema"])
             self.assertNotIn(flood.ref, refs)
             self.assertNotIn(hex_b.ref, refs)
             self.assertIn(legal_c.ref, refs)
-            return {"action_id": "choose", "cards": [legal_c.ref]}
+            return {"action_id": "choose", "targets": [legal_c.ref]}
 
         _resolve_stack_with_choices(session, _check_targets)
         self.assertEqual(flood.counters.get("flood", 0), 0)
@@ -714,7 +718,7 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
         engine._dispatch_semantic_event("creature.attacks", {"card": flood.ref, "controller": "A"})
         _resolve_stack_with_choices(
             session,
-            lambda dec, p, s: {"action_id": "choose", "cards": [arbor.ref]},
+            lambda dec, p, s: {"action_id": "choose", "targets": [arbor.ref]},
         )
 
         # Scryfall 2023-10-13: becomes a copy of The Flood of Mars (not a land),
@@ -755,7 +759,7 @@ class P2Sb45FloodOfMarsTests(unittest.TestCase):
             engine._dispatch_semantic_event("creature.attacks", {"card": flood.ref, "controller": "A"})
             _resolve_stack_with_choices(
                 session,
-                lambda dec, p, s: {"action_id": "choose", "cards": [plains_b.ref]},
+                lambda dec, p, s: {"action_id": "choose", "targets": [plains_b.ref]},
             )
             hashes.append(authoritative_state_hash(engine.state))
         self.assertEqual(len(hashes[0]), 64)

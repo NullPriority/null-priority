@@ -483,72 +483,54 @@ def _place_shield_counter(
     reason: str,
     source_ref: str,
 ) -> int:
-    try:
-        from ..counter_placement import place_counters_on_refs
+    from ..counter_placement import place_counters_on_refs
 
-        results = place_counters_on_refs(
-            sink,
-            actor=actor,
-            object_refs=(target.ref,),
-            counter_name=SHIELD_COUNTER_NAME,
-            amount=1,
-            reason=reason,
-            source_ref=source_ref,
-        )
-        if results:
-            return int(results[0].after)
-    except Exception:
-        pass
-    counters = dict(getattr(target, "counters", None) or {})
-    counters[SHIELD_COUNTER_NAME] = int(counters.get(SHIELD_COUNTER_NAME, 0) or 0) + 1
-    target.counters = counters
-    return int(counters[SHIELD_COUNTER_NAME])
+    place_counters_on_refs(
+        sink, actor=actor, object_refs=(target.ref,), counter_name=SHIELD_COUNTER_NAME,
+        amount=1, reason=reason, source_ref=source_ref,
+    )
+    return target.counters.get(SHIELD_COUNTER_NAME, 0)
 
 
 def _remove_shield_counter(sink: Any, *, actor: str, card: Any, reason: str) -> bool:
-    counters = dict(getattr(card, "counters", None) or {})
-    before = int(counters.get(SHIELD_COUNTER_NAME, 0) or 0)
-    if before < 1:
+    from ..counter_removal import CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect
+
+    if not card.counters.get(SHIELD_COUNTER_NAME):
         return False
-    after = before - 1
-    if after == 0:
-        counters.pop(SHIELD_COUNTER_NAME, None)
-    else:
-        counters[SHIELD_COUNTER_NAME] = after
-    card.counters = counters
-    return True
+    result = commit_counter_removal_effect(sink, plan_counter_removal_effect(sink, CounterRemoval(
+        card.object_id, SHIELD_COUNTER_NAME, 1, expected_zone="battlefield",
+        expected_logical_object_id=card.logical_object_id,
+    )))
+    return result.before > result.after
 
 
-def _draw_one_card(sink: Any, seat: str, *, reason: str) -> str | None:
-    draw_fn = getattr(sink, "_draw_cards", None)
-    if callable(draw_fn):
-        try:
-            drawn = draw_fn(seat, 1, reason=reason)
-            if drawn:
-                return str(drawn[0])
-        except Exception:
-            pass
-    draw_single = getattr(sink, "_draw_card", None)
-    if callable(draw_single):
-        try:
-            res = draw_single(seat)
-            return str(res) if res is not None else None
-        except Exception:
-            pass
-    player = sink.state.players.get(seat)
-    if player is None:
-        return None
-    library = player.zones.get("library")
-    hand = player.zones.get("hand")
-    if not library or hand is None:
-        return None
-    oid = library.pop(0)
-    hand.append(oid)
-    card = sink.state.cards.get(oid)
-    if card is not None:
-        card.zone = "hand"
-        return str(card.ref)
-    return str(oid)
+def collect_favor_damage_triggers(host, events, trigger_batch):
+    """Queue one shield removal trigger per current granted ability."""
+    from ..entity_models import StackItem
+
+    for event in events:
+        if not event.combat or event.target_kind != "player" or event.dealt_amount <= 0:
+            continue
+        source = host.state.cards.get(event.source_object_id)
+        if source is None or source.zone != "battlefield" or source.logical_object_id != event.source_logical_object_id:
+            continue
+        for grant in source.annotations.get(FAMILYS_FAVOR_GRANTED_KEY, ()):
+            if (grant.get("turn_sequence") != host.state.turn_sequence
+                    or grant.get("target_logical_object_id") != source.logical_object_id
+                    or grant.get("kind") != FAMILYS_FAVOR_STATE_KEY):
+                continue
+            ref = host._next_ref("S")
+            trigger_batch.append(StackItem(
+                stack_id=host._stable_runtime_id("stack", ref), ref=ref,
+                kind="triggered_ability", controller=event.source_controller,
+                source_object_id=source.object_id, visibility=list(host.seats),
+                label="Remove a shield counter. If you do, draw a card.",
+                context={"event": "damage.dealt.self", "source_ref": source.ref,
+                         "source_logical_object_id": source.logical_object_id,
+                         "damaged_player": event.target, "grant_turn": grant["turn_sequence"],
+                         "dynamic_effects": [{"op": FAMILYS_FAVOR_ATTACK_OP, "p2_b3_46_version": 1,
+                                              "stage": "combat_damage"}]},
+            ))
 
 
 def _exile_card(sink: Any, card: Any, *, actor: str, reason: str) -> bool:
@@ -789,7 +771,8 @@ def _execute_familys_favor_combat_damage(
     if not removed:
         return intent.actor, {"removed": False, "drew": False, "drawn_ref": None}
 
-    drawn_ref = _draw_one_card(sink, intent.actor, reason=intent.reason)
+    drawn = sink.draw(intent.actor, 1, reason=intent.reason, private=True)
+    drawn_ref = drawn[0] if drawn else None
     _log_event(
         sink,
         intent.actor,
@@ -800,7 +783,6 @@ def _execute_familys_favor_combat_damage(
             "damaged_player": intent.damaged_player,
             "removed": True,
             "drew": drawn_ref is not None,
-            "drawn_ref": drawn_ref,
         },
     )
     return intent.actor, {
@@ -1148,6 +1130,18 @@ def bind_p2_b3_46_effect(
     bound = dict(raw_effect)
     bound["_actor"] = actor
     bound["_source_object_id"] = source_oid
+    if op == FAMILYS_FAVOR_ATTACK_OP and ctx.get("currently_resolving"):
+        if item.kind not in {"triggered_ability", "triggered_ability_copy"}:
+            raise SemanticNodeError("Shield grant requires its resolving trigger")
+        if raw_effect.get("stage") == "combat_damage":
+            if ctx.get("event") != "damage.dealt.self" or not source_lid or not ctx.get("damaged_player"):
+                raise SemanticNodeError("Shield removal lost its damage occurrence")
+            bound["_grant_turn"] = ctx["grant_turn"]
+            bound["_damaged_player"] = ctx["damaged_player"]
+        elif ctx.get("event") == "player.attacks" and len(item.targets) == 1:
+            bound["_announced_target"] = item.targets[0]
+        else:
+            raise SemanticNodeError("Missing declared attacking creature")
     bound["_source_logical_object_id"] = source_lid
     bound["_source_ref"] = source_ref
     return bound

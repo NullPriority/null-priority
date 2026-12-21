@@ -111,6 +111,9 @@ def _resolve_source_card(
     source_object_id: str = "",
     source_ref: str = "",
 ) -> CardInstance | None:
+    if source_ref and callable(getattr(host_or_query, "object", None)):
+        row = host_or_query.object(source_ref, zones=("battlefield",))
+        return row if row is not None and row.object_id == source_object_id else None
     state = _resolve_state(host_or_query)
     if state is None:
         return None
@@ -282,7 +285,9 @@ def bind_tahngarth_first_mate_effect(
     if op not in TAHNGARTH_FIRST_MATE_OPS:
         return None
     if op == TAHNGARTH_RECIPIENT_OP:
-        return dict(raw_effect)
+        return {**raw_effect, "recipients": opponent_attacked_players_and_planeswalkers(
+            host, raw_effect["attacking_opponent"],
+        )}
     ctx = getattr(item, "context", None) or {}
     actor = str(
         raw_effect.get("controller")
@@ -323,6 +328,7 @@ def bind_tahngarth_first_mate_effect(
         "op": TAHNGARTH_OP,
         "version": 1,
         "controller": actor,
+        "recipients": opponent_attacked_players_and_planeswalkers(host, attacking_opponent),
         "attacking_opponent": attacking_opponent,
         "source_object_id": source_object_id,
         "source_ref": source_ref,

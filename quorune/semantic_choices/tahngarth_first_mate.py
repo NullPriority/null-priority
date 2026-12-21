@@ -94,8 +94,35 @@ def _common_fields(effect: Mapping[str, Any], item: Any) -> dict[str, Any]:
             or ""
         ),
         "stack_ref": str(effect.get("stack_ref") or getattr(item, "ref", "") or ""),
+        **({"recipients": effect["recipients"]} if "recipients" in effect else {}),
         "turn_sequence": _optional_int(effect.get("turn_sequence")),
     }
+
+
+def _recipients(host_or_query, fields):
+    # Immutable choice snapshots retain the live public recipients sealed by the binder.
+    if not hasattr(host_or_query, "state"):
+        return fields["recipients"]
+    return opponent_attacked_players_and_planeswalkers(host_or_query, fields["attacking_opponent"])
+
+
+def _choice_inputs(host_or_query, item, effect):
+    if effect is not None:
+        return host_or_query, item, effect
+    instruction, context = host_or_query, item
+    if (instruction.get("controller") != context.actor or context.actor != context.stack_controller
+            or instruction.get("stack_ref") != context.stack_ref):
+        raise SemanticChoiceError("Combat handoff lost its resolving controller")
+    return context.query, context, instruction
+
+
+def _answer_inputs(host_or_query, item, continuation_effect, response, actor):
+    if response is not None:
+        return host_or_query, item, continuation_effect, response, actor
+    saved = host_or_query
+    if saved.stack_ref != saved.effect.get("stack_ref"):
+        raise SemanticChoiceError("Combat handoff lost its stack identity")
+    return continuation_effect, saved, saved.effect, item, saved.semantic_frame.controller
 
 
 @dataclass(frozen=True)
@@ -121,8 +148,9 @@ class TahngarthFirstMateHandoffChoiceHandler:
         self,
         host_or_query: Any,
         item: Any,
-        effect: Mapping[str, Any],
+        effect: Mapping[str, Any] | None = None,
     ) -> SemanticChoicePreparation:
+        host_or_query, item, effect = _choice_inputs(host_or_query, item, effect)
         fields = _common_fields(effect, item)
         controller = fields["controller"]
         attacking_opponent = fields["attacking_opponent"]
@@ -189,7 +217,6 @@ class TahngarthFirstMateHandoffChoiceHandler:
                     "source_ref": fields["source_ref"],
                 }
             ),
-            simultaneous_actors=(controller,) if controller else (),
         )
         return SemanticChoicePreparation(
             request=request,
@@ -203,10 +230,13 @@ class TahngarthFirstMateHandoffChoiceHandler:
         host_or_query: Any,
         item: Any,
         continuation_effect: Mapping[str, Any],
-        response: Any,
+        response: Any = None,
         *,
         actor: str | None = None,
     ) -> SemanticChoiceCompletion:
+        host_or_query, item, continuation_effect, response, actor = _answer_inputs(
+            host_or_query, item, continuation_effect, response, actor,
+        )
         fields = _common_fields(continuation_effect, item)
         controller = fields["controller"]
         if actor is not None and controller and actor != controller:
@@ -236,10 +266,7 @@ class TahngarthFirstMateHandoffChoiceHandler:
                 prepend_effects=(),
             )
 
-        recipients = opponent_attacked_players_and_planeswalkers(
-            host_or_query,
-            fields["attacking_opponent"],
-        )
+        recipients = _recipients(host_or_query, fields)
         if len(recipients) == 0:
             # 2019-08-23 ruling: still gives control until end of combat, not attacking.
             return SemanticChoiceCompletion(
@@ -312,14 +339,12 @@ class TahngarthFirstMateRecipientChoiceHandler:
         self,
         host_or_query: Any,
         item: Any,
-        effect: Mapping[str, Any],
+        effect: Mapping[str, Any] | None = None,
     ) -> SemanticChoicePreparation:
+        host_or_query, item, effect = _choice_inputs(host_or_query, item, effect)
         fields = _common_fields(effect, item)
         controller = fields["controller"]
-        recipients = opponent_attacked_players_and_planeswalkers(
-            host_or_query,
-            fields["attacking_opponent"],
-        )
+        recipients = _recipients(host_or_query, fields)
         if not recipients:
             return SemanticChoicePreparation(
                 request=None,
@@ -382,7 +407,6 @@ class TahngarthFirstMateRecipientChoiceHandler:
                     "legal_recipients": list(legal_targets),
                 }
             ),
-            simultaneous_actors=(controller,) if controller else (),
         )
         return SemanticChoicePreparation(
             request=request,
@@ -396,10 +420,13 @@ class TahngarthFirstMateRecipientChoiceHandler:
         host_or_query: Any,
         item: Any,
         continuation_effect: Mapping[str, Any],
-        response: Any,
+        response: Any = None,
         *,
         actor: str | None = None,
     ) -> SemanticChoiceCompletion:
+        host_or_query, item, continuation_effect, response, actor = _answer_inputs(
+            host_or_query, item, continuation_effect, response, actor,
+        )
         fields = _common_fields(continuation_effect, item)
         controller = fields["controller"]
         if actor is not None and controller and actor != controller:
@@ -407,10 +434,7 @@ class TahngarthFirstMateRecipientChoiceHandler:
                 f"Only {controller!r} may choose an attack recipient for {TAHNGARTH_NAME}."
             )
         chosen_target = _extract_choice_value(response, "attack_recipient")
-        recipients = opponent_attacked_players_and_planeswalkers(
-            host_or_query,
-            fields["attacking_opponent"],
-        )
+        recipients = _recipients(host_or_query, fields)
         match = next(
             (r for r in recipients if str(r["target"]) == chosen_target),
             None,

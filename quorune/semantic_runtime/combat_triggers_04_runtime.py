@@ -1348,6 +1348,27 @@ def bind_p2_b3_47_effect(
     if isinstance(source_ref, str) and source_ref and not bound.get("_source_ref"):
         bound["_source_ref"] = source_ref
 
+    if op in (KAMIZ_ATTACK_OP, KAMIZ_DOUBLE_STRIKE_OP) and getattr(item, "targets", None):
+        if (item.kind not in ("triggered_ability", "triggered_ability_copy")
+                or item.context.get("currently_resolving") is not True
+                or item.context.get("event") != "player.attacks" or len(item.targets) != 1):
+            raise SemanticNodeError("Attacking connive requires its resolving declaration and announced target")
+        target = _card_by_ref(host, item.targets[0])
+        if target is None:
+            raise SemanticNodeError("Missing conniving attacker")
+        bound["_announced_attacker"] = target.ref
+        bound["_conniving_player"] = target.controller
+        if op == KAMIZ_DOUBLE_STRIKE_OP:
+            from ..combat_relationship_state import current_attacker
+
+            threshold = host._numeric_stat(target.object_id, "power")
+            bound["_lesser_attackers"] = sorted(
+                c.ref for c in host.state.cards.values()
+                if c.zone == "battlefield" and not c.phased_out and c.object_id != target.object_id
+                and current_attacker(host.state.combat, c) and "creature" in host._effective_type_parts(c)[0]
+                and host._numeric_stat(c.object_id, "power") < threshold
+            )
+        return bound
     if op == KAMIZ_ATTACK_OP:
         details = getattr(item, "event_details", None) or getattr(item, "details", None)
         if isinstance(details, Mapping):

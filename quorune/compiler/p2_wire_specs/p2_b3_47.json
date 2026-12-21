@@ -54,6 +54,13 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "player.attacks",
+          "target_schema": {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "types_any": ["creature"],
+            "combat_state": "attacking",
+            "count": 1
+          },
           "event_condition": {
             "field": "player",
             "op": "eq",
@@ -74,7 +81,15 @@
             "cr-702-4"
           ],
           "capability_deps": [
-            "trigger.kamiz_obscura_oculus.attack_unblockable_connive_double_strike"
+            "trigger.kamiz_obscura_oculus.attack_unblockable_connive_double_strike",
+            "target.revalidate_resolution",
+            "trigger.placement.apnap",
+            "trigger.event.normalized_public_action",
+            "hand.connive.fixed_count",
+            "continuous.resolution.declaration_rules_until_end_of_turn",
+            "combat.declaration.typed_components",
+            "combat.damage.participation.strike_steps",
+            "continuous.resolution.fixed_characteristics_until_end_of_turn"
           ],
           "lowerable": true,
           "reason": "Stage B runtime wired via KamizAttackChoiceHandler, KamizConniveDiscardChoiceHandler, KamizDoubleStrikeChoiceHandler, and Kamiz intents: target attacking creature can't be blocked this turn and connives, then another attacking creature with lesser power gains double strike until end of turn."

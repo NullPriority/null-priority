@@ -128,7 +128,6 @@ class GenesisCh4VillainousChoiceHandler:
         "target_opponent",
         "started",
         "stack_ref",
-        "_opponent_candidates",
     )
     private_data: tuple[str, ...] = ()
     projected_fields: tuple[str, ...] = ("prompt", "legal_actions.choice_schema.legal_values")
@@ -167,44 +166,7 @@ class GenesisCh4VillainousChoiceHandler:
                         prepend_effects=(round_eff,),
                     ),
                 )
-            opponents = tuple(sorted(p for p in context.query.active_seats if p != controller))
-            if not opponents:
-                return SemanticChoicePreparation(
-                    request=None,
-                    continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(reason=f"No legal opponent for {GENESIS_NAME} chapter IV."),
-                )
-            if len(opponents) == 1:
-                chosen = opponents[0]
-                round_eff = FrozenMap({
-                    **dict(effect),
-                    "controller": controller,
-                    "opponent": chosen,
-                    "player": chosen,
-                    "started": True,
-                    "stack_ref": context.stack_ref,
-                })
-                return SemanticChoicePreparation(
-                    request=None,
-                    continuation_effect=FrozenMap(dict(effect)),
-                    auto_continue=AutoContinue(
-                        reason=f"Offer {GENESIS_NAME} villainous choice to {chosen}",
-                        prepend_effects=(round_eff,),
-                    ),
-                )
-            return SemanticChoicePreparation(
-                request=SemanticChoiceRequest(
-                    prompt=f"{GENESIS_NAME} (IV): Choose target opponent to face a villainous choice.",
-                    choice=ScalarChoice("value", opponents),
-                    public_context=FrozenMap({"stack_ref": context.stack_ref}),
-                ),
-                continuation_effect=FrozenMap({
-                    **dict(effect),
-                    "controller": controller,
-                    "stack_ref": context.stack_ref,
-                    "_opponent_candidates": opponents,
-                }),
-            )
+            raise SemanticChoiceError("Choose the opponent on chapter placement")
 
         opponent = effect.get("opponent")
         if (
@@ -248,24 +210,8 @@ class GenesisCh4VillainousChoiceHandler:
         controller = str(effect["controller"])
         stack_ref = str(effect["stack_ref"])
 
-        if "started" not in effect:
-            candidates = tuple(effect.get("_opponent_candidates") or ())
-            chosen = response.get("value")
-            if type(chosen) is not str or chosen not in candidates:
-                raise SemanticChoiceError(f"Choose a legal target opponent for {GENESIS_NAME}")
-            if chosen not in query.active_seats:
-                return SemanticChoiceCompletion()
-            round_eff = FrozenMap({
-                "op": GENESIS_CH4_OP,
-                "p2_b2_30_version": 1,
-                "controller": controller,
-                "opponent": chosen,
-                "player": chosen,
-                "started": True,
-                "stack_ref": stack_ref,
-            })
-            return SemanticChoiceCompletion(prepend_effects=(round_eff,))
-
+        if effect.get("started") is not True:
+            raise SemanticChoiceError("The chapter requires its originally targeted opponent")
         opponent = str(effect["opponent"])
         options = _genesis_options(stack_ref, opponent, controller)
         value = response.get("value")
@@ -307,13 +253,10 @@ class FloodOfMarsAttackChoiceHandler:
         "source_ref",
         "source_logical_object_id",
         "source_snapshot",
-        "_candidates",
+        "card",
     )
     private_data: tuple[str, ...] = ()
-    projected_fields: tuple[str, ...] = (
-        "prompt",
-        "legal_actions.choice_schema.legal_refs",
-    )
+    projected_fields: tuple[str, ...] = ()
     mutation_path: tuple[str, ...] = ("FloodOfMarsAttackIntent",)
     replay_fixture: str = "the-flood-of-mars"
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_45",)
@@ -330,98 +273,23 @@ class FloodOfMarsAttackChoiceHandler:
         ):
             raise SemanticChoiceError(f"{FLOOD_OF_MARS_NAME} attack trigger effect is malformed")
 
-        candidates: dict[str, str] = {}
-        for row in context.query.objects(zones=("battlefield",)):
-            if row.phased_out:
-                continue
-            if source_oid and row.object_id == source_oid:
-                continue
-            if not _is_creature_or_land_row(row):
-                continue
-            if not _is_targetable_by(row, player):
-                continue
-            candidates[row.ref] = row.logical_object_id
-
-        if not candidates:
-            return SemanticChoicePreparation(
-                request=None,
-                continuation_effect=FrozenMap(dict(effect)),
-                auto_continue=AutoContinue(reason=f"No legal creature or land target for {FLOOD_OF_MARS_NAME}."),
-            )
-        legal_refs = tuple(sorted(candidates))
-        return SemanticChoicePreparation(
-            request=SemanticChoiceRequest(
-                prompt=(
-                    f"{FLOOD_OF_MARS_NAME}: Put a flood counter on another target creature or land. "
-                    "If it's a creature, it becomes a copy of this creature. "
-                    "If it's a land, it becomes an Island in addition to its other types."
-                ),
-                choice=ObjectChoice(
-                    "cards",
-                    legal_refs,
-                    ("battlefield",),
-                    minimum=1,
-                    maximum=1,
-                    optional=False,
-                ),
-                public_context=FrozenMap({"counter": counter}),
-            ),
-            continuation_effect=FrozenMap({**dict(effect), "_candidates": FrozenMap(candidates)}),
-        )
-
-    def complete(
-        self,
-        continuation: Any,
-        response: Mapping[str, Any],
-        query: Any,
-    ) -> SemanticChoiceCompletion:
-        effect = continuation.effect
-        player = effect.get("player")
-        counter = str(effect.get("counter") or "flood")
-        source_oid = effect.get("source_object_id")
-        candidates = effect.get("_candidates")
-        if (
-            type(player) is not str
-            or player not in query.active_seats
-            or counter != "flood"
-            or not isinstance(candidates, Mapping)
-        ):
-            raise SemanticChoiceError(f"{FLOOD_OF_MARS_NAME} continuation is invalid")
-
-        selected = response.get("cards", ())
-        if not isinstance(selected, (list, tuple)) or len(selected) != 1:
-            raise SemanticChoiceError("Choose exactly one target creature or land")
-        ref = selected[0]
-        if type(ref) is not str or ref not in candidates:
-            raise SemanticChoiceError(f"Card {ref!r} is not a legal target creature or land")
-        expected_logical = candidates[ref]
-        row = query.object(ref, zones=("battlefield",))
-        if (
-            row is None
-            or row.phased_out
-            or row.logical_object_id != expected_logical
-            or (source_oid and row.object_id == source_oid)
-            or not _is_creature_or_land_row(row)
-            or not _is_targetable_by(row, player)
-        ):
-            return SemanticChoiceCompletion()
-
+        ref = effect.get("card")
+        row = context.query.object(ref, zones=("battlefield",)) if type(ref) is str else None
+        if (row is None or row.phased_out or row.object_id == source_oid or not _is_creature_or_land_row(row)):
+            raise SemanticChoiceError("The flood recipient must be another current creature or land")
         intent = FloodOfMarsAttackIntent(
-            actor=player,
-            stack_ref=str(effect.get("stack_ref") or continuation.stack_ref),
-            source_object_id=source_oid if isinstance(source_oid, str) and source_oid else None,
-            source_logical_object_id=(
-                effect.get("source_logical_object_id")
-                if isinstance(effect.get("source_logical_object_id"), str)
-                else None
-            ),
-            source_copy_snapshot=effect.get("source_snapshot"),
-            target_ref=ref,
-            expected_logical_object_id=expected_logical,
-            counter=counter,
-            reason=_reason(continuation, FLOOD_OF_MARS_NAME),
+            actor=player, stack_ref=context.stack_ref, source_object_id=source_oid,
+            source_logical_object_id=effect.get("source_logical_object_id"),
+            source_copy_snapshot=effect.get("source_snapshot"), target_ref=ref,
+            expected_logical_object_id=row.logical_object_id, counter=counter, reason=context.stack_label,
         )
-        return SemanticChoiceCompletion(intents=(intent,))
+        return SemanticChoicePreparation(
+            request=None, continuation_effect=FrozenMap(effect), preparation_intents=(intent,),
+            auto_continue=AutoContinue(reason="Apply the flood effect to its announced target."),
+        )
+
+    def complete(self, continuation, response, query):
+        raise SemanticChoiceError("The flood target is announced on trigger placement")
 
 
 P2_B2_30_CHOICE_HANDLERS = (

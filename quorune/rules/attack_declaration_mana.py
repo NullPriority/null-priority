@@ -33,7 +33,17 @@ def program_dependencies(program):
 
     if THRESHOLD_CAPABILITY in program.capability_dependencies:
         return threshold_dependencies(program)
+    marked = CAPABILITY in program.capability_dependencies
     if program.event != EVENT:
+        if marked:
+            raise ValueError("Player-attack mana requires its declaration event")
+        return ()
+    # CR 508.3c-d shares this event with nonmana triggers. Detect the payload
+    # independently of the declared capability so removing its marker still fails.
+    from .effect_shape_walkers import nested_effects
+
+    if (not marked and (getattr(program, "provenance", None) or {}).get("template_id") != TEMPLATE
+            and not any(row.get("op") in {"mana", "choose_mana"} for row in nested_effects(program.effects))):
         return ()
     if (program.active_zone != "battlefield" or program.target_schema is not None
             or program.cost_schema is not None or program.event_condition is not None
@@ -100,7 +110,8 @@ def validate_resolution(host, instruction, *, actor):
             or item.context.get("currently_resolving") is not True
             or item.context.get("event") != EVENT or not host.semantic_program_is_current_trusted(program)):
         raise ValueError("Combat-retained declaration mana lost its resolving trigger")
-    program_dependencies(program)
+    if program_dependencies(program) != DEPENDENCIES:
+        raise ValueError("Only the retained-mana declaration may supply combat mana")
     event = AttackTransitionEvent.from_dict(item.context.get("attack_transition"))
     if not event.assignments or (event.transition_id, event.active_player) != (
             item.context.get("event_id"), item.context.get("player")):

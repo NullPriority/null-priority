@@ -5,7 +5,6 @@ Bundles: p2_b2_08_runtime, p2_b3_28_runtime
 from __future__ import annotations
 
 from dataclasses import dataclass
-import hashlib
 from typing import Any, Mapping
 
 from ..replacement.immutable import FrozenMap
@@ -38,8 +37,8 @@ CLAVILENO_ATTACK_OP = "p2_b2_08_clavileno_attack_bless"
 CLAVILENO_ATTACK_HANDLER_ID = "choice.p2_b2_08.clavileno-attack-bless.v1"
 CLAVILENO_DEATH_OP = "p2_b2_08_clavileno_demon_dies"
 CLAVILENO_DEATH_HANDLER_ID = "p2.b2_08.clavileno-demon-dies.v1"
-CLAVILENO_DEATH_ABILITY_ID = "granted:clavileno-demon-dies"
-CLAVILENO_DEATH_SEMANTIC_KEY = "p2_b2_08:clavileno_demon_dies:v1"
+CLAVILENO_DEATH_ABILITY_ID = "trigger:front:n1:granted:quote:1"
+CLAVILENO_DEATH_SEMANTIC_KEY = f"{CLAVILENO_ORACLE_ID}:{CLAVILENO_DEATH_ABILITY_ID}"
 CLAVILENO_DEATH_TEXT = (
     "When this creature dies, draw a card and create a tapped 4/3 white and "
     "black Vampire Demon creature token with flying."
@@ -580,65 +579,23 @@ def execute_warp_world_intent(sink: Any, intent: WarpWorldResolveIntent) -> dict
 # ---------------------------------------------------------------------------
 
 
-def clavileno_demon_dies_program() -> Any:
-    """Build the trusted granted_only ``SemanticProgram`` for Clavileño's death trigger."""
-    from ..rules.capabilities import load_default_capability_registry
-    from ..semantics import SemanticProgram
-
-    closure = (
-        load_default_capability_registry()
-        .closure(CLAVILENO_DEATH_RUNTIME_DEPS, profile="commander_review")
-        .to_dict()
-    )
-    oracle_hash = hashlib.sha256(CLAVILENO_DEATH_TEXT.encode("utf-8")).hexdigest()
-    rulings_hash = hashlib.sha256(b"").hexdigest()
-    return SemanticProgram(
-        key=CLAVILENO_DEATH_SEMANTIC_KEY,
-        label="Clavileño Demon death trigger: draw and create 4/3 Vampire Demon",
-        effects=(
-            {
-                "op": CLAVILENO_DEATH_OP,
-                "p2_b2_08_version": 1,
-                "draw": 1,
-                "quantity": 1,
-                "name": "Vampire Demon Token",
-                "tapped": True,
-                "characteristics": dict(_CLAVILENO_TOKEN_CHARACTERISTICS_DICT),
-            },
-        ),
-        destination=None,
-        requires_arbiter=False,
-        oracle_id=CLAVILENO_ORACLE_ID,
-        ability_id=CLAVILENO_DEATH_ABILITY_ID,
-        active_zone="battlefield",
-        event="creature.dies",
-        event_condition={
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref",
-        },
-        provenance={
-            "granted_only": True,
-            "source_oracle_hash": oracle_hash,
-            "source_rulings_hash": rulings_hash,
-            "authored_by": "p2-b2-08",
-            "review_status": "tested",
-        },
-        tests=(
-            "tests.test_p2_sb_23.P2Sb23ClavilenoEngineTests.test_clavileno_attack_blesses_vampire_and_death_draws_and_creates_token",
-        ),
-        coverage=("p2-b2-08", "cr-603-handling-triggered-abilities", "ability_fragments_v1"),
-        capability_dependencies=CLAVILENO_DEATH_RUNTIME_DEPS,
-        capability_closure=closure,
-        trust_level="trusted",
-    )
+def demon_death_instruction():
+    return {
+        "op": CLAVILENO_DEATH_OP, "p2_b2_08_version": 1, "draw": 1, "quantity": 1,
+        "name": "Vampire Demon Token", "tapped": True,
+        "characteristics": dict(_CLAVILENO_TOKEN_CHARACTERISTICS_DICT),
+    }
 
 
 def ensure_clavileno_demon_dies_program(semantics: Any) -> str:
-    """Idempotently register Clavileño's granted death-trigger ``SemanticProgram``."""
-    if semantics.get(CLAVILENO_DEATH_SEMANTIC_KEY) is None:
-        semantics.put(clavileno_demon_dies_program())
-    return CLAVILENO_DEATH_SEMANTIC_KEY
+    """Require the source-pinned grant already present at the start of replay."""
+    child = semantics.get(CLAVILENO_DEATH_SEMANTIC_KEY)
+    if (child is None or child.provenance.get("granted_only") is not True
+            or child.event != "creature.dies" or child.active_zone != "battlefield"
+            or tuple(child.effects) != (demon_death_instruction(),)
+            or not set(CLAVILENO_DEATH_RUNTIME_DEPS).issubset(child.capability_dependencies)):
+        raise SemanticNodeError("Missing or changed granted Vampire death trigger")
+    return child.key
 
 
 def bind_clavileno_attack(host: Any, item: Any, raw_effect: Mapping[str, Any]) -> dict[str, Any]:
@@ -1320,7 +1277,7 @@ __all__ = [
     "bind_clavileno_attack",
     "bind_p2_b2_08_effect",
     "bind_warp_world_resolve",
-    "clavileno_demon_dies_program",
+    "demon_death_instruction",
     "deeproot_historian_retrace_grant",
     "ensure_clavileno_demon_dies_program",
     "execute_clavileno_demon_dies_intent",

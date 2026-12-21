@@ -345,3 +345,73 @@ __all__ = [
     "resolve_sarkhan_dragon_etb_trigger",
     "resolve_sarkhan_etb_trigger",
 ]
+
+# CR 701 Behold and CR 611.2c locked source characteristics.
+BEHOLD_TEMPLATE = "optional-behold-subtype-treasure-v1"
+FORM_TEMPLATE = "controlled-subtype-entry-counter-form-v1"
+FORM_FIELD = "entry_subtype_form_version"
+ENTRY_CAPS = ("trigger.event.normalized_zone_change", "trigger.placement.apnap")
+FORM_CAPS = (*ENTRY_CAPS, SARKHAN_DRAGON_ETB_CAPABILITY, "counter.producer.fixed_effect",
+             "counter.producer.fixed_event_trigger", "combat.block.flying",
+             "continuous.resolution.fixed_source_characteristics_until_end_of_turn")
+
+
+from ..colored_hand_reveal_model import OptionalBeholdTreasure
+
+
+def form_condition():
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "subtypes", "op": "contains_any", "value": ["dragon"]},
+    ]}
+
+
+def form_effects():
+    from ..resolution_characteristic_model import CHARACTERISTIC_OPERATION
+    return (
+        {"op": "place_counters", "card": "$source.zone_object", "counter": "+1/+1",
+         "amount": 1, "source": "$source"},
+        {"op": CHARACTERISTIC_OPERATION, "card": "$source.zone_object", FORM_FIELD: 1},
+    )
+
+
+def entry_form_dependencies(program):
+    from ..replacement.immutable import FrozenMap
+    if not any(FORM_FIELD in effect for effect in program.effects):
+        if SARKHAN_DRAGON_ETB_CAPABILITY in program.capability_dependencies:
+            raise ValueError("Missing source form instruction")
+        return ()
+    if (program.event != "permanent.enter" or program.active_zone != "battlefield"
+            or program.provenance.get("template_id") != FORM_TEMPLATE
+            or program.target_schema is not None or program.cost_schema is not None
+            or program.handlers or program.trigger_limit is not None
+            or FrozenMap(program.event_condition or {}) != FrozenMap(form_condition())
+            or tuple(map(FrozenMap, program.effects)) != tuple(map(FrozenMap, form_effects()))
+            or type(program.effects[0]["amount"]) is not int or type(program.effects[1][FORM_FIELD]) is not int):
+        raise ValueError("Subtype entry requires one counter then the original temporary form")
+    return FORM_CAPS
+
+
+def apply_entry_form(host, effect, *, actor, reason):
+    from ..continuous_effect_model import ContinuousEffectDuration, ContinuousOperation, Layer
+    from ..continuous_effect_state import (
+        ResolutionContinuousComponent, ResolutionEffectSource, create_resolution_continuous_effect_components,
+    )
+    from ..errors import GameRuleError
+    frame = ResolutionEffectSource.from_effect(effect)
+    data = {key: value for key, value in effect.items() if key not in {"_runtime_source", "reason"}}
+    if (type(data.get(FORM_FIELD)) is not int or data != {**form_effects()[1], "card": data.get("card")}):
+        raise GameRuleError("Invalid subtype entry form")
+    source = host.state.cards.get(frame.object_id)
+    if (source is None or source.zone != "battlefield" or source.phased_out
+            or source.logical_object_id != frame.logical_object_id or source.ref != data["card"]):
+        return ()
+    components = (
+        ResolutionContinuousComponent(Layer.TYPE, "4", (
+            ContinuousOperation("add_types", ("Dragon",), field="subtypes"),)),
+        ResolutionContinuousComponent(Layer.ABILITY, "6", (ContinuousOperation("add_ability", "Flying"),)),
+    )
+    return create_resolution_continuous_effect_components(
+        host, source=frame, targets=(source,), components=components,
+        duration=ContinuousEffectDuration.UNTIL_END_OF_TURN,
+    )

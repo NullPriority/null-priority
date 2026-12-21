@@ -37,6 +37,8 @@ def dispatch_received_damage_events(host, result, *, sources, source_zones, trig
     from .trigger_processing import collect_controlled_combat_token_triggers
 
     collect_controlled_combat_token_triggers(host, result.events, trigger_batch)
+    from .semantic_runtime.combat_triggers_01_runtime import collect_favor_damage_triggers
+    collect_favor_damage_triggers(host, result.events, trigger_batch)
     from .trigger_processing import collect_received_damage_watch_items
 
     # CR 120.10 uses all finalized hits against this incarnation. Neither a

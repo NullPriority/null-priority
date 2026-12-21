@@ -163,6 +163,26 @@ def _composed_target_schema(schemas: Sequence[Mapping[str, Any]], *, distinct: b
         **({'globally_distinct':True} if distinct else {})}
 
 
+def _quoted_demon_death_node(parent):
+    """Lower the quoted mandatory death instruction before the registry is frozen."""
+    from .ir_model import OracleNode, SourceSpan
+    from ..semantic_runtime.draw_library_01_runtime import (
+        CLAVILENO_DEATH_RUNTIME_DEPS, CLAVILENO_DEATH_TEXT, demon_death_instruction,
+    )
+
+    offset = parent.text.index(CLAVILENO_DEATH_TEXT)
+    start = parent.span.start + offset
+    return OracleNode(
+        node_id=parent.node_id + ":quoted-ability:1", kind="granted_triggered_ability",
+        text=CLAVILENO_DEATH_TEXT, span=SourceSpan(start, start + len(CLAVILENO_DEATH_TEXT), parent.span.line),
+        active_zone="battlefield", event="creature.dies",
+        event_condition={"field": "card", "op": "eq", "value": "$source.ref"},
+        lowerable=True, exact=True, template_id="granted-demon-dies-draw-token-v1",
+        effects=(demon_death_instruction(),), mechanics=("cr-603-handling-triggered-abilities",),
+        capability_dependencies=tuple(sorted(CLAVILENO_DEATH_RUNTIME_DEPS)),
+    )
+
+
 def generated_node_groups(
     face: Any,
     *,
@@ -183,6 +203,9 @@ def generated_node_groups(
             group.append(node)
         else:
             groups.append([node])
+            if (node.template_id == "p2-b2-08-clavileno-attack-bless-vampire-v1"
+                    and node.exact and node.lowerable and not node.residual_ids):
+                groups.append([_quoted_demon_death_node(node)])
     return tuple(tuple(group) for group in groups)
 
 

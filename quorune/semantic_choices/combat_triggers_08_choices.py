@@ -325,6 +325,29 @@ class FamilysFavorAttackChoiceHandler:
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
 
+        if "_announced_target" in effect or "_damaged_player" in effect:
+            if context.actor != actor or context.stack_controller != actor:
+                raise SemanticChoiceError("Only the trigger controller can resolve the shield instruction")
+            if "_announced_target" in effect:
+                grant = FamilysFavorAttackIntent(actor, effect["_announced_target"], source_ref, source_oid)
+                return SemanticChoicePreparation(
+                    request=None, continuation_effect=FrozenMap(effect), preparation_intents=(grant,),
+                    auto_continue=AutoContinue(reason="Place the shield and grant the combat damage ability."),
+                )
+            row = context.query.object(source_ref, zones=("battlefield",))
+            children = ()
+            if (row is not None and row.logical_object_id == effect["_source_logical_object_id"]
+                    and row.counters.get("shield", 0) > 0):
+                children = (
+                    FrozenMap({"op": "remove_counters", "card": source_ref, "counter": "shield",
+                               "amount": 1, "source": source_ref}),
+                    FrozenMap({"op": "draw", "player": actor, "count": 1, "private": True}),
+                )
+            return SemanticChoicePreparation(
+                request=None, continuation_effect=FrozenMap(effect),
+                auto_continue=AutoContinue(reason="Remove one available shield to draw.", prepend_effects=children),
+            )
+
         preset = effect.get("_legal_refs")
         if isinstance(preset, (list, tuple)):
             legal_refs = tuple(str(r) for r in preset if r)

@@ -188,12 +188,13 @@ def bind_p2_b2_30_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
             "controller": item.controller,
             "stack_ref": item.ref,
         }
-        target_opp = item.context.get("target")
-        if isinstance(target_opp, str) and target_opp in host.state.players and target_opp != item.controller:
-            bound["target_opponent"] = target_opp
-        return bound
+        if len(item.targets) != 1 or item.targets[0] not in host.state.players:
+            raise SemanticNodeError("The final chapter requires its announced opponent")
+        return {**bound, "target_opponent": item.targets[0]}
 
     if op == FLOOD_OF_MARS_OP:
+        if len(item.targets) != 1:
+            raise SemanticNodeError("The flood trigger requires one announced creature or land")
         src_card = host.state.cards.get(item.source_object_id) if item.source_object_id else None
         src_ref = src_card.ref if src_card is not None else item.context.get("source_ref")
         src_lid = item.context.get("source_logical_object_id") or (
@@ -204,6 +205,7 @@ def bind_p2_b2_30_effect(host: Any, item: Any, raw_effect: Mapping[str, Any]) ->
             src_snapshot = freeze_value(_snapshot_copiable_values(host, src_card))
         return {
             "op": FLOOD_OF_MARS_OP,
+            "card": item.targets[0],
             "p2_b2_30_version": 1,
             "player": item.controller,
             "controller": item.controller,

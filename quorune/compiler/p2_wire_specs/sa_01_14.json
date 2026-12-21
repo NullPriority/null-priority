@@ -2644,45 +2644,6 @@
       ]
     },
     {
-      "handler_id": "sa-12-goddric-cloaked-reveler",
-      "card_name": "Goddric, Cloaked Reveler",
-      "face_name": "Goddric, Cloaked Reveler",
-      "nodes": [
-        {
-          "match": {
-            "equals": "Celebration — As long as two or more nonland permanents entered the battlefield under your control this turn, Goddric is a Dragon with base power and toughness 4/4, flying, and \"{R}: Dragons you control get +1/+0 until end of turn.\" (He loses all other creature types.)"
-          },
-          "kind": "static_ability",
-          "active_zone": "battlefield",
-          "event": null,
-          "template_id": "p2-sa-12-goddric-celebration-v1",
-          "effects": [
-            {
-              "op": "p2_sa_12_goddric_celebration",
-              "p2_sa_12_version": 1
-            }
-          ],
-          "mechanics": [
-            "celebration",
-            "type-replacement-dragon",
-            "base-pt-4-4",
-            "cr-613-continuous-effects"
-          ],
-          "capability_deps": [
-            "continuous.characteristics.fixed_type_replacement",
-            "static.celebration.become_dragon_4_4_flying_firebreathing",
-            "trigger.event.normalized_public_action"
-          ],
-          "lowerable": false,
-          "reason": "Goddric, Cloaked Reveler requires Celebration static Dragon 4/4 flying and firebreathing characteristic modification.",
-          "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
       "handler_id": "sa-12-kalitas-traitor-of-ghet",
       "card_name": "Kalitas, Traitor of Ghet",
       "face_name": "Kalitas, Traitor of Ghet",
@@ -2713,78 +2674,6 @@
           ],
           "lowerable": false,
           "reason": "Kalitas, Traitor of Ghet requires a replacement effect exiling dying nontoken opponent creatures and creating a 2/2 black Zombie creature token.",
-          "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-12-sarkhan-dragon-ascendant",
-      "card_name": "Sarkhan, Dragon Ascendant",
-      "face_name": "Sarkhan, Dragon Ascendant",
-      "nodes": [
-        {
-          "match": {
-            "equals": "When Sarkhan enters, you may behold a Dragon. If you do, create a Treasure token. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)"
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enters",
-          "template_id": "p2-sa-12-sarkhan-behold-v1",
-          "effects": [
-            {
-              "op": "p2_sa_12_sarkhan_behold",
-              "p2_sa_12_version": 1
-            }
-          ],
-          "mechanics": [
-            "behold-dragon",
-            "treasure-token",
-            "cr-603-triggers"
-          ],
-          "capability_deps": [
-            "token.creation.fixed_definition",
-            "trigger.etb.optional_behold_dragon_create_treasure",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Sarkhan, Dragon Ascendant requires an ETB trigger to optionally behold a Dragon and create a Treasure token.",
-          "node_id": "front:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
-        },
-        {
-          "match": {
-            "equals": "Whenever a Dragon you control enters, put a +1/+1 counter on Sarkhan. Until end of turn, Sarkhan becomes a Dragon in addition to his other types and gains flying."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enters",
-          "template_id": "p2-sa-12-sarkhan-dragon-etb-v1",
-          "effects": [
-            {
-              "op": "p2_sa_12_sarkhan_dragon_etb",
-              "p2_sa_12_version": 1
-            }
-          ],
-          "mechanics": [
-            "dragon-etb-trigger",
-            "plus-one-counter",
-            "temporary-dragon-flying",
-            "cr-613-continuous-effects"
-          ],
-          "capability_deps": [
-            "counter.producer.fixed_effect",
-            "trigger.etb.controlled_dragon_counter_become_dragon_flying",
-            "trigger.event.normalized_zone_change",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Sarkhan, Dragon Ascendant requires a Dragon-ETB trigger adding a +1/+1 counter and granting Dragon and flying until end of turn.",
           "node_id": "front:n2",
           "preserve_fields": [
             "event_condition"

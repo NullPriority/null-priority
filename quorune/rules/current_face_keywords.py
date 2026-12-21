@@ -118,7 +118,35 @@ def _current_printed_face_keywords_python(host, card, record, base):
 
 def current_printed_face_keywords(host, card, record, base):
     if _NATIVE_TABLES is not None:
-        return _NATIVE_TABLES.resolve(
+        result = _NATIVE_TABLES.resolve(
             host, card, record, base, program_matches_face, _get_conditional_flash_authorship(),
         )
-    return _current_printed_face_keywords_python(host, card, record, base)
+    else:
+        result = _current_printed_face_keywords_python(host, card, record, base)
+    if (not result or record is None or record.faces or card.is_token
+            or card.annotations.get("copy_overrides") is not None
+            or card.object_kind in {"card_copy", "spell_copy"}):
+        return result
+    # A single-face index also includes abilities written inside conditional
+    # grants. Only a separate printed declaration makes those unconditional.
+    from ..continuous_conditions import FIXED_PUBLIC_STATE_GRANTED_ABILITY_HANDLER_ID
+
+    granted = {
+        keyword.casefold()
+        for program in host.semantics.programs_for_oracle(record.oracle_id)
+        for descriptor in program.handlers
+        if descriptor.get("handler_id") == FIXED_PUBLIC_STATE_GRANTED_ABILITY_HANDLER_ID
+        and descriptor.get("target", {}).get("kind") == "source"
+        and descriptor.get("source_condition")
+        and host.semantic_program_is_current_trusted(program)
+        for keyword in descriptor["modifier"].get("add_abilities", ())
+    }
+    from .p2_sa_12 import FORM_FIELD
+    if any(FORM_FIELD in effect and host.semantic_program_is_current_trusted(program)
+           for program in host.semantics.programs_for_oracle(record.oracle_id)
+           for effect in program.effects):
+        granted.add("flying")
+    if not granted:
+        return result
+    scoped = granted - _trusted_printed_face_keywords(host, card, record)
+    return [word for word in result if str(word).casefold() not in scoped]
