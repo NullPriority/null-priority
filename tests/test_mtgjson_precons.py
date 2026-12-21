@@ -904,6 +904,53 @@ class PreconApiAndPlayTests(unittest.TestCase):
 
 
 class DeckClauseAuditTests(unittest.TestCase):
+    def test_playable_and_owner_review_rows_stay_out_of_saved_and_appended_work(self):
+        from scripts.deck_priority import merge_snapshot
+
+        blocked = dict(disposition="blocked", preflight="partial")
+        snapshot = [
+            dict(oracle_id="ready", status="fully_playable", deck_priority=4),
+            dict(oracle_id="native", status="candidate", deck_priority=3, review=dict(disposition="review_owner")),
+            dict(oracle_id="strict", status="candidate", deck_priority=2,
+                 review=dict(blocked, preflight="fully_playable", failures=["strict_binding"])),
+            dict(oracle_id="gap", status="candidate", deck_priority=1, review=blocked),
+            dict(oracle_id="error", status="candidate", deck_priority=1, blockers=["assessment_error"],
+                 review=dict(disposition="blocked", failures=["assessment_error"], error="private")),
+        ]
+        ranked = [dict(oracle_id=r["oracle_id"], rank=i) for i, r in enumerate(snapshot, 1)]
+        ranked.extend([dict(oracle_id="raw", status="fully_playable", rank=6),
+                       dict(oracle_id="old", status="baseline_ready", rank=7),
+                       dict(oracle_id="owner", review=dict(disposition="review_owner"), rank=8),
+                       dict(oracle_id="raw", rank=9), dict(oracle_id="other", rank=10)])
+        result = list(merge_snapshot(snapshot, ranked))
+        self.assertEqual(["gap", "error", "other"], [r["oracle_id"] for r in result])
+        self.assertEqual(["assessment_error"], result[1]["review"]["failures"])
+        self.assertNotIn("private", json.dumps(result))
+
+    def test_deck_first_full_audit_preserves_review_findings(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from scripts.deck_priority import deck_first
+
+        issues = {
+            "ready": dict(status="candidate", review=dict(disposition="blocked", preflight="fully_playable")),
+            "owner": dict(status="candidate", review=dict(disposition="review_owner")),
+            "gap": dict(status="candidate", review=dict(disposition="blocked", preflight="partial")),
+        }
+        counts = {"ready": 4, "owner": 3, "clear": 2, "gap": 1}
+        ranked = [dict(oracle_id=oid, rank=i) for i, oid in enumerate(counts, 1)]
+        with patch("quorune.carddb.CardDatabase") as catalog, patch(
+            "quorune.rules.capabilities.load_default_capability_registry"
+        ), patch("scripts.deck_priority.demand", return_value=counts), patch(
+            "scripts.deck_priority.screen_cards", return_value=issues
+        ):
+            db = catalog.return_value.__enter__.return_value
+            db.by_oracle_id.return_value = SimpleNamespace(legalities={"commander": "legal"})
+            work = list(deck_first(None, None, ranked))
+            audit = list(deck_first(None, None, ranked, all_cards=True))
+        self.assertEqual(["gap"], [r["oracle_id"] for r in work])
+        self.assertEqual(["ready", "owner", "gap"], [r["oracle_id"] for r in audit])
+
     def test_live_demand_uses_definitions_including_green_and_supplemental_cards(self):
         from types import SimpleNamespace
         from scripts.deck_priority import demand

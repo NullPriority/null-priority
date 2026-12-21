@@ -66,7 +66,18 @@ def saved_deck_summary(store, catalog, *, include_removed=False):
     return dict(totals)
 
 
-def ordered_candidates(counts, ranked, check, excluded=()):
+def _audit_only(row):
+    """Keep playable cards and ownership reviews out of the implementation queue."""
+    review = row.get("review") or {}
+    return (
+        row.get("status") in {"fully_playable", "baseline_ready"}
+        or row.get("preflight") == "fully_playable"
+        or review.get("preflight") == "fully_playable"
+        or review.get("disposition") == "review_owner"
+    )
+
+
+def ordered_candidates(counts, ranked, check, excluded=(), *, all_cards=False):
     """Count each card once per deck. Keep original ranks for existing assignments."""
     by_id = {r["oracle_id"]: r for r in ranked}
     seen = set(excluded)
@@ -77,13 +88,14 @@ def ordered_candidates(counts, ranked, check, excluded=()):
             continue
         seen.add(oid)
         row = check(oid)
-        if row:
+        if row and (all_cards or not _audit_only(row)):
             yield {**by_id.get(oid, {"rank": -priority, "dataset": "saved decks"}),
                    **row, "oracle_id": oid, "deck_priority": counts[oid]}
     for row in ranked:
         if row["oracle_id"] not in seen:
             seen.add(row["oracle_id"])
-            yield row
+            if all_cards or not _audit_only(row):
+                yield row
 
 
 def screen_batch(cards, assess):
@@ -155,7 +167,7 @@ def deck_first(store, catalog, ranked, excluded=(), *, include_removed=False, al
             cards = [db.by_oracle_id(i) for i in ids[start:start + 90]]
             selected = cards if all_cards else [c for c in cards if c.legalities.get("commander") == "legal"]
             candidates.update(screen_cards(db, selected, caps))
-        yield from ordered_candidates(counts, ranked, candidates.get, excluded)
+        yield from ordered_candidates(counts, ranked, candidates.get, excluded, all_cards=all_cards)
 
 
 def read_rows(path):
@@ -166,11 +178,17 @@ def read_rows(path):
 def merge_snapshot(snapshot, ranked):
     """Use a completed, locally screened snapshot. Do not import deck metadata."""
     gaps = {}
+    suppressed = set()
     for row in snapshot:
         oid = row["oracle_id"]
-        if not oid or oid in gaps or row["status"] != "candidate" or row["deck_priority"] < 1:
+        if not oid or oid in gaps or oid in suppressed or row["deck_priority"] < 1:
             raise ValueError("Expected distinct screened deck candidates")
-        gaps[oid] = row
+        if _audit_only(row):
+            suppressed.add(oid)
+        elif row["status"] == "candidate":
+            gaps[oid] = row
+        else:
+            raise ValueError("Expected distinct screened deck candidates")
     counts = {oid: row["deck_priority"] for oid, row in gaps.items()}
 
     def candidate(oid):
@@ -185,7 +203,7 @@ def merge_snapshot(snapshot, ranked):
             ) if key in row["review"]}
         return result
 
-    yield from ordered_candidates(counts, ranked, candidate)
+    yield from ordered_candidates(counts, ranked, candidate, suppressed)
 
 
 def main():
@@ -195,7 +213,7 @@ def main():
     source.add_argument("--priority-file", type=Path, help="reuse completed deck-only JSONL")
     parser.add_argument("--deck-summary", action="store_true",
                         help="report whole-list checks including commander eligibility, without ranking")
-    parser.add_argument("--all-cards", action="store_true", help="audit even supplemental and non-Commander IDs")
+    parser.add_argument("--all-cards", action="store_true", help="include playable cards with review findings, supplemental and non-Commander IDs in the audit")
     parser.add_argument("--include-removed", action="store_true", help="also inspect removed deck definitions")
     parser.add_argument("--db", type=Path, help="pinned card catalog for --store")
     parser.add_argument("--ranking", type=Path, help="append remaining EDHREC rows in their original order")
