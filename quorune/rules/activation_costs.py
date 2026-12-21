@@ -16,6 +16,7 @@ from ..combat_entry_activations import (
 )
 from ..errors import GameRuleError
 from ..zone_trigger_events import cost_transition_kind
+from .chosen_type_sacrifice import CHOSEN_TYPE_PRICE, chosen_candidates
 from .land_subtype_sacrifice import (
     LAND_SUBTYPE_PAIR_VERSION, land_subtype_pair_candidates, matches_land_subtype_pair,
 )
@@ -81,6 +82,9 @@ def pay_counted_zone_change_activation_cost(
     if choice.count_parameter is not None and (type(announced_x) is not int or announced_x < 1):
         raise GameRuleError("The activation lost its positive announced artifact count")
     raw = response.get('cost_cards') or response.get('cost_objects') or []
+    if choice.sacrifice_schema_version == CHOSEN_TYPE_PRICE:
+        if not isinstance(raw, (tuple, list)) or len(raw) != 1 or raw[0] not in activation_choice_candidates(host, actor, source, choice):
+            raise GameRuleError("Sacrifice a controlled creature of the chosen type")
     if choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION and not matches_land_subtype_pair(
         raw, land_subtype_pair_candidates(host, actor, cost),
     ):
@@ -599,13 +603,16 @@ def activation_choice_candidates(
     if typed_cost is not None:
         if choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION:
             return tuple(dict.fromkeys(ref for group in land_subtype_pair_candidates(host, actor, typed_cost) for ref in group))
-        return fixed_zone_change_cost_candidates(
+        candidates = fixed_zone_change_cost_candidates(
             host,
             actor=actor,
             cost=typed_cost,
             activation_source_ref=source.ref,
             exclude_object_id=(source.object_id if choice.another else None),
         )
+        if choice.sacrifice_schema_version == CHOSEN_TYPE_PRICE:
+            return chosen_candidates(host, actor, source, candidates)
+        return candidates
     tap_cost = choice.fixed_tap_cost()
     if tap_cost is not None:
         return fixed_tap_cost_candidates(

@@ -245,11 +245,9 @@ def _add_card_p2_sb_50(
     zone: str = "battlefield",
     *,
     ref: str | None = None,
+    by_oid: bool = False,
 ) -> CardInstance:
-    try:
-        rec = db.by_oracle_id(name_or_oid)
-    except Exception:
-        rec = db.lookup(name_or_oid)
+    rec = db.by_oracle_id(name_or_oid) if by_oid else db.lookup(name_or_oid)
     return _attach_card_p2_sb_50(engine, rec, seat, zone, ref=ref)
 
 
@@ -439,7 +437,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_squad_paid_zero_creates_no_tokens_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5010)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield", by_oid=True)
         before_hand = list(engine.state.players["A"].zones["hand"])
 
         payment = pay_thrill_kill_squad_cost(engine, "A", tk, squad_count=0, discard_refs=())
@@ -452,7 +450,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_squad_paid_twice_discards_pays_mana_and_creates_two_copies_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5011)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield", by_oid=True)
         tk.counters["+1/+1"] = 2
         d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
         d2 = _add_card_p2_sb_50(engine, self.db, "Mountain", "A", "hand")
@@ -502,7 +500,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_squad_copy_dies_creates_junk_token_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5012)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield", by_oid=True)
         d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
         _grant_mana_p2_sb_50(engine, "A", C=1)
         pay_thrill_kill_squad_cost(engine, "A", tk, squad_count=1, discard_refs=(d1.ref,))
@@ -548,7 +546,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_squad_etb_uses_lki_if_source_leaves_before_resolution_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5013)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield", by_oid=True)
         d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
         _grant_mana_p2_sb_50(engine, "A", C=1)
         pay_thrill_kill_squad_cost(engine, "A", tk, squad_count=1, discard_refs=(d1.ref,))
@@ -583,7 +581,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_squad_rejects_unaffordable_mana_or_insufficient_hand_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5014)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "hand")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "hand", by_oid=True)
         d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
         self.assertNotIn(tk.ref, eligible_squad_discard_refs(engine, "A", exclude_ref=tk.ref))
 
@@ -602,7 +600,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_squad_discard_choice_handler_privacy_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5015)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "hand")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "hand", by_oid=True)
         d1 = _add_card_p2_sb_50(engine, self.db, "Mountain", "A", "hand")
         _grant_mana_p2_sb_50(engine, "A", C=1)
         item = _push_resolving_trigger_p2_sb_50(engine, tk, label="squad-discard-test")
@@ -636,7 +634,7 @@ class P2Sb50ThrillKillDiscipleTests(unittest.TestCase):
     def test_thrill_kill_deterministic_replay_hash_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5019)
         engine = session.engine
-        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield")
+        tk = _add_card_p2_sb_50(engine, self.db, THRILL_KILL_ORACLE_ID, "A", "battlefield", by_oid=True)
         d1 = _add_card_p2_sb_50(engine, self.db, "Plains", "A", "hand")
         _grant_mana_p2_sb_50(engine, "A", C=1)
         snap = copy.deepcopy(engine.state)
@@ -677,7 +675,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_time_counter_placement_creates_one_soldier_per_batch_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5020)
         engine = session.engine
-        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         perm = _add_card_p2_sb_50(engine, self.db, "Sol Ring", "A", "battlefield")
 
         place_counters_on_refs(
@@ -709,7 +707,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_time_counter_trigger_ignores_opponent_and_other_counters_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5021)
         engine = session.engine
-        _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         a_perm = _add_card_p2_sb_50(engine, self.db, "Sol Ring", "A", "battlefield")
         b_perm = _add_card_p2_sb_50(engine, self.db, "Sol Ring", "B", "battlefield")
 
@@ -725,7 +723,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_attack_trigger_pay_8_pumps_attackers_by_time_counters_and_expires_eot_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5022)
         engine = session.engine
-        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         ally = _add_card_p2_sb_50(engine, self.db, "Isamaru, Hound of Konda", "A", "battlefield")
         bystander = _add_card_p2_sb_50(engine, self.db, "Grizzly Bears", "A", "battlefield")
         opp_perm = _add_card_p2_sb_50(engine, self.db, "Sol Ring", "B", "battlefield")
@@ -782,7 +780,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_attack_trigger_decline_or_unaffordable_skips_pump_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5023)
         engine = session.engine
-        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         ks.counters["time"] = 3
         _mark_attackers_p2_sb_50(engine, {ks.ref: "B"})
 
@@ -816,7 +814,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_attack_trigger_zero_time_counters_still_pays_cleanly_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5024)
         engine = session.engine
-        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         _mark_attackers_p2_sb_50(engine, {ks.ref: "B"})
         _grant_mana_p2_sb_50(engine, "A", C=8)
         item = _push_resolving_trigger_p2_sb_50(engine, ks, label=f"{KATE_STEWART_NAME} — attacks")
@@ -839,7 +837,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_attack_trigger_lki_when_kate_leaves_before_resolution_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5025)
         engine = session.engine
-        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         ally = _add_card_p2_sb_50(engine, self.db, "Isamaru, Hound of Konda", "A", "battlefield")
         ally.counters["time"] = 2
         _mark_attackers_p2_sb_50(engine, {ks.ref: "B", ally.ref: "B"})
@@ -866,7 +864,7 @@ class P2Sb50KateStewartTests(unittest.TestCase):
     def test_kate_stewart_privacy_and_deterministic_replay_hash_p2_sb_50(self) -> None:
         session, _ = _build_session_p2_sb_50(self.db, seed=5029)
         engine = session.engine
-        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield")
+        ks = _add_card_p2_sb_50(engine, self.db, KATE_STEWART_ORACLE_ID, "A", "battlefield", by_oid=True)
         ks.counters["time"] = 2
         _mark_attackers_p2_sb_50(engine, {ks.ref: "B"})
         _grant_mana_p2_sb_50(engine, "A", C=8)

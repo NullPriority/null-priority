@@ -30,18 +30,10 @@ def _registry_digest(registry: SemanticRegistry) -> str:
 
 
 def _reviewed_records(db: CardDatabase, registry: SemanticRegistry) -> list:
-    reviewed_oracle_ids = sorted({program.oracle_id for program in registry.programs()})
-    records = []
-    seen = set()
-    for oracle_id in reviewed_oracle_ids:
-        try:
-            record = db.by_oracle_id(oracle_id)
-        except Exception:
-            continue
-        if record is not None and record.oracle_id not in seen:
-            records.append(record)
-            seen.add(record.oracle_id)
-    return records
+    reviewed = {program.oracle_id for program in registry.programs()}
+    # The benchmark uses the intersection in Oracle ID order. A catalog error
+    # must fail the test rather than silently removing a benchmark input.
+    return [card for card in db.iter_cards() if card.oracle_id in reviewed]
 
 
 class RetireReviewedOracleIrPerfTests(unittest.TestCase):

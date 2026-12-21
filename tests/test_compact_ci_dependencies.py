@@ -119,6 +119,78 @@ class TemporaryDependencyRepository:
 
 
 class StaticBuilderDependencyTests(unittest.TestCase):
+    def test_source_constants_and_scoped_lookup_comprehensions(self):
+        from scripts.compact_ci_dependencies import discover_module_requirements
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            (root / "quorune").mkdir()
+            (root / "quorune/cards.py").write_text(
+                'CARD_ID = "a"\nraise AssertionError("must not import")\n', encoding="utf-8")
+            (root / "tests/test_constants.py").write_text("""
+from quorune.cards import CARD_ID as FIRST
+IDS = (FIRST, "b")
+def records(db):
+    return [db.by_oracle_id(oid) for oid in IDS]
+def unresolved(db, FIRST):
+    return [db.by_oracle_id(oid) for oid in FIRST]
+""", encoding="utf-8")
+            static, dynamic, errors = discover_module_requirements("test_constants", root=root)
+        self.assertFalse(errors)
+        self.assertEqual({"a", "b"}, {row.value for row in static})
+        self.assertEqual({"unresolved"}, {row.symbol for row in dynamic})
+
+    def test_fixture_pair_requires_the_matching_output_path(self):
+        from scripts.compact_ci_dependencies import discover_module_requirements
+
+        source = """
+def pair():
+    build_fixture_database([], local_path)
+    db = CardDatabase(PATH)
+    return db, deck
+class Example:
+    def setUpClass(cls):
+        cls.db, cls.deck = pair()
+    def check(self):
+        self.db.lookup("Example")
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            for variable, expected in (("local_path", set()), ("DB_PATH", {"Example"})):
+                (root / "tests/test_pair.py").write_text(source.replace("(PATH)", f"({variable})"), encoding="utf-8")
+                static, dynamic, errors = discover_module_requirements("test_pair", root=root)
+                self.assertFalse(errors or dynamic)
+                self.assertEqual(expected, {row.value for row in static})
+
+    def test_lookup_switch_uses_only_proven_boolean_branches(self):
+        from scripts.compact_ci_dependencies import discover_module_requirements
+
+        source = """
+def find(engine, value, *, by_oid=False):
+    card = engine.card_db.by_oracle_id(value) if by_oid else engine.card_db.lookup(value)
+    return card
+
+def check(engine, flag, kwargs):
+    find(engine, 'Forest')
+    find(engine, 'Swamp', by_oid=False)
+    find(engine, 'identifier', by_oid=True)
+    find(engine, 'unknown', by_oid=flag)
+    find(engine, 'unpacked', **kwargs)
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "tests").mkdir()
+            (root / "tests/test_switch.py").write_text(source, encoding="utf-8")
+            static, dynamic, errors = discover_module_requirements("test_switch", root=root)
+        self.assertFalse(errors)
+        self.assertFalse(dynamic)
+        self.assertEqual({"Forest", "Swamp", "unknown", "unpacked"},
+                         {row.value for row in static if row.kind == "card_name"})
+        self.assertEqual({"identifier", "unknown", "unpacked"},
+                         {row.value for row in static if row.kind == "oracle_id"})
+
     def test_lookup_wrapper_keeps_the_database_boundary_at_its_caller(self):
         from scripts.compact_ci_dependencies import discover_module_requirements
 

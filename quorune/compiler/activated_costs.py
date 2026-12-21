@@ -244,6 +244,9 @@ def _selected_object_cost_capabilities(ability: ActivatedAbility) -> list[str]:
         additional.append(KEYWORD_SACRIFICE_CAPABILITY)
     if any(choice.sacrifice_schema_version == NAMED_SACRIFICE_COST_VERSION for choice in ability.choices):
         additional.append(NAMED_SACRIFICE_CAPABILITY)
+    from ..rules.chosen_type_sacrifice import CHOSEN_TYPE_CAPABILITY, CHOSEN_TYPE_PRICE
+    if any(choice.sacrifice_schema_version == CHOSEN_TYPE_PRICE for choice in ability.choices):
+        additional.append(CHOSEN_TYPE_CAPABILITY)
     from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_CAPABILITY, LAND_SUBTYPE_PAIR_VERSION
     if any(choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION for choice in ability.choices):
         additional.append(LAND_SUBTYPE_PAIR_CAPABILITY)

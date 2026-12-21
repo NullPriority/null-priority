@@ -345,16 +345,19 @@ class RulesCiaW5StartGameTests(unittest.TestCase):
             build_fixture_database([fixture], db_path)
             cdb = CardDatabase(db_path)
             try:
+                commander_name = cdb.lookup("CIA Role Commander", fuzzy=False).name
+                body_name = cdb.lookup("Generic Bound Body", fuzzy=False).name
+
                 def build_deck(*, companions: int = 1, invalid_body: bool = False) -> DeckDefinition:
                     entries = [
-                        DeckEntry("CIA Role Commander", 1, "commander"),
+                        DeckEntry(commander_name, 1, "commander"),
                         DeckEntry("Generic Bound Plains", 98 if invalid_body else 99),
                     ]
                     if invalid_body:
-                        entries.append(DeckEntry("Generic Bound Body", 1))
+                        entries.append(DeckEntry(body_name, 1))
                     if companions:
                         entries.append(DeckEntry("Zirda, the Dawnwaker", companions, "companion"))
-                    return DeckDefinition("CIA Companion", entries, ["CIA Role Commander"])
+                    return DeckDefinition("CIA Companion", entries, [commander_name])
 
                 # Positive: valid companion emits 103.2b, stays in outside zone, publicly revealed.
                 good = {"A": build_deck(companions=1), "B": build_deck(companions=0)}

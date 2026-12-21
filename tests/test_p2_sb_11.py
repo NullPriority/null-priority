@@ -247,12 +247,9 @@ def _add_card(
     *,
     ref: str | None = None,
     is_token: bool = False,
+    by_oid: bool = False,
 ) -> CardInstance:
-    db = engine.card_db
-    if re.fullmatch(r"[0-9a-f-]{36}", name_or_oid):
-        record = db.by_oracle_id(name_or_oid)
-    else:
-        record = db.lookup(name_or_oid)
+    record = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     assert record is not None, f"Card not found: {name_or_oid}"
     return _attach_card(engine, record, seat, zone, ref=ref, is_token=is_token)
 
@@ -382,7 +379,7 @@ class P2Sb11NerdRageEngineTests(unittest.TestCase):
 
         # A controls Nerd Rage attached to B's creature -> B gets no max hand size, NOT A! (CR 303.4 / 109.5)
         b_creature = _add_card(eng, "Isamaru, Hound of Konda", seat="B", zone="battlefield")
-        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, b_creature)
 
         self.assertEqual(effective_maximum_hand_size(eng, "A"), 7)
@@ -392,7 +389,7 @@ class P2Sb11NerdRageEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1103)
         eng = session.engine
         creature = _add_card(eng, "Isamaru, Hound of Konda", seat="A", zone="battlefield")
-        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, creature)
         self.assertIsNone(effective_maximum_hand_size(eng, "A"))
 
@@ -406,7 +403,7 @@ class P2Sb11NerdRageEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1104)
         eng = session.engine
         creature = _add_card(eng, "Isamaru, Hound of Konda", seat="A", zone="battlefield")
-        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, creature)
         _set_hand_size(eng, "A", 10)
 
@@ -446,7 +443,7 @@ class P2Sb11NerdRageEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1105)
         eng = session.engine
         creature = _add_card(eng, "Isamaru, Hound of Konda", seat="A", zone="battlefield")
-        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, NERD_RAGE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, creature)
         _set_hand_size(eng, "A", 9)
 
@@ -500,7 +497,7 @@ class P2Sb11OverencumberedEngineTests(unittest.TestCase):
     def test_overencumbered_etb_creates_clue_food_junk_for_enchanted_opponent(self) -> None:
         session, _ = _build_session(self.db, seed=1111)
         eng = session.engine
-        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_player(eng, aura, "B")
 
         item = _make_trigger_item(
@@ -532,7 +529,7 @@ class P2Sb11OverencumberedEngineTests(unittest.TestCase):
     def test_overencumbered_etb_no_tokens_without_active_opponent(self) -> None:
         session, _ = _build_session(self.db, seed=1112)
         eng = session.engine
-        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         intent = OverencumberedEtbTokensIntent(
             actor="A",
             stack_ref="S-missing",
@@ -547,7 +544,7 @@ class P2Sb11OverencumberedEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1113)
         eng = session.engine
         eng.state.active_player = "B"
-        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_player(eng, aura, "B")
         _add_card(eng, "Isamaru, Hound of Konda", seat="B", zone="battlefield")
 
@@ -585,7 +582,7 @@ class P2Sb11OverencumberedEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1114)
         eng = session.engine
         eng.state.active_player = "B"
-        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_player(eng, aura, "B")
         execute_overencumbered_etb_tokens_intent(eng, OverencumberedEtbTokensIntent("A", "S-etb", "B", "Overencumbered"))
 
@@ -612,7 +609,7 @@ class P2Sb11OverencumberedEngineTests(unittest.TestCase):
     def test_overencumbered_cannot_pay_auto_locks_attacks(self) -> None:
         session, _ = _build_session(self.db, seed=1115)
         eng = session.engine
-        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, OVERENCUMBERED_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_player(eng, aura, "B")
         execute_overencumbered_etb_tokens_intent(eng, OverencumberedEtbTokensIntent("A", "S-etb", "B", "Overencumbered"))
 
@@ -653,7 +650,7 @@ class P2Sb11BiggerOnTheInsideEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1121)
         eng = session.engine
         land = _add_card(eng, "Plains", seat="A", zone="battlefield")
-        aura = _add_card(eng, BIGGER_ON_THE_INSIDE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, BIGGER_ON_THE_INSIDE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, land)
 
         granted = bigger_on_the_inside_granted_abilities(eng, land)
@@ -682,7 +679,7 @@ class P2Sb11BiggerOnTheInsideEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1122)
         eng = session.engine
         land = _add_card(eng, "Plains", seat="A", zone="battlefield")
-        aura = _add_card(eng, BIGGER_ON_THE_INSIDE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, BIGGER_ON_THE_INSIDE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, land)
 
         item = _make_trigger_item(
@@ -750,7 +747,7 @@ class P2Sb11BiggerOnTheInsideEngineTests(unittest.TestCase):
         session, _ = _build_session(self.db, seed=1124)
         eng = session.engine
         land = _add_card(eng, "Plains", seat="A", zone="battlefield")
-        aura = _add_card(eng, BIGGER_ON_THE_INSIDE_ORACLE_ID, seat="A", zone="battlefield")
+        aura = _add_card(eng, BIGGER_ON_THE_INSIDE_ORACLE_ID, seat="A", zone="battlefield", by_oid=True)
         _attach_aura_to_card(aura, land)
         self.assertEqual(len(bigger_on_the_inside_granted_abilities(eng, land)), 1)
 

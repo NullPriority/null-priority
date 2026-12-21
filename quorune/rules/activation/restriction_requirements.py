@@ -35,6 +35,9 @@ def activation_restriction_runtime_dependencies(program):
             required.add(KEYWORD_SACRIFICE_CAPABILITY)
         if any(choice.sacrifice_schema_version == NAMED_SACRIFICE_COST_VERSION for choice in ability.choices):
             required.add(NAMED_SACRIFICE_CAPABILITY)
+        from ..chosen_type_sacrifice import CHOSEN_TYPE_CAPABILITY, CHOSEN_TYPE_PRICE
+        if any(choice.sacrifice_schema_version == CHOSEN_TYPE_PRICE for choice in ability.choices):
+            required.add(CHOSEN_TYPE_CAPABILITY)
         from ..land_subtype_sacrifice import LAND_SUBTYPE_PAIR_CAPABILITY, LAND_SUBTYPE_PAIR_VERSION
         if any(choice.sacrifice_schema_version == LAND_SUBTYPE_PAIR_VERSION for choice in ability.choices):
             if ability.mana_ability or len(ability.choices) != 1:

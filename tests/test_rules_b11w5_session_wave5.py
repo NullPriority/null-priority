@@ -167,7 +167,7 @@ class RulesB11w5SessionWave5Tests(unittest.TestCase):
                 deck = DeckDefinition(
                     "Room timing",
                     [
-                        DeckEntry("Generic Bound Commander", 1, "commander"),
+                        DeckEntry(room_db.lookup("Generic Bound Commander", fuzzy=False).name, 1, "commander"),
                         DeckEntry("Generic Bound Plains", 30),
                     ],
                     ["Generic Bound Commander"],

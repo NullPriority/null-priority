@@ -634,7 +634,7 @@ class B2W7MultipleWardInstancesTests(unittest.TestCase):
 
         session = self._session(702210901)
         engine = session.engine
-        throne = self._add_card(engine, "A", "Roaming Throne", "b2w7-ward-throne")
+        throne = self._add_card(engine, seat="A", name="Roaming Throne", ref="b2w7-ward-throne")
         register_generated_programs(
             self.db,
             engine.semantics,

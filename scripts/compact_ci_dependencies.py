@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 import json
@@ -78,6 +79,18 @@ class WrapperSpec:
     kind: str
     default_values: tuple[str, ...] = ()
     database_parameter: tuple[str, int] | None = None
+    branch: tuple[str, int, bool | None, bool] | None = None
+
+    def may_run(self, call: ast.Call) -> bool:
+        if self.branch is None:
+            return True
+        name, position, default, expected = self.branch
+        if any(isinstance(arg, ast.Starred) for arg in call.args) or any(kw.arg is None for kw in call.keywords):
+            return True
+        argument = _call_argument(call, name, position)
+        if argument is None:
+            return default is None or default is expected
+        return not (isinstance(argument, ast.Constant) and type(argument.value) is bool) or argument.value is expected
 
 
 def _canonical_relative_path(value: str, *, field: str) -> str:
@@ -623,10 +636,44 @@ class DependencySourceScope:
             )
         return self._wrappers[key]
 
+    def imported_literals(self, tree, root):
+        """Read direct, immutable Python data without executing gameplay modules."""
+        values = {}
+        for node in tree.body:
+            if not (isinstance(node, ast.ImportFrom) and not node.level and node.module
+                    and node.module.startswith("quorune.")):
+                continue
+            aliases = [alias for alias in node.names if alias.name.isupper()]
+            if not aliases:
+                continue
+            path = root.joinpath(*node.module.split(".")).with_suffix(".py")
+            if not self.is_file(path) or not self.resolved(path).is_relative_to(self.resolved(root)):
+                continue
+            literals = {}
+            for statement in self.files.read(path).tree.body:
+                if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+                    continue
+                targets = statement.targets if isinstance(statement, ast.Assign) else (statement.target,)
+                expression = statement.value
+                if isinstance(expression, (ast.Constant, ast.Tuple)):
+                    literal = _expression_values(expression, literals)
+                else:
+                    literal = None
+                for target in targets:
+                    if isinstance(target, ast.Name):
+                        literals.pop(target.id, None)
+                        if literal and target.id.isupper():
+                            literals[target.id] = literal
+            for alias in aliases:
+                if alias.name in literals:
+                    values[alias.asname or alias.name] = literals[alias.name]
+        return values
+
     def environments(self, parsed, *, root: Path) -> Mapping:
         key = (parsed.tree, root)
         if key not in self._environments:
             values = _environments(parsed.tree, root=root, syntax=parsed.syntax,
+                imported=self.imported_literals(parsed.tree, root),
                 functions=self.functions(parsed.tree))
             self._environments[key] = MappingProxyType({name: MappingProxyType(dict(value))
                 for name, value in values.items()})
@@ -637,6 +684,7 @@ def _environments(
     tree: ast.AST,
     *,
     root: Path,
+    imported: Mapping[str, tuple[str, ...]] | None = None,
     syntax: SyntaxSnapshot | None = None,
     functions: tuple[tuple[int, int, str], ...] | None = None,
 ) -> dict[str, dict[str, tuple[str, ...]]]:
@@ -644,6 +692,28 @@ def _environments(
         "ROOT": (root.as_posix(),),
         "TESTS": ((root / "tests").as_posix(),),
     }
+    # Resolve explicit Oracle identifiers, imported records and their
+    # immutable aliases. Other module data can be mappings, not card lists.
+    constants = dict(imported or {})
+    for statement in tree.body:
+        if not isinstance(statement, (ast.Assign, ast.AnnAssign)):
+            continue
+        targets = statement.targets if isinstance(statement, ast.Assign) else (statement.target,)
+        expression = statement.value
+        value = None
+        if isinstance(expression, ast.Constant) and isinstance(expression.value, str):
+            if re.fullmatch(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", expression.value):
+                value = (expression.value,)
+        elif isinstance(expression, ast.Name):
+            value = constants.get(expression.id)
+        elif isinstance(expression, ast.Tuple) and any(
+                isinstance(item, ast.Name) and item.id in constants for item in expression.elts):
+            value = _expression_values(expression, constants)
+        for target in targets:
+            if isinstance(target, ast.Name):
+                constants.pop(target.id, None)
+                if target.id.isupper() and value is not None:
+                    constants[target.id] = value
     result: dict[str, dict[str, tuple[str, ...]]] = {"<module>": dict(base)}
     functions = _function_inventory(tree) if functions is None else functions
     walk = ast.walk if syntax is None else syntax.walk
@@ -653,7 +723,12 @@ def _environments(
             symbol = _source_symbol(node, functions)
             nodes_by_symbol[symbol] = node
     for symbol, node in nodes_by_symbol.items():
-        environment = dict(base)
+        shadowed = {
+            child.id for child in walk(node)
+            if isinstance(child, ast.Name) and isinstance(child.ctx, (ast.Store, ast.Del))
+        }
+        shadowed.update(child.arg for child in walk(node) if isinstance(child, ast.arg))
+        environment = {**base, **{k: v for k, v in constants.items() if k not in shadowed}}
         for candidate in walk(node):
             if isinstance(candidate, (ast.Assign, ast.AnnAssign)):
                 targets = (
@@ -740,6 +815,34 @@ def _assignment_mode(
     return None
 
 
+def _returns_fixture_first(function):
+    """Prove the first returned item is the database built on this path."""
+    paths, databases = set(), set()
+    for statement in function.body:
+        if isinstance(statement, ast.Expr) and isinstance(statement.value, ast.Call):
+            call = statement.value
+            if (_call_name(call.func) == "build_fixture_database" and len(call.args) == 2
+                    and isinstance(call.args[1], ast.Name)):
+                paths.add(call.args[1].id)
+        elif isinstance(statement, ast.Assign) and len(statement.targets) == 1:
+            name = statement.targets[0]
+            if not isinstance(name, ast.Name):
+                continue
+            paths.discard(name.id)
+            databases.discard(name.id)
+            call = statement.value
+            if (isinstance(call, ast.Call) and _call_name(call.func) == "CardDatabase"
+                    and call.args and isinstance(call.args[0], ast.Name) and call.args[0].id in paths):
+                databases.add(name.id)
+        elif isinstance(statement, ast.Return):
+            value = statement.value
+            return (isinstance(value, ast.Tuple) and bool(value.elts)
+                    and isinstance(value.elts[0], ast.Name) and value.elts[0].id in databases)
+        elif not isinstance(statement, ast.Expr):
+            return False
+    return False
+
+
 def _database_modes(
     tree: ast.AST,
     *,
@@ -752,6 +855,7 @@ def _database_modes(
         isinstance(node, ast.Call) and _call_name(node.func) == "build_fixture_database"
         for node in walk(tree)
     )
+    fixture_pairs = set()
     local_builders: set[str] = set()
     for node in walk(tree):
         if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -761,6 +865,8 @@ def _database_modes(
             and _call_name(child.func) in {"build_card_database", "build_fixture_database"}
             for child in walk(node)
         ):
+            if _returns_fixture_first(node):
+                fixture_pairs.add(_source_symbol(node, functions))
             local_builders.add(node.name)
             symbol = _source_symbol(node, functions)
             class_name = _class_for_symbol(symbol)
@@ -821,6 +927,23 @@ def _database_modes(
         targets = node.targets if isinstance(node, ast.Assign) else [node.target]
         symbol = _source_symbol(node, functions)
         class_name = _class_for_symbol(symbol)
+        if isinstance(value, ast.Call):
+            method = value.func
+            if isinstance(method, ast.Name):
+                factory = method.id
+            elif (isinstance(method, ast.Attribute) and isinstance(method.value, ast.Name)
+                  and method.value.id in {"self", "cls"}):
+                factory = f"{class_name}.{method.attr}"
+            else:
+                factory = None
+            if factory in fixture_pairs:
+                for target in targets:
+                    if isinstance(target, ast.Tuple) and target.elts:
+                        first = target.elts[0]
+                        if isinstance(first, ast.Attribute) and first.attr == "db" and class_name:
+                            class_modes[class_name] = "local"
+                        elif isinstance(first, ast.Name):
+                            name_modes[(symbol, first.id)] = "local"
         if isinstance(value, ast.Call) and _call_name(value.func) == "load_assets":
             for target in targets:
                 if isinstance(target, (ast.Tuple, ast.List)) and target.elts:
@@ -841,6 +964,8 @@ def _database_modes(
         if mode is None:
             continue
         for target in targets:
+            if isinstance(target, ast.Attribute) and target.attr == "fixture_db":
+                name_modes[(symbol, target.attr)] = mode
             if isinstance(target, ast.Name):
                 name_modes[(symbol, target.id)] = mode
             elif (
@@ -894,6 +1019,8 @@ def _receiver_mode(
         return None
     if isinstance(receiver, ast.Name):
         return name_modes.get((symbol, receiver.id))
+    if isinstance(receiver, ast.Attribute) and receiver.attr == "fixture_db":
+        return name_modes.get((symbol, receiver.attr))
     if isinstance(receiver, ast.Attribute) and receiver.attr in {"db", "database"}:
         if isinstance(receiver.value, ast.Name) and receiver.value.id in class_modes:
             return class_modes[receiver.value.id]
@@ -949,6 +1076,18 @@ def _wrapper_inventory(
                 defaults[parameter.arg] = resolved
         statements = node.body[1:] if ast.get_docstring(node, clean=False) is not None else node.body
         first_value = getattr(statements[0], "value", None) if statements else None
+        # The first expression can choose a name or an Oracle ID lookup.
+        # Never infer the selected lookup from the spelling of its operand.
+        branches = {}
+        if isinstance(first_value, ast.IfExp) and isinstance(first_value.test, ast.Name):
+            flag = first_value.test.id
+            if flag in parameter_positions:
+                parameters = [*positional, *node.args.kwonlyargs]
+                raw_defaults = [*positional_defaults, *node.args.kw_defaults]
+                raw = next(d for p, d in zip(parameters, raw_defaults, strict=True) if p.arg == flag)
+                default = raw.value if isinstance(raw, ast.Constant) and type(raw.value) is bool else None
+                for arm, expected in ((first_value.body, True), (first_value.orelse, False)):
+                    branches[arm] = (flag, parameter_positions[flag], default, expected)
         for candidate in walk(node):
             if not isinstance(candidate, ast.Call) or not candidate.args:
                 continue
@@ -992,11 +1131,12 @@ def _wrapper_inventory(
                     kind=kind,
                     default_values=defaults.get(argument.id, ()),
                     database_parameter=database_parameter,
+                    branch=branches.get(candidate),
                 )
             )
     return tuple(sorted(wrappers, key=lambda row: (
         row.name, row.kind, row.position, row.parameter, row.default_values,
-        row.database_parameter or ("", -1),
+        row.database_parameter or ("", -1), repr(row.branch),
     )))
 
 
@@ -1360,6 +1500,12 @@ def discover_module_requirements(
                     if isinstance(call.func, ast.Attribute)
                     else None
                 )
+                # OracleNameChoice.lookup(database, submitted) resolves the
+                # submitted name through its first argument.
+                oracle_choice = (call_name == "lookup" and isinstance(receiver, ast.Name)
+                                 and receiver.id == "OracleNameChoice" and len(call.args) == 2)
+                if oracle_choice:
+                    receiver = call.args[0]
                 if receiver is not None and _receiver_mode(
                     receiver,
                     symbol=symbol,
@@ -1391,7 +1537,7 @@ def discover_module_requirements(
                     )
                 ):
                     continue
-                argument = call.args[0]
+                argument = call.args[1 if oracle_choice else 0]
                 if (
                     isinstance(argument, ast.Name)
                     and argument.id in function_parameters.get(symbol, set())
@@ -1402,6 +1548,20 @@ def discover_module_requirements(
                     "printed_name",
                 }:
                     continue
+                # A comprehension target is local to that expression.
+                # Resolve only the direct one-generator lookup form.
+                if isinstance(argument, ast.Name) and symbol in function_nodes:
+                    for comp in walk(function_nodes[symbol]):
+                        if (isinstance(comp, (ast.ListComp, ast.SetComp, ast.GeneratorExp))
+                                and comp.elt is call and len(comp.generators) == 1):
+                            loop = comp.generators[0]
+                            if isinstance(loop.target, ast.Name) and loop.target.id == argument.id:
+                                environment = dict(environment)
+                                environment.pop(argument.id, None)
+                                items = _expression_values(loop.iter, environment)
+                                if items is not None:
+                                    environment[argument.id] = items
+                            break
                 values = _expression_values(argument, environment)
                 if values is None:
                     dynamic.add(
@@ -1453,6 +1613,8 @@ def discover_module_requirements(
                             )
 
             for wrapper in wrappers_by_name.get(call_name, ()):
+                if not wrapper.may_run(call):
+                    continue
                 # A dynamic declaration can intentionally make a fixture-local
                 # card part of the shared catalog. Preserve that checked input.
                 if (relative, symbol) not in declared_sites:

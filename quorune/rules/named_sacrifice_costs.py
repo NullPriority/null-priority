@@ -44,5 +44,7 @@ def qualified_sacrifice_payload_dependencies(value):
 
     from .land_subtype_sacrifice import land_subtype_pair_payload_dependencies
 
-    return (named_sacrifice_payload_dependencies(value) or land_subtype_pair_payload_dependencies(value)
+    from .chosen_type_sacrifice import payload_dependencies
+
+    return (payload_dependencies(value) or named_sacrifice_payload_dependencies(value) or land_subtype_pair_payload_dependencies(value)
             or keyword_sacrifice_payload_dependencies(value))

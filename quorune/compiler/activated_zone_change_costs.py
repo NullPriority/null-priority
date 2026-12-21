@@ -14,6 +14,7 @@ from ..additional_cost_vocabulary import (
     SACRIFICE_ONE_COST,
 )
 from ..landwalk_vocabulary import BASIC_LAND_TYPES
+from ..rules.chosen_type_sacrifice import CHOSEN_TYPE_PRICE, creature_predicate
 from ..rules.land_subtype_sacrifice import LAND_SUBTYPE_PAIR_VERSION, land_subtype_pair_predicate
 from ..rules.named_sacrifice_cost_model import (
     NAMED_SACRIFICE_COST_VERSION, NAMED_SACRIFICE_NAME_FIELD, named_creature_sacrifice_predicate,
@@ -149,6 +150,9 @@ def _zone_change_descriptor(cost_text: str) -> dict[str, object] | None:
             "another": True,
             "count": fixed_number(other_art_or_crea["count"]),
         }
+    if not another and cost_clause.casefold() == "sacrifice a creature of the chosen type":
+        return {"operation": SACRIFICE_ONE_COST, "count": 1, "another": False,
+                "schema_version": CHOSEN_TYPE_PRICE, "predicate": creature_predicate().to_dict()}
     pair = _LAND_SUBTYPE_PAIR.fullmatch(cost_clause)
     if pair is not None and not another:
         first, second = (pair[name].casefold() for name in ("first", "second"))
@@ -319,7 +323,7 @@ def fixed_activated_zone_change_cost(
                 predicate_union=FrozenMap(union) if isinstance(union, dict) else None,
                 return_schema_version=(7 if descriptor.get('schema_version') == 7 else None),
                 sacrifice_schema_version=(
-                    descriptor["schema_version"] if descriptor.get("schema_version") in {8, NAMED_SACRIFICE_COST_VERSION, LAND_SUBTYPE_PAIR_VERSION}
+                    descriptor["schema_version"] if descriptor.get("schema_version") in {8, NAMED_SACRIFICE_COST_VERSION, LAND_SUBTYPE_PAIR_VERSION, CHOSEN_TYPE_PRICE}
                     else None
                 ),
                 sacrifice_name=descriptor.get(NAMED_SACRIFICE_NAME_FIELD),

@@ -6,12 +6,9 @@ Covers 2 ``continuous.characteristics`` cards:
      (rejects card types / supertypes per WotC ruling 2019-06-14).
    - Static anthem (CR 613.4c): creatures you control of the chosen type get +1/+1
      (excludes opponents' creatures and other creature types).
-   - Activated ability (``p2_b2_31_etchings_sacrifice_indestructible``): sacrifice
-     a creature you control of the chosen type via ``EtchingsSacrificeChoiceHandler``
-     (``ZoneTransitionKind.SACRIFICE``) to grant ``Indestructible`` until end of
-     turn to ANY target creature you control (WotC ruling 2019-06-14). Handles
-     CR 608.2b fizzle when target leaves / is itself sacrificed, fail-closed
-     auto-continue when no eligible sacrifice exists, and cleanup expiry.
+   - The controlled creature of the chosen type is sacrificed at activation.
+     Any controlled creature can be targeted, including the creature sacrificed.
+     Without an eligible payment no activation is offered (CR 602.2, 608.2b).
 2. Rose Tyler (``2f56de72-80d7-48c6-9b57-84fbd252c699``, ``{1}{W}``)
    - Static P/T (CR 613.4c): gets +1/+1 for each time counter on it.
    - Bad Wolf attack trigger (``p2_b2_31_rose_tyler_bad_wolf``): on ``creature.attacks``,
@@ -27,8 +24,6 @@ Covers 2 ``continuous.characteristics`` cards:
 
 from __future__ import annotations
 
-import copy
-from dataclasses import replace
 import json
 from pathlib import Path
 import re
@@ -50,7 +45,6 @@ from quorune.rules.cast_spell_suspend import CastSuspendedExile
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime.combat_triggers_04_runtime import (
@@ -59,15 +53,12 @@ from quorune.semantic_runtime.combat_triggers_04_runtime import (
     ETCHINGS_NAME,
     ETCHINGS_OP,
     ETCHINGS_ORACLE_ID,
-    ETCHINGS_RUNTIME_DEPS,
-    ETCHINGS_TEMPLATE_ID,
     P2_B2_31_OPS,
     ROSE_TYLER_CAPABILITY,
     ROSE_TYLER_HANDLER_ID,
     ROSE_TYLER_NAME,
     ROSE_TYLER_OP,
     ROSE_TYLER_ORACLE_ID,
-    ROSE_TYLER_RUNTIME_DEPS,
     ROSE_TYLER_TEMPLATE_ID,
     etchings_chosen_creature_type,
     etchings_eligible_sacrifice_cards,
@@ -79,7 +70,6 @@ from quorune.session import CommanderSession
 from quorune.suspend import EXILE_MARKER
 
 _ROOT = Path(__file__).resolve().parents[1]
-_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_46.json"
 _SECRET_RE = re.compile(r"sk-[A-Za-z0-9_-]{10,}")
@@ -87,32 +77,6 @@ _TARGET_ORACLE_IDS = (
     ETCHINGS_ORACLE_ID,
     ROSE_TYLER_ORACLE_ID,
 )
-
-
-def _cloned_registry_with_sb46_trusted_p2_sb_46() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "continuous.characteristics.chosen_designation")
-    for cap_id, deps in (
-        (ETCHINGS_CAPABILITY, list(ETCHINGS_RUNTIME_DEPS)),
-        (ROSE_TYLER_CAPABILITY, list(ROSE_TYLER_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="All dependency capabilities are trusted in baseline registry.",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
-
-
-def _is_sb46_program_p2_sb_46(prog) -> bool:
-    return any(
-        hasattr(e, "get") and e.get("op") in P2_B2_31_OPS for e in (prog.effects or ())
-    )
 
 
 def _build_session_p2_sb_46(
@@ -126,61 +90,25 @@ def _build_session_p2_sb_46(
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb46_trusted_p2_sb_46()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
+    records.extend(db.lookup(name) for name in (
+        "Rift Bolt", "Ancestral Vision", "Inspiring Refrain", "Rousing Refrain",
+    ))
     register_generated_programs(
-        db,
-        sem,
-        records,
-        trust_level="provisional",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
+        db, sem, records, trust_level="provisional", capability_registry=default_reg,
+        capability_profile="commander_review", promote_exact_runtime_handlers=True,
+        promote_exact_trigger_programs=True, promote_exact_effect_programs=True,
+        promote_exact_capability_declarations=True,
     )
-    suspend_records = [
-        db.lookup(name)
-        for name in ("Rift Bolt", "Ancestral Vision", "Inspiring Refrain", "Rousing Refrain")
-    ]
-    register_generated_programs(
-        db,
-        sem,
-        suspend_records,
-        trust_level="trusted",
-        capability_registry=default_reg,
-        capability_profile="commander_review",
-    )
-
-    target_keys: dict[str, str] = {}
-    for oid in _TARGET_ORACLE_IDS:
-        for prog in list(sem.programs_for_oracle(oid)):
-            if _is_sb46_program_p2_sb_46(prog):
-                closure = dict(prog.capability_closure or {})
-                closure["trusted"] = True
-                closure["blockers"] = []
-                sem.put(
-                    replace(
-                        prog,
-                        trust_level="trusted",
-                        requires_arbiter=False,
-                        capability_closure=closure,
-                    )
-                )
-                for eff in (prog.effects or ()):
-                    if hasattr(eff, "get") and eff.get("op") in P2_B2_31_OPS:
-                        target_keys[str(eff.get("op"))] = prog.key
-
-    trusted_key_set = set(target_keys.values())
-    config = GameConfig(seed=seed)
+    target_keys = {
+        effect["op"]: program.key
+        for oid in _TARGET_ORACLE_IDS for program in sem.programs_for_oracle(oid)
+        for effect in program.effects if effect.get("op") in P2_B2_31_OPS
+    }
+    config = GameConfig(seed=seed, auto_pass_empty_priority=False)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
 
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in trusted_key_set:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(16):
         dec = session.state.pending_decision
@@ -207,7 +135,7 @@ def _build_session_p2_sb_46(
         res = session.act(principals[0], {"action_id": "pass"})
         if not res.ok:
             break
-    return session, trusted_reg, target_keys
+    return session, default_reg, target_keys
 
 
 def _attach_card_p2_sb_46(
@@ -256,12 +184,10 @@ def _add_card_p2_sb_46(
     name_or_oid: str,
     seat: str = "A",
     zone: str = "battlefield",
+    *, by_oid: bool = False,
     **kwargs,
 ) -> CardInstance:
-    try:
-        rec = engine.card_db.lookup(name_or_oid)
-    except Exception:
-        rec = engine.card_db.by_oracle_id(name_or_oid)
+    rec = engine.card_db.by_oracle_id(name_or_oid) if by_oid else engine.card_db.lookup(name_or_oid)
     return _attach_card_p2_sb_46(engine, rec, seat, zone, **kwargs)
 
 
@@ -342,7 +268,6 @@ class P2Sb46CompilerAndFragmentTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.default_reg = load_default_capability_registry()
-        cls.trusted_reg = _cloned_registry_with_sb46_trusted_p2_sb_46()
 
     def test_etchings_and_rose_tyler_compile_exact_with_trusted_reg_p2_sb_46(self) -> None:
         etchings = self.db.by_oracle_id(ETCHINGS_ORACLE_ID)
@@ -353,7 +278,7 @@ class P2Sb46CompilerAndFragmentTests(unittest.TestCase):
         )
         self.assertEqual(ir_e_default.faces[0].nodes[0].exact, True)
         self.assertEqual(ir_e_default.faces[0].nodes[1].exact, True)
-        self.assertEqual(ir_e_default.faces[0].nodes[2].template_id, ETCHINGS_TEMPLATE_ID)
+        self.assertEqual(ir_e_default.faces[0].nodes[2].template_id, "fixed-target-characteristics-until-end-of-turn-v1")
         self.assertEqual(ir_e_default.faces[0].nodes[2].lowerable, True)
         self.assertIn(ETCHINGS_CAPABILITY, ir_e_default.faces[0].nodes[2].capability_dependencies)
 
@@ -369,27 +294,10 @@ class P2Sb46CompilerAndFragmentTests(unittest.TestCase):
         self.assertIn(ROSE_TYLER_CAPABILITY, ir_r_default.faces[0].nodes[1].capability_dependencies)
         self.assertEqual(ir_r_default.faces[0].nodes[2].exact, True)
 
-        verified_reg = copy.deepcopy(self.trusted_reg)
-        verified_reg.mark_evidence_verified(
-            verified_reg.evidence_fingerprint or self.default_reg.evidence_fingerprint
-        )
-        ir_e_trusted = compile_oracle_card(
-            etchings,
-            capability_registry=verified_reg,
-            capability_profile="commander_review",
-        )
-        self.assertEqual(ir_e_trusted.status, "exact")
-        self.assertEqual(len(ir_e_trusted.material_residuals), 0)
-        self.assertTrue(all(n.exact for n in ir_e_trusted.faces[0].nodes))
-
-        ir_r_trusted = compile_oracle_card(
-            rose,
-            capability_registry=verified_reg,
-            capability_profile="commander_review",
-        )
-        self.assertEqual(ir_r_trusted.status, "exact")
-        self.assertEqual(len(ir_r_trusted.material_residuals), 0)
-        self.assertTrue(all(n.exact for n in ir_r_trusted.faces[0].nodes))
+        for ir in (ir_e_default, ir_r_default):
+            self.assertEqual(ir.status, "exact")
+            self.assertEqual(len(ir.material_residuals), 0)
+            self.assertTrue(all(n.exact for n in ir.faces[0].nodes))
 
     def test_choice_and_semantic_handlers_registered_p2_sb_46(self) -> None:
         choice_reg = default_semantic_choice_registry()
@@ -438,6 +346,7 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
             seat="A",
             zone="battlefield",
             annotations={"chosen_creature_type": "human"},
+            by_oid=True,
         )
         self.assertEqual(etchings_chosen_creature_type(etchings), "human")
         self.assertIsNone(canonical_creature_subtype("artifact"))
@@ -455,6 +364,33 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
         self.assertNotIn(own_goblin.ref, [c.ref for c in etchings_eligible_sacrifice_cards(engine, "A", "human")])
         self.assertNotIn(opp_human.ref, [c.ref for c in etchings_eligible_sacrifice_cards(engine, "A", "human")])
 
+    def _offer(self, session, source):
+        engine = session.engine
+        engine.permissions.invalidate_current()
+        engine.state.pending_decision = None
+        engine.state.players["A"].mana_pool["C"] = 1
+        engine._grant_priority("A")
+        engine.pump()
+        actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        return next((row for row in actions if row["id"].startswith("activate:" + source.ref + ":")), None)
+
+    def _pay(self, session, offer, body, target):
+        from inherited_composition_fixture import InheritedNativeFixture
+
+        InheritedNativeFixture.checkpoint(self, session)
+        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto",
+                                         "targets": [target.ref], "cost_cards": [body.ref]})
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", session.state.cards[body.object_id].zone)
+        self.assertEqual(0, session.state.players["A"].mana_pool["C"])
+        self.assertEqual(1, len(session.state.stack))
+        self.assertNotIn("indestructible", _effective_keywords_p2_sb_46(session.engine, target))
+        for _ in range(4):
+            result = session.act(session.pending_principals()[0], {"action_id": "pass"})
+            self.assertTrue(result.ok, result.summary)
+        self.assertFalse(session.state.stack)
+        InheritedNativeFixture.replay(self, session)
+
     def test_etchings_sacrifice_grants_indestructible_to_any_controlled_creature_and_expires_p2_sb_46(self) -> None:
         session, _reg, keys = _build_session_p2_sb_46(self.db, seed=4611)
         engine = session.engine
@@ -465,6 +401,7 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
             seat="A",
             zone="battlefield",
             annotations={"chosen_creature_type": "human"},
+            by_oid=True,
         )
         human_1 = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="A", zone="battlefield", ref="A-human-one")
         human_2 = _add_card_p2_sb_46(engine, "Thraben Inspector", seat="A", zone="battlefield", ref="A-human-two")
@@ -472,33 +409,24 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
         non_human_target = _add_card_p2_sb_46(engine, "Stone Golem", seat="A", zone="battlefield", ref="A-golem")
         opp_human = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="B", zone="battlefield", ref="B-human")
 
-        seen_choices: list[list[str]] = []
+        from quorune.rules.chosen_type_sacrifice import chosen_candidates
 
-        def _choose_sac(actor, dec, payload):
-            legal_refs = payload["legal_actions"][0]["choice_schema"]["legal_refs"]
-            seen_choices.append(list(legal_refs))
-            return {"action_id": "choose", "cards": [human_2.ref]}
-
-        _push_and_resolve_p2_sb_46(
-            session,
-            seat="A",
-            source_card=etchings,
-            semantic_key=keys[ETCHINGS_OP],
-            kind="activated_ability",
-            label="Etchings of the Chosen",
-            targets=(non_human_target.ref,),
-            choice_handler=_choose_sac,
-        )
-
-        self.assertEqual(seen_choices, [[human_1.ref, human_2.ref]])
-        self.assertNotIn(non_human_target.ref, seen_choices[0])
-        self.assertNotIn(opp_human.ref, seen_choices[0])
-        self.assertEqual(human_2.zone, "graveyard")
-        self.assertEqual(human_1.zone, "battlefield")
+        offer = self._offer(session, etchings)
+        self.assertIsNotNone(offer)
+        all_refs = (human_1.ref, human_2.ref, non_human_target.ref, opp_human.ref)
+        self.assertEqual((human_1.ref, human_2.ref), chosen_candidates(engine, "A", etchings, all_refs))
+        for bad in ([], [opp_human.ref], [non_human_target.ref], [human_1.ref, human_2.ref]):
+            before = authoritative_state_hash(session.state)
+            result = session.act("pilot:A", {"action_id": offer["id"], "targets": [non_human_target.ref],
+                                              "cost_cards": bad, "pay": "auto"})
+            self.assertFalse(result.ok)
+            self.assertEqual(before, authoritative_state_hash(session.state))
+        self._pay(session, offer, human_2, non_human_target)
+        self.assertEqual(session.state.cards[human_1.object_id].zone, "battlefield")
+        non_human_target = session.state.cards[non_human_target.object_id]
         self.assertIn("indestructible", _effective_keywords_p2_sb_46(engine, non_human_target))
 
         # Cleanup expires temporary Indestructible.
-        non_human_target.temporary_keywords.clear()
         expire_end_of_turn_continuous_effects(engine.state)
         self.assertNotIn("indestructible", _effective_keywords_p2_sb_46(engine, non_human_target))
 
@@ -519,34 +447,17 @@ class P2Sb46EtchingsEngineTests(unittest.TestCase):
             seat="A",
             zone="battlefield",
             annotations={"chosen_creature_type": "human"},
+            by_oid=True,
         )
         lone_human = _add_card_p2_sb_46(engine, "Elite Vanguard", seat="A", zone="battlefield", ref="A-lone-human")
         # Sacrifice the targeted creature itself -> sacrificed, target grant fizzles (CR 608.2b).
-        _push_and_resolve_p2_sb_46(
-            session,
-            seat="A",
-            source_card=etchings,
-            semantic_key=keys[ETCHINGS_OP],
-            kind="activated_ability",
-            label="Etchings of the Chosen",
-            targets=(lone_human.ref,),
-            choice_handler=lambda actor, dec, payload: {"action_id": "choose", "cards": [lone_human.ref]},
-        )
+        self._pay(session, self._offer(session, etchings), lone_human, lone_human)
         self.assertEqual(lone_human.zone, "graveyard")
         self.assertNotIn("indestructible", _effective_keywords_p2_sb_46(engine, lone_human))
 
-        # Now no Human left -> AutoContinue, fail-closed (no Indestructible granted).
+        # No Human remains to pay the activation cost.
         other_creature = _add_card_p2_sb_46(engine, "Grizzly Bears", seat="A", zone="battlefield", ref="A-bear")
-        choices = _push_and_resolve_p2_sb_46(
-            session,
-            seat="A",
-            source_card=etchings,
-            semantic_key=keys[ETCHINGS_OP],
-            kind="activated_ability",
-            label="Etchings of the Chosen",
-            targets=(other_creature.ref,),
-        )
-        self.assertEqual(choices, [])
+        self.assertIsNone(self._offer(session, etchings))
         self.assertNotIn("indestructible", _effective_keywords_p2_sb_46(engine, other_creature))
 
 
@@ -565,7 +476,8 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
             seat="A",
             zone="battlefield",
             ref="A-rose-tyler",
-            counters={"time": 2},  # Own time counters must NOT be counted by Bad Wolf.
+            counters={"time": 2},  # Own time counters must NOT be counted by Bad Wolf.,
+            by_oid=True,
         )
         # 1) Printed Suspend card owned by A in exile with 2 time counters -> COUNTS.
         printed_suspend = _add_card_p2_sb_46(
@@ -663,7 +575,7 @@ class P2Sb46RoseTylerEngineTests(unittest.TestCase):
         session, _reg, keys = _build_session_p2_sb_46(self.db, seed=4621)
         engine = session.engine
 
-        rose = _add_card_p2_sb_46(engine, ROSE_TYLER_ORACLE_ID, seat="A", zone="battlefield", ref="A-rose-gone")
+        rose = _add_card_p2_sb_46(engine, ROSE_TYLER_ORACLE_ID, seat="A", zone="battlefield", ref="A-rose-gone", by_oid=True)
         _other = _add_card_p2_sb_46(engine, "Sol Ring", seat="A", zone="battlefield", counters={"time": 2})
         # Move Rose Tyler to graveyard before trigger resolves.
         engine.state.players["A"].zones["battlefield"].remove(rose.object_id)

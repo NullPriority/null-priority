@@ -64,6 +64,10 @@ class FakeCardDB:
         self._records = dict(records or {})
 
     def lookup(self, name: str) -> FakeCardRecord | None:
+        """Implement the card database interface used by the power query."""
+        return self.fixture_record(name)
+
+    def fixture_record(self, name: str) -> FakeCardRecord | None:
         return self._records.get(name)
 
 
@@ -163,7 +167,7 @@ class FakeHost:
         )
 
     def _effective_card_data(self, card: FakeCard) -> FakeCardRecord | None:
-        rec = self.card_db.lookup(card.name)
+        rec = self.card_db.fixture_record(card.name)
         if rec is not None:
             return rec
         if card.type_line:

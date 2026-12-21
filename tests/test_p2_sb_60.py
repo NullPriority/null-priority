@@ -116,8 +116,6 @@ def _cloned_registry_with_sb60_trusted() -> CapabilityRegistry:
 def _build_session(
     db: CardDatabase,
     seed: int = 6001,
-    *,
-    extra_card_names: tuple[str, ...] = (),
 ) -> tuple[CommanderSession, CapabilityRegistry]:
     deck = DeckDefinition(
         "P2 SB60 Test",
@@ -128,10 +126,6 @@ def _build_session(
     trusted_reg = _cloned_registry_with_sb60_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
-    for name in extra_card_names:
-        rec = db.lookup(name)
-        if all(r.oracle_id != rec.oracle_id for r in records):
-            records.append(rec)
     register_generated_programs(
         db,
         sem,
