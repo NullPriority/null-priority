@@ -231,11 +231,40 @@ def _occurrence_power_damage_capabilities(effect, target_schema, mechanics):
     schema = thaw_value(target_schema)
     if not isinstance(schema, Mapping) or type(effect.get("schema_version")) is not int:
         return ()
+    kind = effect.get("kind")
+    if kind not in {"bite", "fight"}:
+        return ()
+    if kind == "fight" and schema.get("types_any") != ["creature"]:
+        return ()
     expected = {
         "op": CREATURE_POWER_DAMAGE_OPERATION, "schema_version": OCCURRENCE_POWER_DAMAGE_VERSION,
-        "kind": "bite", "source": OCCURRENCE_POWER_DAMAGE_SOURCE, "source_lki": OCCURRENCE_POWER_DAMAGE_LKI,
+        "kind": kind, "source": OCCURRENCE_POWER_DAMAGE_SOURCE, "source_lki": OCCURRENCE_POWER_DAMAGE_LKI,
         "target": "$target.0", "target_must_be_creature": schema.get("types_any") == ["creature"],
     }
+    if kind == "fight":
+        opponent_creature = {
+            "zones": ["battlefield"],
+            "categories": ["permanent"],
+            "types_any": ["creature"],
+            "controller_relation": "opponent",
+            "count": 1,
+        }
+        if (
+            effect != expected
+            or type(effect.get("target_must_be_creature")) is not bool
+            or effect.get("target_must_be_creature") is not True
+            or schema != opponent_creature
+            or type(schema.get("count")) is not int
+            or not {"cr-115-targets", "cr-120-damage"} <= set(mechanics)
+        ):
+            return ()
+        return tuple(sorted({
+            CREATURE_POWER_DAMAGE_CAPABILITY,
+            "resolution.event_object.fixed_result",
+            "damage.amount.positive",
+            "damage.result.multitype_permanent",
+            "target.revalidate_resolution",
+        }))
     if effect != expected or type(effect.get("target_must_be_creature")) is not bool:
         return ()
     damage = fixed_damage_node_capabilities(
