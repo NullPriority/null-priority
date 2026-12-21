@@ -905,6 +905,23 @@ source’s orientation. Hidden and
 departed sources have no preview. The command still contains only the
 issued `attacking` assignments.
 
+For a replacement order, `options_by_event` limits the effect selector
+to the chosen event. A required `prevention_allocation` branch uses
+`quantity_map` with an exact total and per-hit maximums. Unpreventable hits
+and effects with automatic allocations have no allocation inputs. Emit
+integer amounts keyed by the issued event IDs. Discard inactive answers
+when the selected shield or event changes.
+
+A `fight_pairs` object map specifies both bounds and `distinct_options`.
+This restriction belongs to the fight decision. A separate choice of
+permanents to keep can legitimately select the same object at two successive
+role decisions. An optional Myriad copy is also a separate map contract.
+
+An adjusted roll’s public die event can include the retained natural face
+and signed modifier, plus the amounts paid for that die. Ignored samples
+and tie-break indices remain private. A receipt containing only a final
+result still uses the effective-only display.
+
 ## Primer and friendship visibility
 
 Owners manage a deck primer on its saved lineage. Public deck detail can

@@ -34,6 +34,26 @@ def optional_draw_presentation(context, actors):
     }
 
 
+def present_pilot_replacement_options(context, continuation, *, state, card_db, actor, public_source):
+    """Attach only current public source labels to the actor's own damage choices."""
+    present_creature_type_entry_options(context, continuation, state=state, card_db=card_db, actor=actor)
+    shields = context.get("prevention_allocations")
+    if not shields:
+        return
+    events = {row["event_id"]: row for row in _rows((continuation.get("replacement_batch") or {}).get("events"))
+              if row.get("kind") == "damage" and row.get("event_id")}
+    for shield in shields.values():
+        for hit in shield["events"]:
+            event = events.get(hit["event_id"], {})
+            payload = event.get("payload") or {}
+            if payload.get("amount") != hit["amount"]:
+                continue
+            ref = payload.get("source")
+            source = public_source(ref) if isinstance(ref, str) else None
+            if source is not None and source.zone == "battlefield" and not source.face_down:
+                hit["label"] = f"{source.printed_name} · Seat {source.controller}"
+
+
 def present_creature_type_entry_options(context, continuation, *, state, card_db, actor):
     """Label the legal choices and recommend creature types from the pilot's own cards."""
     from .characteristic_evaluation import type_parts
@@ -112,6 +132,34 @@ def _options(
         }
         for value in values
     ]
+
+
+def _replacement_fields(fields, context):
+    """Restrict the effect list per event and require a split only for the selected shield."""
+    by_name = {row["name"]: row for row in fields}
+    if "replacement_event" in by_name and "replacement" in by_name and context.get("event_effect_options"):
+        by_name["replacement"]["options_by_event"] = copy.deepcopy(context["event_effect_options"])
+        event = by_name["replacement_event"]
+        fields.remove(event)
+        fields.insert(0, event)
+    allocation = by_name.get("prevention_allocation")
+    if allocation is None:
+        return
+    branches = {}
+    for effect, shield in (context.get("prevention_allocations") or {}).items():
+        if not shield.get("required"):
+            continue
+        options = [
+            {"value": row["event_id"], "maximum": row["amount"], "label": row.get("label") or f"Hit {index}"}
+            for index, row in enumerate(shield["events"], 1)
+            if row["amount"] > 0 and not row["unpreventable"]
+        ]
+        branches[effect] = {
+            "control": "quantity_map", "label": "Divide prevention", "required": True,
+            "minimum_each": 1, "options": options,
+            "exact_total": min(shield["available"], sum(option["maximum"] for option in options)),
+        }
+    allocation["by_replacement"] = branches
 
 
 def _object_map_field(
@@ -932,6 +980,13 @@ def build_action_form(
     if decision_kind == "semantic.choice" and action.get("id") == "choose":
         from .semantic_choices.form_schema import semantic_form_schema
         schema = semantic_form_schema(schema, context)
+        # Keep-by-type takes a one-element array even though ObjectChoice
+        # omits its default 1..1 bounds. Other role slots may reuse a card.
+        if (isinstance(schema, Mapping) and schema.get("field") == "cards"
+                and isinstance(context.get("category"), str) and context.get("affected")
+                and isinstance(context.get("prior_public_choices"), (list, tuple))
+                and "minimum" not in schema and "maximum" not in schema):
+            schema = {**schema, "minimum": 1, "maximum": 1}
     if (decision_kind == "semantic.choice" and action.get("id") == "choose"
             and context.get("operation") in ("put_card_from_hand", "choose_own_graveyard_return")
             and isinstance(schema, Mapping)
@@ -942,6 +997,12 @@ def build_action_form(
         schema = {"field": "card", "type": "object_ref", "optional": True,
                   "legal_refs": schema.get("legal_refs")}
     fields = _schema_fields(schema, context)
+    if decision_kind == "replacement.order":
+        _replacement_fields(fields, context)
+    if decision_kind == "choice.apnap" and action.get("action") == "choose":
+        for field in fields:
+            if field["name"] == "fight_pairs" and field["control"] == "object_map" and "minimum" in field:
+                field.update(maximum=field["minimum"], distinct_options=True)
     equip_variants = _equip_payment_variants(action, context) if action.get("action") == "activate" else None
     if equip_variants is None and not any(field["name"] == "cost_cards" for field in fields):
         cost_field = _activation_cost_field(action, context)

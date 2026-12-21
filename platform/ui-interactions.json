@@ -708,7 +708,7 @@
       "source": "quorune/choice_forms.py#_special_fields",
       "reader": "web/src/ChoiceForm.tsx#AssignmentMap",
       "operations": [],
-      "scope": "Match legal rows, enlisted and exerted attackers have separate assignments",
+      "scope": "Fights require an exact number of distinct pairs. Public keep-by-type decisions can reuse a permanent across roles.",
       "response": "Issued relation map with exact entity references",
       "result": "unclassified",
       "lab": null,
@@ -1042,7 +1042,7 @@
       "source": "quorune/replacement_decisions.py#complete_replacement_order_choice",
       "reader": "web/src/ChoiceForm.tsx#ChoiceControl",
       "operations": [],
-      "scope": "Choose only a currently applicable replacement",
+      "scope": "Pick the next applicable replacement. Allocate finite shields across eligible hits only when the selected effect requires it.",
       "response": "Issued replacement option plus conditional dependent fields",
       "result": "unclassified",
       "lab": null,
@@ -1173,7 +1173,7 @@
       "source": "",
       "reader": "",
       "operations": [],
-      "scope": "No auction admission inferred from repeated prompts",
+      "scope": "No admitted bid or counteroffer mechanism found. Assist payments and voting are distinct operations.",
       "response": "No direct submission mapped",
       "result": "unclassified",
       "lab": null,
@@ -1916,8 +1916,8 @@
         "A missing role does not require an invented placeholder permanent.",
         "Selected role-to-object associations stay reviewable through commitment."
       ],
-      "scope": "Object maps only, repeated role legality unclassified",
-      "status": "design_only"
+      "scope": "Cataclysm repeats a permanent across roles. Tragic Arrogance keeps an opposing hexproof creature without targeting it.",
+      "status": "fixture_slice"
     },
     {
       "id": "NP-FX-003",
@@ -2038,7 +2038,7 @@
         "Committed eligible cards enter together after the selection sequence.",
         "Declining does not reveal unrelated hand contents."
       ],
-      "scope": "Private knowledge history needs a multi-viewer witness",
+      "scope": "Both tested multiplayer hand-entry instructions remain unresolved in the compiler. The admitted controller-only action cannot demonstrate this sequence.",
       "status": "design_only"
     },
     {
@@ -2129,7 +2129,7 @@
         "The target was already chosen before the result was known.",
         "Skipping or replaying the small animation does not repeat the game event or create another token."
       ],
-      "scope": "Fixed roll only, table bands and repeat not evidenced",
+      "scope": "Native rolls 1 and 14 stop. Rolls 15 and 20 offer a decision. Browser tests cover stop and repeat after 15.",
       "status": "fixture_slice"
     },
     {
@@ -2156,7 +2156,7 @@
         "Result-band highlighting and downstream outcomes follow the authoritative result record.",
         "If natural provenance is absent in a historical result, show only the known effective result with a clear limitation; do not fabricate a face."
       ],
-      "scope": "Retained and effective result paths, not all replacements",
+      "scope": "Retain a tied 17 before adjustment. Public receipts omit ignored samples. Native tests include 20 plus one and an unmodified retained result.",
       "status": "fixture_slice"
     },
     {
@@ -2235,7 +2235,7 @@
         "The same eligible creature can fill that player's repeated fellowship choices.",
         "Transfers precede the aid-counter result; reconnect does not reveal a partial tally early."
       ],
-      "scope": "Vault 11 is separate, no generic secret ballot workflow",
+      "scope": "No admitted aid or fellowship ballot followed by public creature choices was identified. Vault 11 has a separate creature ballot.",
       "status": "design_only"
     },
     {
@@ -3077,25 +3077,261 @@
         "F42"
       ],
       "scope": "An opponent casts Verdant Rebirth on a Myriad token after entry. Delayed exile removes both copies at end of combat, leaving the original. Verified record reload at each boundary."
+    },
+    {
+      "file": "web/tests/interaction-fights-live.spec.ts",
+      "test": "only the original Beasts",
+      "status": "browser_server_verified",
+      "families": [
+        "F11",
+        "F01"
+      ],
+      "scope": "Choose eligible fighters on the battlefield, edit distinct opposing pairs, verify lifelink, deaths and surviving damage after reload."
+    },
+    {
+      "file": "web/tests/interaction-roles-live.spec.ts",
+      "test": "Cataclysm keeps",
+      "status": "browser_server_verified",
+      "families": [
+        "F02",
+        "F11",
+        "F23",
+        "F33"
+      ],
+      "scope": "One artifact creature fills two non-target roles. A missing type is skipped."
+    },
+    {
+      "file": "web/tests/interaction-roles-live.spec.ts",
+      "test": "Tragic Arrogance keeps",
+      "status": "browser_server_verified",
+      "families": [
+        "F02",
+        "F11",
+        "F23",
+        "F33"
+      ],
+      "scope": "The controller keeps another seat’s hexproof creature alongside its other selected permanents."
+    },
+    {
+      "file": "web/tests/interaction-prevention-live.spec.ts",
+      "test": "B divides two shields",
+      "status": "browser_server_verified",
+      "families": [
+        "F21",
+        "F10"
+      ],
+      "scope": "Switch shields, split simultaneous damage by public source and submit typed amounts. One damage remains."
+    },
+    {
+      "file": "web/tests/interaction-commander-live.spec.ts",
+      "test": "only the owner can choose",
+      "status": "browser_server_verified",
+      "families": [
+        "F36",
+        "F32"
+      ],
+      "scope": "Commander owner can leave the card in the graveyard or return it to the command zone. Both branches reload."
+    },
+    {
+      "file": "web/tests/interaction-cost-live.spec.ts",
+      "test": "pay one life and exile",
+      "status": "browser_server_verified",
+      "families": [
+        "F13",
+        "F16",
+        "F01"
+      ],
+      "scope": "An alternate price requires life and one selected blue card, separately from the stack target."
+    },
+    {
+      "file": "web/tests/interaction-method-live.spec.ts",
+      "test": "cast the owned Think Twice",
+      "status": "browser_server_verified",
+      "families": [
+        "F16",
+        "F42"
+      ],
+      "scope": "Only the authorized copy can be cast for flashback. Costs, private draw and exile verified."
+    },
+    {
+      "file": "web/tests/interaction-resolution-live.spec.ts",
+      "test": "recover the caster",
+      "status": "browser_server_verified",
+      "families": [
+        "F19",
+        "F16"
+      ],
+      "scope": "Cascading into Sol Ring offers a separate decision during resolution. Duplicate cast, stack order and reconnect verified."
+    },
+    {
+      "file": "web/tests/interaction-vocabulary-live.spec.ts",
+      "test": "creature type search grants",
+      "status": "browser_server_verified",
+      "families": [
+        "F05",
+        "F38"
+      ],
+      "scope": "Rally the Ranks uses a keyboard-selected creature type and affects only matching creatures."
+    },
+    {
+      "file": "web/tests/interaction-special-live.spec.ts",
+      "test": "foretell spends two",
+      "status": "browser_server_verified",
+      "families": [
+        "F31",
+        "F41"
+      ],
+      "scope": "Foretell retains priority and a masked face through reload, with one payment."
+    },
+    {
+      "file": "web/tests/interaction-state-live.spec.ts",
+      "test": "each controller keeps",
+      "status": "browser_server_verified",
+      "families": [
+        "F32",
+        "F23"
+      ],
+      "scope": "Two controllers make legend choices before simultaneous departures."
+    },
+    {
+      "file": "web/tests/interaction-faces-live.spec.ts",
+      "test": "cast the second half",
+      "status": "browser_server_verified",
+      "families": [
+        "F39",
+        "F15"
+      ],
+      "scope": "Select the second half of a split spell with its own price and result."
+    },
+    {
+      "file": "web/tests/interaction-attachment-live.spec.ts",
+      "test": "Gift of Immortality reattaches",
+      "status": "browser_server_verified",
+      "families": [
+        "F40",
+        "F02"
+      ],
+      "scope": "Select the eligible creature for Aura entry during resolution. Verify attachment after reload."
+    },
+    {
+      "file": "web/tests/interaction-companion-live.spec.ts",
+      "test": "Zirda moves to hand",
+      "status": "browser_server_verified",
+      "families": [
+        "F43",
+        "F31"
+      ],
+      "scope": "The issued special action pays once, moves the companion into hand and disappears."
+    },
+    {
+      "file": "web/tests/interaction-mulligan-live.spec.ts",
+      "test": "a free and a paid redraw",
+      "status": "browser_server_verified",
+      "families": [
+        "F44",
+        "F08"
+      ],
+      "scope": "Two redraws, then one privately chosen bottom card. The controller selects directly in hand."
+    },
+    {
+      "file": "web/tests/interaction-permission-live.spec.ts",
+      "test": "recover both impulse offers",
+      "status": "browser_server_verified",
+      "families": [
+        "F42",
+        "F31"
+      ],
+      "scope": "Only the grantee can use the exiled cards. A land play consumes one permission."
+    },
+    {
+      "file": "web/tests/interaction-repeat-live.spec.ts",
+      "test": "reconnect after the first copy",
+      "status": "browser_server_verified",
+      "families": [
+        "F26",
+        "F45",
+        "F07"
+      ],
+      "scope": "Choose Stop or Roll again after a 15. A second roll waits for its own destination choice, with the first receipt accessible through history."
+    },
+    {
+      "file": "web/tests/interaction-ignored-live.spec.ts",
+      "test": "keep the second 17",
+      "status": "browser_server_verified",
+      "families": [
+        "F45",
+        "F21"
+      ],
+      "scope": "Choose the second tied 17, pay one life to change the retained face to 18, and recover the authorized breakdown once."
+    },
+    {
+      "file": "web/tests/interaction-assist-live.spec.ts",
+      "test": "invite one helper",
+      "status": "browser_server_verified",
+      "families": [
+        "F12",
+        "F15"
+      ],
+      "scope": "The helper and caster finish separate mana windows. Verify both contributions and final spell target."
+    },
+    {
+      "file": "web/tests/interaction-battle-live.spec.ts",
+      "test": "the controller chooses an opponent",
+      "status": "browser_server_verified",
+      "families": [
+        "F32",
+        "F02"
+      ],
+      "scope": "Select the protector on the battlefield before Siege entry. Reload shows the protected permanent and defense."
+    },
+    {
+      "file": "web/tests/interaction-trigger-live.spec.ts",
+      "test": "keyboard ordering puts the draw",
+      "status": "browser_server_verified",
+      "families": [
+        "F22",
+        "F08"
+      ],
+      "scope": "Resolution order is the reverse of placement order. Draw before win check, with one accepted order."
+    },
+    {
+      "file": "web/tests/interaction-cleanup-live.spec.ts",
+      "test": "discard exactly two cards",
+      "status": "browser_server_verified",
+      "families": [
+        "F32",
+        "F14"
+      ],
+      "scope": "Choose two cards directly in hand. Seven remaining cards stay private."
+    },
+    {
+      "file": "web/tests/interaction-transform-live.spec.ts",
+      "test": "Moonmist waits",
+      "status": "browser_server_verified",
+      "families": [
+        "F39",
+        "F23"
+      ],
+      "scope": "Distinct controllers designate opponents before either card transforms. Both new faces survive reconnect."
     }
   ],
   "variants": [
     {
       "family": "F47",
       "operation": "p2_b3_16_plea_for_power_vote",
-      "scope": "Public vote string per voter, time or knowledge, server tally",
+      "scope": "A public result reader exists. Strict admission omits the cast because the legacy runtime operation is unregistered.",
       "result": "public_vote"
     },
     {
       "family": "F47",
       "operation": "p2_b3_16_sail_into_the_west_vote",
-      "scope": "Public vote per voter. Only return emits a terminal tally. Embark continues to individual choices without a completed vote receipt",
+      "scope": "Strict play withholds the spell. Arbiter resolution accepts a vote but reissues the first voter with empty ballots. Only the return branch has a terminal tally site.",
       "result": "public_vote"
     },
     {
       "family": "F47",
       "operation": "p2_b3_19_travel_through_caradhras_vote",
-      "scope": "Public scalar vote followed by search or return. Outcome mapping missing",
+      "scope": "The exile sibling fails program generation before voting. No command reach or complete outcome projection verified.",
       "result": "missing"
     },
     {

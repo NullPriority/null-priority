@@ -174,7 +174,10 @@ export function PublicActionDraft({
     || list(activeVariants(remaining, values).options).length > 1;
   const cost = cardActionCost([action]);
   const cardPayment = ability ? steps.find(step => step.field === "cost_cards") : undefined;
-  const enough = modesReady && targetsReady && steps.every(step => step.selected.length >= step.minimum);
+  const mandatoryCostsReady = activeFields(remaining, values).every(field =>
+    field.control !== "refs" || !field.required || list(values[String(field.name)]).length >= Number(field.minimum ?? 1));
+  const enough = modesReady && targetsReady && mandatoryCostsReady
+    && steps.every(step => step.selected.length >= step.minimum);
   const reviewReady = ability && !next && !commitBlocked && enough && steps.length > 0 && !validateChoices(form, values).length;
   // Back dismisses this particular draft. Removing a pick and reselecting
   // the same card is a new draft even when its serialized choices match.

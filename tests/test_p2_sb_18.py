@@ -20,7 +20,6 @@ Covers:
 
 from __future__ import annotations
 
-import copy
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -41,28 +40,23 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
-    read_capability_registry_document,
 )
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.semantic_choices import default_semantic_choice_registry
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantic_runtime.tokens_counters_04_runtime import (
     COUNTERPOINT_CAPABILITY,
-    COUNTERPOINT_DEPS,
     COUNTERPOINT_OP,
     COUNTERPOINT_ORACLE_ID,
     P2_B2_03_OPS,
     VAULT_112_CH3_CAPABILITY,
-    VAULT_112_CH3_DEPS,
     VAULT_112_CH3_OP,
     VAULT_112_ORACLE_ID,
     VAULT_11_CH1_CAPABILITY,
-    VAULT_11_CH1_DEPS,
     VAULT_11_CH1_OP,
     VAULT_11_ORACLE_ID,
     VAULT_11_REVEAL_EVENT,
     VAULT_11_VOTE_CAPABILITY,
-    VAULT_11_VOTE_DEPS,
     VAULT_11_VOTE_OP,
 )
 from quorune.semantics import SemanticRegistry
@@ -70,24 +64,8 @@ from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
 
 _ROOT = Path(__file__).resolve().parents[1]
-_REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_18.json"
 _TARGET_ORACLE_IDS = (VAULT_112_ORACLE_ID, VAULT_11_ORACLE_ID, COUNTERPOINT_ORACLE_ID)
-
-
-def _cloned_registry_with_sb18_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (VAULT_112_CH3_CAPABILITY, list(VAULT_112_CH3_DEPS)),
-        (VAULT_11_CH1_CAPABILITY, list(VAULT_11_CH1_DEPS)),
-        (VAULT_11_VOTE_CAPABILITY, list(VAULT_11_VOTE_DEPS)),
-        (COUNTERPOINT_CAPABILITY, list(COUNTERPOINT_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _is_sb18_program(prog) -> bool:
@@ -105,7 +83,6 @@ def _build_session(db: CardDatabase, seed: int = 1801) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb18_trusted()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -150,7 +127,7 @@ def _build_session(db: CardDatabase, seed: int = 1801) -> tuple[CommanderSession
                 break
         else:
             break
-    return session, trusted_reg
+    return session, default_reg
 
 
 def _clear_library(engine: CommanderEngine, seat: str) -> None:

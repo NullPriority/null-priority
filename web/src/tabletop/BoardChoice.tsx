@@ -1,3 +1,5 @@
+import { useFightPairs } from "./useFightPairs";
+import { ObjectMap } from "../ChoiceForm";
 import { myriadCopyPlan } from "./enteringAttackPlan";
 import { useState } from "react";
 import { activeFields, executableChoices, list, record, targetGroups, validateChoices, type ChoiceValues } from "../choices";
@@ -25,11 +27,35 @@ function boardOffer(view: ProjectedView) {
   if (actions.length !== 1 || action.action !== "choose" || !form || form.v !== 1 || form.variants
     || form.fields.length !== 1) return;
   const [field] = activeFields(form, {});
+  const protector = decision.kind === "battle.enter_protector" || decision.kind === "state.battle_protector";
+  const designation = decision.kind === "permanent.transform_opponent";
+  if (((protector && field.name === "protector") || (designation && field.name === "choice"))
+      && field.control === "select" && field.required === true) {
+    const refs = list(field.options).map(record).filter(option => option.available !== false).map(option => option.value);
+    if (!refs.length || !refs.every((ref): ref is string => typeof ref === "string" && Object.hasOwn(players, ref))) return;
+    const name = String(field.name);
+    return { refs, verb: "Choose", answer: (ref: string) => ({ action, choices: { [name]: ref } }) };
+  }
   if (decision.kind === "semantic.choice" && decision.ctx.operation === "public_library_piles"
       && decision.ctx.stage === "choose_opponent" && field.control === "select" && field.name === "opponent") {
     const refs = list(field.options).map(record).filter(option => option.available !== false).map(option => option.value);
     if (!refs.length || !refs.every((ref): ref is string => typeof ref === "string" && Object.hasOwn(players, ref))) return;
     return { refs, verb: "Choose", answer: (ref: string) => ({ action, choices: { opponent: ref } }) };
+  }
+  if (decision.kind === "semantic.choice" && typeof decision.ctx.category === "string"
+      && tableSeat(decision.ctx.affected) && Array.isArray(decision.ctx.prior_public_choices)
+      && field.control === "refs" && field.name === "cards" && field.minimum === 1 && field.maximum === 1) {
+    const cards = Object.values(players).flatMap(player => list(record(player).bf)).map(record);
+    const visible = new Map(cards.map(card => [card.id, card.fd || card.n === "?" ? "Face-down card" : card.n]));
+    const refs = list(field.options).map(record).filter(o => o.available !== false).map(o => o.value);
+    if (!refs.length || !refs.every((ref): ref is string => typeof ref === "string" && visible.has(ref))) return;
+    const history = decision.ctx.prior_public_choices.flatMap(entry => {
+      const { affected, category, permanent } = record(entry);
+      if (!tableSeat(affected) || typeof category !== "string" || typeof permanent !== "string") return [];
+      const name = visible.get(permanent);
+      return ["Seat " + affected + " · " + category + " · " + (typeof name === "string" ? name : "Unavailable permanent")];
+    });
+    return { refs, verb: "Keep", history, answer: (ref: string) => ({ action, choices: { cards: [ref] } }) };
   }
   if (decision.kind !== "semantic.target" || field.control !== "targets" || field.name !== "targets") return;
   const schema = record(field.schema);
@@ -50,6 +76,8 @@ export function useBoardChoice(view: ProjectedView | null, enabled: boolean,
   act: (action: LegalAction, choices: ChoiceValues) => boolean) {
   const [picked, pick] = useState<{ key: string; ref: string }>();
   const [copies, pickCopies] = useState<{ key: string; selected: string[] }>();
+  const fights = useFightPairs(view, enabled, act);
+  if (fights) return fights;
   const offer = view && boardOffer(view);
   const decision = view?.decision;
   const plan = myriadCopyPlan(decision);
@@ -78,7 +106,7 @@ export function useBoardChoice(view: ProjectedView | null, enabled: boolean,
   const form = answer?.action.form;
   const ready = enabled && answer && (!form || !validateChoices(form, answer.choices).length);
   return {
-    title: decisionHeading(decision), ref, verb: offer.verb, ready: Boolean(ready), enabled,
+    title: decisionHeading(decision), ref, verb: offer.verb, history: offer.history, ready: Boolean(ready), enabled,
     source: offer.verb === "Target" && typeof decision.ctx.stack === "string" ? decision.ctx.stack : "",
     selection: { refs: offer.refs, selected, select(value: string) {
       if (enabled && offer.refs.includes(value)) pick({ key, ref: value === ref ? "" : value });
@@ -94,12 +122,22 @@ export function BoardChoiceControls({ choice, labelFor }: {
 }) {
   const [listOpen, toggle] = useState(false);
   const label = (ref: string) => tableSeat(ref) ? "Seat " + ref : labelFor(ref);
+  const fight = "fight" in choice ? choice.fight : undefined;
   return <div data-meridian-block-controls className="board-choice">
     <div className="board-choice-title">{choice.title}
-      {choice.caption && choice.selection.selected.length > 0 &&
+      {fight && <strong role="status">{label(choice.source)} {fight.number}
+        {choice.ref && " → " + label(choice.ref)}</strong>}
+      {!fight && choice.caption && choice.selection.selected.length > 0 &&
         <strong role="status"> {choice.selection.selected.map(label).join(", ")}</strong>}
     </div>
-    {listOpen && <div role="group" aria-label="Eligible choices" className="board-choice-options">
+    {choice.history && choice.history.length > 0 && <div className="board-choice-title" role="group" aria-label="Prior selections">
+      {choice.history.map((line, i) => <div key={i}>{line}</div>)}
+    </div>}
+    {listOpen && fight && <div className="board-choice-options">
+      <ObjectMap field={fight.field} value={fight.pairs} labelFor={label}
+        onValue={next => { if (choice.enabled) fight.setPairs(record(next)); }} />
+    </div>}
+    {listOpen && !fight && <div role="group" aria-label="Eligible choices" className="board-choice-options">
       {choice.selection.refs.map(ref => <button type="button" key={ref} disabled={!choice.enabled}
         aria-pressed={choice.selection.selected.includes(ref)} onClick={() => choice.selection.select(ref)}>{label(ref)}</button>)}
     </div>}

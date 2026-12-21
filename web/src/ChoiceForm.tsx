@@ -931,7 +931,7 @@ function QuantityMap({ field, value, onValue, labelFor }: {
   );
 }
 
-function ObjectMap({ view,
+export function ObjectMap({ view,
   field,
   value,
   onValue,
@@ -943,7 +943,12 @@ function ObjectMap({ view,
   labelFor: (value: string) => string;
 }) {
   const selected = record(value);
-  const destinations=list(field.options).map(record);
+  const options = list(field.options).map(record);
+  const taken = new Set(Object.values(selected));
+  const rawKeys = options.map(option => String(option.value));
+  const optionKeys = new Set(rawKeys).size === options.length && !rawKeys.includes("")
+    ? rawKeys : options.map((_, index) => String(index));
+  const destinations = options;
   if(useContext(ChoiceDockContext).meridian && view && field.name==="destinations" && destinations.length===2
     && destinations.every(o=>o.available!==false && text(o.value))) {
     const keys=list(field.keys).map(text);
@@ -972,21 +977,24 @@ function ObjectMap({ view,
         return (
           <label key={key}>
             {attacker ? "Attacker " + (index + 1) : labelFor(key)}
+            {field.name === "fight_pairs" && " · " + (index + 1)}
             <select
               data-testid={`choice-${text(field.name)}-${testValue(key)}`}
-              value={text(selected[key])}
+              value={Object.hasOwn(selected, key) ? optionKeys[options.findIndex(o => o.value === selected[key])] ?? "" : ""}
               onChange={(event) => {
                 const next = { ...selected };
-                if (event.target.value) next[key] = event.target.value;
+                const option = options[event.target.selectedIndex - 1];
+                if (option) next[key] = option.value;
                 else delete next[key];
                 onValue(next);
               }}
             >
               <option value="">Choose…</option>
-              {list(field.options).map((rawOption) => {
-                const option = record(rawOption);
-                return <option key={text(option.value)} value={text(option.value)} disabled={option.available === false}>
-                  {attacker && tableSeat(option.value) ? "Seat " + tableSeat(option.value) : text(option.label)}
+              {options.map((option, i) => {
+                const used = field.distinct_options === true && selected[key] !== option.value && taken.has(option.value);
+                return <option key={i} value={optionKeys[i]} disabled={option.available === false || used}>
+                  {field.name === "fight_pairs" ? labelFor(text(option.value))
+                    : attacker && tableSeat(option.value) ? "Seat " + tableSeat(option.value) : text(option.label)}
                 </option>;
               })}
             </select>
@@ -1202,7 +1210,13 @@ function ChoiceControl({
   const set = (next: JsonValue) => {
     const updated = { ...values, [name]: next };
     if (name === "x" && value !== next) delete updated[DAMAGE_ALLOCATION_FIELD];
-    if (name === "replacement" && value !== next) {
+    if ((name === "replacement" || name === "replacement_event") && value !== next) {
+      if (name === "replacement_event") {
+        const issued = record(view?.decision?.ctx.event_effect_options);
+        const allowed = list(issued[text(next)]);
+        if (allowed.length && !allowed.includes(updated.replacement)) updated.replacement = allowed[0];
+      }
+      delete updated.prevention_allocation;
       delete updated.card_name;
       delete updated.replacement_objects;
     }

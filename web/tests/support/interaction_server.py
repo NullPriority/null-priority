@@ -1,6 +1,7 @@
 """Test-only native scene setup. Browser operations still use the unmodified game routes."""
 
 import asyncio
+from importlib import import_module
 
 from fastapi import Body, Depends, HTTPException, Request
 
@@ -16,73 +17,75 @@ MANIFEST_CARDS = {
 }
 
 
+# Fixed test-only allowlist. Only import the selected fixture, which may
+# initialize an isolated database or load its own rules test dependencies.
+SCENE_BUILDERS = {
+    "assist": ("assist_scene", "build_assist_scene"),
+    "attachment": ("attachment_scene", "build_attachment_scene"),
+    "battle": ("battle_scene", "build_battle_scene"),
+    "cleanup": ("cleanup_scene", "build_cleanup_scene"),
+    "combat": ("combat_scene", "build_combat_scene"),
+    "commander": ("commander_scene", "build_commander_scene"),
+    "companion": ("companion_scene", "build_companion_scene"),
+    "contract": ("test_ui_apnap", "build_contract_scene"),
+    "copy": ("copy_scene", "build_copy_scene"),
+    "cost": ("cost_scene", "build_cost_scene"),
+    "distribution": ("distribution_scene", "build_distribution_scene"),
+    "entry-name": ("entry_name_scene", "build_entry_name_scene"),
+    "faces": ("faces_scene", "build_faces_scene"),
+    "fights": ("test_ui_fights", "build_fights_scene"),
+    "grave-order": ("graveyard_order_scene", "build_graveyard_order_scene"),
+    "grave-pair": ("graveyard_pair_scene", "build_graveyard_pair_scene"),
+    "ignored": ("test_ui_ignored_rolls", "build_ignored_scene"),
+    "library-order": ("library_order_scene", "build_library_order_scene"),
+    "map": ("map_scene", "build_map_scene"),
+    "method": ("method_scene", "build_method_scene"),
+    "modes": ("mode_scene", "build_mode_scene"),
+    "mulligan": ("mulligan_scene", "build_mulligan_scene"),
+    "myriad": ("myriad_scene", "build_myriad_scene"),
+    "nomination": ("nomination_scene", "build_nomination_scene"),
+    "payment": ("payment_scene", "build_payment_scene"),
+    "permission": ("permission_scene", "build_permission_scene"),
+    "pile": ("pile_scene", "build_pile_scene"),
+    "prevention": ("test_ui_prevention", "build_prevention_scene"),
+    "public-piles": ("test_ui_public_piles", "build_public_piles_scene"),
+    "repeat": ("test_ui_repeat_roll", "build_repeat_scene"),
+    "replacement": ("replacement_scene", "build_replacement_scene"),
+    "resolution": ("resolution_scene", "build_resolution_scene"),
+    "search-election": ("search_election_scene", "build_search_election_scene"),
+    "special": ("special_scene", "build_special_scene"),
+    "state": ("state_scene", "build_state_scene"),
+    "transform": ("test_ui_transform_opponent", "build_transform_opponent_scene"),
+    "trigger": ("trigger_scene", "build_trigger_scene"),
+    "vault": ("vault_scene", "build_vault_scene"),
+    "vocabulary": ("vocabulary_scene", "build_vocabulary_scene"),
+}
+SCENES = {*SCENE_BUILDERS, *MANIFEST_CARDS,
+          "boolean", "coin", "delayed-secret", "delegated-secret", "dice",
+          "dungeon", "foreign-roles", "initiative", "integer", "monarch",
+          "roles", "search-decline", "search-empty", "search-one", "secret",
+          "surveil", "vote"}
+
+
 def _scene(name, fixtures, stack):
+    if name in SCENE_BUILDERS:
+        module, function = SCENE_BUILDERS[name]
+        return getattr(import_module(module), function)(stack)
+    if name in {"roles", "foreign-roles"}:
+        from test_ui_multirole import build_roles_scene
+        return build_roles_scene(stack, foreign=name == "foreign-roles")
     if name in {"search-decline", "search-empty", "search-one"}:
         from test_ui_search_outcomes import build_search_scene
         return build_search_scene(stack, name)
-    if name == "contract":
-        from test_ui_apnap import build_contract_scene
-        return build_contract_scene(stack)
-    if name == "myriad":
-        from myriad_scene import build_myriad_scene
-        return build_myriad_scene(stack)
-    if name == "public-piles":
-        from test_ui_public_piles import build_public_piles_scene
-        return build_public_piles_scene(stack)
     if name in MANIFEST_CARDS:
         from test_ui_manifest_dread import build_manifest_dread_scene
         return build_manifest_dread_scene(stack, names=MANIFEST_CARDS[name], before_resolution=len(MANIFEST_CARDS[name]) <= 1)
-    if name == "combat":
-        from combat_scene import build_combat_scene
-        return build_combat_scene(stack)
-    if name == "payment":
-        from payment_scene import build_payment_scene
-        return build_payment_scene(stack)
-    if name == "map":
-        from map_scene import build_map_scene
-        return build_map_scene(stack)
     if name in {"integer", "boolean"}:
         from scalar_scene import build_scalar_scene
         return build_scalar_scene(stack, name)
-    if name == "search-election":
-        from search_election_scene import build_search_election_scene
-        return build_search_election_scene(stack)
-    if name == "grave-pair":
-        from graveyard_pair_scene import build_graveyard_pair_scene
-        return build_graveyard_pair_scene(stack)
-    if name == "entry-name":
-        from entry_name_scene import build_entry_name_scene
-        return build_entry_name_scene(stack)
-    if name == "library-order":
-        from library_order_scene import build_library_order_scene
-        return build_library_order_scene(stack)
-    if name == "nomination":
-        from nomination_scene import build_nomination_scene
-        return build_nomination_scene(stack)
-    if name == "grave-order":
-        from graveyard_order_scene import build_graveyard_order_scene
-        return build_graveyard_order_scene(stack)
-    if name == "pile":
-        from pile_scene import build_pile_scene
-        return build_pile_scene(stack)
-    if name == "replacement":
-        from replacement_scene import build_replacement_scene
-        return build_replacement_scene(stack)
-    if name == "modes":
-        from mode_scene import build_mode_scene
-        return build_mode_scene(stack)
-    if name == "distribution":
-        from distribution_scene import build_distribution_scene
-        return build_distribution_scene(stack)
-    if name == "copy":
-        from copy_scene import build_copy_scene
-        return build_copy_scene(stack)
     if name in {"monarch", "initiative", "dungeon"}:
         from designation_scene import build_designation_scene
         return build_designation_scene(name, stack)
-    if name == "vault":
-        from vault_scene import build_vault_scene
-        return build_vault_scene(stack)
 
     from test_combat_surveil_land_return import CombatSurveilLandReturnTests
     from test_cast_coin_owner_transform import RalCoinAndEntryTests
@@ -141,10 +144,7 @@ def interaction_app(create_app, stack):
     @app.post("/api/v1/test/interaction/{scene}", dependencies=[Depends(_csrf)])
     async def seed(scene: str, request: Request, guest_ids: list[str] = Body(embed=True),
                    host=Depends(_guest), runtime=Depends(_runtime)):
-        if scene not in {*MANIFEST_CARDS, "contract", "search-decline", "search-empty", "search-one", "myriad", "public-piles", "combat", "payment", "map", "integer", "boolean",
-                         "search-election", "entry-name", "grave-pair", "library-order", "nomination", "grave-order", "pile", "modes", "replacement", "delayed-secret",
-                         "coin", "dice", "vote", "secret", "delegated-secret", "surveil", "vault",
-                         "monarch", "initiative", "dungeon", "distribution", "copy"}:
+        if scene not in SCENES:
             raise HTTPException(404)
         if len(guest_ids) != 5 or len(set(guest_ids)) != 5 or guest_ids[0] != host["guest_id"]:
             raise HTTPException(403)

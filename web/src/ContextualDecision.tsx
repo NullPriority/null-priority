@@ -183,7 +183,8 @@ function StandardDecision({
   const automated = useRef(false);
   const compatibilityErrors = choiceCompatibilityErrors(form, values);
   const displayedErrors = compatibilityErrors.length ? compatibilityErrors : errors;
-  const commitDisabled = disabled || compatibilityErrors.length > 0;
+  const commitDisabled = disabled || compatibilityErrors.length > 0
+    || (form.fields[0]?.name === "fight_pairs" && validateChoices(form, values).length > 0);
   const context = asRecord(decision.ctx.presentation);
   const isFetch = decision.kind === "search.fetch";
   const isSearch = isFetch || decision.kind === "semantic.search";
@@ -423,7 +424,7 @@ function StandardDecision({
         <button key={String(option.value)} data-testid={`decision-${option.value}`} type="button"
           className={option.value === "decline" ? "secondary-button" : ""}
           disabled={commitDisabled} onClick={() => commit({ choice: option.value as JsonValue })}>
-          {option.value === "decline" ? "Decline" : option.value === "accept" ? "Accept" : optionalCounter ? (thoctar ? "Add +1/+1" : "Add counters") : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
+          {option.value === "decline" ? String(context.decline ?? "Decline") : option.value === "accept" ? "Accept" : optionalCounter ? (thoctar ? "Add +1/+1" : "Add counters") : String(context.accept ?? (operation === "offer_draw" ? "Draw" : "Apply"))}
         </button>)}
       {!minimized && checkingLandEntry && <>
         <button type="button" disabled={commitDisabled || Number(payer.life) < landEntryLife}

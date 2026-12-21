@@ -225,6 +225,16 @@ as separate findings. A missing group requires source review. For a newly
 issued branch, use the same test scene to verify the response shape, public
 and private views, and post-reload state before marking a witness verified.
 
+### Adversarial scenarios
+
+`scripts/ui_scenario_status.py` relates the reviewed scenario slices to
+named tests and to optional browser run metadata. Inspect `scenario_status`
+in the JSON report. A test whose parameterized cases share a source line
+can show the decision family observed at that site, but the line alone
+cannot identify the case. Keep design-only operations separate from
+runnable cases. Re-evaluate compiler and service boundaries before
+crediting a vote or secret choice with a completed result.
+
 ### Decision routes and accepted actions
 
 Run `python scripts/ui_interactions.py --check` from the repository root.

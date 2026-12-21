@@ -170,7 +170,9 @@ def report(*, db_path=None, cards=(), browser_report=None):
     for op, operation in operations.items():
         operation["reach"] = reach["operations"][op]
     del reach["operations"]
+    from scripts.ui_scenario_status import report as scenario_report
     return dict(catalogue=data, decision_routes=routes, form_review=order_review(ROOT),
+                scenario_status=scenario_report(data, reach.get("browser")),
                 signatures=operations, reach=reach, persistent=persistent_report(), **grouped_index(operations),
                 family_index=operation_index, dispatch_sites=calls, route_legend=ROUTES,
                 missing_dispatch=dispatch_gaps(read(data["owners"]["renderer"].split("#")[0]), data["controls"]),
@@ -185,6 +187,12 @@ def review(result):
     for row in sorted(result["catalogue"]["families"], key=lambda f: (f["priority"], f["id"])):
         print(f"| {row['priority']} {row['id']} {row['title']} | {row['scope']} | "
               f"{row['status']} {row['source']} | {row['result']} | {row['next']} |")
+    scenarios = result["scenario_status"]
+    print("\n## Scenario evidence\n")
+    for note in scenarios["notes"]:
+        print(note)
+    print("\nFamilies without a live witness · " + ", ".join(scenarios["missing_live_families"]))
+    print("\nScenarios without a live slice · " + ", ".join(scenarios["missing_live_slices"]))
     print("\n## Decision routes\n")
     print("Browser columns count passing test runs with an accepted answer in the supplied reports.")
     print("No observation in these runs leaves support open for review.\n")
@@ -332,6 +340,7 @@ if __name__ == "__main__":
     elif args.json:
         print(json.dumps(output, indent=2))
     elif args.check:
+        print("Scenario evidence", output["scenario_status"]["counts"])
         print("Form probes", output["form_review"]["counts"], "review", output["form_review"]["gaps"])
         print("Compiler and gates", output["reach"]["snapshot"]["status"], output["reach"]["counts"])
         print("Registered calls", {key: len(names) for key, names in output["family_index"]["by_dispatch"].items()})

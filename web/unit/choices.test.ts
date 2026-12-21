@@ -1228,3 +1228,36 @@ test("Myriad preserves opponent-specific slots and separates optional copies fro
   offer.legal_actions[0].form!.fields[0].options = [{ value: "C" }, { value: "decline" }];
   assert.equal(myriadCopyPlan(offer), undefined);
 });
+
+test("only the selected simultaneous event and shield can delegate prevention amounts", () => {
+  const form: ChoiceForm = { v: 1, submit_label: "Choose", fields: [
+    { name: "replacement_event", control: "select", required: true, options: [{ value: "first" }, { value: "other" }] },
+    { name: "replacement", control: "select", required: true, options: [{ value: "double" }, { value: "shield" }],
+      options_by_event: { first: ["shield"], other: ["double"] } },
+    { name: "prevention_allocation", control: "object_map", by_replacement: {
+      shield: { control: "quantity_map", required: true, minimum_each: 1, exact_total: 3,
+        options: [{ value: "hit1", maximum: 1 }, { value: "hit2", maximum: 3 }] },
+    } },
+  ] };
+  const draft = initialChoices(form);
+  assert.deepEqual(draft, { replacement_event: "first", replacement: "shield", prevention_allocation: {} });
+  const allocated = { ...draft, prevention_allocation: { hit1: 1, hit2: 2 } };
+  assert.deepEqual(validateChoices(form, allocated), []);
+  for (const bad of [{ hit1: 2, hit2: 1 }, { hit1: "1", hit2: 2 }, { hit2: 1 }, { hidden: 3 }]) {
+    assert.ok(validateChoices(form, { ...draft, prevention_allocation: bad }).length);
+  }
+  assert.ok(validateChoices(form, { ...allocated, replacement_event: "other" }).length);
+  const switched = { replacement_event: "other", replacement: "double" };
+  assert.deepEqual(executableChoices(form, { ...allocated, ...switched }), switched);
+});
+
+test("fight assignments require the issued exact count and different opponents", () => {
+  const form: ChoiceForm = { v: 1, submit_label: "Pair", fields: [
+    { name: "fight_pairs", control: "object_map", keys: ["T1", "T2", "T3"], minimum: 2, maximum: 2,
+      distinct_options: true, options: [{ value: "B1" }, { value: "C1" }, { value: "D1" }] },
+  ] };
+  assert.deepEqual(validateChoices(form, { fight_pairs: { T2: "C1", T3: "B1" } }), []);
+  for (const pairs of [{ T2: "C1" }, { T1: "C1", T3: "C1" }, { T1: "B1", T2: "C1", T3: "D1" }]) {
+    assert.ok(validateChoices(form, { fight_pairs: pairs }).length);
+  }
+});

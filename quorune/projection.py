@@ -837,11 +837,10 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
 
             present_commander_replacement_options(context, decision.continuation)
             if capability.actor and principal == f"pilot:{capability.actor}":
-                from .choice_forms import present_creature_type_entry_options
-
-                present_creature_type_entry_options(
-                    context, decision.continuation, state=self.state,
-                    card_db=self.card_db, actor=capability.actor,
+                from .choice_forms import present_pilot_replacement_options
+                present_pilot_replacement_options(
+                    context, decision.continuation, state=self.state, card_db=self.card_db,
+                    actor=capability.actor, public_source=self._event_public_source,
                 )
         if decision.kind in {"search.exile_replacement", "exile.pile_choice"}:
             present_exile_options(context, decision.kind, self.state.cards.values(), self._event_card_public, self._effective)
@@ -973,7 +972,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             if len(effects) != 1:
                 return
             effect = effects[0]
-            if effect.get("op") == "search":
+            if effect.get("op") == "resolve_targeted_attack_die_copy":
+                presentation.update(title="Roll another d20?", accept="Roll again", decline="Stop")
+            elif effect.get("op") == "search":
                 presentation.update(_search_presentation(effect, choosing=False))
             elif effect.get("op") == "draw" and effect.get("count") == 1:
                 presentation.update(title="Draw a card?", accept="Draw")

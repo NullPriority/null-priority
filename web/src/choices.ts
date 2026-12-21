@@ -299,6 +299,10 @@ export function selectedTargetCostLabel(field: ChoiceField, values: ChoiceValues
 }
 
 function resolveDependentField(field: ChoiceField, values: ChoiceValues): ChoiceField {
+  if (field.options_by_event) {
+    const allowed = list(record(field.options_by_event)[stringValue(values.replacement_event)]);
+    return { ...field, options: list(field.options).filter(option => allowed.includes(record(option).value)) };
+  }
   if (field.control === "mana_modes" && field.count_parameter === "x" && field.total === undefined) {
     const total = values.x;
     if (typeof total === "number" && Number.isSafeInteger(total) && total >= 0) return { ...field, total };
@@ -411,10 +415,13 @@ export function choicesWithDefaults(
   }
   const fixed = quotedModes(form, values);
   if (fixed) values.modes = fixed;
-  if (form.fields.some(field => field.by_replacement) && values.replacement === undefined) {
-    const selector = form.fields.find(field => field.name === "replacement");
-    const first = selector && initialField(selector);
-    if (first !== undefined) values.replacement = first;
+  if (form.fields.some(field => field.by_replacement || field.options_by_event)) {
+    for (const key of ["replacement_event", "replacement"]) {
+      const selector = form.fields.find(field => field.name === key);
+      if (!selector || values[key] !== undefined) continue;
+      const first = initialField(resolveDependentField(selector, values));
+      if (first !== undefined) values[key] = first;
+    }
   }
   for (const field of activeFields(form, values)) {
     const name = stringValue(field.name);
@@ -840,6 +847,12 @@ function fieldErrors(field: ChoiceField, values: ChoiceValues, compatibility: st
     }
     if (field.minimum !== undefined && count < Number(field.minimum)) {
       errors.push(`${label} requires ${field.minimum} choice(s).`);
+    }
+    if (field.maximum !== undefined && count > Number(field.maximum)) {
+      errors.push(label + " allows at most " + field.maximum + " choice(s).");
+    }
+    if (field.distinct_options && new Set(entries.map(([, selected]) => selected)).size !== count) {
+      errors.push(label + " requires different choices.");
     }
   } else if (control === "assignment_map") {
     const selected = record(value);

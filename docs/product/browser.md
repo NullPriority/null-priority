@@ -86,6 +86,19 @@ and any required shuffle. Required searches only offer legal selections.
 When a public offer goes around the table, the next player can see previous
 public answers. The game applies the shared effect after the final answer.
 
+When a creature must fight, choose an eligible fighter on the battlefield,
+then its opponent. **Show choices** lets you review or edit pairs across
+pages. For a spell that keeps one permanent of each type, the table shows
+your earlier selections. The same permanent can fill another role if it
+appears again in the server’s offer. Choose battle protectors and opponents
+for transforming permanents by selecting their seats.
+
+When several hits compete for a prevention shield, assign the available
+points among the listed hits. Changing shields clears the old split.
+Only the final assignment goes to the game. A die that can roll again
+offers **Roll again** and **Stop**. Use **Older results** to revisit the
+first roll after continuing.
+
 ## Join and start a game
 
 A guest chooses a display name before hosting, joining, or watching. If Discord

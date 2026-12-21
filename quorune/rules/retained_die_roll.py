@@ -329,10 +329,11 @@ def publish_replaced_game_die(host, item, occurrence, *, instruction_pointer, or
     batch = public_roll_batch(host, occurrence)
     retained = zip(occurrence.retained_natural_results, occurrence.results, strict=True)
     for index, (natural, result) in enumerate(retained):
-        if report_modifier:
-            # The life-paid modifier ledger charges one life per signed step.
+        # A paid shift must be readable even for an otherwise numeric-only
+        # table roll. Only this retained die's steps belong in its receipt.
+        shifts = [delta for position, delta in paid_shifts if position == index]
+        if report_modifier or shifts:
             # Keep identities and unretained samples out of the public receipt.
-            shifts = [delta for position, delta in paid_shifts if position == index]
             payment = {"life_paid": len(shifts), "delta": sum(shifts)}
             modifier = result - natural
             host._log(
