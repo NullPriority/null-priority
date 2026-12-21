@@ -20,6 +20,39 @@ function scrollToOlder(log: Locator, suppressScrollEvent = false) {
   }, suppressScrollEvent);
 }
 
+test("@browser-lifecycle recovers older results from the game menu without opening the log", async ({ browser }) => {
+  test.setTimeout(120_000);
+  const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };
+  const { contexts, pages: [host] } = await startPlaytestPod(browser, [deck, deck], 92118);
+  try {
+    const gameId = await host.locator(".game-shell").getAttribute("data-game-id");
+    const cursors: (string | null)[] = [];
+    await host.route("**/games/" + gameId + "/events/history?**", route => {
+      const before = new URL(route.request().url()).searchParams.get("before");
+      cursors.push(before);
+      const coin = { id: 5, result_v1: { event_id: 5, group: "flip-5", revision: 1,
+        actor: "A", stage: "committed", audience: "public", kind: "coin", won: true } };
+      return route.fulfill({ json: before === null
+        ? { events: historyRows(150, 100), next_before: 51, has_more: true }
+        : { events: [coin], next_before: 5, has_more: false } });
+    });
+    await openGameMenu(host);
+    expect(cursors).toEqual([]);
+    await host.getByRole("button", { name: "Recent results" }).click();
+    const panel = host.getByRole("complementary", { name: "Game outcomes" });
+    await expect(panel).toContainText("No results in this activity.");
+    await panel.getByRole("button", { name: "Load earlier activity" }).click();
+    await expect(panel).toContainText("Won");
+    await expect(panel.locator(".outcome-toss")).toHaveCount(0);
+    expect(cursors).toEqual([null, "51"]);
+    await panel.getByRole("button", { name: "Hide results" }).press("Escape");
+    await expect(host.getByTestId("open-game-menu")).toBeFocused();
+    await expect(panel).toHaveCount(0);
+  } finally {
+    await Promise.all(contexts.map(context => context.close()));
+  }
+});
+
 test("@browser-lifecycle opens the full game log newest-first and scrolls to the beginning", async ({ browser }) => {
   test.setTimeout(120_000);
   const deck = { commander: "Yargle and Multani", cards: "99 Swamp" };

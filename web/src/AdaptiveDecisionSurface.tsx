@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { createContext, type KeyboardEvent, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 import "./adaptive-decision.css";
 import "./tabletop/choiceSizing.css";
 
@@ -92,6 +92,21 @@ function fitDock(surface: HTMLDialogElement) {
     if (target.top < viewport.top) fields.scrollTop -= viewport.top - target.top;
     else if (target.bottom > viewport.bottom) fields.scrollTop += target.bottom - viewport.bottom;
   }
+}
+
+function jumpToTarget(event: KeyboardEvent<HTMLDialogElement>) {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+    (event.key !== "Home" && event.key !== "End")) return;
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement) || input.type !== "checkbox") return;
+  const options = input.closest(".target-group .seat-target-options")
+    ?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]:enabled');
+  if (!options?.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const target = options[event.key === "Home" ? 0 : options.length - 1];
+  target.focus({ preventScroll: true });
+  (target.closest(".choice-option") ?? target).scrollIntoView({ block: "nearest", inline: "nearest" });
 }
 
 export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, meridian, onReturnToField, children }: {
@@ -249,7 +264,7 @@ export function AdaptiveDecisionSurface({ decisionKey, mode, label, suspended, m
         event.preventDefault();
         event.stopPropagation();
         returnToTable();
-      } : undefined}
+      } : wide ? jumpToTarget : undefined}
       onCancel={(event) => {
         if (event.target !== event.currentTarget) return;
         event.preventDefault();

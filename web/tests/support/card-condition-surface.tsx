@@ -34,15 +34,15 @@ export function mountCardConditionSurface(mode: "commander" | "physical" | "orde
   const value = mode === "masked" ? {
     id: "D2", n: "?", fd: 1, fd_method: "disguise", fd_attacked_last_turn: true,
     fd_base: { power: 2, toughness: 2, abilities: ["Ward {2}"] },
-    chosen_number: 8, printed_markers: [{ kind: "ability", abilities: ["Hidden marker"] }],
+    chosen_number: 8, chosen_faction: "Dragons", printed_markers: [{ kind: "ability", abilities: ["Hidden marker"] }],
   } : mode === "stickered" ? {
     ...card, saddle_payments_this_turn: 2, stickers: [{ sticker: "slot" }],
     printed_markers: [{ kind: "ability", abilities: ["Flying"] }],
   } : mode === "designations" ? { ...card, paired_with: "D7", chosen_number: 8, monstrous: 0,
     goad: ["B", "D"], regen: 2, suspected: true, saddled: true, harnessed: true, renowned: true,
-    prepared: true, unearthed: true } : mode === "doors" ? {
+    prepared: true, unearthed: true, chosen_faction: "Khans" } : mode === "doors" ? {
       id: "R1", n: "Study", room_doors: { unlocked: ["Study"], locked: ["Cellar"] }, solved: true,
-      class_level: 2, monstrous: -1, chosen_number: "8", regen: 0, suspected: false,
+      class_level: 2, monstrous: -1, chosen_number: "8", chosen_faction: "Unknown", regen: 0, suspected: false,
     } : mode === "foretold" ? {
       id: "F1", n: "?", cid: card.cid, fd: 1, foretold: true, foretell_cost: "{1}{U}",
     } : mode === "face-down" ? { id: "A1", cid: card.cid, n: "?", fd: true, p: 2, q: 2,

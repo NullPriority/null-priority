@@ -45,7 +45,7 @@ FAMILIES = {
     "F37": "player.dungeon_journey player.dungeon_room_v1",
     "F38": "card.prepared card.solved card.monstrous card.suspected card.renowned card.harnessed card.saddled "
            "card.class_level card.saddle_payments_this_turn card.room_doors card.activation_rows card.incarnation "
-           "card.chosen_name card.chosen_number card.tap card.summoning_sick card.display_v1",
+           "card.chosen_name card.chosen_number card.chosen_faction card.tap card.summoning_sick card.display_v1",
     "F39": "card.face card.flip card.printed_sides card.printed_side_indices card.colors card.k card.t card.m "
            "card.p card.q card.o card.n card.cid card.id card.printing card.tok card.kind",
     "F40": "card.at card.linked_exile card.paired_with card.component_printed_sides card.ctl card.owner "
@@ -75,7 +75,7 @@ READERS = {
     "CardDesignations.tsx": "card.cmd_id card.component_printed_sides card.printed_sides card.printed_side_indices "
                             "card.fd_cast_order card.fd_entry_order card.foretell_order card.held_during "
                             "card.reveal_deferred card.owner_visible_slot card.fd_method card.fd_base card.fd_attacked_last_turn card.saddle_payments_this_turn "
-                            "card.stickers card.printed_markers card.room_doors card.paired_with card.chosen_name card.chosen_number card.solved card.monstrous "
+                            "card.stickers card.printed_markers card.room_doors card.paired_with card.chosen_name card.chosen_number card.chosen_faction card.solved card.monstrous "
                             "card.suspected card.renowned card.harnessed card.saddled card.goad card.unearthed "
                             "card.foretell_cost card.regen card.prepared card.class_level",
     "GameSessionHost.tsx": "state.action_explanations state.game state.turn state.players state.stack state.combat "

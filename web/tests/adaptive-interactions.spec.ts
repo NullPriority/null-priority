@@ -49,6 +49,24 @@ test.describe("@interaction-lab adaptive decision sizing", () => {
     }
   });
 
+  test("Home and End move focus across mobile targets without changing the draft", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 700 });
+    await page.getByLabel("Lifecycle").selectOption("Overflow");
+    await page.getByRole("combobox", { name: "Items" }).selectOption("500");
+    const first = page.getByTestId("choice-target-A17");
+    const last = page.getByTestId("choice-target-A516");
+    await first.press("Space");
+    await page.keyboard.press("End");
+    await expect(last).toBeFocused();
+    await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(last).not.toBeChecked();
+    await page.keyboard.press("Home");
+    await expect(first).toBeFocused();
+    await expect(first).toBeInViewport({ ratio: 1 });
+    await expect(first).toBeChecked();
+    expect((await measure(page)).horizontal).toBeLessThanOrEqual(1);
+  });
+
   test("short and narrow views keep actions reachable while scrolling to the final option", async ({ page }, info) => {
     await page.getByLabel("Lifecycle").selectOption("Overflow");
     for (const [width, height] of [[1024, 520], [390, 700]]) {

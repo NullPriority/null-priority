@@ -8,11 +8,13 @@ import "./session-outcomes.css";
 type Props = {
   view: ProjectedView;
   history: ReturnType<typeof usePublicEventHistory>;
+  expanded: boolean;
+  setExpanded: (open: boolean) => void;
   motion: boolean;
   pending: boolean;
 };
 
-export function SessionOutcomes({ view, history, motion, pending }: Props) {
+export function SessionOutcomes({ view, history, motion, pending, expanded, setExpanded }: Props) {
   const results = useMemo(() => readOutcomes(history.events, view.events), [history.events, view.events]);
   const latest = results.at(-1)?.event_id;
   const boundary = history.events.at(-1);
@@ -24,28 +26,33 @@ export function SessionOutcomes({ view, history, motion, pending }: Props) {
   const backfill = useRef<{ start: number; pages: number } | null>(null);
   const first = useRef(view.packetNumber);
   const panel = useRef<HTMLElement>(null);
-  const [expanded, setExpanded] = useState(false);
   const [live, setLive] = useState<number>();
   const seen = useRef(latest);
   const toggle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (latest === undefined || latest === seen.current) return;
+    if (latest === undefined || latest <= (seen.current ?? 0)) return;
     seen.current = latest;
-    if (view.packetNumber === first.current || view.fullSnapshot ||
+    if (pending || view.packetNumber === first.current || view.fullSnapshot ||
       !view.events.some(row => row.id === latest) || document.hidden) return;
     setLive(latest);
-    setExpanded(!pending);
-  }, [latest, view, pending]);
+    setExpanded(true);
+  }, [latest, view, pending, setExpanded]);
   useEffect(() => {
-    if (pending) setExpanded(false);
-  }, [pending]);
+    if (pending) {
+      setLive(undefined);
+      setExpanded(false);
+    }
+  }, [pending, setExpanded]);
   useEffect(() => {
     if (!live || !expanded) return;
     const timer = window.setTimeout(() => {
-      if (!panel.current?.matches(":hover, :focus-within")) setExpanded(false);
+      if (!panel.current?.matches(":hover, :focus-within")) {
+        setLive(undefined);
+        setExpanded(false);
+      }
     }, 5500);
     return () => window.clearTimeout(timer);
-  }, [expanded, live]);
+  }, [expanded, live, setExpanded]);
   useEffect(() => {
     if (!expanded) { backfill.current = null; return; }
     if (!missingStart || !history.hasOlder || history.loading || history.problem || !oldest?.first_event_id) return;
@@ -55,20 +62,28 @@ export function SessionOutcomes({ view, history, motion, pending }: Props) {
     history.loadOlder();
   }, [expanded, history.hasOlder, history.loading, history.problem, history.loadOlder, missingStart, oldest]);
   if (!latest && !expanded && !history.problem) return null;
+  function close() {
+    setLive(undefined);
+    setExpanded(false);
+    if (readOutcomes(view.events).length || document.querySelector(".game-menu") === null) toggle.current?.focus();
+    else document.querySelector<HTMLElement>(".game-menu > summary")?.focus();
+  }
   return <aside ref={panel} className="session-outcomes" data-open={expanded} aria-label="Game outcomes"
     onKeyDown={event => {
       event.stopPropagation();
-      if (event.key === "Escape") { setExpanded(false); toggle.current?.focus(); }
+      if (event.key === "Escape") close();
     }}
     onPointerDown={event => event.stopPropagation()} onWheel={event => event.stopPropagation()}
     onClick={event => event.stopPropagation()}>
     <button type="button" className="outcome-toggle secondary-button" ref={toggle} aria-expanded={expanded}
       aria-label={expanded ? "Hide results" : undefined}
-      onClick={() => { setExpanded(!expanded); setLive(undefined); }}>
+      onClick={() => expanded ? close() : setExpanded(true)}>
       {expanded ? "×" : history.problem ? "Results unavailable" : "Results · " + results.length}
     </button>
     {expanded && <>
       {history.problem && <p role="alert">Some activity could not be loaded.</p>}
+      {!latest && !history.problem && <p role="status">{!history.ready || history.loading
+        ? "Loading results…" : history.hasOlder ? "No results in this activity." : "No results yet."}</p>}
       <OutcomeTray key={live} results={results} reducedMotion={!motion} decisionPending={pending} catchUp={live !== latest} />
       {(history.hasOlder || history.problem) && <button type="button" disabled={!!history.loading}
         onClick={history.problem ? history.retryOlder : history.loadOlder}>

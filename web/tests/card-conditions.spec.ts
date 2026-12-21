@@ -177,7 +177,7 @@ test("@interaction-lab current card designations stay compact and follow the act
   await mount(page, "designations");
   const viewer = page.getByTestId("card-inspector-expanded");
   const facts = viewer.getByRole("list", { name: "Current designations" });
-  for (const label of ["Paired with D7", "Chosen number 8", "Monstrous 0", "Goaded by Seat B, Seat D",
+  for (const label of ["Paired with D7", "Chosen number 8", "Chosen faction · Khans", "Monstrous 0", "Goaded by Seat B, Seat D",
     "2 regeneration shields", "Suspected", "Saddled", "Harnessed", "Renowned", "Prepared", "Unearthed"]) {
     await expect(facts.getByText(label, { exact: true })).toBeVisible();
   }
@@ -215,7 +215,7 @@ test("@interaction-lab public disguise facts never read hidden printed markers",
   await mount(page, "masked");
   const facts = page.getByRole("list", { name: "Current designations" });
   for (const value of ["Disguise", "Base 2/2", "Ward", "Attacked last turn"]) await expect(facts).toContainText(value);
-  await expect(facts).not.toContainText(/Hidden marker|Chosen number|Hanweir/);
+  await expect(facts).not.toContainText(/Hidden marker|Chosen number|Chosen faction|Dragons|Hanweir/);
   await mount(page, "stickered");
   await expect(facts).toContainText("Sticker · Flying");
   await expect(facts).toContainText("Saddle payments this turn · 2");

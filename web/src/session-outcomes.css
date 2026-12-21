@@ -24,6 +24,13 @@
   border: 1px solid #55726f;
   border-radius: .6rem;
 }
+.session-outcomes > p {
+  margin: 0;
+  padding: .7rem 3rem .7rem .8rem;
+  background: #102731;
+  color: #d1f7e9;
+  border-radius: .6rem;
+}
 .session-outcomes[data-open=true] > .outcome-tray {
   padding-right: 2.8rem;
 }

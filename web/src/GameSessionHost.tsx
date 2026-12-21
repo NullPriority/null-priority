@@ -249,7 +249,12 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const [showInspection, setShowInspection] = useState(false);
   const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
   const { showRestoredBattlefields, dismissRestoredBattlefields } = useRestoredBattlefields(gameId, view);
-  const logHistory = usePublicEventHistory(gameId, activityFullscreen || Boolean(tabletop && activityHost), rewindTimeline, view?.principal);
+  const responseScope = JSON.stringify([gameId, view?.principal, rewindTimeline, acceptedStream]);
+  const [resultsScope, setResultsScope] = useState<string>();
+  const resultsOpen = resultsScope === responseScope;
+  const setResultsOpen = useCallback((open: boolean) => setResultsScope(open ? responseScope : undefined), [responseScope]);
+  const logHistory = usePublicEventHistory(gameId, resultsOpen || activityFullscreen || Boolean(tabletop && activityHost),
+    rewindTimeline, view?.principal);
   const { refresh: refreshLogHistory } = logHistory;
   const {
     stopReason, setStopReason, controlling, codexPause, preparingRematch, leavingRoom,
@@ -328,7 +333,6 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const permanent = usePermanentViewer({ view, tabletop, manualMana, selectedAction, choose: chooseAction,
     clearInspectionPin: inspection.channel.clearPin, inspect: setInspectedCard, context: setCardContext, alternatives: setActionChoices });
   const { abilityRef, holdForAbility, chooseCardAction, selectCardActions, selectPermanentActions } = permanent;
-  const responseScope = JSON.stringify([gameId, view?.principal, rewindTimeline, acceptedStream]);
   const responseQueue = useQueuedResponse(view, responseScope, tabletop && liveDecision && !guidedTurn &&
     lifecycle?.rewind?.status !== "applying" && !detectedLoopHold);
   function queueActivation(card: JsonValue, abilityRef: string, label: string) {
@@ -879,7 +883,12 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
           quick={<>
             {foldTools && <div data-mobile-match-tools>{playTools}{talkTools}</div>}
             <GameMenuQuickActions showInspection={showInspection} onInspect={() => setShowInspection((value) => !value)}
-            onLog={() => setActivityFullscreen(true)} /></>}
+              onLog={() => setActivityFullscreen(true)} />
+            {!loopPlayback && <button type="button" className="secondary-button" onClick={event => {
+              event.currentTarget.closest(".game-menu")?.removeAttribute("open");
+              setResultsOpen(true);
+              window.requestAnimationFrame(() => document.querySelector<HTMLButtonElement>(".session-outcomes .outcome-toggle")?.focus());
+            }}>Recent results</button>}</>}
           settings={<>
           {tabletop && !isSpectator && opponents.length > 0 && detachBoards}
           {accountTable.problem && <button type="button" className="link-button" onClick={accountTable.retry}>
@@ -1045,6 +1054,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
       style={tableStyle}
     >
       {!loopPlayback && <SessionOutcomes key={responseScope} view={view} history={logHistory}
+        expanded={resultsOpen} setExpanded={setResultsOpen}
         motion={deviceOptions.motion && connection === "LIVE"}
         pending={Boolean(pendingRetry || selectedAction || (view.decision?.cap && view.decision.kind !== "priority"))} />}
       {responseQueue.intent && !selectedAction && !actionChoices.length && !parkedAction &&

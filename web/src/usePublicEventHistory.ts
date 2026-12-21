@@ -91,7 +91,8 @@ export function usePublicEventHistory(gameId: string, open: boolean, timeline?: 
       });
     }).catch((error: unknown) => {
       if (current.current === buffer && !buffer.abort.signal.aborted) {
-        buffer.refreshQueued = false;
+        // A reconnect may have requested a refresh while this read was
+        // in flight. Let finally drain it even when the read failed.
         const problem = error instanceof Error ? error.message : "Couldn’t load the game log.";
         if (requested === "older") buffer.olderProblem = problem;
         setView((previous) => ({

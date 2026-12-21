@@ -79,7 +79,7 @@ class ZaraAttackChoiceHandler:
         "_candidates",
     )
     private_data: tuple[str, ...] = ("defending_player_hand", "chosen_creature_ref")
-    projected_fields: tuple[str, ...] = ("prompt", "defending_player", "hand_size")
+    projected_fields: tuple[str, ...] = ("prompt", "operation", "defending_player", "hand_size")
     mutation_path: tuple[str, ...] = ("ZaraSneakAttackEntryIntent", ZARA_RECIPIENT_OP)
     replay_fixture: str = "zara-renegade-recruiter"
     test_modules: tuple[str, ...] = ("tests.test_zara_renegade_recruiter",)
@@ -137,6 +137,7 @@ class ZaraAttackChoiceHandler:
                 public_context=FrozenMap(
                     {
                         "defending_player": defending_player,
+                        "operation": self.operation,
                         "hand_size": hand_size,
                     }
                 ),

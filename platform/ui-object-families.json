@@ -2493,7 +2493,7 @@
         "F14",
         "F28"
       ],
-      "evidence": "Zara offers a private opposing-hand creature via optional card with bounds zero to one. Completion requires a single string or omission. Verify normalization before submitting the generic array form. Verify live issuance and recovery separately.",
+      "evidence": "Zara privately offers zero or one creature from the defending hand. Completion accepts a scalar card reference or omission and rejects even an empty list. The form adapter uses the projected operation to preserve this scalar contract. Live issuance and recovery remain separate checks.",
       "operations": [
         "p2_b1_w02_zara_attack"
       ]
@@ -2505,7 +2505,7 @@
         "F17",
         "F40"
       ],
-      "evidence": "The imprint search permits zero or one library reference in cards. Preserve private search scope and track the resulting link separately. Verify live issuance and recovery separately.",
+      "evidence": "The private imprint search accepts a cards sequence of zero or one eligible library land. An empty sequence still shuffles. Track the resulting link separately and verify live issuance and recovery.",
       "operations": [
         "strata_scythe_imprint_etb"
       ]
@@ -2516,9 +2516,19 @@
         "F07",
         "F17"
       ],
-      "evidence": "selected_card_refs permits a zero-to-all subset of eligible library lands. The explicit do_search distinction between declining and finding zero requires a separate contract check. Ordinary dispatch has incompatible arguments.",
+      "evidence": "selected_card_refs accepts a subset of eligible library lands. An empty list defaults to decline. Searching and finding zero requires do_search=true, which the issued object field cannot express. Ordinary dispatch has incompatible arguments.",
       "operations": [
         "trench_gorger_etb_land_exile"
+      ]
+    },
+    {
+      "families": [
+        "F01",
+        "F20"
+      ],
+      "evidence": "TargetAssignmentChoice accepts an ordered targets list of the original length or omission to retain all originals. Every target must be legal. Distinct originals require distinct replacements. Ordinary dispatch has incompatible arguments.",
+      "operations": [
+        "battlemages_bracers_choose_copy_targets"
       ]
     }
   ]

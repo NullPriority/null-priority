@@ -35,7 +35,8 @@ SLICES = {
     "NP-FX-012": (),  # A win-only receipt does not exercise a called or literal face.
     "NP-FX-013": (("voting", "planar ballots advance"), ("tests/test_interaction_results.py", "test_planar_tie")),
     "NP-FX-014": (),  # Vault 11 does not exercise the separate follow-up creature-selection sequence.
-    "NP-FX-015": (("web/tests/interaction-lab.spec.ts", "short keyboard overflow"),
+    "NP-FX-015": (("overflow", "keyboard search preserves the last issued identity among"),
+                  ("web/tests/interaction-lab.spec.ts", "short keyboard overflow"),
                   ("web/tests/choice-rows.spec.ts", "quantity map keeps its exact total")),
     "NP-FX-016": (("random", "adjust a die with an issued option"), ("voting", "keeps commitments private"),
                   ("privacy", "companion windows respect"), ("web/tests/outcome-tray.spec.ts", "history fills")),

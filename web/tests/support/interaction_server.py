@@ -31,6 +31,7 @@ SCENE_BUILDERS = {
     "copy": ("copy_scene", "build_copy_scene"),
     "cost": ("cost_scene", "build_cost_scene"),
     "distribution": ("distribution_scene", "build_distribution_scene"),
+    "siege": ("entry_name_scene", "build_siege_scene"),
     "entry-name": ("entry_name_scene", "build_entry_name_scene"),
     "faces": ("faces_scene", "build_faces_scene"),
     "fights": ("test_ui_fights", "build_fights_scene"),

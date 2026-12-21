@@ -3,10 +3,11 @@ import { activeFields, record } from "../../src/choices";
 import { expect, test, type Browser, type Page } from "@playwright/test";
 import type { PublicGameEvent } from "../../src/api";
 import { projectedPacket } from "./playtest";
+import { openGameMenu } from "./startup";
 import type { CommandEnvelope, Decision } from "../../src/generated/protocol";
 
 type Scene = "overflow" | "overflow-2000" | "dice" | "coin" | "vote" | "secret" | "delegated-secret" | "surveil" | "vault" | "monarch" | "initiative" | "dungeon" | "distribution" | "copy"
-  | "delayed-secret" | "modes" | "replacement" | "search-election" | "entry-name" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
+  | "delayed-secret" | "modes" | "replacement" | "search-election" | "entry-name" | "siege" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
   | "cleanup" | "trigger" | "assist" | "battle" | "transform" | "ignored"
   | "permission" | "companion" | "method" | "mulligan" | "cost" | "vocabulary" | "resolution" | "commander" | "faces" | "attachment" | "state" | "special" | "prevention" | "fights" | "repeat" | "roles" | "foreign-roles"
   | "combat" | "payment" | "map" | "integer" | "boolean"
@@ -98,6 +99,12 @@ export async function captureResult(page: Page, name: string) {
 export async function openResults(page: Page) {
   const panel = page.getByRole("complementary", { name: "Game outcomes" });
   const toggle = panel.locator(":scope > button").first();
+  // Delayed releases may be older than the snapshot's event tail.
+  await expect(page.locator(".game-shell")).toBeVisible();
+  if (!await toggle.isVisible()) {
+    await openGameMenu(page);
+    await page.getByRole("button", { name: "Recent results", exact: true }).click();
+  }
   await expect(toggle).toBeVisible();
   if (await toggle.getAttribute("aria-expanded") === "false") await toggle.click();
   const tray = panel.getByRole("region", { name: "Results" });

@@ -1230,16 +1230,6 @@
     },
     {
       "families": [
-        "F01",
-        "F20"
-      ],
-      "evidence": "TargetAssignmentChoice offers optional new targets for the copied activation. Retain each original target only where the issued copy schema permits. Ordinary dispatch has incompatible arguments.",
-      "operations": [
-        "battlemages_bracers_choose_copy_targets"
-      ]
-    },
-    {
-      "families": [
         "F07",
         "F12",
         "F20"
@@ -1266,7 +1256,7 @@
         "F13",
         "F16"
       ],
-      "evidence": "An opponent_seat scalar identifies the recipient of the alternative cost. No client-provided life change is required. Verify the context and payload call convention before admission.",
+      "evidence": "opponent_seat selects the recipient of the alternative cost. Both signatures bind by arity, but prepare reads the second argument as a payload mapping where dispatch supplies SemanticChoiceContext. Completion reads continuation_effect where the registered continuation exposes effect.",
       "operations": [
         "invigorate_alt_cost"
       ]
@@ -1276,7 +1266,7 @@
         "F01",
         "F42"
       ],
-      "evidence": "One target_ref scalar chooses an eligible creature for the turn-limited pump. The alternative-cost opponent is a separate field. Verify the context and payload call convention before admission.",
+      "evidence": "target_ref selects one eligible creature separately from the cost recipient. Both signatures bind by arity, but prepare expects a payload mapping in the context position and complete reads continuation_effect instead of effect.",
       "operations": [
         "invigorate_pump_eot"
       ]

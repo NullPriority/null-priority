@@ -2265,7 +2265,7 @@
         "Displayed totals remain exact and the commit state explains any unassigned remainder.",
         "A shuffle-completed display reveals no hidden post-shuffle ordering."
       ],
-      "scope": "Target overflow and allocation fixtures separate",
+      "scope": "Live private library choices cover 512 and 2000 identical cards. Target overflow and decimal allocation remain separate fixtures.",
       "status": "fixture_slice"
     },
     {
@@ -2300,6 +2300,47 @@
     }
   ],
   "witnesses": [
+    {
+      "file": "web/tests/interaction-overflow-live.spec.ts",
+      "test": "keyboard search preserves the last issued identity among",
+      "status": "browser_server_verified",
+      "families": [
+        "F14",
+        "F18",
+        "F48"
+      ],
+      "scope": "Private 512 and 2000 copy selections retain exact identity through filtering, resizing, duplicate delivery and reconnect. Other seats see neither candidates nor private order."
+    },
+    {
+      "file": "web/tests/interaction-entry-name-live.spec.ts",
+      "test": "Siege faction survives reconnect",
+      "status": "browser_server_verified",
+      "families": [
+        "F21",
+        "F38"
+      ],
+      "scope": "Citadel Siege enters with Dragons via an issued replacement choice. Actor and opposing projections agree with the spectator inspector after reload."
+    },
+    {
+      "file": "web/tests/public-log-history.spec.ts",
+      "test": "recovers older results from the game menu",
+      "status": "browser_verified",
+      "families": [
+        "F33",
+        "F45",
+        "F46"
+      ],
+      "scope": "Recover older projected history without opening the log. The transport fixture supplies the historical events."
+    },
+    {
+      "file": "web/tests/adaptive-interactions.spec.ts",
+      "test": "Home and End move focus",
+      "status": "browser_verified",
+      "families": [
+        "F01"
+      ],
+      "scope": "Keyboard boundary navigation through 500 mobile targets retains the prior selection."
+    },
     {
       "file": "web/tests/outcome-tray.spec.ts",
       "test": "history fills a multi-page gap once and resets on timeline replacement",

@@ -26,3 +26,23 @@ def build_entry_name_scene(stack):
     decision = fixture.resolve(game)
     fixture.assertEqual("replacement.order", decision.kind)
     return game
+
+
+def build_siege_scene(stack):
+    """Use the production registry to issue the public as-enters designation."""
+    from test_citadel_siege import CitadelSiegeTests
+
+    class SiegeFixture(CitadelSiegeTests):
+        pass
+
+    SiegeFixture.setUpClass()
+    stack.callback(SiegeFixture.tearDownClass)
+    fixture = SiegeFixture()
+    game = fixture.session(30570102)
+    siege = fixture.add(game.engine, "Citadel Siege", zone="hand")
+    fixture.assert_closed(game, siege)
+    fixture.prepare(game, mana={"C": 2, "W": 2})
+    fixture.checkpoint(game)
+    fixture.cast_for(game, "A", siege)
+    fixture.assertEqual("replacement.order", fixture.resolve(game).kind)
+    return game

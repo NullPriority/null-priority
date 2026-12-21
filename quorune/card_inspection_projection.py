@@ -566,8 +566,12 @@ def _project_permanent_designations(obj, card, *, visible, cards, is_public):
         if card.phased_out:
             obj["phased_out"] = True
         if visible and not card.face_down and is_public(card):
+            from .entry_designations import KHANS_DRAGONS_FACTIONS
             from .linked_ability_exile_state import public_linked_exile_refs
 
+            faction = card.annotations.get("chosen_faction")
+            if not card.phased_out and faction in KHANS_DRAGONS_FACTIONS:
+                obj["chosen_faction"] = faction
             chosen_name = card.annotations.get("chosen_name")
             if isinstance(chosen_name, str) and chosen_name.strip() and not card.phased_out:
                 obj["chosen_name"] = chosen_name

@@ -59,3 +59,27 @@ test("@interaction-live entry replacement chooses a nonland name and restricts o
     expect(/private-shot|private-bolt/.test(observer)).toBe(false);
   });
 });
+
+test("@interaction-live Siege faction survives reconnect in public inspection", async ({ browser }) => {
+  test.skip(process.env.MTG_E2E_INTERACTIONS !== "1", "Requires isolated native interaction games");
+  test.setTimeout(240_000);
+  await withGame(browser, "siege", async ({ pages: { A, B }, spectator, gameId }) => {
+    const { decision } = await projectedPacket(A);
+    expect(decision.kind).toBe("replacement.order");
+    const choice = decision.ctx.options.find((row: { id: string }) => row.id.endsWith(":Dragons"));
+    expect(choice).toBeDefined();
+    for (const viewer of [B, spectator]) await expect(viewer.getByTestId("choice-replacement")).toHaveCount(0);
+    await A.getByTestId("choice-replacement").selectOption(choice.id);
+    const answer = await submitOnce(A, () => A.getByTestId("submit-choice").press("Enter"), true);
+    expect(answer.choices).toEqual({ replacement: choice.id });
+    await spectator.reload();
+    await expect(spectator.locator(".game-shell")).toHaveAttribute("data-game-id", gameId);
+    for (const viewer of [A, B, spectator]) {
+      await expect.poll(async () => (await projectedPacket(viewer)).state.players.A.bf
+        .find((row: { n: string }) => row.n === "Citadel Siege")?.chosen_faction).toBe("Dragons");
+    }
+    await spectator.getByRole("button", { name: /Citadel Siege/ }).first().focus();
+    await expect(spectator.getByRole("list", { name: "Current designations" })
+      .getByText("Chosen faction · Dragons", { exact: true })).toBeVisible();
+  });
+});

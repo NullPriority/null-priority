@@ -66,6 +66,28 @@ def _registry_with_citadel_siege_fragment() -> CapabilityRegistry:
     return reg
 
 
+class SiegeProjectionTests(unittest.TestCase):
+    def test_only_active_public_siege_choices_are_displayed(self):
+        from quorune.card_inspection_projection import _project_permanent_designations
+        from quorune.model import CardInstance
+
+        def project(choice, *, visible=True, public=True, zone="battlefield", **status):
+            card = CardInstance("object", "A1", "oracle", "Permanent", "A", "A", zone,
+                                annotations={"chosen_faction": choice}, **status)
+            row = {}
+            _project_permanent_designations(row, card, visible=visible, cards={card.object_id: card},
+                                            is_public=lambda _: public)
+            return row
+
+        for faction in ("Khans", "Dragons"):
+            self.assertEqual(faction, project(faction)["chosen_faction"])
+            for mask in ({"face_down": True}, {"phased_out": True}, {"visible": False}, {"public": False},
+                         {"zone": "stack"}, {"zone": "graveyard"}, {"zone": "hand"}):
+                self.assertNotIn("chosen_faction", project(faction, **mask), mask)
+        for invalid in (None, "dragons", "private value", ["Khans"]):
+            self.assertNotIn("chosen_faction", project(invalid))
+
+
 class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -119,6 +141,8 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
         entered = game.state.cards[card.object_id]
         self.assertEqual("battlefield", entered.zone)
         self.assertEqual(faction, entered.annotations.get("chosen_faction"))
+        battlefield = game.packet("spectator", full=True)["state"]["players"]["A"]["bf"]
+        self.assertEqual(faction, next(row["chosen_faction"] for row in battlefield if row["id"] == entered.ref))
         return entered
 
     def _enter_beginning_of_combat(self, game, seat: str) -> None:
@@ -441,18 +465,25 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             # While entry choice is pending, only controller A sees the decision packet.
             self.assertIsNotNone(game.packet("pilot:A", full=True)["decision"])
             for opp in ("B", "C", "D"):
-                self.assertIsNone(game.packet(f"pilot:{opp}", full=True)["decision"], opp)
+                packet = game.packet(f"pilot:{opp}", full=True)
+                self.assertIsNone(packet["decision"], opp)
+                for row in packet["state"]["stack"]:
+                    self.assertNotIn("chosen_faction", row)
             entered = self._commit_siege_faction(game, siege, "Dragons", pending)
             # Once on the battlefield, chosen_faction is public to all seats.
             for viewer in "ABCD":
                 packet = game.packet(f"pilot:{viewer}", full=True)
-                self.assertIsNotNone(packet, viewer)
+                battlefield = packet["state"]["players"]["A"]["bf"]
+                row = next(item for item in battlefield if item["id"] == entered.ref)
+                self.assertEqual("Dragons", row["chosen_faction"], viewer)
             self.assertEqual("Dragons", entered.annotations.get("chosen_faction"))
 
             before_hash = authoritative_state_hash(game.state)
             replayed = self.replay(game, load=True)
             self.assertEqual(before_hash, authoritative_state_hash(replayed.state))
 
+            battlefield = replayed.packet("spectator", full=True)["state"]["players"]["A"]["bf"]
+            self.assertEqual("Dragons", next(row["chosen_faction"] for row in battlefield if row["id"] == entered.ref))
             self._enter_beginning_of_combat(replayed, "B")
             self.assertIsNotNone(self._trigger(replayed, siege))
             self.target(replayed, "A", [bear_b.ref])

@@ -112,6 +112,9 @@ export function cardDesignations(card: Row, state?: Row) {
   if (locked.length) facts.push("Locked · " + locked.join(", "));
   if (typeof card.paired_with === "string" && card.paired_with) facts.push("Paired with " + card.paired_with);
   if (typeof card.chosen_name === "string" && card.chosen_name.trim()) facts.push("Named · " + card.chosen_name);
+  if (!card.phased_out && (card.chosen_faction === "Khans" || card.chosen_faction === "Dragons")) {
+    facts.push("Chosen faction · " + card.chosen_faction);
+  }
   if (typeof card.chosen_number === "number" && Number.isInteger(card.chosen_number)
     && card.chosen_number >= 1 && card.chosen_number <= 10) facts.push("Chosen number " + card.chosen_number);
   if (typeof card.class_level === "number" && Number.isSafeInteger(card.class_level) && card.class_level > 0) {

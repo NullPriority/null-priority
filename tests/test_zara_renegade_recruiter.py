@@ -162,7 +162,9 @@ class ZaraRenegadeRecruiterTests(unittest.TestCase):
         return compile_oracle_card(card, capability_registry=reg, capability_profile=PROFILE)
 
     def test_compiler_fail_closed_and_exact_with_fragment(self) -> None:
-        base_ir = self._compile(self.base_reg)
+        from tests.common import registry_without_capability
+
+        base_ir = self._compile(registry_without_capability(CAP_ZARA_RENEGADE_RECRUITER))
         self.assertEqual(base_ir.status, "partial")
         nodes = base_ir.faces[0].nodes
         self.assertEqual(len(nodes), 2)
@@ -316,6 +318,14 @@ class ZaraRenegadeRecruiterTests(unittest.TestCase):
         self.assertEqual(prep.request.choice.minimum, 0)
         self.assertEqual(prep.request.public_context["defending_player"], "p2")
         self.assertEqual(prep.request.public_context["hand_size"], 2)
+        from quorune.choice_forms import build_action_form
+        form = build_action_form(
+            {"id": "choose", "choice_schema": prep.request.choice.choice_schema()},
+            decision_kind="semantic.choice", context=dict(prep.request.public_context),
+        )
+        field, = form["fields"]
+        self.assertEqual(("card", "ref", False), (field["name"], field["control"], field["required"]))
+        self.assertNotIn("H1", json.dumps(form))
         self.assertNotIn("H1", json.dumps(dict(prep.request.public_context)))
         self.assertNotIn("H2", json.dumps(dict(prep.request.public_context)))
 

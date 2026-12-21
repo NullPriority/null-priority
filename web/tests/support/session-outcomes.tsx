@@ -6,14 +6,15 @@ import { usePublicEventHistory } from "../../src/usePublicEventHistory";
 import type { ProjectedView } from "../../src/protocol";
 
 function Session() {
+  const [expanded, setExpanded] = useState(false);
   const [timeline, setTimeline] = useState("initial");
   const history = usePublicEventHistory("sample", true, timeline, "spectator");
   const view: ProjectedView = { principal: "spectator", timeline, packetNumber: 1, viewHash: "example",
     viewRevision: 10, decision: null, events: [], definitions: {}, state: {} };
   return <>
     <button disabled={!history.ready} onClick={history.refresh}>Reconnect</button>
-    <button onClick={() => setTimeline("replacement")}>Replace timeline</button>
-    <SessionOutcomes key={timeline} view={view} history={history} motion pending={false} />
+    <button onClick={() => { setExpanded(false); setTimeline("replacement"); }}>Replace timeline</button>
+    <SessionOutcomes key={timeline} view={view} history={history} expanded={expanded} setExpanded={setExpanded} motion pending={false} />
   </>;
 }
 

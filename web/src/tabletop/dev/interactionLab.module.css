@@ -115,7 +115,7 @@
   .controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; margin: .6rem 0; padding: .5rem 0; }
   .controls label { gap: .2rem; min-width: 0; }
   .controls select { min-width: 0; padding: .45rem; }
-  .lab .stage[data-tabletop] { --meridian-choice-top: 17rem; padding: .4rem; min-height: 0; }
+  .lab .stage[data-tabletop] { --meridian-choice-top: 20.5rem; padding: .4rem; min-height: 0; }
 }
 /* Static illustrations from the showcase atlas for the three sample scry cards. */
 .lab .stage [data-pile-card]:is([data-pile-card="A17"], [data-pile-card="A18"], [data-pile-card="A19"]) :global(.np-pile-print) {

@@ -988,7 +988,8 @@ def build_action_form(
                 and "minimum" not in schema and "maximum" not in schema):
             schema = {**schema, "minimum": 1, "maximum": 1}
     if (decision_kind == "semantic.choice" and action.get("id") == "choose"
-            and context.get("operation") in ("put_card_from_hand", "choose_own_graveyard_return")
+            and context.get("operation") in ("put_card_from_hand", "choose_own_graveyard_return",
+                                             "p2_b1_w02_zara_attack")
             and isinstance(schema, Mapping)
             and schema.get("field") == "card" and schema.get("minimum") == 0
             and schema.get("maximum") == 1 and schema.get("optional") is True):

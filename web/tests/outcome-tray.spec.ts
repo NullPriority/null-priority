@@ -180,6 +180,43 @@ test("@interaction-lab a split roll is labelled partial until its exact group is
   expect(before).toEqual([533, 433, 333, 233, 133, 33]);
 });
 
+test("@interaction-lab a failed older read still drains the queued reconnect", async ({ page }) => {
+  const coin = (id: number) => ({ id, result_v1: { event_id: id, group: "flip-" + id, revision: id,
+    actor: "A", stage: "committed", audience: "public", kind: "coin", won: id === 5 } });
+  let release!: () => void;
+  const blocked = new Promise<void>(resolve => { release = resolve; });
+  const cursors: string[] = [];
+  await page.route("**/api/v1/games/sample/events**", async route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.has("before")) {
+      cursors.push("older");
+      await blocked;
+      return route.fulfill({ status: 503, json: { detail: "Interrupted" } });
+    }
+    if (url.searchParams.has("after")) {
+      cursors.push("after " + url.searchParams.get("after"));
+      return route.fulfill({ json: { events: [coin(5), coin(6)], next_after: 6, has_more: false } });
+    }
+    return route.fulfill({ json: { events: [coin(5)], next_before: 5, has_more: true } });
+  });
+  await page.goto("/tabletop-showcase?showcase=1&lab=1");
+  await page.evaluate(async () => {
+    const support = "/tests/support/session-outcomes.tsx";
+    (await import(support)).mount();
+  });
+  const panel = page.getByRole("complementary", { name: "Game outcomes" });
+  await panel.getByRole("button", { name: "Results · 1" }).click();
+  await panel.getByRole("button", { name: "Load earlier activity" }).click();
+  await expect.poll(() => cursors).toEqual(["older"]);
+  await page.getByRole("button", { name: "Reconnect", exact: true }).click();
+  release();
+  await expect(panel).toContainText("2 / 2");
+  await expect(panel).toContainText("Lost");
+  await expect(panel.getByRole("button", { name: "Retry history" })).toBeVisible();
+  await expect(panel.locator(".outcome-toss")).toHaveCount(0);
+  expect(cursors).toEqual(["older", "after 5"]);
+});
+
 test("@interaction-lab recovery retries the correct cursor on both sides of history", async ({ page }) => {
   const row = (id: number) => ({ id, result_v1: { event_id: id, group: "flip-" + id,
     actor: "B", stage: "committed", audience: "public", revision: id, kind: "coin", won: id % 2 === 0 } });
