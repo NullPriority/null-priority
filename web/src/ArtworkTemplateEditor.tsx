@@ -82,7 +82,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
   const reviewSource = row?.draft_source ?? initial.source;
   const reviewName = reviewSource.card_name ?? preset.card;
   const jobPending = job === "waiting" || job === "working";
-  const retry = job === "failed" || job === "cancelled" || job === "superseded";
+  const retry = job === "failed" || job === "interrupted" || job === "cancelled" || job === "superseded";
   const [verifiedFields, setVerifiedFields] = useState<{key: string; card: ArtworkFace}>();
   const [fieldsError, setFieldsError] = useState("");
   const [loadedDraft, setLoadedDraft] = useState("");
@@ -250,6 +250,7 @@ export default function ArtworkTemplateEditor({preset, row, job, canGenerate, on
           onClick={() => void update("POST", "/discard", () => ({version, digest:draft}), "Draft discarded.")}>
           Discard draft
         </button>}
+        {job === "interrupted" && <small>Retry checks for a saved image before requesting another render.</small>}
         {(jobPending || retry) && job && <span role="status">{jobLabels[job]}</span>}
       </div>
       {draft && <TypographyResult check={row?.typography_check} />}

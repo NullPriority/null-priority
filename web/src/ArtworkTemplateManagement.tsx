@@ -82,7 +82,8 @@ function DraftThumbnail({ id, digest, name }: { id: string; digest: string; name
 function templateStatus(row?: ManagedTemplate, job?: TemplateJobState): StatusFilter {
   if (job === "waiting" || job === "working") return "running";
   if (row?.draft && row.draft_version !== row.version) return "attention";
-  if (job === "failed" || job === "cancelled" || job === "superseded") return "attention";
+  if (job === "failed" || job === "interrupted" || job === "cancelled" || job === "superseded") return "attention";
+  if (row?.draft && row.typography_check && row.typography_check.status !== "pass") return "attention";
   return row?.draft ? "drafts" : "all";
 }
 
@@ -90,7 +91,11 @@ function templateStatusLabel(row?: ManagedTemplate, job?: TemplateJobState) {
   const status = templateStatus(row, job);
   if (status === "running" && job) return jobLabels[job];
   if (row?.draft && row.draft_version !== row.version) return "Recipe changed";
-  if (status === "attention" && job) return jobLabels[job];
+  if (status === "attention" && job && job !== "ready") return jobLabels[job];
+  if (row?.draft && row.typography_check) {
+    const label = {pass:"passed", review:"review needed", unverified:"unverified"}[row.typography_check.status];
+    return "Draft ready · Typography " + label;
+  }
   if (row?.draft) return "Draft ready";
   return row?.published ? "Published" : "Awaiting draft";
 }
@@ -259,7 +264,14 @@ export default function ArtworkTemplateManagement() {
     preset, display: customizeArtworkTemplate(preset, rows?.get(preset.id)),
   })), [rows, catalog]);
   const states = new Map(run?.templates.map(item => [item.template, item.state]));
-  const failed = selectableArtworkRecipes.filter(preset => states.get(preset.id) === "failed");
+  const missing = selectableArtworkRecipes.filter(preset => {
+    const state = states.get(preset.id);
+    return state === "failed" || state === "interrupted";
+  });
+  const proofs = {pass:0, review:0, unverified:0};
+  for (const row of rows?.values() ?? []) {
+    if (row.draft && row.typography_check) proofs[row.typography_check.status]++;
+  }
   const hasDrafts = [...(rows?.values() ?? [])].some(row => row.draft);
   const matching = presets.filter(({display}) => (!collection || display.family === collection)
     && matchesTemplate(display.searchText, query));
@@ -289,13 +301,14 @@ export default function ArtworkTemplateManagement() {
 
   const bulkNames = bulkAction === "publish" ? pendingApproval.map(row => row.template)
     : bulkAction === "discard" ? presets.filter(({preset}) => rows?.get(preset.id)?.draft || ["working", "waiting"].includes(states.get(preset.id) ?? "")).map(({preset}) => preset.id)
-    : (bulkAction === "retry" ? failed : bulkAction === "showcase" ? showcase : selectableArtworkRecipes).map(preset => preset.id);
+    : (bulkAction === "retry" ? missing : bulkAction === "showcase" ? showcase : selectableArtworkRecipes).map(preset => preset.id);
   return <section className="admin-panel artwork-template-management" aria-label="Artwork templates">
     {bulkAction && <ArtworkBatchReview key={bulkAction + JSON.stringify(pendingApproval)}
-      title={{ showcase:"Regenerate public showcase drafts?", generate:"Generate all template drafts?", retry:"Retry failed drafts?", publish:"Publish reviewed previews?", discard:"Discard drafts?" }[bulkAction]}
+      title={{ showcase:"Regenerate public showcase drafts?", generate:"Generate all template drafts?", retry:"Retry missing drafts?", publish:"Publish reviewed previews?", discard:"Discard drafts?" }[bulkAction]}
       scope="Templates" items={bulkNames.map(id => presets.find(({preset}) => preset.id === id)?.display.name ?? id)}
       detail={bulkAction === "publish" ? "These previews will become public. Drafts with outdated recipes are excluded."
         : bulkAction === "discard" ? "Generation will stop and all drafts will be discarded. Current and previous approvals are kept."
+        : bulkAction === "retry" ? "Only failed and interrupted jobs are included. Each retry checks for a matching saved image before requesting a new render. Drafts with typography warnings are kept."
         : bulkAction === "showcase" ? "Uses one render per listed template. Replaces their drafts only. Published previews stay unchanged."
         : "This uses generation requests for the listed templates, including any outside your current filters."}
       acknowledge={bulkAction === "publish" ? "I reviewed these drafts for publication." : undefined}
@@ -305,7 +318,7 @@ export default function ArtworkTemplateManagement() {
         setBulkAction(undefined);
         if (bulkAction === "publish") void approveAllDrafts();
         else if (bulkAction === "discard") void discardAllDrafts();
-        else if (bulkAction === "retry" && run) void dispatch(failed, false, run.id);
+        else if (bulkAction === "retry" && run) void dispatch(missing, false, run.id);
         else if (bulkAction === "showcase") void dispatch(showcase, true);
         else if (bulkAction === "generate") void dispatch(selectableArtworkRecipes, true);
       }} />}
@@ -316,9 +329,9 @@ export default function ArtworkTemplateManagement() {
           onClick={() => setBulkAction("generate")}>Generate all drafts</button>
         <button type="button" className="secondary-button" disabled={!available || active || dispatching || !rows}
           onClick={() => void planShowcase()}>Generate showcase drafts</button>
-        {run && failed.length > 0 && <button type="button" className="secondary-button"
+        {run && missing.length > 0 && <button type="button" className="secondary-button"
           disabled={!available || dispatching || run.stopping}
-          onClick={() => setBulkAction("retry")}>Retry failed ({failed.length})</button>}
+          onClick={() => setBulkAction("retry")}>Retry missing ({missing.length})</button>}
         {active && <button type="button" className="secondary-button" disabled={dispatching || run?.stopping}
           onClick={() => void dispatch()}>Cancel generation</button>}
         {(hasDrafts || active) && <button type="button" className="secondary-button" disabled={dispatching}
@@ -340,6 +353,9 @@ export default function ArtworkTemplateManagement() {
           {Object.entries(run.counts).map(([state, amount]) => " · " + amount + " " + jobLabels[state as TemplateJobState].toLowerCase()).join("")}
           {run.stopping && " · Cancelling…"}</span>
       </div>}
+      {proofs.pass + proofs.review + proofs.unverified > 0 && <p className="artwork-template-muted">
+        Draft typography · {proofs.pass} passed · {proofs.review} need review · {proofs.unverified} unverified
+      </p>}
       <div className="artwork-template-filters">
         <ArtworkTemplateSearch query={query} collection={collection} onQueryChange={setQuery} onCollectionChange={setCollection} />
         <div className="artwork-template-filter-bar">

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import binascii
 from collections import Counter
@@ -25,17 +26,18 @@ from quorune.carddb import CardDatabase, PrintedCardFace
 
 from . import artwork_type_policy as typography
 from .artwork_typography import TypographyProfile
+from .artwork_recovery import DraftCheckpoint
 from .artwork_recipe_library import ArtworkRecipeLibrary
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection
 from .artwork_template_catalog import Integration, artwork_recipe_brief, load_artwork_recipes, register_artwork_recipe_catalog
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
-from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStore
+from .deck_artwork import ArtworkConflict, ArtworkDeck, ArtworkNotFound, ArtworkStorageBusy, ArtworkStore
 from .deck_artwork_faces import artwork_creation_fields
 from .deck_artwork_media import (
     MAX_ARTWORK_BYTES, artwork_pixels, artwork_preview_webp, clean_artwork_png, fit_generated_portrait,
     portrait_prompt, portrait_size,
 )
-from .deck_artwork_queue import ArtworkRenderQueue, run_recipe_workers
+from .deck_artwork_queue import ArtworkRenderQueue, retry_storage, run_recipe_workers
 from .permissions import has_permission, require_live_permission
 from .request_auth import RequestRuntime, StrictModel, _bearer, _csrf, _guest, _runtime
 
@@ -244,7 +246,7 @@ def _failed_templates(db, library: ArtworkRecipeLibrary, run: str) -> set[str]:
     expired = not current["lease"] or (current["lease_until"] or 0) <= time()
     return {row["oracle"] for row in db.execute(
         "SELECT oracle,state FROM art_recipe_run_faces WHERE run=?", (run,),
-    ) if row["state"] == "failed" or (expired and row["state"] == "working")}
+    ) if row["state"] in {"failed", "interrupted"} or (expired and row["state"] == "working")}
 
 
 def _style_reference(artwork: ArtworkStore, template: str, published: str | None) -> bytes | None:
@@ -319,7 +321,7 @@ def _queue_status(library: ArtworkRecipeLibrary) -> dict | None:
     status = library.queue_status(_QUEUE_KEY)
     if status:
         items = status.pop("faces")
-        unfinished = {"working": "failed", "waiting": "cancelled"}
+        unfinished = {"working": "interrupted", "waiting": "cancelled"}
         status["templates"] = [
             {"template": item["oracle"],
              "state": item["state"] if status["active"] or status["stopping"] else unfinished.get(item["state"], item["state"])}
@@ -344,7 +346,7 @@ async def _generate_drafts(
         with library.store.connection() as db:
             return library.item_run_active(db, run, lease) and current(db, template, inputs)
 
-    def settle(template, inputs, result) -> None:
+    def settle(template, inputs, result, outcome) -> str:
         with library.store.connection(write=True) as db:
             digest = None
             if not library.item_run_active(db, run, lease):
@@ -352,7 +354,7 @@ async def _generate_drafts(
             elif not current(db, template, inputs):
                 state = "superseded"
             elif result is None:
-                state = "failed"
+                state = outcome
             else:
                 row = _require_version(db, template, inputs["version"])
                 png, check = result
@@ -361,56 +363,97 @@ async def _generate_drafts(
                            (json.dumps(check), template))
                 state = "ready"
             library.settle_item(db, run, lease, template, 0, digest, state)
+            return state
 
-    async def render(template: str, inputs: dict) -> tuple[bytes, dict] | None:
+    async def render(template: str, inputs: dict, checkpoint: DraftCheckpoint) -> tuple[bytes, dict] | None:
         source = inputs["source"]
         oracle, face = source["oracle"], source["face"]
         fields = await run_in_threadpool(artwork_creation_fields, cards, oracle, face)
-        path, _ = await request.app.state.images.get(oracle, face=face, size="png",
-                                                      printing=CardPrinting.from_dict(source["printing"]))
+        recovered = await run_in_threadpool(checkpoint.read)
+        if recovered is None:
+            path, _ = await request.app.state.images.get(oracle, face=face, size="png",
+                                                          printing=CardPrinting.from_dict(source["printing"]))
 
         def transform() -> tuple[bytes, dict] | None:
             if not claim(template, inputs):
                 return None
-            with path.open("rb") as stream:
-                original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1), normalize_palette=True)
-            style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
             printed = PrintedCardFace.from_view(fields)
-            prompt = _template_prompt(printed, inputs["recipe"], has_style_reference=style is not None)
             direction = ArtworkDirection.from_brief(inputs["recipe"])
             profile = (direction.typography or TypographyProfile()).resolved(direction.integrated_lettering)
-            if edit_styled_portrait and style:
-                edited, attached = typography.render(edit_styled_portrait, profile, prompt, image=original, style=style)
+            if recovered is None:
+                with path.open("rb") as stream:
+                    original = clean_artwork_png(stream.read(MAX_ARTWORK_BYTES + 1), normalize_palette=True)
+                style = _style_reference(library.store, template, inputs["prior_published"]) if edit_styled_portrait else None
+                prompt = _template_prompt(printed, inputs["recipe"], has_style_reference=style is not None)
+                if edit_styled_portrait and style:
+                    edited, attached = typography.render(edit_styled_portrait, profile, prompt, image=original, style=style)
+                else:
+                    edited, attached = typography.render(edit_portrait, profile, prompt, image=original)
+                checkpoint.save(edited, attached)
             else:
-                edited, attached = typography.render(edit_portrait, profile, prompt, image=original)
+                edited, attached = recovered
             png = fit_generated_portrait(clean_artwork_png(edited))
             return png, typography.proof(profile, png, printed, None, attached=attached)
 
         return await queue.run_provider(transform)
 
+    completed = asyncio.Queue(maxsize=queue.workers)
+
+    async def persist():
+        while (row := await completed.get()) is not None:
+            template, inputs, result, outcome, checkpoint = row
+            try:
+                state = await queue.write(settle, template, inputs, result, outcome)
+                if state in {"ready", "superseded", "cancelled"}:
+                    await run_in_threadpool(checkpoint.discard)
+            except ArtworkStorageBusy:
+                # Unsettled rows surface as interrupted. The exact retry can use the checkpoint.
+                _LOG.warning("Draft persistence interrupted template=%s", template)
+            except OSError:
+                _LOG.warning("Draft checkpoint cleanup deferred template=%s", template)
+            finally:
+                completed.task_done()
+
     async def render_items() -> None:
-        while item := await run_in_threadpool(library.next_face, _QUEUE_KEY, run, lease):
-            _, template, _ = item
-            inputs = json.loads(await run_in_threadpool(library.item_input, run, template))
-            png = None
+        while True:
+            try:
+                item = await queue.write(library.next_face, _QUEUE_KEY, run, lease)
+                if not item:
+                    return
+                _, template, _ = item
+                inputs = json.loads(await retry_storage(partial(library.item_input, run, template)))
+            except ArtworkStorageBusy:
+                _LOG.warning("Gallery admission paused by storage contention")
+                await asyncio.sleep(1)
+                continue
+            checkpoint = DraftCheckpoint(library.store.path, run, template, inputs)
+            result, outcome = None, "failed"
             try:
                 async def admit(_start: bool) -> bool:
-                    return await run_in_threadpool(claim, template, inputs)
+                    return await retry_storage(partial(claim, template, inputs))
 
-                png = await queue.admit(partial(render, template, inputs), claim=admit)
+                result = await queue.admit(partial(render, template, inputs, checkpoint), claim=admit)
                 await run_in_threadpool(authorize)
             except HTTPException:
-                png = None
-                await run_in_threadpool(library.stop, _QUEUE_KEY, cancel_waiting=True, expected=(run, lease))
+                result = None
+                await retry_storage(partial(library.stop, _QUEUE_KEY, cancel_waiting=True, expected=(run, lease)))
+            except ArtworkStorageBusy:
+                result, outcome = None, "interrupted"
             except Exception as exc:
                 _LOG.warning("Template render failed template=%s error_type=%s", template, type(exc).__name__)
-            await run_in_threadpool(settle, template, inputs, png)
+            await completed.put((template, inputs, result, outcome, checkpoint))
+
+    async def drain_and_release():
+        await completed.join()
+        return await queue.write(library.release_if_idle, run, lease)
 
     try:
-        await run_recipe_workers(queue.workers, render_items, partial(library.renew, run, lease),
-                                 partial(library.release_if_idle, run, lease))
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(persist())
+            await run_recipe_workers(queue.workers, render_items, partial(library.renew, run, lease), drain_and_release)
+            await completed.put(None)
     finally:
-        await run_in_threadpool(library.release, run, lease)
+        await retry_storage(partial(library.release, run, lease))
 
 
 def _register_template_queue(

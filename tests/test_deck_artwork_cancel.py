@@ -75,6 +75,96 @@ class _CooperativeImages:
 
 
 class ArtworkConcurrencyTests(unittest.IsolatedAsyncioTestCase):
+    async def test_async_drain_rechecks_jobs_before_releasing_lease(self):
+        from server.deck_artwork_queue import run_recipe_workers
+
+        worker = AsyncMock()
+        drain = AsyncMock(side_effect=[False, True])
+        await asyncio.wait_for(run_recipe_workers(1, worker, Mock(return_value=True), drain), timeout=5)
+        self.assertEqual(2, drain.await_count)
+        self.assertEqual(2, worker.await_count)
+
+    def test_checkpoint_is_bound_to_exact_recipe_and_verifies_bytes(self):
+        from server.artwork_recovery import DraftCheckpoint
+
+        with TemporaryDirectory() as directory:
+            database = Path(directory) / "gallery.sqlite3"
+            original = DraftCheckpoint(database, "run", "example", {"recipe": "a", "version": 1})
+            original.save(_GENERATED, attached=False)
+            self.assertEqual((_GENERATED, False), original.read())
+            for run, template, recipe in (("other", "example", "a"), ("run", "other", "a"), ("run", "example", "b")):
+                changed = DraftCheckpoint(database, run, template, {"recipe": recipe, "version": 1})
+                self.assertIsNone(changed.read())
+            original.path.write_bytes(original.path.read_bytes()[:-1])
+            with self.assertRaises(ValueError):
+                original.read()
+
+    async def test_heartbeat_retries_storage_without_restarting_render(self):
+        from server.deck_artwork import ArtworkStorageBusy
+        from server.deck_artwork_queue import run_recipe_workers
+
+        renewed = Event()
+        calls = []
+
+        def renew():
+            calls.append("renew")
+            if len(calls) == 1:
+                raise ArtworkStorageBusy("Transient writer")
+            renewed.set()
+            return True
+
+        async def render():
+            self.assertTrue(await asyncio.to_thread(renewed.wait, 5))
+
+        worker = AsyncMock(side_effect=render)
+        release = Mock(return_value=True)
+        with patch("server.deck_artwork_queue._HEARTBEAT_SECONDS", .01):
+            await run_recipe_workers(1, worker, renew, release)
+        worker.assert_awaited_once()
+        release.assert_called_once()
+        self.assertGreaterEqual(len(calls), 2)
+
+    async def test_admission_holds_new_jobs_under_pressure_and_recovers(self):
+        from server.artwork_admission import AdaptiveAdmission
+
+        with patch("server.artwork_admission.os.cpu_count", return_value=8):
+            gate = AdaptiveAdmission(500, Path.cwd())
+        gate.sample = Mock(side_effect=[(16, 50, .1), (3, 50, .1), (16, 50, .1), (16, 50, .1)])
+        with patch("server.artwork_admission.monotonic", side_effect=[100, 110, 110, 125, 150]):
+            gate.refresh()
+            initial = gate.limit
+            gate.refresh()
+            held = gate.limit
+            self.assertLess(held, initial)
+            gate.refresh()
+            self.assertEqual(held, gate.limit)
+            gate.refresh()
+            self.assertGreater(gate.limit, held)
+            self.assertLessEqual(gate.limit, gate.ceiling)
+
+    def test_ocr_queues_across_reader_instances(self):
+        from server.deck_artwork_media import _WindowsPortraitReader
+
+        readers = [_WindowsPortraitReader(Path("unused"), "") for _ in range(3)]
+        started = [Event() for _ in readers]
+        release = Event()
+
+        def scan(_exe, _command, index):
+            started[index].set()
+            self.assertTrue(release.wait(5))
+            return index
+
+        with patch("server.deck_artwork_media._run_windows_ocr", side_effect=scan), ThreadPoolExecutor(3) as pool:
+            first = [pool.submit(readers[i], i) for i in range(2)]
+            try:
+                self.assertTrue(all(event.wait(2) for event in started[:2]))
+                third = pool.submit(readers[2], 2)
+                self.assertFalse(started[2].wait(.1))
+                self.assertFalse(third.done())
+            finally:
+                release.set()
+            self.assertEqual([0, 1, 2], [job.result() for job in [*first, third]])
+
     async def test_codex_admits_500_and_queues_the_next_render(self):
         from server.codex_artwork_provider import CodexArtworkProvider, CodexArtworkSettings
 

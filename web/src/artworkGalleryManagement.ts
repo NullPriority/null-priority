@@ -23,9 +23,9 @@ export type ManagedTemplate = {
   version?: number;
 };
 export type TemplateCatalog = { templates: ManagedTemplate[] };
-export type TemplateJobState = "waiting" | "working" | "ready" | "failed" | "cancelled" | "superseded";
+export type TemplateJobState = "waiting" | "working" | "ready" | "failed" | "interrupted" | "cancelled" | "superseded";
 export const jobLabels: Record<TemplateJobState, string> = {
-  waiting: "Queued", working: "Generating", ready: "Draft generated", failed: "Generation failed",
+  waiting: "Queued", working: "Generating", ready: "Draft generated", failed: "Generation failed", interrupted: "Interrupted",
   cancelled: "Cancelled", superseded: "Template changed during generation",
 };
 

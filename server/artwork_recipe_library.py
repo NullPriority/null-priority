@@ -284,7 +284,7 @@ class ArtworkRecipeLibrary:
         else:
             run = current["id"]
             if not leased:
-                db.execute("UPDATE art_recipe_run_faces SET state='failed' WHERE run=? AND state='working'", (run,))
+                db.execute("UPDATE art_recipe_run_faces SET state='interrupted' WHERE run=? AND state='working'", (run,))
                 db.execute("UPDATE art_recipe_run_faces SET state='cancelled' WHERE run=? AND state='waiting'", (run,))
         for item, inputs in items.items():
             cursor = db.execute(
@@ -343,7 +343,8 @@ class ArtworkRecipeLibrary:
     def next_face(self, deck: ArtworkDeck, run: str, lease: str) -> tuple[str, str, int] | None:
         with self.store.connection(write=True) as db:
             current = self.current_run(db, deck)
-            if not current or (current["id"], current["lease"], current["stopped"]) != (run, lease, 0):
+            if (not current or (current["id"], current["lease"], current["stopped"]) != (run, lease, 0)
+                    or not current["lease_until"] or current["lease_until"] <= time()):
                 return None
             row = db.execute("SELECT oracle,face FROM art_recipe_run_faces WHERE run=? AND state='waiting' "
                              "ORDER BY rowid LIMIT 1", (run,)).fetchone()
@@ -371,7 +372,8 @@ class ArtworkRecipeLibrary:
     def renew(self, run: str, lease: str) -> bool:
         with self.store.connection(write=True) as db:
             return bool(db.execute(
-                "UPDATE art_recipe_runs SET lease_until=? WHERE id=? AND lease=?", (time() + 600, run, lease),
+                "UPDATE art_recipe_runs SET lease_until=? WHERE id=? AND lease=? AND lease_until>?",
+                (time() + 600, run, lease, time()),
             ).rowcount)
 
     def release(self, run: str, lease: str) -> None:

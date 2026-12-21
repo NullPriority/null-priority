@@ -622,24 +622,25 @@ def windows_portrait_reader() -> PortraitReader | None:
     return _WindowsPortraitReader(exe, command)
 
 
+# Shared across gameplay text checks and typography proofs, including distinct reader instances.
+_OCR_SLOTS = BoundedSemaphore(2)
+
+
 class _WindowsPortraitReader:
     def __init__(self, exe: Path, command: str) -> None:
         self.exe = exe
         self.command = command
-        self.slots = BoundedSemaphore(2)
+        self.slots = _OCR_SLOTS
 
     def __call__(self, png: bytes) -> PortraitReading:
         return self._read(png)
 
     def _read(self, png: bytes, region: tuple[float, float, float, float, bool | str] | None = None) -> PortraitReading:
-        if not self.slots.acquire(blocking=False):
-            raise PortraitVerificationUnavailable("The local text check is busy. Try again.")
-        try:
+        # Each subprocess has its own hard timeout. Waiting for a slot is not a failed scan.
+        with self.slots:
             if region is None:
                 return _run_windows_ocr(self.exe, self.command, png)
             return _run_windows_ocr(self.exe, self.command, png, region)
-        finally:
-            self.slots.release()
 
     def read_overart(self, png: bytes, whole: PortraitReading, face: PrintedCardFace, title: str | None,
                      rows: tuple[float, float], subtitle: tuple[float, float] | None,

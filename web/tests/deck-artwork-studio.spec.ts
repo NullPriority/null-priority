@@ -326,7 +326,7 @@ test("mobile template administration dispatches every source and approves an upl
   type Job = { template: string; version: number; source: {card_name: string; oracle: string; face: number;
     printing: {scryfall_id: string}}; recipe: string };
   type Row = { template: string; settings: object; version: number; published: string; draft: string | null;
-    draft_version: number | null };
+    draft_version: number | null; typography_check?: {status:string; mode:string; warnings:string[]} };
   let row: Row = {template:first.id, settings:{}, version:0, published:approvedDigest, draft:null, draft_version:null};
   let secondRow: Row = {...row, template:second.id};
   let batchReady = false;
@@ -390,10 +390,10 @@ test("mobile template administration dispatches every source and approves an upl
       case admin: {
         if (batchReady) {
           batchReady = false;
-          row = {...row, draft:draftDigest, draft_version:0};
-          secondRow = {...secondRow, draft:draftDigest, draft_version:0};
-          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, failed:selectableArtworkRecipes.length - 2},
-            templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : "failed"}))};
+          row = {...row, draft:draftDigest, draft_version:0, typography_check:{mode:"strict", status:"review", warnings:["Check title height."]}};
+          secondRow = {...secondRow, draft:draftDigest, draft_version:0, typography_check:{mode:"balanced", status:"unverified", warnings:["Scan unavailable."]}};
+          run = {id:"shared-run", active:false, stopping:false, counts:{ready:2, interrupted:177, failed:1},
+            templates:selectableArtworkRecipes.map((preset,index) => ({template:preset.id, state:index < 2 ? "ready" : index === 2 ? "failed" : "interrupted"}))};
         }
         return route.fulfill({json:{templates:[row, secondRow], run, generation_available:true}});
       }
@@ -438,8 +438,13 @@ test("mobile template administration dispatches every source and approves an upl
   await expect(panel.getByText(/No drafts yet/)).toBeVisible();
   batchReady = true;
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);
-  await panel.getByRole("button", {name:"Retry failed (178)", exact:true}).click();
-  await page.getByRole("dialog", {name:"Retry failed drafts?"}).getByRole("button", {name:"Retry drafts"}).click();
+  await expect(panel.getByText(/177 interrupted · 1 generation failed/)).toBeVisible();
+  await expect(panel.getByText(/Draft typography · 0 passed · 1 need review · 1 unverified/)).toBeVisible();
+  await expect(panel.getByText("Draft ready · Typography review needed")).toBeVisible();
+  await expect(panel.getByText("Draft ready · Typography unverified")).toBeVisible();
+  await panel.getByRole("button", {name:"Retry missing (178)", exact:true}).click();
+  await expect(page.getByText(/checks for a matching saved image/)).toBeVisible();
+  await page.getByRole("dialog", {name:"Retry missing drafts?"}).getByRole("button", {name:"Retry drafts"}).click();
   await expect.poll(() => submissions[2]?.failed_run).toBe("shared-run");
   expect(submissions[2].templates.map(job => job.template)).toEqual(selectableArtworkRecipes.slice(2).map(preset => preset.id));
   await expect(panel.locator(".artwork-template-grid figure")).toHaveCount(2);

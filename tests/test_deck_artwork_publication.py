@@ -838,7 +838,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
                     raise ValueError("Fixture render failure")
                 active += 1
                 peak = max(peak, active)
-                if active == 100:
+                if active == 3:
                     reached_limit.set()
             try:
                 if "Bulk fixture" in prompt and not release.wait(25):
@@ -865,7 +865,11 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         app = FastAPI()
         app.state.runtime = SimpleNamespace(store=store, card_db=catalog)
         app.state.images = SimpleNamespace(get=image)
-        register_artwork_template_management(app, artwork, queue=ArtworkRenderQueue(artwork, workers=100),
+        with patch("server.artwork_admission.os.cpu_count", return_value=3):
+            queue = ArtworkRenderQueue(artwork, workers=100)
+        # The provider permits 100 but the host supports only three.
+        queue.admission.sample = lambda: (6, 40, .5)
+        register_artwork_template_management(app, artwork, queue=queue,
                                              edit_portrait=fake_editor, edit_styled_portrait=fake_styled_editor)
         self.enterContext(patch("server.artwork_template_management._STYLE_PREVIEWS", root))
         client = self.enterContext(TestClient(app))
@@ -906,7 +910,13 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         try:
             self.assertTrue(failure.wait(15))
             self.assertTrue(reached_limit.wait(25))
-            active_run = client.get(admin, headers=auth).json()["run"]
+            # Workers may already have admitted the next render while the
+            # independent writer is committing the two failures.
+            for _ in range(100):
+                active_run = client.get(admin, headers=auth).json()["run"]
+                if active_run["counts"].get("failed") == 2:
+                    break
+                release.wait(.05)
             self.assertTrue(active_run["active"])
             self.assertEqual(160, len(active_run["templates"]))
             self.assertEqual(2, active_run["counts"]["failed"])
@@ -928,7 +938,7 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         result = client.get(admin, headers=auth).json()
         self.assertEqual({"ready": 160}, result["run"]["counts"])
         self.assertFalse(result["run"]["active"])
-        self.assertEqual(100, peak)
+        self.assertEqual(3, peak)
         self.assertEqual(163, len(calls))
         self.assertEqual(158, len({prompt for _, prompt in calls if "Bulk fixture" in prompt}))
         alternate_image, alternate_prompt = next((source, prompt) for source, prompt in calls if "Saved retry recipe" in prompt)
@@ -969,6 +979,25 @@ class GalleryArtworkReviewTests(unittest.TestCase):
         self.assertEqual(202, cancelled.result(timeout=30).status_code)
         self.assertFalse(client.get(admin, headers=auth).json()["run"]["active"])
         self.assertEqual(rows, client.get(public).json()["templates"])
+
+        # A storage failure after successful generation must retain the image. The
+        # next exact retry completes the failed write without a new provider call.
+        from server.deck_artwork import ArtworkStorageBusy
+
+        job_to_save = job("recovery", forest, "Checkpoint fixture")
+        calls_before = len(calls)
+        with patch("server.artwork_template_management._store_draft", side_effect=ArtworkStorageBusy("Busy")):
+            submitted = submit([job_to_save], collection=True)
+        self.assertEqual(202, submitted.status_code, submitted.text)
+        interrupted = client.get(admin, headers=auth).json()["run"]
+        self.assertEqual({"interrupted": 1}, interrupted["counts"])
+        self.assertEqual(calls_before + 1, len(calls))
+        self.assertEqual(202, submit([job_to_save], failed_run=interrupted["id"]).status_code)
+        restored = client.get(admin, headers=auth).json()
+        self.assertEqual({"ready": 1}, restored["run"]["counts"])
+        self.assertEqual(calls_before + 1, len(calls))
+        self.assertTrue(next(row for row in restored["templates"] if row["template"] == "recovery")["draft"])
+        self.assertEqual(409, submit([job_to_save], failed_run=interrupted["id"]).status_code)
 
     def test_recipe_catalog_reloads_runtime_json_and_preserves_lettering_level(self):
         from server.artwork_studio_direction import ArtworkDirection
