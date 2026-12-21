@@ -513,7 +513,7 @@ function studioInk(context: CanvasRenderingContext2D, top: number, bottom: numbe
 }
 
 function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, size: number, family: string,
-  x: number, center: number, color: ReturnType<typeof studioInk>, outline = false, fontWeight: number | string = 650, minScale = 0) {
+  x: number, center: number, color: ReturnType<typeof studioInk>, outline = false, fontWeight: number | string = 650, minScale = 0, rightAlign = false) {
   ctx.font = `${fontWeight} ${size}px ${family}`;
   let metrics = ctx.measureText(text);
   if (metrics.width > width) {
@@ -524,6 +524,7 @@ function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, 
   }
   ctx.textAlign = "left";
   ctx.textBaseline = "alphabetic";
+  if (rightAlign) x -= Math.min(width, metrics.actualBoundingBoxRight);
   const y = center + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent) / 2;
   if (outline) {
     ctx.lineWidth = Math.max(1, size * .055);
@@ -535,12 +536,7 @@ function studioLine(ctx: CanvasRenderingContext2D, text: string, width: number, 
   ctx.fillText(text, x, y, width);
 }
 
-function statWidth(ctx: CanvasRenderingContext2D, stat: string, family: string, size: number) {
-  ctx.font = "700 " + size + "px " + family;
-  return ctx.measureText(stat).width;
-}
-
-/** Same transparent-ink process as Overframe, using the studio's own layout and typography. */
+/** Same transparent-ink process as Overframe, using the studio’s own layout and typography. */
 export async function studioLetteringPng(backing: string, face: ArtworkFace, style: string,
   options: { layout?: string; flavor?: string; typography?: Profile } = {}): Promise<string> {
   const image = await decodeFile(new File([await (await fetch(backing)).blob()], "proof.png", { type: "image/png" }));
@@ -602,7 +598,6 @@ export async function studioLetteringPng(backing: string, face: ArtworkFace, sty
       size, family, bodyLeft, first + size * (.5 + index * 1.1), body, artLed, "italic 400"));
   }
   if (stat != null) studioLine(ctx, String(stat), custom ? w * .26 : w * .14, custom ? px * custom.stats_size : h * .029,
-    family, custom ? right - Math.min(w * .26, statWidth(ctx, String(stat), family, px * custom.stats_size)) : w * .808,
-    h * .957, body, artLed, custom ? 700 : 650, minScale);
+    family, right, h * .957, body, artLed, custom ? 700 : 650, minScale, true);
   return canvas.toDataURL("image/png");
 }

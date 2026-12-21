@@ -12,7 +12,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFont
 from pydantic import BaseModel, ConfigDict, Field
 
 from quorune.carddb import PrintedCardFace
-from .deck_artwork_media import PortraitReading, PortraitVerificationUnavailable, windows_portrait_reader
+from .deck_artwork_media import PortraitReading, PortraitVerificationUnavailable, printed_layout, windows_portrait_reader
 
 
 class TypographyProfile(BaseModel):
@@ -40,6 +40,11 @@ _CASE = {"canonical": "preserve exact source case", "upper": "uppercase",
          "small_caps": "small capitals, with taller initials where capitalized in the source"}
 
 
+# Fractions of final trim, shared with the generated specimen and OCR.
+_STATS_CENTER = .957
+_STATS_RIGHT = .942
+
+
 def typography_prompt(profile: TypographyProfile) -> str:
     p = profile
     policy = {
@@ -48,8 +53,16 @@ def typography_prompt(profile: TypographyProfile) -> str:
         "expressive": "Use the specimen as a scale guide. Allow expressive material and letterform variations.",
     }[p.mode]
     return (
-        f"Deck typography ({p.mode}). {policy} The typography specimen shows scale and glyphs only. "
-        "Never copy its words, colors, layout or guides. Keep the specified artwork integration. "
+        f"Deck typography ({p.mode}). {policy} The specimen fixes glyph scale and the lower anchor. "
+        "Never copy sample words, colors or guides. Keep the specified artwork integration. "
+        "Build the lower composition upward from the actual bottom trim. Carry art or frame to the edge. "
+        "No empty footer, inset card, second bottom border or unused strip below the final ornament. "
+        "On a standard upright card with power/toughness, place it once at bottom right, "
+        f"ink centered vertically at {_STATS_CENTER:.1%} of card height, right edge at {_STATS_RIGHT:.1%} of width. "
+        "Keep the badge close around the numbers, fully inside trim. This overrides the sample printing and "
+        "gallery image positions. Grow the rules and type area upward for long text. Keep the anchor fixed "
+        "for short text and let the illustration fill the extra space above. Without stats omit the badge "
+        "and use its space for the lower reading surface. Preserve specialized panel layouts and orientation. "
         "Shape the surface around the text, including any weaving, carving or light effects. "
         "Preserve readable, nearly face-on gameplay lettering and the canonical fields. "
         f"Use {_FAMILIES[p.family]} scaled proportionally from 1008 × 1408 px. "
@@ -96,21 +109,27 @@ def reference_png(profile: TypographyProfile) -> bytes:
     def line(y, text, size, bold=False):
         draw.text((64, y), text, font=_font(p, size, bold), fill=ink, anchor="ls")
 
-    for y in (355, 565, 925, 1150):
-        draw.line((64, y, 944, y), fill="#516779", width=2)
-    for y, text in ((151, "Mountain"), (290, "Iron Vale")):
-        x = 64
-        for word, font in _title_runs(p, text):
-            draw.text((x, y), word, font=font, fill=ink, anchor="ls", stroke_width={400: 0, 500: 1, 600: 0, 700: 1, 800: 2}[p.weight],
-                      stroke_fill=ink)
-            x += draw.textlength(word, font=font)
-    line(448, "Basic Land", p.type_size, True)
-    line(526, "Creature — Elf", p.type_size, True)
+    # One actual-size specimen, with nothing below the last gameplay field.
+    x = 64
+    for word, font in _title_runs(p, "Iron Vale"):
+        draw.text((x, 126), word, font=font, fill=ink, anchor="ls",
+                  stroke_width={400: 0, 500: 1, 600: 0, 700: 1, 800: 2}[p.weight], stroke_fill=ink)
+        x += draw.textlength(word, font=font)
+    stat = "2/2"
+    font = _font(p, p.stats_size, True)
+    left, top, right, bottom = draw.textbbox((0, 0), stat, font=font)
+    cx = round(sheet.width * _STATS_RIGHT) - right
+    cy = round(sheet.height * _STATS_CENTER - (top + bottom) / 2)
+    draw.text((cx, cy), stat, font=font, fill=ink)
+    draw.line((64, round(sheet.height * _STATS_CENTER), cx + left - 28,
+               round(sheet.height * _STATS_CENTER)), fill="#8094a7", width=2)
+    pitch = round(p.rules_size * p.line_height)
+    last = cy + top - 48
+    type_y = last - 2 * pitch - p.rules_size - 28
+    line(type_y, "Creature — Elf", p.type_size, True)
+    draw.line((64, type_y + 19, 944, type_y + 19), fill="#8094a7", width=2)
     for index, text in enumerate(("Draw a card.", "Each player gains", "two life.")):
-        line(685 + index * round(p.rules_size * p.line_height), text, p.rules_size)
-    line(1055, "2/2     4/5     10", p.stats_size, True)
-    line(1244, "Aa Bb Gg Ii Qq Rr Ww", p.rules_size)
-    line(1335, "0123456789  +1/+1", p.rules_size)
+        line(last - (2 - index) * pitch, text, p.rules_size)
     output = BytesIO()
     sheet.save(output, format="PNG")
     return output.getvalue()
@@ -211,9 +230,23 @@ def validate_typography(profile: TypographyProfile, png: bytes, face: PrintedCar
             warnings.append("No measurable rules sample. Inspect body size and capitalization manually.")
     if face.power is not None and face.toughness is not None:
         stats = f"{face.power}/{face.toughness}"
-        stat_lines = [h for line, h in lines if line.replace(" ", "") == stats and h > 0]
+        stat_lines = [i for i, (line, h) in enumerate(lines) if line.replace(" ", "") == stats and h > 0]
         if len(stat_lines) == 1:
-            check("stats", stat_lines[0], _ink_height(_font(p, p.stats_size, True), stats))
+            index = stat_lines[0]
+            check("stats", lines[index][1], _ink_height(_font(p, p.stats_size, True), stats))
+            if printed_layout(face) not in {"", "Token", "Vehicle", "Double-faced card", "Variable casting cost"}:
+                warnings.append("Check stats in their dedicated panel for this layout.")
+            elif index >= len(reading.line_y) or index >= len(reading.line_right):
+                warnings.append("Verify bottom-right stat placement manually. No measured bounds.")
+            else:
+                center = (reading.line_y[index] + reading.line_height[index] / 2) / dims[1]
+                edge = reading.line_right[index] / dims[0]
+                measurements.update(stats_center_percent=round(center * 100, 2),
+                                    stats_right_percent=round(edge * 100, 2))
+                if abs(center - _STATS_CENTER) > .015:
+                    warnings.append(f"Stats sit at {center:.1%} of card height. Target {_STATS_CENTER:.1%} from the top.")
+                if abs(edge - _STATS_RIGHT) > .025:
+                    warnings.append(f"Stats end at {edge:.1%} of card width. Target {_STATS_RIGHT:.1%} from the left.")
         else:
             warnings.append("Inspect power and toughness size manually. No isolated stat line.")
     elif face.loyalty is not None or face.defense is not None:

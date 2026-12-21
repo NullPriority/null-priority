@@ -235,6 +235,49 @@ class DeckArtworkCancellationTests(unittest.TestCase):
         self.assertTrue(any("capitalization" in issue for issue in check["warnings"]))
         self.assertTrue(any("height" in issue for issue in check["warnings"]))
 
+    def test_stat_anchor_uses_trim_and_exempts_special_panels(self):
+        from hashlib import sha256
+        from server.artwork_typography import TypographyProfile, reference_png, typography_prompt, validate_typography
+        from server.deck_artwork_media import PortraitReading
+        from quorune.carddb import PrintedCardFace
+
+        profile = TypographyProfile().resolved(True)
+        png = reference_png(profile)
+        face = PrintedCardFace("Iron Vale", "", "Creature — Elf", "", "2", "2", None, None, (), 0, 1)
+        self.assertIn("95.7%", typography_prompt(profile))
+        self.assertIn("94.2%", typography_prompt(profile))
+        for family in ("serif", "sans", "mono"):
+            for size in (44, 68, 88):
+                sample = reference_png(TypographyProfile(family=family, stats_size=size))
+                with Image.open(io.BytesIO(sample)) as image:
+                    # Isolate the actual ink of the stat from the thin guide on its left.
+                    box = image.convert("L").point(lambda v: 255 if v > 200 else 0).getbbox()
+                    self.assertIsNotNone(box)
+                    ink = image.crop((650, 1290, 1008, 1408)).convert("L").point(lambda v: 255 if v > 200 else 0)
+                    left, top, right, bottom = ink.getbbox()
+                    self.assertAlmostEqual(.957, (1290 + (top + bottom) / 2) / 1408, delta=.004)
+                    self.assertAlmostEqual(.942, (650 + right) / 1008, delta=.008)
+                    self.assertLess(bottom, ink.height)
+
+        def measured(x, y, card=face):
+            reading = PortraitReading(sha256(png).hexdigest(), (1008, 1408), ("Iron Vale", card.type_line, "2/2"),
+                                      line_y=(60, 1000, y * 1408 - 25), line_height=(55, 36, 50),
+                                      line_right=(300, 430, x * 1008))
+            return validate_typography(profile, png, card, reading=reading)
+
+        aligned = measured(.942, .957)
+        self.assertEqual(95.7, aligned["measurements"]["stats_center_percent"])
+        self.assertFalse(any(w.startswith("Stats ") for w in aligned["warnings"]))
+        high = measured(.942, .86)
+        self.assertTrue(any(w.startswith("Stats sit") for w in high["warnings"]))
+        centered = measured(.55, .957)
+        self.assertTrue(any(w.startswith("Stats end") for w in centered["warnings"]))
+        special = PrintedCardFace("Iron Vale", "", "Creature — Elf", "", "2", "2", None, None, (), 0, 1,
+                                  layout="flip")
+        self.assertNotIn("stats_center_percent", measured(.55, .86, special)["measurements"])
+        self.assertNotIn("stats_center_percent", measured(.55, .86,
+                         PrintedCardFace("Iron Vale", "", "Land", "", None, None, None, None, (), 0, 1))["measurements"])
+
     def test_single_and_bulk_share_deck_specimen_and_guard_strict_drafts(self):
         from common import DB_PATH
         from server.artwork_type_policy import pinned

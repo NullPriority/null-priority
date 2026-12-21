@@ -304,7 +304,7 @@ def _template_prompt(printed: PrintedCardFace, brief: str, *, has_style_referenc
         "Use the attached Scryfall printing as the image reference for this artwork transformation. "
         "Return one complete, straight-on card PNG with legible printed fields.",
         "Use the second image to match the gallery example’s card-wide treatment: how the medium forms the "
-        "subject, border, lower reading area, and stat badge. Follow the saved recipe for any changes. "
+        "subject, border, lower reading area, and stat badge. Match materials, not the example’s bottom gap or stat position. "
         "Use the selected card for its identity and printed fields, with new scene geometry where the recipe asks for it. "
         "Preserve the gallery example’s focal subject category when the recipe leaves it open. A landscape stays "
         "a landscape, an object study stays an object study, and an abstract spell stays an abstract spell. "

@@ -40,7 +40,7 @@ def render_portrait(store, provider, generate_portrait, edit_portrait, original,
             prompt += (
                 "\nImage 1 supplies the subject according to creative distance. Image 2 is the fixed frame "
                 "and material example. Match its band shapes, fills, ornament and "
-                "alignment. The typography specimen governs type scale and case. Ignore its scene, words, symbols and stats."
+                "finish. The typography specimen governs type scale, case and bottom alignment. Ignore its scene, words, symbols and stats."
             )
             rendered, attached = typography.render(edit_pair, profile, prompt, image=original, style=example)
         else:

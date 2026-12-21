@@ -14,7 +14,9 @@ _CANVAS = (1008, 1408)
 _LAYER_SETTINGS = (
     "Use identical 63:88 portrait registration for each layer, with trim at the four image edges and "
     "no drop shadow around the card. Keep the top 14% free for title and mana. Reserve the bottom 26% "
-    "for type, rules, and stats. There must be no words, mana, watermarks, or set marks in this proof. "
+    "for type, rules, and stats. Extend the reading surface or ornament to the bottom trim. "
+    "Keep the lower-right area clear through 98% of card height. Do not add a blank footer. "
+    "There must be no words, mana, watermarks, or set marks in this proof. "
 )
 _ALPHA = (
     "Set transparent_background to true. Return a transparent RGBA PNG with actual alpha; "

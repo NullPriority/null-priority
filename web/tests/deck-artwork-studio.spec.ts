@@ -1227,19 +1227,27 @@ test("@browser-lifecycle layered deck typography uses the saved face and refuses
     const typography = { mode: "strict", family: "mono", title_case: "upper", title_size: 80, type_size: 48,
       rules_size: 44, stats_size: 68, weight: 700, line_height: 1.12, max_reduction: 0 };
     const lines: [string, string][] = [];
+    const anchors: number[][] = [];
     const draw = CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText = function (text, x, y, width) {
       lines.push([text, this.font]);
+      if (text === "2/2") {
+        const m = this.measureText(text);
+        anchors.push([(x + m.actualBoundingBoxRight) / 1008,
+          (y + (m.actualBoundingBoxDescent - m.actualBoundingBoxAscent) / 2) / 1408]);
+      }
       draw.call(this, text, x, y, width);
     };
     try {
       await studioLetteringPng(backing, face, "humanist", { typography });
+      await studioLetteringPng(backing, face, "humanist");
+
       try {
         await studioLetteringPng(backing, { ...face, name: "Overflow ".repeat(10) }, "humanist", { typography });
       } catch (error) {
-        return { lines, error: String(error) };
+        return { lines, anchors, error: String(error) };
       }
-      return { lines, error: "" };
+      return { lines, anchors, error: "" };
     } finally {
       CanvasRenderingContext2D.prototype.fillText = draw;
     }
@@ -1247,6 +1255,11 @@ test("@browser-lifecycle layered deck typography uses the saved face and refuses
   expect(result.lines[0][0]).toBe("SWAMP");
   expect(result.lines[0][1]).toMatch(/80px.*Courier New/);
   expect(result.lines[1][1]).toContain("48px");
-  expect(result.lines.at(-1)?.[1]).toContain("68px");
+  expect(result.lines.find(([text]) => text === "2/2")?.[1]).toContain("68px");
+  expect(result.anchors).toHaveLength(2);
+  for (const [right, center] of result.anchors) {
+    expect(right).toBeCloseTo(.942, 3);
+    expect(center).toBeCloseTo(.957, 3);
+  }
   expect(result.error).toContain("maximum shrink");
 });

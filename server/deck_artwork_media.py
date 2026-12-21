@@ -166,6 +166,7 @@ class PortraitReading:
     line_y: tuple[float, ...] = ()
     line_x: tuple[float, ...] = ()
     line_height: tuple[float, ...] = ()
+    line_right: tuple[float, ...] = ()
 
 
 PortraitReader = Callable[[bytes], PortraitReading]
@@ -751,7 +752,8 @@ def _run_windows_ocr(exe: Path, command: str, png: bytes,
         return PortraitReading(data["png_sha256"], (data["width"], data["height"]),
                                tuple(line["text"] for line in lines), tuple(line["y"] for line in lines),
                                tuple(line["x"] for line in lines),
-                               tuple(line.get("height", 0) for line in lines))
+                               tuple(line.get("height", 0) for line in lines),
+                               tuple(line["right"] for line in lines) if all("right" in line for line in lines) else ())
     except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError) as exc:
         raise PortraitVerificationUnavailable("The local text check is unavailable. Try again.") from exc
 
@@ -847,6 +849,7 @@ try {
                 x = ($bounds | Measure-Object -Property X -Minimum).Minimum
                 y = ($bounds | Measure-Object -Property Y -Minimum).Minimum
                 height = ($bounds | Measure-Object -Property Height -Maximum).Maximum
+                right = ($bounds | ForEach-Object { $_.X + $_.Width } | Measure-Object -Maximum).Maximum
             }
         }
         [Console]::OutputEncoding = [Text.UTF8Encoding]::new()
