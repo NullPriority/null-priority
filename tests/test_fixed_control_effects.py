@@ -301,6 +301,53 @@ class FixedControlJournalTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(self.engine.state))
 
 
+class ControlDamageCompositionTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from quorune.deck import DeckDefinition, DeckEntry
+
+        cls.db, _, _ = load_assets()
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Control", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_original_beast_control_and_damage_to_owner_compose_with_stun_and_private_draw(self):
+        game = self.session(61120131)
+        game.state.config.semantic_policy = "trusted_only"
+        beast = self.add(game.engine, "The Beast, Deathless Prince", zone="hand")
+        stolen = self.add(game.engine, "Llanowar Elves", seat="B")
+        stolen.tapped = True
+        self.prepare(game, mana={"C": 2, "B": 1, "R": 1})
+        self.checkpoint(game)
+        self.assert_closed(game, beast)
+        self.cast(game, "A", beast)
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        response = game.act("pilot:A", {"action_id": "choose", "targets": [stolen.ref]})
+        self.assertTrue(response.ok, response.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(("A", "B", False), (stolen.controller, stolen.owner, stolen.tapped))
+        self.assertTrue({"menace", "haste"} <= set(game.engine._combat_keywords(stolen)))
+        self.assertTrue(beast.tapped)
+        self.assertEqual(6, beast.counters.get("stun"))
+        self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
+        attack = game.act("pilot:A", {"action_id": "attack", "attackers": {stolen.ref: "B"}})
+        self.assertTrue(attack.ok, attack.summary)
+        self.until(game, lambda s: s.state.step == "combat_damage" and bool(s.state.stack))
+        player = game.state.players["A"]
+        top = player.zones["library"][-1]
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(beast.tapped)
+        self.assertEqual(5, beast.counters.get("stun"))
+        self.assertIn(top, player.zones["hand"])
+        self.assertNotIn(game.state.cards[top].ref, json.dumps(game.packet("pilot:B", full=True)))
+        self.replay(game)
+
+
 class FixedControlGameplayTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -441,7 +488,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         self.assertEqual("B", target.owner)
         self.replay(session)
 
-    def test_original_control_carriers_distinguish_saga_gap_from_bound_damage_trigger(self):
+    def test_original_control_carriers_with_saga_or_replacement_siblings_reject_runtime_admission(self):
         from high_risk_interaction_support import _observed_piece_ids
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program

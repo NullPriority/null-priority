@@ -12229,31 +12229,33 @@
     },
     {
       "evidence_class": "interaction",
-      "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "test_original_control_carriers_with_saga_or_replacement_siblings_reject_runtime_admission",
+      "assurance_kind": "runtime_composition",
+      "test_id": "test_original_beast_control_and_damage_to_owner_compose_with_stun_and_private_draw",
       "piece_ids": [
         "capability.continuous.control.fixed_resolution",
-        "residual.event_binding.intervening-if-and-reflexive-trigger-grammar"
+        "capability.trigger.combat_damage_to_owner.untap_source_and_draw"
       ],
       "capability_ids": [
-        "continuous.control.fixed_resolution"
+        "continuous.control.fixed_resolution",
+        "trigger.combat_damage_to_owner.untap_source_and_draw"
       ],
       "interaction_order": 2,
-      "assertion": "Original The Beast, Deathless Prince retains fixed control and represented tapped/stun-counter entry beside an unresolved creature damage-to-owner event subscription. Canonical whole CardProgram binding rejects unresolved trust."
+      "assertion": "Casting The Beast steals and untaps an opponent's creature. Its combat damage to its owner triggers the stun replacement and a private draw under normal registration and replay."
     },
     {
       "evidence_class": "interaction",
-      "assurance_kind": "fail_closed_runtime_admission",
-      "test_id": "test_original_control_carriers_with_saga_or_replacement_siblings_reject_runtime_admission",
+      "assurance_kind": "runtime_composition",
+      "test_id": "test_original_beast_control_and_damage_to_owner_compose_with_stun_and_private_draw",
       "piece_ids": [
         "capability.continuous.control.fixed_resolution",
-        "residual.event_binding.normalized-event-binding"
+        "capability.trigger.event.normalized_damage"
       ],
       "capability_ids": [
-        "continuous.control.fixed_resolution"
+        "continuous.control.fixed_resolution",
+        "trigger.event.normalized_damage"
       ],
       "interaction_order": 2,
-      "assertion": "Original The Beast, Deathless Prince retains fixed control and represented tapped/stun-counter entry beside an unresolved creature damage-to-owner event subscription. Canonical whole CardProgram binding rejects unresolved trust."
+      "assertion": "Casting The Beast steals and untaps an opponent's creature. Its combat damage to its owner triggers the stun replacement and a private draw under normal registration and replay."
     },
     {
       "evidence_class": "interaction",
