@@ -1218,51 +1218,6 @@
       ]
     },
     {
-      "handler_id": "sa-05-k-t-inga-class-battle-cruiser",
-      "card_name": "K't'inga-Class Battle Cruiser",
-      "face_name": "K't'inga-Class Battle Cruiser",
-      "expected_node_count": 4,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "exact_material": "Whenever this Spacecraft enters or attacks, one or two target Klingons and/or Warriors you control gain flying until end of turn."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "permanent.enters_or_attacks",
-          "template_id": "sa-05-ktinga-flying-grant-v1",
-          "effects": [
-            {
-              "op": "grant_klingon_or_warrior_flying_eot",
-              "p2_sa_05_version": 1
-            }
-          ],
-          "mechanics": [
-            "sa-05-ktinga-flying",
-            "cr-702-9-flying",
-            "cr-702-184-station"
-          ],
-          "capability_deps": [
-            "combat.block.flying",
-            "continuous.characteristics.station_symbols",
-            "counter.producer.station",
-            "trigger.etb_or_attack.target_klingon_or_warrior_gain_flying_eot",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "K't'inga-Class Battle Cruiser requires trusted flying-grant trigger capability.",
-          "node_index": 0,
-          "event_condition": {
-            "field": "card",
-            "op": "eq",
-            "value": "$source.ref"
-          }
-        }
-      ]
-    },
-    {
       "handler_id": "sa-06-kang-suspicious-captain",
       "card_name": "Kang, Suspicious Captain",
       "face_name": "Kang, Suspicious Captain",
@@ -1909,51 +1864,6 @@
           ],
           "lowerable": false,
           "reason": "S.S. Botany Bay requires returning each creature card you own exiled with this incarnation when it deals combat damage to a player.",
-          "node_index": 4,
-          "preserve_fields": [
-            "cost",
-            "event_condition",
-            "target_schema"
-          ]
-        }
-      ]
-    },
-    {
-      "handler_id": "sa-08-shuttlecraft-galileo",
-      "card_name": "Shuttlecraft Galileo",
-      "face_name": "Shuttlecraft Galileo",
-      "expected_node_count": 5,
-      "require_siblings_exact": true,
-      "nodes": [
-        {
-          "match": {
-            "equals": "Whenever Shuttlecraft Galileo attacks, up to seven target attacking creatures gain flying until end of turn."
-          },
-          "kind": "triggered_ability",
-          "active_zone": "battlefield",
-          "event": "creature.attacks",
-          "template_id": "p2-sa-08-shuttlecraft-galileo-flying-v1",
-          "effects": [
-            {
-              "op": "p2_sa_08_shuttlecraft_galileo_flying",
-              "p2_sa_08_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-08-shuttlecraft-galileo-flying",
-            "cr-608-2b-partial-resolution",
-            "cr-613-1f-layer-6-abilities",
-            "cr-702-9-flying"
-          ],
-          "capability_deps": [
-            "combat.block.flying",
-            "continuous.ability.fixed_query_keyword_grant",
-            "trigger.attack.up_to_seven_attacking_creatures_flying",
-            "trigger.event.normalized_public_action",
-            "trigger.placement.apnap"
-          ],
-          "lowerable": false,
-          "reason": "Shuttlecraft Galileo requires granting flying until end of turn to up to seven target attacking creatures when it attacks.",
           "node_index": 4,
           "preserve_fields": [
             "cost",

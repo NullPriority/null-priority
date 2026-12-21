@@ -155,3 +155,111 @@ class StationSymbolNativeTests(station_fixtures.StationSymbolFixture, unittest.T
                     self.assertEqual((6, 5), tuple(s.engine._numeric_stat(source.object_id, stat) for stat in ('power', 'toughness')))
                 self.private(s)
                 self.replay(s, load=True)
+
+class SpacecraftFlightTests(station_fixtures.StationSymbolFixture, unittest.TestCase):
+    register_fixture_cards_on_add = True
+
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = tempfile.TemporaryDirectory()
+        path = Path(cls.temporary.name) / "spacecraft.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures/spacecraft-flight-cards.json"], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Flight", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)
+        ], ["Isamaru, Hound of Konda"])
+
+    def _reject(self, game, targets):
+        before = authoritative_state_hash(game.state)
+        response = game.act("pilot:A", {"action_id": "choose", "targets": targets})
+        self.assertFalse(response.ok, response.summary)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def _flying(self, game, card):
+        return "flying" in game.engine._combat_keywords(game.state.cards[card.object_id])
+
+    def test_battle_cruiser_entry_and_attack_grant_to_controlled_klingons_or_warriors(self):
+        for enter in (True, False):
+            with self.subTest(enter=enter):
+                game = self.session(121224 + enter)
+                game.state.config.semantic_policy = "trusted_only"
+                ship = self.add(game.engine, "K't'inga-Class Battle Cruiser",
+                                zone="hand" if enter else "battlefield", ref="cruiser")
+                pilot = self.add(game.engine, "Warship Flight Crew", ref="pilot")
+                warrior = self.add(game.engine, "Oreskos Swiftclaw", ref="warrior")
+                enemy = self.add(game.engine, "Oreskos Swiftclaw", seat="B", ref="enemy")
+                worker = self.add(game.engine, "Colossal Dreadmaw", ref="worker")
+                self.assert_closed(game, ship)
+                self.prepare(game, mana={"C": 3} if enter else {})
+                self.checkpoint(game)
+                if enter:
+                    self.cast(game, "A", ship)
+                    self.assertEqual("semantic.target", self.resolve(game).kind)
+                else:
+                    self.animate(game, ship, [worker], 4, (5, 5))
+                    self.attack(game, [(ship, "B")])
+                self.assertEqual("semantic.target", game.state.pending_decision.kind)
+                for invalid in ([], [enemy.ref], [worker.ref], [pilot.ref, pilot.ref],
+                                [pilot.ref, warrior.ref, enemy.ref]):
+                    self._reject(game, invalid)
+                game = self.replay(game, load=True)
+                targets = [pilot.ref, warrior.ref] if enter else [warrior.ref]
+                self.choose(game, targets=targets)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(enter, self._flying(game, pilot))
+                self.assertTrue(self._flying(game, warrior))
+                self.assertFalse(self._flying(game, enemy))
+                self.finish_turn(game)
+                self.assertFalse(self._flying(game, warrior))
+                self.replay(game)
+
+    def test_galileo_landfall_and_seven_attacking_creatures(self):
+        game = self.session(121230)
+        game.state.config.semantic_policy = "trusted_only"
+        ship = self.add(game.engine, "Shuttlecraft Galileo", ref="galileo")
+        worker = self.add(game.engine, "Colossal Dreadmaw", ref="worker")
+        land = self.add(game.engine, "Plains", zone="hand", ref="land")
+        removal = self.add(game.engine, "Unsummon", seat="B", zone="hand", ref="removal")
+        self.add(game.engine, "Island", seat="B", ref="island")
+        crew = [self.add(game.engine, "Grizzly Bears", ref=f"bear-{i}") for i in range(8)]
+        self.assert_closed(game, ship)
+        self.prepare(game)
+        self.checkpoint(game)
+        legal = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        play = next(r for r in legal if r["action"] == "play_land" and land.ref in r["id"])
+        response = game.act("pilot:A", {"action_id": play["id"]})
+        self.assertTrue(response.ok, response.summary)
+        self.assertIsNone(self.resolve(game))
+        tokens = [c for c in game.state.cards.values() if c.is_token and c.zone == "battlefield"]
+        self.assertEqual(1, len(tokens))
+        self.assertIn("Officer", game.engine._effective_card_data(tokens[0])["type_line"])
+        self.animate(game, ship, [worker], 6, (3, 3))
+        self.attack(game, [(c, "B") for c in [ship, *crew]])
+        self.assertEqual("semantic.target", game.state.pending_decision.kind)
+        for invalid in ([worker.ref], [c.ref for c in crew], [crew[0].ref] * 2):
+            self._reject(game, invalid)
+        skipped = self.replay(game, load=True)
+        self.choose(skipped, targets=[])
+        self.assertIsNone(self.resolve(skipped))
+        self.assertFalse(any(self._flying(skipped, c) for c in crew))
+        self.replay(skipped)
+        self.choose(game, targets=[c.ref for c in crew[:7]])
+        partial = self.replay(game, load=True)
+        self.priority(partial, "B")
+        legal = partial.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
+        mana = next(r for r in legal if r.get("source") == "island" and r.get("mana_ability"))
+        paid = partial.act("pilot:B", {"action_id": mana["id"], "mana_output": {"U": 1}})
+        self.assertTrue(paid.ok, paid.summary)
+        response = partial.act("pilot:B", {"action_id": "cast:" + removal.ref,
+                                          "targets": [crew[0].ref], "pay": "auto"})
+        self.assertTrue(response.ok, response.summary)
+        self.assertIsNone(self.resolve(partial))
+        self.assertEqual("hand", partial.state.cards[crew[0].object_id].zone)
+        self.assertTrue(all(self._flying(partial, c) for c in crew[1:7]))
+        self.assertFalse(self._flying(partial, crew[7]))
+        self.replay(partial)
+        self.assertIsNone(self.resolve(game))
+        self.assertTrue(all(self._flying(game, c) for c in crew[:7]))
+        self.assertFalse(self._flying(game, crew[7]))
+        self.replay(game)

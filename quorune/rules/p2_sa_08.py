@@ -32,7 +32,6 @@ RESIDUAL_CARDS: tuple[str, ...] = (
     "Right of Vengeance",
     "Rite of Ascension",
     "S.S. Botany Bay",
-    "Shuttlecraft Galileo",
 )
 
 MARKER_FIELD = "p2_sa_08_version"

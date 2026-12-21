@@ -79,7 +79,7 @@ def validate_optional_graveyard_target_return(effect, *, player, resolved=False)
         raise ValueError("Expected the announced graveyard target set")
 
 
-def _target_bounds(schema: Mapping[str, Any]) -> tuple[int, int] | None:
+def _target_bounds(schema: Mapping[str, Any], *, optional_limit: int = 6) -> tuple[int, int] | None:
     count_fields = set(schema).intersection({"count", "min", "max", "up_to"})
     if count_fields == {"count"}:
         count = schema["count"]
@@ -100,19 +100,19 @@ def _target_bounds(schema: Mapping[str, Any]) -> tuple[int, int] | None:
         maximum = schema["up_to"]
         return (
             (0, maximum)
-            if type(maximum) is int and 1 <= maximum <= 6
+            if type(maximum) is int and 1 <= maximum <= optional_limit
             else None
         )
     return None
 
 
 def _singular_schema(
-    target_schema: Mapping[str, Any] | None,
+    target_schema: Mapping[str, Any] | None, *, optional_limit: int = 6,
 ) -> tuple[dict[str, Any], bool] | None:
     if not isinstance(target_schema, Mapping):
         return None
     schema = dict(target_schema)
-    bounds = _target_bounds(schema)
+    bounds = _target_bounds(schema, optional_limit=optional_limit)
     if bounds is None:
         return None
     same_owner = schema.pop("same_owner", False)
