@@ -1,0 +1,64 @@
+{
+  "wave": "card-tezzeret-betrayer",
+  "branch": "card-tezzeret-betrayer",
+  "status": "ready-to-wire",
+  "card_name": "Tezzeret, Betrayer of Flesh",
+  "oracle_id": "5dedd5a9-bc5d-47bb-9ae1-7d683843d041",
+  "scope": "Route alternative-quality-discard through the existing closed dependency_gate in quorune.compiler.activated_mana_nodes so Tezzeret, Betrayer of Flesh +1 (draw-then-alternative-quality-discard-v1) compiles exact with all 5 nodes exact and zero mechanic-gate weakening.",
+  "existing_capabilities_reused": [
+    "activation.loyalty.positive_counter_cost",
+    "choice.affected_player.alternative_discard",
+    "choice.affected_player.fixed_discard",
+    "counter.placement.quantity_replacement",
+    "zone.change.destination_replacement",
+    "zone.draw.library_to_hand"
+  ],
+  "capabilities": [
+    {
+      "id": "choice.affected_player.alternative_discard",
+      "version": 1,
+      "status": "trusted",
+      "dependency_fail_closed_status": "passed",
+      "official_rules": [
+        "101.4",
+        "118.12",
+        "121.1",
+        "402.1",
+        "602.2",
+        "606.2",
+        "608.2b",
+        "608.2c",
+        "701.9"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "activation.loyalty.positive_counter_cost",
+        "choice.affected_player.fixed_discard",
+        "counter.placement.quantity_replacement",
+        "zone.change.destination_replacement",
+        "zone.draw.library_to_hand"
+      ],
+      "implementation_components": [
+        "quorune.compiler.activated_mana_nodes._has_closed_activation_result_sequence",
+        "quorune.rules.alternative_discard_shapes.alternative_discard_node_capabilities",
+        "quorune.selection.alternative_discard.alternative_discard_options",
+        "quorune.selection.alternative_discard.validate_alternative_discard_choice"
+      ],
+      "tests": [
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardCompilerGateTests.test_all_five_nodes_compile_exact_without_mechanic_overrides",
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardCompilerGateTests.test_plus_one_fails_closed_without_registry_or_required_capabilities",
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardCompilerGateTests.test_tampered_alternative_discard_activation_stays_fail_closed",
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardCompilerGateTests.test_generated_program_registration_trusts_plus_one",
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardRuntimeTests.test_plus_one_draws_two_offers_both_branches_validates_privacy_and_replay",
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardRuntimeTests.test_plus_one_without_artifact_in_hand_offers_only_normal_mode",
+        "tests.test_tezzeret_betrayer_of_flesh_alternative_discard.TezzeretAlternativeDiscardRuntimeTests.test_plus_one_with_less_than_two_cards_and_empty_hand_after_prevented_draws"
+      ],
+      "blockers": []
+    }
+  ],
+  "note": "Reuses already-trusted choice.affected_player.alternative_discard, choice.affected_player.fixed_discard, zone.draw.library_to_hand, zone.change.destination_replacement, activation.loyalty.positive_counter_cost, and counter.placement.quantity_replacement. No new capability ID or mechanic-gate bypass was introduced."
+}
