@@ -239,12 +239,21 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
             ),
             "D": (),
         }
+        for seat, rows in objs_by_seat.items():
+            for row in rows:
+                row.controller = seat
+                row.logical_object_id = row.ref + "-1"
+                row.phased_out = row.sacrifice_prohibited = False
         query = SimpleNamespace(
             active_seats=("A", "B", "C", "D"),
+            apnap_order=("A", "B", "C", "D"),
             objects=lambda zones=(), controller=None: objs_by_seat.get(controller, ()),
         )
         # Seat A chooses first (B has no creatures -> skipped -> next is C).
-        prep_a = handler.prepare({"op": handler.operation, "schema_version": 1, "power_limit": 4}, _ctx("A", query))
+        effect = {"op": handler.operation, "schema_version": 1, "power_limit": 4, "player": "A"}
+        redirect = handler.prepare({**effect, "player": "C"}, _ctx("C", query, stack_controller="C"))
+        self.assertEqual("A", redirect.auto_continue.prepend_effects[0]["player"])
+        prep_a = handler.prepare(effect, _ctx("A", query))
         self.assertIsNotNone(prep_a.request)
         from quorune.choice_forms import build_action_form
         payload = prep_a.request.payload()
@@ -255,19 +264,70 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
         # Not sacrificed yet! Next effect advances to C (skipping B!).
         next_eff, = comp_a.prepend_effects
         self.assertEqual("C", next_eff["player"])
-        self.assertEqual((("A", "A:c2"),), tuple(tuple(p) for p in next_eff["_to_sacrifice"]))
+        self.assertEqual((("A:c1",),), next_eff["chosen"])
 
         prep_c = handler.prepare(dict(next_eff), _ctx("C", query))
         self.assertIsNotNone(prep_c.request)
         # C cannot keep 5-power creature -> keeps [] -> sacrifices BOTH A:c2 and C:big together!
         comp_c = handler.complete(_cont(handler, prep_c.continuation_effect, "C"), {"keep": []}, query)
-        self.assertEqual(
-            [
-                {"op": "sacrifice", "player": "A", "card": "A:c2"},
-                {"op": "sacrifice", "player": "C", "card": "C:big"},
-            ],
-            [dict(e) for e in comp_c.prepend_effects],
-        )
+        commit, = comp_c.prepend_effects
+        self.assertEqual("commit_apnap_object_choices", commit["op"])
+        self.assertEqual(("A:c2", "C:big"), commit["object_refs"])
+        objs_by_seat["A"][0].logical_object_id = "new-incarnation"
+        with self.assertRaises(SemanticChoiceError):
+            handler.complete(_cont(handler, prep_c.continuation_effect, "C"), {"keep": []}, query)
+
+    def test_slaughter_the_strong_production_cast_and_apnap_batch(self):
+        from quorune.preflight import semantic_preflight
+
+        self.registry = self.default_registry
+        name = "Slaughter the Strong"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []))["cards"]
+        self.assertEqual("fully_playable", row["status"], row)
+        self.assertTrue(row["card_program_strict_capability_ready"])
+        game = self.session(20261207)
+        spell = self.add(game.engine, name, zone="hand")
+        self.assert_closed(game, spell)
+        armies = {
+            seat: [self.add(game.engine, "Grizzly Bears", seat=seat, ref=f"bear-{seat}-{i}") for i in range(3)]
+            for seat in "ABCD"
+        }
+        self.prepare(game, mana={"W": 2, "C": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", spell)
+        prior = []
+        sacrificed = set()
+        for seat in "ABCD":
+            decision = self.resolve(game)
+            self.assertEqual(("semantic.choice", [seat]), (decision.kind, decision.actors))
+            ctx = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]
+            self.assertEqual(prior, ctx["prior_public_choices"])
+            refs = [card.ref for card in armies[seat]]
+            self.assertEqual(dict.fromkeys(refs, 2), ctx["creature_powers"])
+            self.assertTrue(all(game.state.cards[card.object_id].zone == "battlefield"
+                                for army in armies.values() for card in army))
+            before = authoritative_state_hash(game.state)
+            other = "B" if seat == "A" else "A"
+            for chooser, invalid in ((other, []), (seat, refs), (seat, [refs[0], refs[0]]),
+                                     (seat, [armies[other][0].ref])):
+                rejected = game.act("pilot:" + chooser, {"action_id": "choose", "keep": invalid})
+                self.assertFalse(rejected.ok)
+                self.assertEqual(before, authoritative_state_hash(game.state))
+            if seat == "C":
+                game = self.replay(game, load=True)
+            keep = [] if seat == "D" else refs[:2]
+            result = game.act("pilot:" + seat, {"action_id": "choose", "keep": keep})
+            self.assertTrue(result.ok, result.summary)
+            prior.append({"player": seat, "keep": keep})
+            sacrificed.update(set(refs) - set(keep))
+        self.assertIsNone(self.resolve(game))
+        commit, = (event for event in game.state.events if event.code == "choice.sacrifice")
+        self.assertEqual(sacrificed, set(commit.details["objects"]))
+        for army in armies.values():
+            for card in army:
+                self.assertEqual("graveyard" if card.ref in sacrificed else "battlefield",
+                                 game.state.cards[card.object_id].zone)
+        self.replay(game, load=True)
 
     def test_e2e_command_the_dreadhorde_four_player_replay(self):
         game = self.session(20261201)

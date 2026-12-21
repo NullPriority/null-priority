@@ -5,7 +5,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
+from common import ROOT, resolve_pinned_card_db
+from inherited_composition_fixture import InheritedNativeFixture
 import test_activated_self_transform as transform
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -190,3 +191,82 @@ class BoundByMoonsilverTests(unittest.TestCase):
             transform_permanent(engine, creature, expected_transform_count=1, day_night_instruction=False)
         )
         self.assertEqual(("Monica Rambeau", 2), (creature.active_face, creature.transform_count))
+
+
+class PaidAuraMoveTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Aura", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
+                                          DeckEntry("Plains", 99)], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_aura_controller_sacrifices_another_permanent_and_moves_only_once(self):
+        from quorune.record import authoritative_state_hash
+
+        game = self.session(861140)
+        game.state.config.semantic_policy = "trusted_only"
+        aura = self.add(game.engine, "Bound by Moonsilver", zone="hand", ref="aura")
+        first = self.add(game.engine, "Grizzly Bears", seat="B", ref="first")
+        second = self.add(game.engine, "Hill Giant", seat="C", ref="second")
+        price = self.add(game.engine, "Ornithopter", ref="price")
+        self.add(game.engine, "Plains", ref="spare")
+        self.assert_closed(game, aura)
+        self.prepare(game, mana={"C": 2, "W": 1})
+        self.checkpoint(game)
+        self.cast(game, "A", aura, [first.ref])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(first.object_id, game.state.cards[aura.object_id].attached_to)
+        self.priority(game, "A")
+        rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
+        action, = (row for row in rows if row["id"].startswith("activate:aura:"))
+        command = dict(action_id=action["id"], targets=[second.ref], cost_cards=[price.ref], pay="auto")
+
+        def reject(actor, cmd):
+            before = authoritative_state_hash(game.state)
+            self.assertFalse(game.act("pilot:" + actor, cmd).ok)
+            self.assertEqual(before, authoritative_state_hash(game.state))
+
+        reject("B", command)
+        reject("A", dict(command, cost_cards=[aura.ref]))
+        reject("A", dict(command, cost_cards=[first.ref]))
+        result = game.act("pilot:A", command)
+        self.assertTrue(result.ok, result.summary)
+        self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
+        self.assertEqual(first.object_id, game.state.cards[aura.object_id].attached_to)
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(second.object_id, game.state.cards[aura.object_id].attached_to)
+        self.assertEqual("A", game.state.cards[aura.object_id].controller)
+        self.priority(game, "A")
+        reject("A", dict(command, targets=[first.ref], cost_cards=["spare"]))
+        self.replay(game, load=True)
+
+    def test_aura_move_requires_its_original_catalog_and_complete_cost(self):
+        from copy import deepcopy
+        from quorune.rules.attachment_action_capability_shapes import is_closed_sacrifice_aura_activation
+        from server.deck_readiness import assess_deck
+
+        programs = {}
+        record = self.db.lookup("Bound by Moonsilver", fuzzy=False)
+        report = assess_deck(self.db, DeckDefinition("Review", [DeckEntry(record.name)], []),
+                             checked_card_programs=programs)
+        self.assertTrue(report["card_rules_ready"])
+        move, = (p for p in programs[record.oracle_id].abilities if p.event == "activate")
+        self.assertTrue(is_closed_sacrifice_aura_activation(move))
+        for mutation in ("price", "catalog", "target", "usage"):
+            with self.subTest(mutation=mutation):
+                altered = deepcopy(move)
+                if mutation == "price":
+                    altered.cost_schema["choices"] = []
+                elif mutation == "catalog":
+                    altered.handlers = []
+                elif mutation == "target":
+                    altered.target_schema["controller"] = "you"
+                else:
+                    altered.capability_dependencies.remove("activation.usage.once_per_turn")
+                self.assertFalse(is_closed_sacrifice_aura_activation(altered))
