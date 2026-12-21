@@ -150,12 +150,9 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
             nodes = ir.faces[0].nodes
             with self.subTest(card=name):
                 self.assertEqual([n.template_id for n in nodes], expected_templates[name])
-                if name == "Admiral Brass, Unsinkable":
-                    self.assertTrue(nodes[0].exact)
-                    self.assertTrue(nodes[0].lowerable)
-                    self.assertFalse(nodes[1].exact)
-                    self.assertTrue(nodes[1].lowerable)
-                elif name in {"Shaun, Father of Synths", "The Motherlode, Excavator"}:
+                if name in {"Admiral Brass, Unsinkable", "Shaun, Father of Synths", "The Motherlode, Excavator"}:
+                    self.assertEqual("exact", ir.status, ir.material_residuals)
+                    self.assertFalse(ir.material_residuals)
                     for node in nodes:
                         self.assertTrue(node.exact, msg=(name, node.residual_ids))
                         self.assertTrue(node.lowerable)
