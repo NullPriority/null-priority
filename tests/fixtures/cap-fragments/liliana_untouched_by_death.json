@@ -1,0 +1,62 @@
+{
+  "wave": "liliana-untouched-by-death",
+  "worktree": "F:\\NullPriority-development\\worktrees\\card-liliana-untouched",
+  "branch": "card-liliana-untouched",
+  "status": "ready-to-wire",
+  "scope": "Wire Liliana, Untouched by Death (SCD Grave Danger) via declarative spec liliana_zombie_graveyard.json, loyalty_zombie_graveyard runtime and choice handlers",
+  "cards": [
+    {
+      "name": "Liliana, Untouched by Death",
+      "oracle_id": "4f66489c-5a19-40ad-9126-461fa8231f1b"
+    }
+  ],
+  "capabilities": [
+    {
+      "id": "loyalty.mill_three.zombie_milled_drain",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["606.4", "606.6", "614.1a", "701.17a", "701.17c", "704.5b"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "activation.loyalty.positive_counter_cost"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.execute_mill_conditional_subtype_drain",
+        "quorune.semantic_choices.loyalty_zombie_graveyard.MillConditionalSubtypeDrainChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_exact_with_fragment_caps",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_fail_closed_without_fragment_caps",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardRuntimeTests.test_plus_one_mills_three_and_drains_once_per_opponent_multiplayer",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardRuntimeTests.test_plus_one_no_zombie_empty_library_and_replacement_exile",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardRuntimeTests.test_plus_one_privacy_and_replay_hash_determinism"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "loyalty.graveyard_cast.subtype_spells_this_turn",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": ["404.1", "601.2", "601.3", "606.4", "611.2a"],
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [
+        "activation.loyalty.committed_usage"
+      ],
+      "implementation_components": [
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.execute_grant_turn_subtype_graveyard_cast",
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.current_turn_subtype_graveyard_cast_permission",
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.can_cast_subtype_spell_from_graveyard_now",
+        "quorune.semantic_choices.loyalty_zombie_graveyard.GrantTurnSubtypeGraveyardCastChoiceHandler"
+      ],
+      "tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_exact_with_fragment_caps",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_fail_closed_without_fragment_caps",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardRuntimeTests.test_minus_three_allows_zombie_cast_timing_mana_and_expiration",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardRuntimeTests.test_minus_three_persists_after_source_dies_and_covers_later_zombies",
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardRuntimeTests.test_minus_three_rejects_non_zombie_lands_and_opponent_graveyard"
+      ],
+      "blockers": []
+    }
+  ]
+}

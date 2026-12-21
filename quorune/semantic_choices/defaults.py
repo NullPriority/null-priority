@@ -816,6 +816,7 @@ def _selection_and_replacement_handlers():
     from .mass_sacrifice_and_spell_regrowth import MASS_SACRIFICE_AND_SPELL_REGROWTH_CHOICE_HANDLERS
     from .block_burn_and_escalate_modes import BLOCK_BURN_AND_ESCALATE_CHOICE_HANDLERS
     from .bounce_discard_mill_drain import BOUNCE_DISCARD_MILL_DRAIN_CHOICE_HANDLERS
+    from .loyalty_zombie_graveyard import LOYALTY_SUBTYPE_GRAVEYARD_CHOICE_HANDLERS
     from .escalate_stat_modifiers import ESCALATE_STAT_MODIFIER_CHOICE_HANDLERS
     from .ally_forced_attack_and_player_board_ping import ALLY_FORCED_ATTACK_AND_PLAYER_BOARD_PING_CHOICE_HANDLERS
     from .damage_shield_renown_and_hand_discard import DAMAGE_SHIELD_RENOWN_AND_HAND_DISCARD_CHOICE_HANDLERS
@@ -1316,4 +1317,5 @@ def _selection_and_replacement_handlers():
         *COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_CHOICE_HANDLERS,
         *EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
         *PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS,
+        *LOYALTY_SUBTYPE_GRAVEYARD_CHOICE_HANDLERS,
     )
