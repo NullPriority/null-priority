@@ -52,8 +52,10 @@ export function preconOptions(items: PreconSummary[]): DeckTileData[] {
 function compactReadinessBadge(readiness: PreconReadiness): string {
   if (readiness.status === "ready") return "Fully covered";
   if (readiness.status === "unresolved") return "Unresolved";
+  if (readiness.status === "unsupported") return "Needs rules";
+  if (readiness.affected_card_count === 1) return "1 needs review";
   if (readiness.affected_card_count > 0) return readiness.affected_card_count + " need review";
-  return readiness.status === "partial" ? "Partial" : "Needs rules";
+  return "Partial";
 }
 
 const readinessFilters: readonly { value: "" | PreconReadinessStatus; label: string }[] = [
@@ -90,7 +92,7 @@ function DeckChoice({ deck, selected, busy, choose }: {
 }) {
   const meta = deck.id.startsWith("precon:") ? "" : [deck.creator, deck.bracket && "Bracket " + deck.bracket].filter(Boolean).join(" · ");
   const badge = deck.readiness ? compactReadinessBadge(deck.readiness) : "";
-  const tooltip = deck.readiness
+  const tooltip = deck.readiness?.status === "unsupported" ? "Full card coverage could not be verified." : deck.readiness
     ? deck.name + " — " + preconReadinessLabel(deck.readiness.status) + ": " + preconReadinessDetail(deck.readiness)
     : savedDeckOptionLabel(deck);
   return <button type="button" className="room-deck-choice" aria-pressed={selected}
@@ -106,7 +108,7 @@ function DeckChoice({ deck, selected, busy, choose }: {
         {meta}
         {meta && badge ? " · " : ""}
         {badge && <span className={"precon-readiness-badge precon-readiness-" + deck.readiness!.status}
-          title={preconReadinessDetail(deck.readiness!)}>{badge}</span>}
+          title={tooltip}>{badge}</span>}
       </small>}
     </span>
   </button>;
@@ -251,7 +253,7 @@ export function RoomDeckPicker({ library, selectedId, onChoose, busy, meridian, 
         {discover && data?.failed ? <>Couldn’t load public decks. <button type="button" className="quiet-button" onClick={retry}>Retry</button></>
           : active === "precon" && library.preconsUnavailable ? "The precon catalog is unavailable. Try another collection."
           : gallery && fetching ? "Checking precon card coverage…"
-          : gallery && matches.length ? matches.length + " precons · Newest first"
+          : gallery && matches.length ? (matches.length === 1 ? "1 precon" : matches.length + " precons · Newest first")
           : selected ? [...(selected.commanders ?? []), selected.bracket && "Bracket " + selected.bracket].filter(Boolean).join(" · ")
           : fetching ? "" : paged && matches.length ? discover ? "Page " + (page + 1) : (start + 1) + "–" + (start + visible.length) + " of " + matches.length
           : query ? matches.length ? matches.length + " matching " + (matches.length === 1 ? "deck" : "decks")
