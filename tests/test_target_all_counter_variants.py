@@ -134,7 +134,11 @@ class TargetAllCounterCompilerTests(unittest.TestCase):
                         program = compile_best_available_card_program(db, card, semantic_registry=semantics,
                             capability_registry=self.registry, capability_profile='commander_review')
                         binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
-                        self.assertEqual(name in (*CANDIDATES, 'Blitz Leech', 'Vampire Hexmage', 'Mutated Cultist'),
+                        if name == 'Mutated Cultist':
+                            # The cast trigger must also reduce the next spell's cost.
+                            self.assertFalse(binding['strict_capability_ready'])
+                            self.assertIn('trust_basis:unresolved', binding['blockers'])
+                        self.assertEqual(name in (*CANDIDATES, 'Blitz Leech', 'Vampire Hexmage'),
                             bool(binding['strict_capability_ready'] and binding['trust_basis'] == 'capability_closed'), binding['blockers'])
                         if name in CANDIDATES:
                             required = NAMED if name == CANDIDATES[0] else OPTIONAL

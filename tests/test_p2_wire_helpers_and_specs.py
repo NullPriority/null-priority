@@ -292,7 +292,7 @@ class TestP2WireHelpersAndSpecs(unittest.TestCase):
         self.assertEqual(wired.event_condition, {"actor": "self"})
         self.assertEqual(wired.handlers, ({"h": 1},))
         self.assertEqual(wired.trigger_limit, {"per_turn": 1})
-        self.assertEqual(wired.runtime_coverage, ("cov-a",))
+        self.assertEqual(wired.runtime_coverage, ("cov-a", "requires_effect_lowering"))
         self.assertEqual(wired.mechanics, ("mech-a",))
         self.assertEqual(wired.linked_static_paragraph, "para-1")
         self.assertEqual(wired.capability_dependencies, (TRUSTED_CAP_A, TRUSTED_CAP_B))

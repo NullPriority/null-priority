@@ -181,9 +181,9 @@ class KeywordIdentityTests(unittest.TestCase):
         fact = instance.payment_fact([dict(ref=c.ref, logical_object_id=c.logical_object_id)
                                       for c in pair])
         option = {CONSPIRE_FIELD: fact}
-        with patch.object(costs, "compiled_conspire_spec", return_value=(instance,)) as compiled, \
+        with patch.object(costs, "effective_conspire_specs", return_value=(instance,)) as compiled, \
                 patch.object(costs, "conspire_candidates", return_value=pair) as eligible:
-            args = (None, "A", None)
+            args = (None, "A", SimpleNamespace(zone="hand"))
             self.assertEqual((), costs.conspire_tap_cards(*args, {}))
             self.assertEqual(list(pair), costs.conspire_payment_cards(*args, option, []))
             self.assertEqual(pair, costs.conspire_tap_cards(*args, option))
@@ -874,7 +874,7 @@ class SharedOwnerParityTests(unittest.TestCase):
         host._stable_runtime_id.return_value = "stack-1"
         spell = SimpleNamespace(context={}, controller="D", label="Conspire")
         template = {"targets": ["B"]}
-        with patch.object(copy, "compiled_conspire_spec", return_value=(spec,)), \
+        with patch.object(copy, "effective_conspire_specs", return_value=(spec,)), \
                 patch.object(copy, "spell_copy_template", return_value=template):
             self.assertEqual((), copy.conspire_trigger_items(host, spell=spell, card=source, program=None))
             for bad in (

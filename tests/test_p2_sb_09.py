@@ -25,7 +25,7 @@ from pathlib import Path
 import re
 import unittest
 
-from tests.common import resolve_pinned_card_db
+from tests.p2_engine_fixture import engine_fixture_database
 
 import _quorune_rules_native
 from quorune import native_rules
@@ -358,7 +358,7 @@ def _creatures_controlled_by(engine: CommanderEngine, seat: str) -> list[CardIns
 class P2Sb09CompilerBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb09-cards.json")
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
         cls.trusted_reg = _cloned_registry_with_sb09_trusted()
 
@@ -455,7 +455,7 @@ class P2Sb09CompilerBindingTests(unittest.TestCase):
 class P2Sb09BoltbenderEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb09-cards.json")
 
     def test_boltbender_retargets_multiple_other_spells_and_replays_deterministically(self) -> None:
         session, _ = _build_session(self.db, 2026122091)
@@ -639,7 +639,7 @@ class P2Sb09BoltbenderEngineTests(unittest.TestCase):
 class P2Sb09ExperimentTwelveEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb09-cards.json")
 
     def test_experiment_twelve_self_flip_and_double_trigger_checks_power_on_resolution(self) -> None:
         session, _ = _build_session(self.db, 2026122094)
@@ -725,7 +725,7 @@ class P2Sb09ExperimentTwelveEngineTests(unittest.TestCase):
 class P2Sb09PrintlifterOozeEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb09-cards.json")
 
     def test_printlifter_ooze_self_flip_counts_itself_and_replays_deterministically(self) -> None:
         session, _ = _build_session(self.db, 2026122096)

@@ -26,7 +26,7 @@ import re
 import unittest
 import uuid
 
-from tests.common import resolve_pinned_card_db
+from tests.p2_engine_fixture import engine_fixture_database
 
 import _quorune_rules_native
 from quorune import native_rules
@@ -428,7 +428,7 @@ def _effective_types_subtypes(engine: CommanderEngine, card: CardInstance) -> tu
 class P2Sb07CompilerBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb07-cards.json")
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
         cls.trusted_reg = _cloned_registry_with_sb07_trusted()
 
@@ -516,7 +516,7 @@ class P2Sb07CompilerBindingTests(unittest.TestCase):
 class P2Sb07PaladinDanseEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb07-cards.json")
 
     def _new_session(self, seed: int = 7001) -> CommanderSession:
         session, _ = _build_session(self.db, seed)
@@ -613,7 +613,7 @@ class P2Sb07PaladinDanseEngineTests(unittest.TestCase):
 class P2Sb07EnhancedSurveillanceEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb07-cards.json")
 
     def _new_session(self, seed: int = 7101) -> CommanderSession:
         session, _ = _build_session(self.db, seed)
@@ -741,7 +741,7 @@ class P2Sb07EnhancedSurveillanceEngineTests(unittest.TestCase):
 class P2Sb07TangletroveKelpEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb07-cards.json")
 
     def _new_session(self, seed: int = 7201) -> CommanderSession:
         session, _ = _build_session(self.db, seed)
@@ -868,7 +868,7 @@ class P2Sb07TangletroveKelpEngineTests(unittest.TestCase):
 class P2Sb07DuskLegionSergeantEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb07-cards.json")
 
     def _new_session(self, seed: int = 7301) -> CommanderSession:
         session, _ = _build_session(self.db, seed)

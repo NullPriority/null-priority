@@ -573,7 +573,7 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
     def test_original_emerge_cards_need_complete_result_bodies_and_normal_registration(self):
         expected = {'Vexing Scuttler', 'Abundant Maw', 'Elder Deep-Fiend', 'Mockery of Nature',
             'Decimator of the Provinces', 'Wretched Gryff', 'Lashweed Lurker', 'Drownyard Behemoth',
-            'It of the Horrid Swarm', 'Twisted Riddlekeeper'}
+            'It of the Horrid Swarm', 'Twisted Riddlekeeper', 'Adipose Offspring'}
         for raw in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']:
             if 'Emerge' not in raw['keywords']:
                 continue

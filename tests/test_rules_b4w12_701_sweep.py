@@ -684,7 +684,7 @@ class RulesB4w12Cr701SweepTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual([*expected_remaining, c0_id, c2_id], engine.state.players["A"].zones["library"])
         self.assertEqual(["card.enter_graveyard", "player.surveilled"], [name for name, _ in events])
         self.assertEqual(
-            {"player": "A", "count": 3, "looked_count": 3, "graveyard_count": 1},
+            {"player": "A", "count": 3, "looked_count": 3, "graveyard_count": 1, "first_this_turn": True},
             events[-1][1],
         )
 

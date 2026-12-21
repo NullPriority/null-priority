@@ -96,9 +96,8 @@ class CharacteristicBoundaryTests(unittest.TestCase):
             with self.subTest(line=line):
                 self.assertEqual(standalone, source.is_standalone_parenthetical_reminder(line))
                 self.assertEqual(remaining, source.without_parenthetical_reminder(line))
-                with patch.object(source, "_quorune_rules_native", None):
-                    self.assertEqual(standalone, source.is_standalone_parenthetical_reminder(line))
-                    self.assertEqual(remaining, source.without_parenthetical_reminder(line))
+                # The native parser is mandatory. Stripping reminders is idempotent.
+                self.assertEqual(remaining, source.without_parenthetical_reminder(remaining))
         for text, expected in ((ability, 1), ("(" + ability + ")", 0), ("", 0)):
             parsed = parse_activated_abilities(card_name="Mana Stone", oracle_text=text, keywords=())
             self.assertEqual(expected, len(parsed))

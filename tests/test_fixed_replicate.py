@@ -268,7 +268,7 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
     def test_original_replicate_cards_require_complete_normal_admission(self):
         expected = {'Lose Focus', 'Super Combo', 'Train of Thought', 'Pyromatics', 'Gigadrowse',
             'Leap of Flame', 'Vacuumelt', 'Shattering Spree','Consign to Memory','Thunderheads',
-            'Changing Loyalty', 'Exterminate!', 'Hatchery Sliver'}
+            'Exterminate!', 'Hatchery Sliver'}
         # Psionic Ritual has trusted capability declarations in shard-02, so an empty
         # SemanticRegistry binds it capability_closed, while register_generated_programs
         # keeps spell:front provisional until a closed effect proof recognizes p2_b3_41.
@@ -294,6 +294,8 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                     self.assertFalse(session_binding['strict_capability_ready'], session_binding)
                     self.assertIn('trust_basis:unresolved', session_binding['blockers'])
                     continue
+                if row['name'] == 'Changing Loyalty':
+                    self.assertIn('trust_basis:unresolved', binding['blockers'])
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
                 if row['name'] in expected:
                     session = self.session(70256007)

@@ -437,6 +437,12 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
         LoopShortcut().execute(native, native_proposal, {})
         self.assertEqual((3, "before-second-return"), (native_proposal.completed_repeats, native_proposal.reached_step))
         owner.execute_approved(game, proposal, {})
+        from quorune.semantic_runtime.draw_library_03_runtime import historic_spells_cast_this_turn
+        # Two demonstrated cycles, three approved cycles and both casts in
+        # the interrupted cycle precede the second return.
+        for state in (native.state, game.state):
+            self.assertEqual(12, historic_spells_cast_this_turn(state, "A"))
+            self.assertEqual(0, historic_spells_cast_this_turn(state, "B"))
         self.assertEqual(native.state.cards, game.state.cards)
         self.assertEqual(native.state.turn_history, game.state.turn_history)
         self.assertEqual(native.state.spell_resolution_name_ledger, game.state.spell_resolution_name_ledger)

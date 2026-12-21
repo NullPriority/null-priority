@@ -275,12 +275,16 @@ class AllKindCounterTests(unittest.TestCase):
 
     def test_unowned_player_affected_set_and_companion_results_remain_residual(self):
         s=self.session(796120)
-        for name, ready in (('Aetheric Amplifier', True), ('Ferrafor, Young Yew', True),
+        for name, ready in (('Aetheric Amplifier', True), ('Ferrafor, Young Yew', False),
                             ('Arna Kennerüd, Skycaptain', False), ('The First Tyrannic War', False),
                             ('Miles Morales // Ultimate Spider-Man', False)):
             with self.subTest(name=name):
                 source = self.add(s.engine, name, zone='hand')
-                self.assertEqual(ready, self.binding(s, source)['strict_capability_ready'])
+                binding = self.binding(s, source)
+                self.assertEqual(ready, binding['strict_capability_ready'])
+                if name == 'Ferrafor, Young Yew':
+                    # Doubling counters cannot cover the independent Saproling trigger.
+                    self.assertIn('trust_basis:unresolved', binding['blockers'])
         for text in ('Double the number of each kind of counter on target player.',
                 'Triple the number of each kind of counter on target permanent.',
                 'Double the number of each kind of counter on each creature you control.',

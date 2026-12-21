@@ -171,7 +171,13 @@ class QueryBoundSearchRegistrationTests(unittest.TestCase):
                             promote_exact_effect_programs=True,promote_exact_capability_declarations=True)
                         program=compile_best_available_card_program(db,card,semantic_registry=semantics,capability_registry=registry,capability_profile='commander_review')
                         bound=bind_card_program_runtime(program,capability_registry=registry,profile='commander_review')
-                        self.assertEqual(True,bool(bound['strict_capability_ready'] and bound['trust_basis']=='capability_closed'),bound['blockers'])
+                        if name == "Surveyor's Scope":
+                            # Counting qualifying opponents for X still has no executable lowering.
+                            self.assertFalse(bound['strict_capability_ready'])
+                            self.assertIn('trust_basis:unresolved', bound['blockers'])
+                        else:
+                            self.assertTrue(bound['strict_capability_ready'], bound['blockers'])
+                            self.assertEqual('capability_closed', bound['trust_basis'])
 
 class QueryBoundSearchRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add=True

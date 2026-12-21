@@ -10,9 +10,8 @@ Tests:
    - `Palace Siege`: exact + trusted, zero residuals, full 4-player gameplay
      verification for BOTH Khans and Dragons branches, privacy, CR 400.7 reset,
      copy non-inheritance ruling, mutation rejection, and exact replay.
-   - `Citadel Siege`, `Frontier Siege`, `Monastery Siege`: honestly fail closed
-     (`status != "exact"`) with exact per-branch standalone capability/template
-     gap assertions documented.
+   - Citadel and Frontier bind both branches and their entry designation.
+   - Monastery remains unresolved. Bare branch text is checked separately.
 3. Official Scryfall `rulings` rows verified directly from `cards.sqlite3` for
    all 5 Sieges.
 """
@@ -185,8 +184,8 @@ class TarkirSiegesExactRulingsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn("precombat main phase and your postcombat main phase", frontier_rulings)
         self.assertIn("as the ability resolves", frontier_rulings)
 
-    def test_outpost_and_palace_compile_exact_and_other_three_fail_closed_with_known_gaps(self) -> None:
-        for exact_name in ("Outpost Siege", "Palace Siege"):
+    def test_four_sieges_bind_both_branches_and_monastery_fails_closed(self) -> None:
+        for exact_name in ("Outpost Siege", "Palace Siege", "Citadel Siege", "Frontier Siege"):
             card = self.db.lookup(exact_name, fuzzy=False)
             ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
             self.assertEqual("exact", ir.status, (exact_name, ir.material_residuals))
@@ -236,13 +235,10 @@ class TarkirSiegesExactRulingsTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(decision["strict"])
             self.assertIn(f"capability:undeclared_runtime_dependency:{ENTRY_FACTION_CAPABILITY}", decision["blockers"])
 
-        # Remaining 3 Sieges must honestly fail closed whole-card until their
-        # missing branch runtime contracts exist.
-        for gapped in ("Citadel Siege", "Frontier Siege", "Monastery Siege"):
-            card = self.db.lookup(gapped, fuzzy=False)
-            ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
-            self.assertNotEqual("exact", ir.status, gapped)
-            self.assertTrue(ir.material_residuals, gapped)
+        card = self.db.lookup("Monastery Siege", fuzzy=False)
+        ir = compile_oracle_card(card, capability_registry=self.registry, capability_profile=PROFILE)
+        self.assertNotEqual("exact", ir.status)
+        self.assertTrue(ir.material_residuals)
 
         # Standalone branch audit accurately reports which branches already have
         # exact templates vs real remaining runtime gaps.

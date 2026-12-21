@@ -38,7 +38,7 @@ import re
 import unittest
 import uuid
 
-from tests.common import resolve_pinned_card_db
+from tests.p2_engine_fixture import engine_fixture_database
 
 import _quorune_rules_native
 from quorune import native_rules
@@ -301,7 +301,7 @@ def _find_plasma_caster_win_loss_seeds(actor: str, target_logical_id: str) -> tu
 class P2Sb10CompilerBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb10-cards.json")
         cls.trusted_reg = _cloned_registry_with_sb10_trusted()
 
     def test_native_rules_extension_and_wire_discovery(self) -> None:
@@ -397,7 +397,7 @@ def _resolve_triggers_via_session(session: CommanderSession, triggers: list[Stac
 class P2Sb10PlasmaCasterEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb10-cards.json")
 
     def test_equipped_attack_grants_energy_and_other_attacker_does_not(self) -> None:
         session, _ = _build_session(self.db, seed=11)
@@ -570,7 +570,7 @@ class P2Sb10PlasmaCasterEngineTests(unittest.TestCase):
 class P2Sb10RexEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb10-cards.json")
 
     def test_combat_damage_to_player_mills_two_and_grants_energy(self) -> None:
         session, _ = _build_session(self.db, seed=21)
@@ -707,7 +707,7 @@ class P2Sb10RexEngineTests(unittest.TestCase):
 class P2Sb10SynthEradicatorEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = engine_fixture_database(cls, "p2-sb10-cards.json")
 
     def test_attack_exiles_top_choose_energy_vs_play_this_turn(self) -> None:
         # Branch 1: choose get_energy=True -> +2 energy, NO play permission.

@@ -2224,6 +2224,10 @@ _L2_IGNORED_ATTR_PREFIXES = (
     "_DESCRIPTOR_CACHE",
 )
 _L2_EXTRA_MODULE_NAMES = frozenset({
+    # Zone requirements import these owners inside their resolvers. Seed
+    # discovery alone cannot see a replaced payment or target validator.
+    "quorune.rules.graveyard_card_targets",
+    "quorune.rules.source_excluding_graveyard_returns",
     "quorune.object_predicate",
     "quorune.next_turn_effect",
     "quorune.adventure",
@@ -2304,29 +2308,17 @@ def _build_l2_guard_state():
     )
     this_name = __name__
     seed_modules = [sys.modules[this_name]]
-    for sibling in (
+    siblings = (
         "quorune.card_programs.descriptor_requirements",
         "quorune.card_programs.cost_runtime_requirements",
         "quorune.card_programs.typed_amount_requirements",
         "quorune.card_programs.event_subscription_requirements",
         "quorune.card_programs.zone_result_runtime_requirements",
         "quorune.card_programs.independent_seat_runtime_requirements",
-    ):
-        mod = sys.modules.get(sibling)
-        if mod is not None:
-            seed_modules.append(mod)
-    target_names = _collect_seed_module_names(seed_modules)
-    target_names.update(
-        sibling for sibling in (
-            "quorune.card_programs.descriptor_requirements",
-            "quorune.card_programs.cost_runtime_requirements",
-            "quorune.card_programs.typed_amount_requirements",
-            "quorune.card_programs.event_subscription_requirements",
-            "quorune.card_programs.zone_result_runtime_requirements",
-            "quorune.card_programs.independent_seat_runtime_requirements",
-        )
-        if sibling in sys.modules
     )
+    seed_modules.extend(sys.modules[name] for name in siblings if name in sys.modules)
+    target_names = _collect_seed_module_names(seed_modules)
+    target_names.update(name for name in siblings if name in sys.modules)
     target_names.update(_L2_EXTRA_MODULE_NAMES)
     target_names.discard(this_name)
 

@@ -3,7 +3,7 @@
 from dataclasses import replace
 from typing import Any, Mapping
 
-from .loop_bounce_recast import public_bounce_recast, verify_bounce_recast
+from .loop_bounce_recast import public_bounce_recast, recast_historic_stats, verify_bounce_recast
 from .loop_bounce_recast_closure import certify_bounce_recast
 from .loop_observed_record import ObservedLoopRecord, apply_observed_priority_projection, commit_observed_projection
 from .loop_priority_interval import PriorityInterval
@@ -62,6 +62,7 @@ def _project_recasts(session, before, seat, outcome, extra, holds) -> bool:
     for color, amount in outcome.gain:
         state.players[seat].mana_pool[color] += amount * extra
     player_stats = state.players[seat].stats
+    player_stats.update(recast_historic_stats(state, seat, extra))
     if isinstance(player_stats.get("mana_provenance_v1"), list):
         gains = dict(outcome.gain)
         extra_lots = [

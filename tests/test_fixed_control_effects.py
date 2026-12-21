@@ -441,7 +441,7 @@ class FixedControlGameplayTests(unittest.TestCase):
         self.assertEqual("B", target.owner)
         self.replay(session)
 
-    def test_original_control_carriers_with_saga_or_replacement_siblings_reject_runtime_admission(self):
+    def test_original_control_carriers_distinguish_saga_gap_from_bound_damage_trigger(self):
         from high_risk_interaction_support import _observed_piece_ids
         from quorune.card_programs import bind_card_program_runtime
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -451,29 +451,30 @@ class FixedControlGameplayTests(unittest.TestCase):
 
         registry = load_default_capability_registry()
         boundaries = (
-            (self.db.lookup("The Akroan War"), ("residual.card_form.ordinary-saga-chapter-event-binding",)),
-            (self.db.lookup("The Beast, Deathless Prince"), (
+            (self.db.lookup("The Akroan War"), False, ("residual.card_form.ordinary-saga-chapter-event-binding",)),
+            (self.db.lookup("The Beast, Deathless Prince"), True, (
                 "capability.zone.entry.tapped_state",
                 "capability.counter.producer.fixed_self_entry",
-                "residual.event_binding.normalized-event-binding",
-                "residual.event_binding.intervening-if-and-reflexive-trigger-grammar",
+                "capability.trigger.event.normalized_damage",
+                "capability.trigger.combat_damage_to_owner.untap_source_and_draw",
             )),
         )
-        for record, residuals in boundaries:
+        for record, ready, pieces in boundaries:
             with self.subTest(card=record.name):
                 ir = compile_oracle_card(record, capability_registry=registry, capability_profile="commander_review")
                 program = compile_best_available_card_program(self.db, record,
                     semantic_registry=SemanticRegistry(), capability_registry=registry, capability_profile="commander_review")
                 row = analyze_card_unlocks(ir, program=program, program_error=None,
                     capabilities=registry, profile="commander_review")
-                self.assertLessEqual({"capability.continuous.control.fixed_resolution", *residuals}, _observed_piece_ids(row))
-                self.assertEqual("residual", row["card_program_status"])
+                self.assertLessEqual({"capability.continuous.control.fixed_resolution", *pieces}, _observed_piece_ids(row))
+                self.assertEqual("trusted" if ready else "residual", row["card_program_status"])
                 self.assertIsNone(row["hard_construction_failure"])
-                self.assertEqual("unresolved", program.trust_closure["trust_basis"])
+                self.assertEqual("capability_closed" if ready else "unresolved", program.trust_closure["trust_basis"])
                 binding = bind_card_program_runtime(program, capability_registry=registry, profile="commander_review")
-                self.assertFalse(binding["strict_capability_ready"])
-                self.assertFalse(binding["compatible_ready"])
-                self.assertIn("trust_basis:unresolved", binding["blockers"])
+                self.assertEqual(ready, binding["strict_capability_ready"], binding["blockers"])
+                self.assertEqual(ready, binding["compatible_ready"])
+                if not ready:
+                    self.assertIn("trust_basis:unresolved", binding["blockers"])
 
     def test_printed_control_spell_offers_accepts_principal_correct_targets_and_replays(self):
         session = self.session(61120101)

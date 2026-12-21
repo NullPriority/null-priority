@@ -22,7 +22,7 @@ import unittest
 import uuid
 from pathlib import Path
 
-from tests.common import resolve_pinned_card_db
+from tests.p2_engine_fixture import engine_fixture_database
 
 import _quorune_rules_native
 from quorune import native_rules
@@ -246,10 +246,17 @@ def _pass_until_choice_or_clear(session: CommanderSession, *, max_steps: int = 4
     raise AssertionError("Exceeded max steps resolving stack")
 
 
+def _fixture_database(cls: type[unittest.TestCase]) -> CardDatabase:
+    return engine_fixture_database(
+        cls, "functional02-recovery-cards.json", "announced-target-cardinality-cards.json",
+        "attached-cast-restriction-cards.json", "per-player-query-life-cards.json", "p2-sb01-support.json",
+    )
+
+
 class P2Sb01CompilerBindingTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _fixture_database(cls)
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
         cls.trusted_reg = _cloned_registry_with_sb01_trusted()
 
@@ -319,7 +326,7 @@ class P2Sb01CompilerBindingTests(unittest.TestCase):
 class P2Sb01BrimazEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _fixture_database(cls)
 
     def test_brimaz_block_creates_blocking_cat_soldier_token_without_refiring_block_trigger(self) -> None:
         from quorune.block_transition_engine_adapter import (
@@ -464,7 +471,7 @@ class P2Sb01BrimazEngineTests(unittest.TestCase):
 class P2Sb01YaoGuaiEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _fixture_database(cls)
 
     def _enqueue_yao_guai_etb(self, engine: CommanderEngine, yao_guai, *, cast_x: int | None):
         from quorune.ravenous_model import ENTRY_X_FIELD, EntryXInformation
@@ -564,7 +571,7 @@ class P2Sb01YaoGuaiEngineTests(unittest.TestCase):
 class P2Sb01MirkoEngineTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _fixture_database(cls)
 
     def _trigger_mirko_end_step(self, engine: CommanderEngine, mirko):
         from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch

@@ -12,7 +12,6 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -31,16 +30,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
-
-
-DEFAULT_CATALOG = Path(
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
-
-
-def _catalog_path() -> Path:
-    env = os.environ.get("QUORUNE_CARD_CATALOG")
-    return Path(env) if env else DEFAULT_CATALOG
 
 
 class NobleQuarryTests(unittest.TestCase):
@@ -62,43 +51,11 @@ class NobleQuarryTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "noble-quarry.sqlite3"
         fixtures = ROOT / "tests/fixtures"
-        catalog = _catalog_path()
-        catalog_db = CardDatabase(catalog)
-        try:
-            noble = catalog_db.lookup("Noble Quarry", fuzzy=False)
-        finally:
-            catalog_db.close()
-        noble_fixture = path.parent / "noble-quarry.json"
-        noble_fixture.write_text(
-            json.dumps(
-                {
-                    "schema_version": 1,
-                    "cards": [
-                        {
-                            "oracle_id": noble.oracle_id,
-                            "name": noble.name,
-                            "mana_cost": noble.mana_cost,
-                            "type_line": noble.type_line,
-                            "oracle_text": noble.oracle_text,
-                            "power": noble.power,
-                            "toughness": noble.toughness,
-                            "colors": list(noble.colors),
-                            "color_identity": list(noble.color_identity),
-                            "keywords": list(noble.keywords),
-                            "layout": noble.layout,
-                            "released_at": noble.released_at,
-                            "legalities": dict(noble.legalities),
-                        }
-                    ],
-                }
-            ),
-            encoding="utf-8",
-        )
         build_fixture_database(
             [
                 fixtures / "bound-effect-program-cards.json",
                 fixtures / "all-blocker-requirement-cards.json",
-                noble_fixture,
+                fixtures / "noble-quarry.json",
             ],
             path,
         )

@@ -109,6 +109,18 @@ def witnessed_bounce_recast(
     return outcome, (earlier, latest)
 
 
+def recast_historic_stats(state: GameState, seat: str, repeats: int) -> dict:
+    """Each certified cycle casts both artifacts once on the same turn."""
+    from .semantic_runtime.draw_library_03_runtime import (
+        HISTORIC_CAST_COUNT_FIELD, HISTORIC_CAST_TURN_FIELD, historic_spells_cast_this_turn,
+    )
+
+    return {
+        HISTORIC_CAST_TURN_FIELD: state.turn_sequence,
+        HISTORIC_CAST_COUNT_FIELD: historic_spells_cast_this_turn(state, seat) + 2 * repeats,
+    }
+
+
 def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome: BounceRecast, journal_fields: set[str]) -> bool:
     if (public_bounce_recast(after.events[len(before.events):], seat) != outcome
             or before.stack or after.stack or after.timestamp_sequence != before.timestamp_sequence + 6
@@ -191,6 +203,8 @@ def verify_bounce_recast(before: GameState, after: GameState, seat: str, outcome
                 return False
             prior_stats = {key: value for key, value in prior_stats.items() if key != "mana_provenance_v1"}
             current_stats = {key: value for key, value in current_stats.items() if key != "mana_provenance_v1"}
+        if actor == seat:
+            prior_stats.update(recast_historic_stats(before, seat, 1))
         if current_stats != prior_stats:
             return False
     ledger = before.spell_resolution_name_ledger

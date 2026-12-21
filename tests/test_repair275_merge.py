@@ -4,12 +4,12 @@ from unittest.mock import patch
 
 from quorune.composition_departure_commit import _component_move_plan
 from quorune.effect_runtime.persistent_public_copy import original_copy_permanent
-from quorune.entry_copy import COPIABLE_FACE_FIELD, COPIABLE_ORACLE_FIELD
+from quorune.entry_copy import COPIABLE_FACE_FIELD, COPIABLE_ORACLE_FIELD, EntryCopySpec
 from quorune.errors import GameRuleError
 from quorune.face_down_characteristics_model import reveals_face_down_departure
 from quorune.rules.composition_capture import projected_copy_values
 from quorune.semantic_runtime import entry_copy
-from quorune.token_copy_recipes import TokenCopyExceptionSpec
+from quorune.object_predicate import ObjectQuerySpec
 from quorune.zone_transition_model import ZoneMovePlan
 
 
@@ -56,8 +56,7 @@ class MergeTests(unittest.TestCase):
                    produced_mana=["R"], oracle_text="secret", ref="secret")
         host = NS(state=NS(face_down_characteristics_version=1),
                   _effective_card_data=lambda *a, **kw: row)
-        spec = NS(exception=TokenCopyExceptionSpec(), conditional_vanishing=False,
-                  conditional_exception=None, legendary_snow=False, retains_color=False)
+        spec = EntryCopySpec(ObjectQuerySpec(zones=("battlefield",), types_all=("creature",)))
         mask = {"name": "", "mana_cost": "", "mana_value": 0, "card_types": ["Creature"],
                 "power": 2, "toughness": 2, "colors": [], "abilities": [], "text": ""}
         with patch("quorune.face_down_copy._status_mask", return_value=mask):
