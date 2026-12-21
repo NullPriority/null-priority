@@ -268,7 +268,11 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
     def test_original_replicate_cards_require_complete_normal_admission(self):
         expected = {'Lose Focus', 'Super Combo', 'Train of Thought', 'Pyromatics', 'Gigadrowse',
             'Leap of Flame', 'Vacuumelt', 'Shattering Spree','Consign to Memory','Thunderheads',
-            'Changing Loyalty'}
+            'Changing Loyalty', 'Exterminate!', 'Hatchery Sliver'}
+        # Psionic Ritual has trusted capability declarations in shard-02, so an empty
+        # SemanticRegistry binds it capability_closed, while register_generated_programs
+        # keeps spell:front provisional until a closed effect proof recognizes p2_b3_41.
+        capability_only_promoted = {'Psionic Ritual'}
         rows = [r for r in json.loads(FIXTURE.read_text(encoding='utf-8'))['cards']
             if 'Replicate' in r.get('keywords', ())]
         self.assertEqual(19, len(rows))
@@ -278,6 +282,18 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                 program = compile_best_available_card_program(self.db, record, semantic_registry=SemanticRegistry(),
                     capability_registry=self.registry, capability_profile='commander_review')
                 binding = bind_card_program_runtime(program, capability_registry=self.registry, profile='commander_review')
+                if row['name'] in capability_only_promoted:
+                    self.assertTrue(binding['strict_capability_ready'], binding)
+                    session = self.session(70256007)
+                    source = self.add(session.engine, row['name'], zone='hand', ref='replicate-original-table')
+                    session_prog = compile_best_available_card_program(self.db, record,
+                        semantic_registry=session.engine.semantics, capability_registry=self.registry,
+                        capability_profile='commander_review')
+                    session_binding = bind_card_program_runtime(session_prog, capability_registry=self.registry,
+                        profile='commander_review')
+                    self.assertFalse(session_binding['strict_capability_ready'], session_binding)
+                    self.assertIn('trust_basis:unresolved', session_binding['blockers'])
+                    continue
                 self.assertEqual(row['name'] in expected, binding['strict_capability_ready'], binding)
                 if row['name'] in expected:
                     session = self.session(70256007)

@@ -596,7 +596,7 @@ class GrantedEscapeAuthorityTests(unittest.TestCase):
         )
         source = SimpleNamespace(object_id="grant", logical_object_id="grant@1")
         reentered = SimpleNamespace(object_id="grant", logical_object_id="grant@2")
-        spell = SimpleNamespace(zone="graveyard", logical_object_id="spell@6")
+        spell = SimpleNamespace(zone="graveyard", logical_object_id="spell@6", owner="A")
         printed = {"id": "printed", "kind": "mana", "requirements": {"W": 1}}
         host = SimpleNamespace(
             state=SimpleNamespace(players={}),

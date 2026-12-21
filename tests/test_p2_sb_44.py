@@ -104,21 +104,31 @@ def _cloned_registry_with_sb44_trusted() -> CapabilityRegistry:
     default_reg = load_default_capability_registry()
     raw = read_capability_registry_document(_REGISTRY_PATH)
     tmpl = next(c for c in raw["capabilities"] if c["id"] == "activation.loyalty.committed_usage")
+    existing = {c["id"]: c for c in raw["capabilities"]}
     for cap_id, deps in (
         (TEZZERET_DISCOUNT_CAPABILITY, list(TEZZERET_DISCOUNT_RUNTIME_DEPS)),
         (TEZZERET_ANIMATE_CAPABILITY, list(TEZZERET_ANIMATE_RUNTIME_DEPS)),
         (SORIN_ULTIMATE_CAPABILITY, list(SORIN_ULTIMATE_RUNTIME_DEPS)),
     ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
+        if cap_id in existing:
+            existing[cap_id].update(
+                dependencies=deps,
+                dependency_fail_closed_status="passed",
+                dependency_fail_closed_rationale="",
+                status="trusted",
+                blockers=[],
+            )
+        else:
+            row = copy.deepcopy(tmpl)
+            row.update(
+                id=cap_id,
+                dependencies=deps,
+                dependency_fail_closed_status="passed",
+                dependency_fail_closed_rationale="",
+                status="trusted",
+                blockers=[],
+            )
+            raw["capabilities"].append(row)
     reg = CapabilityRegistry(raw)
     if default_reg.evidence_fingerprint is not None:
         reg.mark_evidence_verified(default_reg.evidence_fingerprint)

@@ -433,15 +433,23 @@ class TestCoinFlipBurnAndEmpiresTapSteal(unittest.TestCase):
         self.assertIn(CROWN_OF_EMPIRES_NAME, face_names)
 
         # Validate wire spec matches exact Oracle text for both cards via compile_oracle_card.
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
         from quorune.carddb import CardDatabase
-        from tests.common import resolve_pinned_card_db
+        from scripts.build_test_database import build_fixture_database
 
-        db = CardDatabase(resolve_pinned_card_db())
-        for card_name in (GOBLIN_BANGCHUCKERS_NAME, CROWN_OF_EMPIRES_NAME):
-            rec = db.lookup(card_name)
-            self.assertIsNotNone(rec)
-            compiled = compile_oracle_card(rec)
-            self.assertIsNotNone(compiled)
+        with TemporaryDirectory() as tmp:
+            db_path = Path(tmp) / "functional08-recovery.sqlite3"
+            build_fixture_database(
+                [Path(__file__).resolve().parent / "fixtures" / "functional08-recovery-cards.json"],
+                db_path,
+            )
+            with CardDatabase(db_path) as db:
+                for card_name in (GOBLIN_BANGCHUCKERS_NAME, CROWN_OF_EMPIRES_NAME):
+                    rec = db.lookup(card_name)
+                    self.assertIsNotNone(rec)
+                    compiled = compile_oracle_card(rec)
+                    self.assertIsNotNone(compiled)
 
 
 if __name__ == "__main__":

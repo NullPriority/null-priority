@@ -249,7 +249,7 @@ export function GameSessionHost({ gameId, guest, accountTable, system, onGame, o
   const [showInspection, setShowInspection] = useState(false);
   const rewindTimeline = view?.timeline ?? lifecycle?.timeline_id ?? lifecycle?.rewind?.timeline_id ?? undefined;
   const { showRestoredBattlefields, dismissRestoredBattlefields } = useRestoredBattlefields(gameId, view);
-  const logHistory = usePublicEventHistory(gameId, Boolean(view), rewindTimeline, view?.principal);
+  const logHistory = usePublicEventHistory(gameId, activityFullscreen || Boolean(tabletop && activityHost), rewindTimeline, view?.principal);
   const { refresh: refreshLogHistory } = logHistory;
   const {
     stopReason, setStopReason, controlling, codexPause, preparingRematch, leavingRoom,

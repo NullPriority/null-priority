@@ -82,22 +82,32 @@ def _cloned_registry_with_sb101_trusted() -> CapabilityRegistry:
     tmpl = next(
         c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
     )
+    existing = {c["id"]: c for c in raw["capabilities"]}
     for cap_id in (
         JOURNEY_CAPABILITY,
         PSIONIC_RITUAL_REPLICATE_CAPABILITY,
         PSIONIC_RITUAL_RESOLVE_CAPABILITY,
         PSIONIC_RITUAL_EXILE_SELF_CAPABILITY,
     ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
+        if cap_id in existing:
+            existing[cap_id].update(
+                dependencies=[],
+                dependency_fail_closed_status="passed",
+                dependency_fail_closed_rationale="",
+                status="trusted",
+                blockers=[],
+            )
+        else:
+            row = copy.deepcopy(tmpl)
+            row.update(
+                id=cap_id,
+                dependencies=[],
+                dependency_fail_closed_status="passed",
+                dependency_fail_closed_rationale="",
+                status="trusted",
+                blockers=[],
+            )
+            raw["capabilities"].append(row)
     return CapabilityRegistry(raw)
 
 

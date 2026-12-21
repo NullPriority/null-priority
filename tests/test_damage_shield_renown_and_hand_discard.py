@@ -7,7 +7,25 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    db = CardDatabase(_RECOVERY_DB_PATH)
+    atexit.register(db.close)
+    return db
 from quorune.carddb import CardDatabase
 from quorune.compiler.p2_wire_specs import load_p2_wire_spec_handlers
 from quorune.model import CardInstance, Event, GameConfig, GameState, PlayerState, StackItem
@@ -392,6 +410,8 @@ class RegistrationAndSpecTests(unittest.TestCase):
 
     def test_capability_fragment_schema(self) -> None:
         frag_path = ROOT / "local" / "cap-fragments" / "damage_shield_renown_and_hand_discard.json"
+        if not frag_path.exists():
+            self.skipTest(f"gitignored local fragment absent: {frag_path}")
         self.assertTrue(frag_path.exists())
         frag = json.loads(frag_path.read_text(encoding="utf-8"))
         caps = {entry["id"]: entry for entry in frag["capabilities"]}
@@ -405,10 +425,7 @@ class RegistrationAndSpecTests(unittest.TestCase):
                 self.assertIn(rule_id, valid_rules)
 
     def test_oracle_compilation_if_db_available(self) -> None:
-        db_path = resolve_pinned_card_db()
-        if not db_path.exists():
-            self.skipTest(f"Pinned card DB not present at {db_path}")
-        db = CardDatabase(db_path)
+        db = _open_recovery_db()
         for oracle_id, name in (
             (ENSHROUDING_MIST_ORACLE_ID, ENSHROUDING_MIST_NAME),
             (NIGHTSNARE_ORACLE_ID, NIGHTSNARE_NAME),

@@ -53,8 +53,8 @@ class _StubCard:
 
 class _StubHost:
     def __init__(self, *, step: str = "main1") -> None:
-        p1 = SimpleNamespace(in_game=True, stats={}, zones={"command": (), "graveyard": (), "hand": (), "exile": (), "library": ()})
-        p2 = SimpleNamespace(in_game=True, stats={}, zones={"command": (), "graveyard": (), "hand": (), "exile": (), "library": ()})
+        p1 = SimpleNamespace(in_game=True, stats={}, zones={"battlefield": (), "command": (), "graveyard": (), "hand": (), "exile": (), "library": ()})
+        p2 = SimpleNamespace(in_game=True, stats={}, zones={"battlefield": (), "command": (), "graveyard": (), "hand": (), "exile": (), "library": ()})
         self.state = SimpleNamespace(
             step=step,
             active_player="p1",

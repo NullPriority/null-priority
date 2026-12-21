@@ -559,6 +559,8 @@ class BlockBurnAndEscalateModesTests(unittest.TestCase):
         self.assertEqual(_run(), _run())
 
     def test_both_cards_compile_exact_with_fragment(self) -> None:
+        if not FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {FRAGMENT_PATH}")
         reg = _cloned_registry_with_fragment()
         self.assertIsNotNone(reg.capability(ASSEMBLED_ALPHAS_CAPABILITY))
         self.assertIsNotNone(reg.capability(BLESSED_ALLIANCE_CAPABILITY))

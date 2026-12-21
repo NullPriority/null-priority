@@ -35,7 +35,25 @@ from quorune.semantic_runtime.upkeep_discard_and_cant_block_ping import (
     cant_block_refs_for_turn,
     execute_upkeep_discard_and_cant_block_ping_intent,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    db = CardDatabase(_RECOVERY_DB_PATH)
+    atexit.register(db.close)
+    return db
 
 
 class _FakeHost:
@@ -142,10 +160,7 @@ class UpkeepDiscardAndCantBlockPingTests(unittest.TestCase):
         self.assertEqual(len(UPKEEP_DISCARD_AND_CANT_BLOCK_PING_CHOICE_HANDLERS), 2)
 
     def test_compile_oracle_cards_wired(self) -> None:
-        db_path = resolve_pinned_card_db()
-        if not db_path.exists():
-            self.skipTest(f"Pinned card DB not found at {db_path}")
-        db = CardDatabase(db_path)
+        db = _open_recovery_db()
         reg = _cloned_registry_with_fragment()
 
         dread = db.lookup(CREEPING_DREAD_NAME)

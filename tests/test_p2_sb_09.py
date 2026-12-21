@@ -81,14 +81,18 @@ _TARGET_ORACLE_IDS = (
 def _cloned_registry_with_sb09_trusted() -> CapabilityRegistry:
     raw = read_capability_registry_document(_REGISTRY_PATH)
     template = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
+    existing = {c["id"]: c for c in raw["capabilities"]}
     for cap_id, deps in (
         (BOLTBENDER_CAPABILITY, list(BOLTBENDER_RUNTIME_DEPS)),
         (EXPERIMENT_TWELVE_CAPABILITY, list(EXPERIMENT_TWELVE_RUNTIME_DEPS)),
         (PRINTLIFTER_OOZE_CAPABILITY, list(PRINTLIFTER_OOZE_RUNTIME_DEPS)),
     ):
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
+        if cap_id in existing:
+            existing[cap_id].update(dependencies=deps, status="trusted", blockers=[])
+        else:
+            row = copy.deepcopy(template)
+            row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
+            raw["capabilities"].append(row)
     return CapabilityRegistry(raw)
 
 
@@ -360,7 +364,7 @@ class P2Sb09CompilerBindingTests(unittest.TestCase):
 
     def test_native_rules_extension_and_fast_path_intact_p2_sb_09(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
-        self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
+        self.assertTrue(Path(_quorune_rules_native.__file__).name.startswith("_quorune_rules_native") and Path(_quorune_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
     def test_handlers_and_choices_registered_p2_sb_09(self) -> None:

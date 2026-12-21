@@ -47,7 +47,28 @@ from quorune.semantic_runtime.greatest_toughness_draw_and_regrow_shrink import (
     creature_toughness,
     execute_greatest_toughness_draw_and_regrow_shrink_intent,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+_RECOVERY_DB_CACHE: CardDatabase | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH, _RECOVERY_DB_CACHE
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    if _RECOVERY_DB_CACHE is None:
+        _RECOVERY_DB_CACHE = CardDatabase(_RECOVERY_DB_PATH)
+        atexit.register(_RECOVERY_DB_CACHE.close)
+    return _RECOVERY_DB_CACHE
 
 _CAP_FRAGMENT_PATH = (
     pathlib.Path(__file__).resolve().parents[1]
@@ -205,7 +226,7 @@ def _capability_registry_with_fragment():
 class GreatestToughnessDrawAndRegrowShrinkTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
-        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.db = _open_recovery_db()
         cls.cap_registry = _capability_registry_with_fragment()
         cls.wire_handlers = load_p2_wire_spec_handlers()
 

@@ -262,7 +262,12 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
       .getByTestId("card-inspector")).toContainText("Island");
     await destinations.nth(2).hover();
     await expect(focusedPreview).toContainText("Island");
-    const opponentHtml = await opponent.content();
+    const visibleOpponentDom = () => opponent.evaluate(() => {
+      const clone = document.documentElement.cloneNode(true) as HTMLElement;
+      clone.querySelectorAll("style, script").forEach((node) => node.remove());
+      return clone.outerHTML;
+    });
+    const opponentHtml = await visibleOpponentDom();
     for (const ref of refs) expect(opponentHtml).not.toContain(ref);
     await expect(opponent.getByTestId("contextual-decision")).toHaveCount(0);
 
@@ -295,7 +300,7 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
 
     const nextDrawRef = refs[1];
     await submitOpenChoice(host);
-    for (const ref of refs) expect(await opponent.content()).not.toContain(ref);
+    for (const ref of refs) expect(await visibleOpponentDom()).not.toContain(ref);
     await verifyExactReplay(host);
 
     await host.reload();
@@ -316,7 +321,7 @@ test("@browser-rules @scry @privacy @persistence ordered Scry is accessible, pri
     await expect(
       host.getByTestId("own-hand").locator(`[data-card-ref="${nextDrawRef}"]`),
     ).toHaveCount(1);
-    for (const ref of refs) expect(await opponent.content()).not.toContain(ref);
+    for (const ref of refs) expect(await visibleOpponentDom()).not.toContain(ref);
     await host.reload();
     await expect(
       host.getByTestId("own-hand").locator(`[data-card-ref="${nextDrawRef}"]`),

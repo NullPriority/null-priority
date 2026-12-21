@@ -94,15 +94,19 @@ def _cloned_registry_with_sb07_trusted() -> CapabilityRegistry:
         c for c in raw["capabilities"]
         if c["id"] == "continuous.resolution.fixed_characteristics_until_end_of_turn"
     )
+    existing = {c["id"]: c for c in raw["capabilities"]}
     for cap_id, deps in (
         (PALADIN_DANSE_CAPABILITY, list(PALADIN_DANSE_RUNTIME_DEPS)),
         (ENHANCED_SURVEILLANCE_CAPABILITY, ["library.surveil.fixed_controller"]),
         (TANGLETROVE_KELP_CAPABILITY, list(TANGLETROVE_KELP_RUNTIME_DEPS)),
         (DUSK_LEGION_SERGEANT_CAPABILITY, list(DUSK_LEGION_SERGEANT_RUNTIME_DEPS)),
     ):
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
+        if cap_id in existing:
+            existing[cap_id].update(dependencies=deps, status="trusted", blockers=[])
+        else:
+            row = copy.deepcopy(template)
+            row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
+            raw["capabilities"].append(row)
     return CapabilityRegistry(raw)
 
 
@@ -430,7 +434,7 @@ class P2Sb07CompilerBindingTests(unittest.TestCase):
 
     def test_native_rules_extension_and_fast_path_intact_p2_sb_07(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
-        self.assertTrue(str(_quorune_rules_native.__file__).endswith("_quorune_rules_native.pyd"))
+        self.assertTrue(Path(_quorune_rules_native.__file__).name.startswith("_quorune_rules_native") and Path(_quorune_rules_native.__file__).suffix.lower() in {".pyd", ".so"})
         self.assertGreater(len(executor._PREPARED_INTENT_ROUTES), 100)
 
     def test_handlers_registered(self) -> None:

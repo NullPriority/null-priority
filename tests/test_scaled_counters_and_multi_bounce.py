@@ -180,6 +180,8 @@ class TestScaledCountersAndMultiBounce(unittest.TestCase):
             cls.choice_registry.register(handler)
 
     def test_wire_spec_and_compile_exact(self) -> None:
+        if not CAP_FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
         spec = json.loads(SPEC_PATH.read_text(encoding="utf-8"))
         self.assertEqual(spec["schema_version"], 1)
         handlers = load_p2_wire_spec_handlers()

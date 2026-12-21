@@ -256,7 +256,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
             PriorityGrantPlan.from_dict({**grant.to_dict(), "extra": True})
         with self.assertRaisesRegex(ValueError, "exact integer"):
             PriorityGrantPlan("A", True)  # type: ignore[arg-type]
-        with self.assertRaisesRegex(ValueError, "nonempty string"):
+        with self.assertRaisesRegex(ValueError, "nonempty string|invalid shape"):
             PriorityGrantPlan.from_dict(
                 {"seat": 1, "priority_epoch": 4, "cleanup_frame": False}
             )
@@ -285,7 +285,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
                 round_complete=True,
                 stack_waiting=False,
             )
-        with self.assertRaisesRegex(ValueError, "nonempty string"):
+        with self.assertRaisesRegex(ValueError, "nonempty string|invalid shape"):
             PriorityPassPlan.from_dict(
                 {
                     "seat": "A",

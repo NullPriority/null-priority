@@ -37,7 +37,25 @@ from quorune.semantic_runtime.ally_forced_attack_and_player_board_ping import (
     execute_ally_forced_attack_and_player_board_ping_intent,
 )
 from quorune.model import StackItem
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional02-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional02-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    db = CardDatabase(_RECOVERY_DB_PATH)
+    atexit.register(db.close)
+    return db
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -115,6 +133,8 @@ class WireSpecAndRegistryTests(unittest.TestCase):
 
     def test_cap_fragment_has_exact_fields_and_new_ids(self) -> None:
         frag_path = ROOT / "local" / "cap-fragments" / "ally_forced_attack_and_player_board_ping.json"
+        if not frag_path.exists():
+            self.skipTest(f"gitignored local fragment absent: {frag_path}")
         frag = json.loads(frag_path.read_text(encoding="utf-8"))
         shard0 = json.loads(
             (ROOT / "quorune" / "rules" / "capability-registry-shards" / "shard-00.json").read_text(
@@ -129,10 +149,7 @@ class WireSpecAndRegistryTests(unittest.TestCase):
         self.assertEqual(seen_ids, {RECKLESS_COHORT_CAPABILITY, CHANDRAS_FURY_CAPABILITY})
 
     def test_optional_pinned_card_db_lookup(self) -> None:
-        db_path = resolve_pinned_card_db()
-        if not db_path.exists():
-            self.skipTest(f"Pinned card DB not present at {db_path}")
-        db = CardDatabase(db_path)
+        db = _open_recovery_db()
         cohort = db.by_oracle_id(RECKLESS_COHORT_ORACLE_ID)
         fury = db.by_oracle_id(CHANDRAS_FURY_ORACLE_ID)
         self.assertEqual(cohort.name, "Reckless Cohort")

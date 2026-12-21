@@ -32,7 +32,25 @@ from quorune.rules.p2_b1_w05 import (
     should_enter_with_flying_counter,
     state_replay_hash,
 )
-from tests.common import resolve_pinned_card_db
+import atexit
+from tempfile import TemporaryDirectory
+from scripts.build_test_database import build_fixture_database
+
+_RECOVERY_FIXTURE_PATH = Path(__file__).resolve().parent / "fixtures" / "functional01-recovery-cards.json"
+_RECOVERY_TMPDIR: TemporaryDirectory[str] | None = None
+_RECOVERY_DB_PATH: Path | None = None
+
+
+def _open_recovery_db() -> CardDatabase:
+    global _RECOVERY_TMPDIR, _RECOVERY_DB_PATH
+    if _RECOVERY_DB_PATH is None:
+        _RECOVERY_TMPDIR = TemporaryDirectory(ignore_cleanup_errors=True)
+        atexit.register(_RECOVERY_TMPDIR.cleanup)
+        _RECOVERY_DB_PATH = Path(_RECOVERY_TMPDIR.name) / "functional01-recovery.sqlite3"
+        build_fixture_database([_RECOVERY_FIXTURE_PATH], _RECOVERY_DB_PATH)
+    db = CardDatabase(_RECOVERY_DB_PATH)
+    atexit.register(db.close)
+    return db
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b1_w05.json"
@@ -66,6 +84,8 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
                     self.assertFalse(node["lowerable"], f"{handler['card_name']} must stay lowerable=false")
 
     def test_cap_fragment_is_honestly_specified(self) -> None:
+        if not CAP_FRAGMENT_PATH.exists():
+            self.skipTest(f"gitignored local fragment absent: {CAP_FRAGMENT_PATH}")
         frag = json.loads(CAP_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(frag["fragment_id"], "p2_b1_w05")
         self.assertEqual(frag["bundle"], "p2-b1-11")
@@ -95,10 +115,7 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
                         self.assertIn(dep, cap_ids)
 
     def test_pinned_catalog_compiles_stage_a_draft_honestly(self) -> None:
-        pinned_db = resolve_pinned_card_db()
-        if pinned_db is None:
-            self.skipTest("pinned card DB not configured")
-        db = CardDatabase(pinned_db)
+        db = _open_recovery_db()
         reg = load_default_capability_registry()
         expected_templates = {
             "Shaun, Father of Synths": [
@@ -140,7 +157,7 @@ class P2B1W05SpecAndCatalogTests(unittest.TestCase):
                     self.assertTrue(nodes[1].lowerable)
                 elif name in {"Shaun, Father of Synths", "The Motherlode, Excavator"}:
                     for node in nodes:
-                        self.assertFalse(node.exact)
+                        self.assertTrue(node.exact, msg=(name, node.residual_ids))
                         self.assertTrue(node.lowerable)
                 else:
                     for node in nodes:
