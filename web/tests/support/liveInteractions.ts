@@ -5,7 +5,7 @@ import type { PublicGameEvent } from "../../src/api";
 import { projectedPacket } from "./playtest";
 import type { CommandEnvelope, Decision } from "../../src/generated/protocol";
 
-type Scene = "dice" | "coin" | "vote" | "secret" | "delegated-secret" | "surveil" | "vault" | "monarch" | "initiative" | "dungeon" | "distribution" | "copy"
+type Scene = "overflow" | "overflow-2000" | "dice" | "coin" | "vote" | "secret" | "delegated-secret" | "surveil" | "vault" | "monarch" | "initiative" | "dungeon" | "distribution" | "copy"
   | "delayed-secret" | "modes" | "replacement" | "search-election" | "entry-name" | "grave-pair" | "library-order" | "nomination" | "grave-order" | "pile"
   | "cleanup" | "trigger" | "assist" | "battle" | "transform" | "ignored"
   | "permission" | "companion" | "method" | "mulligan" | "cost" | "vocabulary" | "resolution" | "commander" | "faces" | "attachment" | "state" | "special" | "prevention" | "fights" | "repeat" | "roles" | "foreign-roles"

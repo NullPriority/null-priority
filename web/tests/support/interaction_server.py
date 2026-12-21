@@ -60,7 +60,7 @@ SCENE_BUILDERS = {
     "vault": ("vault_scene", "build_vault_scene"),
     "vocabulary": ("vocabulary_scene", "build_vocabulary_scene"),
 }
-SCENES = {*SCENE_BUILDERS, *MANIFEST_CARDS,
+SCENES = {*SCENE_BUILDERS, *MANIFEST_CARDS, "overflow", "overflow-2000",
           "boolean", "coin", "delayed-secret", "delegated-secret", "dice",
           "dungeon", "foreign-roles", "initiative", "integer", "monarch",
           "roles", "search-decline", "search-empty", "search-one", "secret",
@@ -68,6 +68,9 @@ SCENES = {*SCENE_BUILDERS, *MANIFEST_CARDS,
 
 
 def _scene(name, fixtures, stack):
+    if name in {"overflow", "overflow-2000"}:
+        from overflow_scene import build_overflow_scene
+        return build_overflow_scene(stack, count=2000 if name == "overflow-2000" else 512)
     if name in SCENE_BUILDERS:
         module, function = SCENE_BUILDERS[name]
         return getattr(import_module(module), function)(stack)
