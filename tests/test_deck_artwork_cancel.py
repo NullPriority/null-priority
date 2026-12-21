@@ -115,6 +115,24 @@ class DeckArtworkCancellationTests(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(TemporaryDirectory()))
 
+    def test_numbered_printing_survives_refresh_and_cannot_replace_the_shared_input(self):
+        from server.deck_artwork import ArtworkConflict
+
+        store = ArtworkStore(self.root / "copies.sqlite3")
+        deck = ArtworkDeck("owner", "deck", "f" * 64)
+        printing = {"set_code": "lea", "collector_number": "1"}
+        candidate, attempt, *_ = store.begin_generation(
+            deck, "swamp", 0, "", art_direction="ink", copy_number=3, source_printing=printing,
+            presentation=ArtworkPresentation("full_card", "a" * 64, None),
+        )
+        store.finish_generation(deck, candidate, attempt, _GENERATED)
+        self.assertEqual(printing, store.source_printing(deck, candidate))
+        self.assertEqual(3, store.read(deck)["candidates"][0]["copy_number"])
+        with store.connection() as db:
+            self.assertEqual(({}, set()), store.ready_recipe_drafts(db, deck, "ink", {}))
+        with self.assertRaisesRegex(ArtworkConflict, "individual copies"):
+            store.apply_ready_faces(deck, None, [(candidate, attempt)], lambda *_: ("a" * 64, False))
+
     def test_generate_all_skips_matching_applied_art_and_reuses_a_pending_review(self):
         from server.artwork_recipe_library import ArtworkRecipeLibrary, RecipeAssignmentRequest
 

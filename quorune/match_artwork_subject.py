@@ -19,10 +19,30 @@ class MatchArtworkSubject:
     public: bool = True
     token_key: str | None = None
     other_visible_hand: bool = False
+    copy_number: int | None = None
 
     @property
     def allows_shared_artwork(self) -> bool:
         return self.public or self.other_visible_hand
+
+
+def _registered_copy(cards, initial) -> int | None:
+    """Rank original registration serials, independent of shuffle, zone and JSON key order."""
+    owner = initial["owner"]
+    def serial(row):
+        ref = row.get("ref", "")
+        if isinstance(ref, str) and ref.startswith(owner) and ref[len(owner):].isdecimal():
+            return int(ref[len(owner):])
+        return None
+
+    number = serial(initial)
+    if number is None:
+        return None
+    return 1 + sum(
+        1 for row in cards.values()
+        if row.get("owner") == owner and row.get("oracle_id") == initial["oracle_id"]
+        and (other := serial(row)) is not None and other < number
+    )
 
 
 def created_token_art_key(card, catalog=None) -> str | None:
@@ -129,7 +149,9 @@ def visible_match_artwork_subject(
         current = 0
     if type(current) is not int or current != face:
         return None
-    return MatchArtworkSubject(card.owner, card.oracle_id, face, public=public, other_visible_hand=other_visible_hand)
+    return MatchArtworkSubject(card.owner, card.oracle_id, face, public=public,
+                               other_visible_hand=other_visible_hand,
+                               copy_number=_registered_copy(session.initial_checkpoint["state"]["cards"], initial))
 
 _PENDING_ATTACKS = {
     "choose_attacking_token_destinations", "choose_fixed_attacking_token_destinations",

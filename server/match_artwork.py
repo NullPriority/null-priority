@@ -211,6 +211,9 @@ class MatchArtworkStore(ArtworkStore):
                     LEFT JOIN art_revision_face_crops crop
                       ON (crop.revision,crop.oracle,crop.face) = (face.revision,face.oracle,face.face)
                     WHERE revision.id = ? AND revision.owner = ?
+                      -- A face-only preload cannot authorize the default for a personalized copy.
+                      AND NOT EXISTS (SELECT 1 FROM art_revision_copy_faces c
+                        WHERE (c.revision,c.oracle,c.face)=(face.revision,face.oracle,face.face))
                     ORDER BY face.oracle, face.face
                 """, (revision, owner)).fetchall()
                 faces.extend(
@@ -229,7 +232,27 @@ class MatchArtworkStore(ArtworkStore):
             # seat's selection. Opponents can see a revealed face, never
             # the seat's private preload manifest or other candidate art.
             owner_scope = own_deck.key if own_deck else (None, None, None)
+            revision = db.execute(
+                """SELECT COALESCE(
+                       (SELECT revision FROM match_artwork_choices WHERE game=? AND seat=?),
+                       (SELECT COALESCE(
+                           (SELECT selected FROM art_profiles WHERE (owner,deck,digest)=(?,?,?)), ?
+                        ) WHERE NOT EXISTS(SELECT 1 FROM match_artwork_original_choices WHERE game=? AND seat=?))
+                   )""",
+                (game, subject.seat, *owner_scope, shared_revision if subject.allows_shared_artwork else None,
+                 game, subject.seat),
+            ).fetchone()[0]
+            if revision is None:
+                return None
+            key = (revision, subject.oracle, subject.face)
             row = db.execute(
+                """SELECT c.*, frame.specification AS revision_frame
+                   FROM art_revision_copy_faces c
+                   LEFT JOIN art_revision_frames frame ON frame.revision=c.revision
+                   WHERE (c.revision,c.oracle,c.face,c.copy_number)=(?,?,?,?)""",
+                (*key, subject.copy_number),
+            ).fetchone() if subject.copy_number is not None else None
+            row = row or db.execute(
                 """SELECT f.asset, portrait.kind AS presentation_kind,
                           portrait.face_digest AS presentation_digest, portrait.display_name,
                           frame.specification AS revision_frame, crop.specification AS crop_specification
@@ -238,14 +261,7 @@ class MatchArtworkStore(ArtworkStore):
                    LEFT JOIN art_revision_face_crops crop ON crop.revision=f.revision AND crop.oracle=f.oracle AND crop.face=f.face
                    LEFT JOIN art_revision_face_presentations portrait
                    ON portrait.revision=f.revision AND portrait.oracle=f.oracle AND portrait.face=f.face
-                   WHERE f.revision=COALESCE(
-                       (SELECT revision FROM match_artwork_choices WHERE game=? AND seat=?),
-                       (SELECT COALESCE(
-                           (SELECT selected FROM art_profiles WHERE (owner,deck,digest)=(?,?,?)), ?
-                        ) WHERE NOT EXISTS(SELECT 1 FROM match_artwork_original_choices WHERE game=? AND seat=?))
-                   ) AND f.oracle=? AND f.face=?""",
-                (game, subject.seat, *owner_scope, shared_revision if subject.allows_shared_artwork else None,
-                 game, subject.seat, subject.oracle, subject.face),
+                   WHERE (f.revision,f.oracle,f.face)=(?,?,?)""", key,
             ).fetchone()
             if row is None:
                 return None

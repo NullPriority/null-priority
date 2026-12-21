@@ -398,6 +398,22 @@ class DeckArtworkPublicationTests(unittest.TestCase):
         hashes = [self.owner.get(endpoint + query).json()["image_sha256"]
                   for query in ("", "?copy_number=2", "?copy_number=3")]
         self.assertEqual(3, len(set(hashes)))
+        from hashlib import sha256
+        from quorune.match_artwork_subject import MatchArtworkSubject, _registered_copy
+        from server.match_artwork import MatchArtworkStore
+
+        store = MatchArtworkStore(self.artwork_store_path)
+        deck = ArtworkDeck.from_deck(self.owner_id, self.id, self.deck)
+        originals = {n: dict(ref=ref, oracle_id=oracle, owner=ref[0])
+                     for n, ref in enumerate(("A100", "B01", "A09", "A02", "A11"))}
+        self.assertEqual([], store.preload_faces({"A": deck}, {"A": base}, self.owner_id))
+        for index, expected in zip((3, 2, 4, 0), (*hashes, hashes[0]), strict=True):
+            subject = MatchArtworkSubject("A", oracle, 0, copy_number=_registered_copy(originals, originals[index]))
+            image = store.public_image("match", subject, own_deck=deck)
+            self.assertEqual(expected, sha256(image.png).hexdigest())
+            self.assertIsNone(store.public_image("match", subject, image.cache_key, own_deck=deck).png)
+        store.select("match", "A", deck, None)
+        self.assertIsNone(store.public_image("match", MatchArtworkSubject("A", oracle, 0, copy_number=2), own_deck=deck))
         preview = self.owner.get(endpoint + "?copy_number=2&preview=true").json()
         self.assertEqual(hashes[1], preview["image_sha256"])
         self.assertNotIn("png", preview)

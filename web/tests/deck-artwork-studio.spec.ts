@@ -505,11 +505,11 @@ test("deck rail keeps independent renders across navigation and applies the revi
     { ...vivi, type_lines: ["Legendary Creature — Wizard"], boards: ["mainboard"], mana_value: 3 },
     { ...extra[0], type_lines: ["Instant"], boards: ["mainboard"], mana_value: 2 },
     { ...extra[1], type_lines: ["Basic Land — Forest"], boards: ["mainboard"], mana_value: 0 },
-    { ...extra[2], type_lines: ["Basic Land — Swamp"], boards: ["mainboard"], mana_value: 0 },
+    { ...extra[2], copy_count: 5, type_lines: ["Basic Land — Swamp"], boards: ["mainboard"], mana_value: 0 },
     { ...extra[3], type_lines: ["Artifact"], boards: ["sideboard"], mana_value: 1 },
     { ...thalia, type_lines: ["Legendary Creature — Human"], boards: ["commander"], mana_value: 2, commander: true },
   ].map(card => ({ ...card, faces: [card.name] }));
-  const submissions = new Map<string, { oracle: string; art_direction: string; source_printing?: object; source_revision?: string; use_original_printing?: boolean }>();
+  const submissions = new Map<string, { oracle: string; copy_number?: number; art_direction: string; source_printing?: object; source_revision?: string; use_original_printing?: boolean }>();
   const printingId = "a".repeat(8) + "-0000-0000-0000-000000000000";
   const printing = { scryfall_id: printingId, set_code: "proof", collector_number: "4", language: "en" };
   const originalRevision = "b".repeat(32);
@@ -570,7 +570,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
         full_card_generation_available: true, full_card_verification_available: true, parallel_artwork_limit: 5,
         full_card_printing_reference_available: true,
         cards, candidates: [earlierDraft, ...[...submissions].map(([id, work], index) => ({
-          id, oracle: work.oracle, face: 0, status: ready ? "ready" : "pending", approved: false,
+          id, oracle: work.oracle, copy_number: work.copy_number, face: 0, status: ready ? "ready" : "pending", approved: false,
           text_check_warning: ready && work.oracle === vivi.oracle,
           ...(!ready && { queue_state: index < 2 ? "rendering" : "queued", queued_at: 1700000000 + index,
             started_at: index < 2 ? 1700000100 + index : undefined }),
@@ -668,6 +668,17 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await pick.selectOption({ label: "Prismatic Ink Wash" });
   await studio.getByRole("slider", { name: "Creative distance" }).press("Home");
   await rail.getByRole("button", { name: "Generate " + thalia.name }).click();
+  const copies = rail.getByLabel("Artwork copy for Swamp");
+  await expect(rail.getByText("5 copies", { exact: true })).toBeVisible();
+  await expect(copies).toHaveValue("0");
+  await copies.selectOption("3");
+  await rail.getByRole("button", { name: "Choose base printing for Swamp" }).click();
+  await page.getByRole("dialog", { name: "Base printing for Swamp" })
+    .getByRole("button", { name: /Fixture alternate printing/ }).click();
+  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await copies.selectOption("2");
+  await expect(rail.getByText(/Input · PROOF/)).toHaveCount(0);
+  await copies.selectOption("3");
   await rail.getByRole("button", { name: "Select Counterspell" }).click();
   await expect(pick).toHaveValue("optical-spell-diagram");
   await rail.getByRole("button", { name: "Select " + vivi.name }).click();
@@ -677,7 +688,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const printingDialog = page.getByRole("dialog", { name: "Base printing for " + vivi.name });
   await printingDialog.getByRole("button", { name: /Fixture alternate printing/ }).click();
   await expect(printingDialog).not.toBeVisible();
-  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await expect(rail.getByText(/Input · PROOF/)).toHaveCount(2);
   await pick.selectOption({ label: "Thermal Photography" });
   await rail.getByRole("button", { name: "Generate " + vivi.name }).click();
   for (const card of extra.slice(0,3)) await rail.getByRole("button", { name: "Generate " + card.name }).click();
@@ -708,12 +719,21 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await page.goto(url);
   await expect(pick).toHaveValue("infrared-familiar");
   await expect(cardSize).toHaveValue("275");
-  await expect(rail.getByText(/Input · PROOF/)).toBeVisible();
+  await expect(rail.getByText(/Input · PROOF/)).toHaveCount(2);
   await expect(elapsed(vivi.name)).toHaveText("1:09");
   ready = true;
   await expect(rail.getByRole("button", { name: "Review and apply " + thalia.name })).toBeVisible();
   await expect(rail.getByRole("timer")).toHaveCount(0);
   await expect(studio.getByText("6 unapplied drafts saved here", { exact: false })).toBeVisible();
+  expect([...submissions.values()].find(task => task.oracle === extra[2].oracle))
+    .toMatchObject({ copy_number: 3, source_printing: printing });
+  await expect(copies).toHaveValue("3");
+  await rail.getByRole("button", { name: "Review and apply Swamp" }).click();
+  const swamp = page.getByRole("dialog", { name: "Apply artwork to Swamp" });
+  await expect(swamp.getByLabel("Copy number")).toHaveValue("3");
+  await swamp.getByRole("button", { name: "Keep as draft" }).click();
+  await copies.selectOption("0");
+  await expect(rail.getByRole("button", { name: "Review and apply Swamp" })).toHaveCount(0);
   await rail.getByRole("button", { name: "Review and apply " + thalia.name }).click();
   const dialog = page.getByRole("dialog", { name: "Apply artwork to " + thalia.name });
   const comparison = dialog.locator(".workbench-artwork-comparison");

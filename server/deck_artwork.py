@@ -214,6 +214,10 @@ CREATE INDEX IF NOT EXISTS art_candidate_printing_asset ON art_candidate_printin
 CREATE TABLE IF NOT EXISTS art_candidate_flavor (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE, flavor TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS art_candidate_copy_targets (
+  candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
+  copy_number INTEGER NOT NULL CHECK (copy_number > 0)
+);
 CREATE TABLE IF NOT EXISTS art_candidate_source_printings (
   candidate TEXT PRIMARY KEY REFERENCES art_candidates(id) ON DELETE CASCADE,
   specification TEXT NOT NULL
@@ -437,6 +441,7 @@ class ArtworkStore:
                LEFT JOIN art_overart_blanks b ON b.candidate=c.id
                LEFT JOIN art_overart_sources overart ON overart.candidate=c.id
                WHERE (c.owner,c.deck,c.digest)=(?,?,?) AND c.status='ready' AND c.asset IS NOT NULL
+               AND NOT EXISTS (SELECT 1 FROM art_candidate_copy_targets WHERE candidate=c.id)
                AND b.candidate IS NULL AND overart.candidate IS NULL ORDER BY c.rowid DESC""",
             deck.key,
         ):
@@ -603,6 +608,7 @@ class ArtworkStore:
             candidates = []
             for row in db.execute(
                 """SELECT c.id, c.oracle, c.face, c.origin, c.status, c.approved, c.attempt, c.asset,
+                          (SELECT copy_number FROM art_candidate_copy_targets WHERE candidate=c.id) AS copy_number,
                           portrait.kind AS presentation_kind, portrait.display_name,
                           generation.expires_at, generation.failure, queue.queued_at, queue.started_at,
                           blank.candidate IS NOT NULL AS overart_blank,
@@ -634,6 +640,8 @@ class ArtworkStore:
             ):
                 value = {key: row[key] for key in ("id", "oracle", "face", "origin", "status", "approved", "attempt")}
                 value.update(self._generation_state(row))
+                if row["copy_number"] is not None:
+                    value["copy_number"] = row["copy_number"]
                 if row["is_selected"]:
                     value["is_selected"] = True
                 if row["presentation_kind"] is not None:
@@ -935,6 +943,7 @@ class ArtworkStore:
         studio_adjustment: tuple[str, bytes] | None = None,
         source_png: bytes | None = None, source_printing: dict | None = None, flavor: str = "",
         submission_id: str | None = None, pending_limit: int | None = None, queued: bool = False,
+        copy_number: int | None = None,
     ) -> tuple[str, int, str, str, str]:
         with self.connection(write=True) as db:
             if pending_limit is not None:
@@ -983,6 +992,8 @@ class ArtworkStore:
             )
             self._add_presentation(db, candidate, presentation, crop=crop)
             self._write_candidate_reference(db, candidate, reference)
+            if copy_number is not None:
+                db.execute("INSERT INTO art_candidate_copy_targets VALUES(?,?)", (candidate, copy_number))
             if use_original_printing or source_png is not None or source_printing:
                 db.execute("INSERT INTO art_candidate_printing_references(candidate,asset) VALUES(?,?)",
                            (candidate, self._asset(db, source_png) if source_png is not None else None))
@@ -1347,6 +1358,8 @@ class ArtworkStore:
             approved = []
             for candidate, attempt in candidates:
                 row = self._candidate(db, deck, candidate)
+                if db.execute("SELECT 1 FROM art_candidate_copy_targets WHERE candidate=?", (candidate,)).fetchone():
+                    raise ArtworkConflict("Review individual copies separately before applying.")
                 face = row["oracle"], row["face"]
                 if face in seen:
                     raise ArtworkConflict("Choose one draft per card face.")

@@ -191,6 +191,7 @@ class QueueRecipeRequest(RevisionCheck):
 
 
 class GenerateRequest(FaceRequest):
+    copy_number: int | None = Field(default=None, ge=1, strict=True)
     submission_id: _ID | None = None
     flavor_text: str = Field(default="", max_length=160)
     source_printing: SourcePrinting | None = None
@@ -998,7 +999,7 @@ def _register_generation_routes(
         except ValidationError as exc:
             raise HTTPException(422, "Choose a saved card face and a supported artwork source.") from exc
         owned.check_revision(body)
-        owned.require_face(body.oracle, body.face)
+        owned.require_face(body.oracle, body.face, body.copy_number)
         requested_face = body.face
         fields = artwork_creation_fields(owned.cards, body.oracle, requested_face)
         body = body.model_copy(update={"face": fields["index"]}) if fields["index"] != requested_face else body
@@ -1044,6 +1045,7 @@ def _register_generation_routes(
                 store.begin_generation, owned.key, body.oracle, body.face, body.subject.strip(), presentation=presentation,
                 use_original_printing=body.use_original_printing, art_direction=direction, layered=body.layered,
                 source_png=source_png, source_printing=override.to_dict() if override else None,
+                copy_number=body.copy_number,
                 flavor=" ".join(body.flavor_text.split()), submission_id=body.submission_id, pending_limit=limit, queued=True,
             )
         except ArtworkConflict:

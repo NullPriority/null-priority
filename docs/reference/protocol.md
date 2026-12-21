@@ -316,6 +316,12 @@ construction issues. The separate primer operation returns piloting Markdown.
 Both operations recheck their permissions and leave the draft and saved
 versions intact.
 
+For duplicate cards, an optional one-based `copy_number` on `PUT /selection/face`
+assigns a reviewed candidate to one copy. A null candidate removes that override.
+The match server resolves the registered copy only after authorizing the visible
+reference. Personalized faces skip the shared face preload. The default applies
+to remaining copies. No registration ordinal is returned to opponents.
+
 The saved-deck artwork workspace addresses each card by Oracle ID and face
 index. A saved token resolves through its explicit Oracle ID or its exact
 pinned printing. An ambiguous same-name token has no artwork target. Artwork
