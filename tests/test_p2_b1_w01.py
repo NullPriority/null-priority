@@ -47,7 +47,7 @@ EXPECTED_TEMPLATES = {
     "Vexing Radgull": ("p2-b1-w01-vexing-radgull-rad-or-proliferate-v1", 1, 2, (0,), True),
     "Young Deathclaws": ("p2-b1-w01-young-deathclaws-grant-scavenge-v1", 1, 2, (0,), False),
     "Erdwal Illuminator": ("p2-b1-w01-erdwal-illuminator-investigate-v1", 1, 2, (0,), True),
-    "Eye of Duskmantle": ("p2-b1-w01-eye-of-duskmantle-surveil-gy-v1", 1, 2, (0,), False),
+    "Eye of Duskmantle": ("p2-b1-w01-eye-of-duskmantle-surveil-gy-v1", 1, 2, (0,), True),
     "Feather, Radiant Arbiter": ("p2-b1-w01-feather-radiant-arbiter-copy-v1", 1, 2, (0,), False),
 }
 
