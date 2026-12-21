@@ -1957,6 +1957,11 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_pc_pcb = bind_protection_choice_and_phyrexian_cast_burn_effect(host, item, raw_effect)
             if bound_pc_pcb is not None:
                 return item, bound_pc_pcb
+        from .indulge_excess import INDULGE_EXCESS_OPS, bind_indulge_excess_effect
+        if raw_effect.get("op") in INDULGE_EXCESS_OPS:
+            bound_ie = bind_indulge_excess_effect(host, item, raw_effect)
+            if bound_ie is not None:
+                return item, bound_ie
         from .static_control_judgment_sahagin_runtime import P2_B5_58_OPS, bind_p2_b5_58_effect
         if raw_effect.get("op") in P2_B5_58_OPS:
             bound_b5_58 = bind_p2_b5_58_effect(host, item, raw_effect)

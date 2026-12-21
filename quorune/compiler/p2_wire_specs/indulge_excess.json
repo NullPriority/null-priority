@@ -1,0 +1,98 @@
+{
+  "schema_version": 1,
+  "handlers": [
+    {
+      "handler_id": "indulge-attack-citizen-token-delay",
+      "card_name": "Indulge // Excess",
+      "face_name": "Indulge",
+      "expected_node_count": 1,
+      "require_siblings_exact": false,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Whenever a creature you control attacks this turn, create a 1/1 green and white Citizen creature token that's tapped and attacking."
+          },
+          "node_index": 0,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "indulge-attack-citizen-token-delay-v1",
+          "effects": [
+            {
+              "op": "indulge_attack_citizen_token_delay",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "delayed-trigger",
+            "attack-trigger",
+            "token-creation",
+            "tapped-and-attacking",
+            "split-card",
+            "cr-111-10",
+            "cr-508-3a",
+            "cr-508-4",
+            "cr-603-7",
+            "cr-709"
+          ],
+          "capability_deps": [
+            "spell.delayed_trigger.attack_create_tapped_attacking_citizen_token",
+            "token.creation.fixed_definition",
+            "trigger.event.normalized_public_action",
+            "trigger.placement.apnap"
+          ],
+          "lowerable": true,
+          "reason": "Indulge requires delayed attack-trigger and tapped-and-attacking Citizen token creation capabilities."
+        }
+      ]
+    },
+    {
+      "handler_id": "excess-combat-damage-treasure-tokens",
+      "card_name": "Indulge // Excess",
+      "face_name": "Excess",
+      "expected_node_count": 2,
+      "require_siblings_exact": true,
+      "require_all_specs_matched": true,
+      "nodes": [
+        {
+          "match": {
+            "exact_material": "Create a Treasure token for each creature you controlled that dealt combat damage to a player this turn."
+          },
+          "node_index": 1,
+          "kind": "spell_ability",
+          "active_zone": "stack",
+          "event": "resolve",
+          "template_id": "excess-combat-damage-treasure-tokens-v1",
+          "effects": [
+            {
+              "op": "excess_combat_damage_treasure_tokens",
+              "version": 1,
+              "player": "$controller"
+            }
+          ],
+          "mechanics": [
+            "treasure-token",
+            "combat-damage-history",
+            "aftermath",
+            "split-card",
+            "cr-111-10a",
+            "cr-120-3",
+            "cr-400-7",
+            "cr-510-2",
+            "cr-702-127a",
+            "cr-709"
+          ],
+          "capability_deps": [
+            "spell.token.create_treasure_per_creature_combat_damage_to_player_this_turn",
+            "token.creation.fixed_definition",
+            "casting.aftermath.selected_half"
+          ],
+          "lowerable": true,
+          "reason": "Excess requires current-turn combat-damage creature counting and Treasure token creation capabilities; Aftermath is preserved from the existing exact lifecycle node."
+        }
+      ]
+    }
+  ]
+}
