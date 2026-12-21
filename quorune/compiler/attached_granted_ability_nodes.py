@@ -639,6 +639,14 @@ def compile_fixed_query_granted_ability_nodes(
     )
     if graveyard is not None:
         return graveyard
+    from .graveyard_encore_grants import compile_graveyard_encore_nodes
+    graveyard_encore = compile_graveyard_encore_nodes(
+        record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,
+        span=span, capability_registry=capability_registry, capability_profile=capability_profile,
+        residuals=residuals,
+    )
+    if graveyard_encore is not None:
+        return graveyard_encore
     from .hand_ninjutsu_grants import compile_hand_ninjutsu_nodes
     hand = compile_hand_ninjutsu_nodes(
         record=record, face_id=face_id, node_id=node_id, line=line, material_line=material_line,

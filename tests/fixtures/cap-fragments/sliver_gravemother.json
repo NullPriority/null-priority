@@ -1,0 +1,99 @@
+{
+  "capabilities": [
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Sliver creature cards in your graveyard",
+          "non-creature Sliver cards (such as kindred/tribal instants or sorceries) in your graveyard",
+          "Sliver creature cards in opponents' graveyards",
+          "tokens and face-down cards",
+          "grant sources that are phased out, have left the battlefield, or lost their static abilities"
+        ],
+        "inputs": [
+          "live battlefield permanent controlled by the graveyard card's owner with a trusted continuous.ability.graveyard-encore-mv-grant.v1 handler",
+          "non-token Sliver creature card (including Changeling creature cards) in that player's graveyard",
+          "validated granted-only child program carrying a FixedEncoreSpec descriptor and encore_tokens effect"
+        ],
+        "outputs": [
+          "sorcery-speed graveyard Encore activation with generic mana cost equal to the card's current mana value (X = 0 in graveyard per CR 202.3e) and exile-this-card cost",
+          "one Haste token copy per living opponent with encore_attack_if_able requirement and identity-pinned delayed sacrifice at the beginning of the next end step"
+        ],
+        "summary": "Sliver Gravemother dynamic graveyard Encore grant (CR 202.3, 202.3e, 602.2, 611.3, 613.1f, 702.141a): each Sliver creature card in your graveyard gains encore {X}, where X is its mana value, reusing FixedEncoreSpec, default_fixed_encore_ability_registry, EncoreTokensIntent, resolve_encore_tokens, and encore_attack_requirement alongside the existing CR 704.5j legend-rule exemption for controlled Slivers."
+      },
+      "blockers": [],
+      "dependencies": [
+        "combat.entry.lifecycle.fixed_public"
+      ],
+      "dependency_fail_closed_rationale": "compile_graveyard_encore_nodes returns None when continuous.ability.graveyard_encore_mv_grant is absent and emits a dependency_contract residual when combat.entry.lifecycle.fixed_public is absent or blocked.",
+      "dependency_fail_closed_status": "passed",
+      "id": "continuous.ability.graveyard_encore_mv_grant",
+      "implementation_components": [
+        "quorune.compiler.graveyard_encore_grants.compile_graveyard_encore_grant",
+        "quorune.compiler.graveyard_encore_grants.compile_graveyard_encore_nodes",
+        "quorune.semantic_runtime.graveyard_encore_grants.GraveyardEncoreGrantHandler",
+        "quorune.semantic_runtime.graveyard_encore_grants.card_graveyard_encore_mana_value",
+        "quorune.semantic_runtime.graveyard_encore_grants.granted_graveyard_encore_abilities",
+        "quorune.rules.activation.query.activated_abilities",
+        "quorune.semantic_runtime.combat_entry_activations.default_fixed_encore_ability_registry",
+        "quorune.combat_entry_activations.resolve_encore_tokens",
+        "quorune.combat_entry_activations.encore_attack_requirement"
+      ],
+      "implementation_mutation_rationale": "Dedicated tests assert GraveyardEncoreGrantHandler.validate rejects tampered handler_id, schema_version, event, predicate, cost_source, child_semantic_key, and extra fields; card_graveyard_encore_mana_value rejects negative/non-integer mana values and treats X as 0; missing capability or dependency fails closed.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_encore_legendary_sliver_exempt_from_legend_rule_until_gravemother_leaves",
+        "test_granted_encore_on_printed_encore_gravemother_keeps_distinct_abilities",
+        "test_granted_encore_survives_gravemother_removal_once_on_stack",
+        "test_granted_encore_recognizes_changeling_sliver_in_graveyard"
+      ],
+      "multiplayer_tests": [
+        "test_multiplayer_granted_encore_creates_haste_copies_with_attack_requirements_and_sacrifice",
+        "test_multiplayer_delayed_sacrifice_skips_token_under_opponent_control",
+        "test_eliminated_opponent_does_not_receive_encore_token"
+      ],
+      "negative_tests": [
+        "test_compiler_fails_closed_without_fragment_capability_or_dependency",
+        "test_legend_rule_still_applies_to_non_slivers_and_opponents_slivers",
+        "test_non_sliver_non_creature_opponent_graveyard_and_phased_source_excluded",
+        "test_granted_encore_requires_sorcery_speed_and_full_mana_value",
+        "test_handler_validation_and_mana_value_mutations_rejected"
+      ],
+      "official_rules": [
+        "202.3",
+        "202.3e",
+        "602.2",
+        "611.3a",
+        "611.3b",
+        "613.1f",
+        "702.141a",
+        "704.5j"
+      ],
+      "positive_tests": [
+        "test_compile_sliver_gravemother_exact_with_fragment_capability",
+        "test_legend_rule_exempt_for_controlled_slivers",
+        "test_graveyard_sliver_encore_cost_equals_mana_value_including_x_as_zero"
+      ],
+      "privacy_tests": [
+        "test_private_hand_card_not_leaked_in_encore_and_legend_rule_packets"
+      ],
+      "replay_tests": [
+        "test_granted_encore_activation_combat_and_sacrifice_replay_deterministically"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    }
+  ]
+}
