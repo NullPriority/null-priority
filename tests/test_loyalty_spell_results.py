@@ -1381,3 +1381,110 @@ class FixedAnnouncedLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual([False, False, True, True],
                          [game.state.cards[card.object_id].tapped for card in (first, second, not_selected, wrong_type)])
         self.replay(game, load=True)
+
+
+CHANDRA_AWAKENED_INFERNO = "Chandra, Awakened Inferno"
+
+
+class LoyaltyDeathExileTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.temporary = TemporaryDirectory()
+        path = Path(cls.temporary.name) / "loyalty.sqlite3"
+        build_fixture_database([ROOT / "tests/fixtures" / name for name in (
+            "bound-effect-program-cards.json", "inherited-rule-composition-cards.json",
+            "frenzied-baloth-cards.json", "pinned-ci-backfill-part-01-cards.json",
+        )], path)
+        cls.db = CardDatabase(path)
+        cls.registry = load_default_capability_registry()
+        commander = "Isamaru, Hound of Konda"
+        cls.deck = DeckDefinition("Loyalty", [
+            DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
+        ], [commander])
+
+    def source(self, game, zone="battlefield"):
+        source = self.add(game.engine, CHANDRA_AWAKENED_INFERNO, zone=zone)
+        if zone == "battlefield":
+            source.counters["loyalty"] = 6
+            source.annotations["loyalty_initialized"] = True
+        self.assert_closed(game, source)
+        game.state.config.semantic_policy = "trusted_only"
+        return source
+
+    def reject(self, game, command):
+        before = authoritative_state_hash(game.state)
+        self.assertFalse(game.act("pilot:A", command).ok)
+        self.assertEqual(before, authoritative_state_hash(game.state))
+
+    def test_counterspell_still_draws_privately_then_sweep_excludes_elementals(self):
+        game = self.session(38933)
+        source = self.source(game, "hand")
+        dismiss = self.add(game.engine, "Dismiss", seat="B", zone="hand")
+        secret = self.add(game.engine, "Plains", seat="B", zone="library", ref="secret-dismiss-result")
+        bear = self.add(game.engine, "Grizzly Bears", seat="C")
+        air = self.add(game.engine, "Air Elemental", seat="B")
+        self.prepare(game, mana={"C": 4, "R": 2})
+        game.state.players["B"].mana_pool.update({"C": 2, "U": 2})
+        self.checkpoint(game)
+        self.cast_for(game, "A", source)
+        self.cast_for(game, "B", dismiss, [game.state.stack[-1].ref])
+        self.resolve_top(game)
+        self.assertEqual("stack", game.state.cards[source.object_id].zone)
+        self.assertEqual("hand", game.state.cards[secret.object_id].zone)
+        self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:C", full=True)))
+        game = self.replay(game, load=True)
+        self.assertIsNone(self.resolve(game))
+        self.priority(game, "A")
+        response = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab3"})
+        self.assertTrue(response.ok, response.summary)
+        self.assertEqual(3, game.state.cards[source.object_id].counters["loyalty"])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual("graveyard", game.state.cards[bear.object_id].zone)
+        self.assertEqual(0, game.state.cards[air.object_id].marked_damage)
+        self.replay(game, load=True)
+
+    def test_each_opponent_owns_an_independent_upkeep_emblem(self):
+        game = self.session(38938)
+        source = self.source(game)
+        self.prepare(game)
+        self.checkpoint(game)
+        action = {"action_id": f"activate:{source.ref}:ab2"}
+        result = game.act("pilot:A", action)
+        self.assertTrue(result.ok, result.summary)
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual(8, game.state.cards[source.object_id].counters["loyalty"])
+        self.reject(game, action)
+        for seat in "ABCD":
+            emblems = [game.state.cards[key] for key in game.state.players[seat].zones["command"]
+                       if game.state.cards[key].oracle_id.startswith("custom-emblem:")]
+            self.assertEqual([] if seat == "A" else [seat], [card.owner for card in emblems])
+        game = self.replay(game, load=True)
+        self.until(game, lambda session: session.state.active_player == "B" and bool(session.state.stack))
+        self.assertEqual(["B"], [item.controller for item in game.state.stack])
+        self.assertIsNone(self.resolve(game))
+        self.assertEqual([40, 39, 40, 40], [game.state.players[seat].life for seat in "ABCD"])
+        self.replay(game, load=True)
+
+    def test_actual_damage_marks_only_that_permanent_even_if_destroyed_later(self):
+        for amount in (0, 1, 6):
+            with self.subTest(amount=amount):
+                game = self.session(38940 + amount)
+                source = self.source(game)
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                murder = self.add(game.engine, "Murder", zone="hand")
+                self.prepare(game, mana={"C": 1, "B": 2})
+                self.checkpoint(game)
+                command = {"action_id": f"activate:{source.ref}:ab4", "x": amount, "targets": [bear.ref]}
+                self.reject(game, {**command, "x": 7})
+                self.reject(game, {**command, "targets": ["B"]})
+                result = game.act("pilot:A", command)
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual(amount, game.state.stack[-1].x_value)
+                game = self.replay(game, load=True)
+                self.assertIsNone(self.resolve(game))
+                if amount < 2:
+                    self.assertEqual(amount, game.state.cards[bear.object_id].marked_damage)
+                    self.cast_for(game, "A", murder, [bear.ref])
+                    self.assertIsNone(self.resolve(game))
+                self.assertEqual("exile" if amount else "graveyard", game.state.cards[bear.object_id].zone)
+                self.replay(game, load=True)

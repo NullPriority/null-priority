@@ -413,24 +413,32 @@ def announced_target_set_node_capabilities(
     return (*owned, ANNOUNCED_TARGET_SET_CAPABILITY, DECLARED_AMOUNT_CAPABILITY) if owned else ()
 
 
+def _returned_counter_dependencies(program: Any) -> tuple[str, ...]:
+    from ..compiler.reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC
+
+    mechanics = (*program.coverage, FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
+                 FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC, "cr-115-targets")
+    required = fixed_homogeneous_target_set_node_capabilities(
+        effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics,
+    )
+    if not required:
+        raise ValueError("Returned creature counters require their original target-set reanimation")
+    return required
+
+
 def announced_target_runtime_dependencies(program: Any) -> tuple[str, ...]:
     """Require the new authority even if a producer omits its annotation."""
     from ..token_copy_recipes import announced_permanent_copy_runtime_dependencies
     from .reanimation_followup import uses_returned_creature_counters
 
+    from .command_the_dreadhorde import mass_return_dependencies
+
+    if mass_return := mass_return_dependencies(program):
+        return mass_return
     if permanent_copies := announced_permanent_copy_runtime_dependencies(program):
         return permanent_copies
     if any(uses_returned_creature_counters(effect) for effect in program.effects):
-        from ..compiler.reanimation_templates import FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC
-
-        mechanics = (*program.coverage, FIXED_HOMOGENEOUS_TARGET_SET_MECHANIC,
-                     FIXED_TARGET_REANIMATION_MECHANIC, FIXED_TARGET_REANIMATION_SET_MECHANIC, "cr-115-targets")
-        required = fixed_homogeneous_target_set_node_capabilities(
-            effects=program.effects, target_schema=program.target_schema, mechanic_ids=mechanics,
-        )
-        if not required:
-            raise ValueError("Returned creature counters require their original target-set reanimation")
-        return required
+        return _returned_counter_dependencies(program)
     from .targeted_control_set import targeted_control_set_runtime_dependencies
     from .counter_target_set_shapes import counter_distribution_program_dependencies
     from .controlled_destruction_source_counters import controlled_destruction_source_counter_program_dependencies

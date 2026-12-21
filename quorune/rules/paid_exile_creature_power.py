@@ -62,6 +62,25 @@ def paid_exile_power_damage_capabilities(
     return _REQUIRED_CAPABILITIES
 
 
+def is_closed_paid_exile_power_spell(program):
+    """The damage receipt is meaningful only for the exact additional exile price."""
+    if len(program.effects) != 1 or not is_paid_exile_power_damage(program.effects[0]):
+        return False
+    from ..additional_cost_vocabulary import EXILE_ONE_FROM_GRAVEYARD_COST
+    from .casting_additional_costs import FixedZoneChangeAdditionalCost
+
+    required = paid_exile_power_damage_capabilities(program.effects[0], program.target_schema)
+    price = FixedZoneChangeAdditionalCost(
+        EXILE_ONE_FROM_GRAVEYARD_COST, "exile_cards",
+        ObjectQuerySpec(zones=("graveyard",), owner="$actor", known_to_actor=True, types_all=("creature",)),
+    )
+    if (not required or (program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.handlers or program.event_condition is not None
+            or FrozenMap(program.cost_schema or {}) != FrozenMap({"additional_costs": [price.to_descriptor()]})):
+        return False
+    return {*required, "casting.additional_cost.zone_change.fixed_exile"} <= set(program.capability_dependencies)
+
+
 def capture_paid_exile_creature_stats(
     paid: Any,
     effective_data: Mapping[str, Any],

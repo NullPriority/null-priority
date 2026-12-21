@@ -362,5 +362,78 @@ class P1CorpseExplosionTests(unittest.TestCase):
             self._assert_state_roundtrip(session)
 
 
+from inherited_composition_fixture import InheritedNativeFixture
+
+
+class PaidExilePowerNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        from common import resolve_pinned_card_db
+
+        cls.db = CardDatabase(resolve_pinned_card_db())
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Paid exile", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_production_paid_power_and_price_guard(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.paid_exile_creature_power import is_closed_paid_exile_power_spell
+        from quorune.semantics import SemanticRegistry
+
+        registry = SemanticRegistry()
+        name = "Corpse Explosion"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []), registry=registry,
+                                  collect_source_diagnostics=True, capability_profile="commander_review")["cards"]
+        program, = registry.programs_for_oracle(self.db.lookup(name).oracle_id)
+        self.assertTrue(is_closed_paid_exile_power_spell(program), program)
+        self.assertFalse(is_closed_paid_exile_power_spell(replace(program, cost_schema=None)))
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]), row)
+        self.assert_shared_capability_required(self.db.lookup(name).oracle_id, "damage.batch.fixed_set")
+
+    def test_exile_is_paid_before_priority_and_power_survives_replay(self):
+        # CR 601.2h, 608.2h. The source of the value is the card in the graveyard.
+        for name, power in (("Grizzly Bears", 2), ("Ornithopter", 0)):
+            with self.subTest(name=name):
+                game = self.session(601204)
+                spell = self.add(game.engine, "Corpse Explosion", zone="hand")
+                cost = self.add(game.engine, name, zone="graveyard", ref="payment")
+                wrong = self.add(game.engine, "Goblin Piker", seat="C", zone="graveyard")
+                other = self.add(game.engine, "Lightning Bolt", zone="graveyard")
+                bear = self.add(game.engine, "Grizzly Bears", seat="B")
+                dragon = self.add(game.engine, "Shivan Dragon", seat="C")
+                walker = self.add(game.engine, "Jace Beleren", seat="D")
+                walker.counters["loyalty"] = 3
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 1, "B": 1, "R": 1})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                offer = self.action(game, "A", spell)
+                command = {"action_id": offer["id"], "pay": "auto", "targets": []}
+                for cards in ([wrong.ref], [other.ref], [cost.ref, cost.ref]):
+                    before = authoritative_state_hash(game.state)
+                    self.assertFalse(game.act("pilot:A", {**command, "exile_cards": cards}).ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                result = game.act("pilot:A", {**command, "exile_cards": [cost.ref]})
+                self.assertTrue(result.ok, result.summary)
+                self.assertEqual("exile", game.state.cards[cost.object_id].zone)
+                self.assertEqual(0, game.state.cards[dragon.object_id].marked_damage)
+                game = self.replay(game, load=True)
+                self.assertEqual(power, game.state.stack[-1].context[PAID_EXILE_POWER_CONTEXT]["power"])
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual("graveyard" if power else "battlefield", game.state.cards[bear.object_id].zone)
+                self.assertEqual(power, game.state.cards[dragon.object_id].marked_damage)
+                self.assertEqual(3 - power, game.state.cards[walker.object_id].counters["loyalty"])
+                packet = json.dumps(game.packet("spectator", full=True))
+                for oid in game.state.players["A"].zones["hand"]:
+                    self.assertNotIn(game.state.cards[oid].ref, packet)
+                self.replay(game, load=True)
+
+
 if __name__ == "__main__":
     unittest.main()

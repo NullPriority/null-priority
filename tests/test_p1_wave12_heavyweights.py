@@ -125,6 +125,85 @@ def _ctx(actor: str, query, *, stack_controller: str = "A") -> SemanticChoiceCon
     )
 
 
+class MassReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.db = CardDatabase(PINNED_DB)
+        cls.registry = load_default_capability_registry()
+        cls.deck = DeckDefinition("Mass return", [
+            DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
+        ], ["Isamaru, Hound of Konda"])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.db.close()
+
+    def test_production_authority_and_exact_target_guard(self):
+        from dataclasses import replace
+        from quorune.preflight import semantic_preflight
+        from quorune.rules.command_the_dreadhorde import mass_return_dependencies, target_schema
+        from quorune.semantics import SemanticRegistry
+
+        reg = SemanticRegistry()
+        name = "Command the Dreadhorde"
+        row, = semantic_preflight(self.db, DeckDefinition(name, [DeckEntry(name)], []),
+                                  registry=reg, collect_source_diagnostics=True,
+                                  capability_profile="commander_review")["cards"]
+        self.assertEqual(("fully_playable", []), (row["status"], row["unresolved"]), row)
+        program, = reg.programs_for_oracle(self.db.lookup(name).oracle_id)
+        self.assertEqual(CTD_DEPS, mass_return_dependencies(program))
+        for changes in ({"target_schema": {**target_schema(), "zones": ["exile"]}},
+                        {"target_schema": {**target_schema(), "types_any": ["artifact"]}},
+                        {"effects": ()}, {"event": "activate"}):
+            with self.assertRaises(ValueError):
+                mass_return_dependencies(replace(program, **changes))
+        self.assert_shared_capability_required(self.db.lookup(name).oracle_id, "target.cardinality.any_number")
+
+    def test_legal_zero_mixed_and_partial_returns(self):
+        # CR 608.2b and 202.3e. X in the graveyard is zero and departed targets contribute nothing.
+        for mode in ("zero", "mixed", "removed"):
+            with self.subTest(mode=mode):
+                game = self.session(6082198)
+                spell = self.add(game.engine, "Command the Dreadhorde", zone="hand")
+                bear = self.add(game.engine, "Grizzly Bears", zone="graveyard")
+                walker = self.add(game.engine, "Jace Beleren", seat="B", zone="graveyard")
+                hydra = self.add(game.engine, "Endless One", seat="D", zone="graveyard")
+                bad = self.add(game.engine, "Lightning Bolt", seat="C", zone="graveyard")
+                if mode == "removed":
+                    answer = self.add(game.engine, "Cremate", seat="C", zone="hand")
+                    self.add(game.engine, "Swamp", seat="C")
+                self.assert_closed(game, spell)
+                self.prepare(game, mana={"C": 4, "B": 2})
+                self.checkpoint(game)
+                self.priority(game, "A")
+                action = self.action(game, "A", spell)
+                for targets in ([bear.ref, bear.ref], [bad.ref]):
+                    before = authoritative_state_hash(game.state)
+                    result = game.act("pilot:A", {"action_id": action["id"], "targets": targets, "pay": "auto"})
+                    self.assertFalse(result.ok)
+                    self.assertEqual(before, authoritative_state_hash(game.state))
+                life = game.state.players["A"].life
+                self.cast_for(game, "A", spell, [] if mode == "zero" else [bear.ref, walker.ref, hydra.ref])
+                game = self.replay(game, load=True)
+                if mode == "removed":
+                    self.cast_for(game, "C", answer, [walker.ref])
+                    self.resolve_top(game)
+                self.assertIsNone(self.resolve(game))
+                self.assertEqual(life - {"zero": 0, "mixed": 5, "removed": 2}[mode], game.state.players["A"].life)
+                self.assertEqual("graveyard" if mode == "zero" else "battlefield", game.state.cards[bear.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[hydra.object_id].zone)
+                self.assertEqual("graveyard", game.state.cards[bad.object_id].zone)
+                current = game.state.cards[walker.object_id]
+                self.assertEqual({"zero": "graveyard", "removed": "exile", "mixed": "battlefield"}[mode], current.zone)
+                if mode == "mixed":
+                    self.assertEqual(("B", "A", 3), (current.owner, current.controller, current.counters["loyalty"]))
+                for principal in ("pilot:B", "spectator"):
+                    packet = json.dumps(game.packet(principal, full=True))
+                    for oid in game.state.players["C"].zones["hand"]:
+                        self.assertNotIn(game.state.cards[oid].ref, packet)
+                self.replay(game, load=True)
+
+
 class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod
     def setUpClass(cls):

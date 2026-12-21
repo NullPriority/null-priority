@@ -6,7 +6,7 @@ from collections.abc import Mapping
 
 from ..errors import GameRuleError
 from ..replacement.immutable import thaw_value
-from ..target_cardinality import AnnouncedTargetCardinality
+from ..target_cardinality import ANY_NUMBER_TARGET_CAPABILITY, AnnouncedTargetCardinality
 
 
 CAPABILITY = "zone.return.mass_graveyard_targets_with_self_damage"
@@ -14,6 +14,7 @@ MECHANIC = "command-the-dreadhorde-reanimate-damage"
 MARKER_FIELD = "command_the_dreadhorde_version"
 DEPENDENCIES = (
     CAPABILITY,
+    ANY_NUMBER_TARGET_CAPABILITY,
     "target.revalidate_resolution",
     "damage.source.stack_current_or_lki",
     "damage.amount.positive",
@@ -37,6 +38,23 @@ def effect_spec() -> dict[str, object]:
     return {"op": "move_if_in_zone", MARKER_FIELD: 1}
 
 
+def mass_return_dependencies(program):
+    from .effect_shape_walkers import contains_nested_key
+
+    if (CAPABILITY not in program.capability_dependencies
+            and not contains_nested_key((program.effects, program.handlers, program.target_schema), MARKER_FIELD)):
+        return ()
+    if ((program.event, program.active_zone) != ("resolve", "stack")
+            or not program.ability_id.startswith("spell:") or program.cost_schema is not None
+            or program.event_condition is not None or program.handlers or MECHANIC not in program.coverage
+            or thaw_value(program.target_schema) != target_schema()
+            or type(program.target_schema["count_parameter"]["schema_version"]) is not int
+            or thaw_value(program.effects) != [effect_spec()]
+            or type(program.effects[0][MARKER_FIELD]) is not int):
+        raise ValueError("Mass return requires the complete any-number creature or planeswalker graveyard spell")
+    return DEPENDENCIES
+
+
 def _card_mana_value(host, card) -> int:
     data = host._effective_card_data(card)
     mv = data.get("mana_value")
@@ -44,7 +62,7 @@ def _card_mana_value(host, card) -> int:
         mv = data.get("cmc")
     if mv is None:
         record = host.card_record(card)
-        mv = getattr(record, "cmc", 0) or 0
+        mv = getattr(record, "mana_value", 0) or 0
     return max(0, int(mv))
 
 
@@ -71,7 +89,7 @@ def _legal_graveyard_targets(host, item) -> list:
 
 def execute_command_the_dreadhorde(host, item, raw_effect: Mapping[str, object], *, instruction_pointer: int):
     data = thaw_value(raw_effect)
-    if data != effect_spec():
+    if data != effect_spec() or type(data[MARKER_FIELD]) is not int:
         raise GameRuleError("Malformed Command the Dreadhorde instruction")
     if item.kind not in {"spell", "spell_copy"} or item.context.get("currently_resolving") is not True:
         raise GameRuleError("Command the Dreadhorde requires its resolving spell")

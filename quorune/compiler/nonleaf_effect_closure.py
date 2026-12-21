@@ -340,8 +340,19 @@ def _closed_terminal_price(program, *, recognizers):
     )
 
 
-def effect_program_is_closed(program, *, recognizers, recursive_is_closed, composed_is_closed):
-    """Apply the shared promotion policy to a complete effect program."""
+def _standalone_effect_closure(program) -> bool | None:
+    """Return a decision for a recognized effect, leaving unrelated families to their owners."""
+    from ..rules.command_the_dreadhorde import mass_return_dependencies
+
+    try:
+        if mass_return := mass_return_dependencies(program):
+            return set(mass_return) <= set(program.capability_dependencies)
+    except (KeyError, TypeError, ValueError):
+        return False
+    from ..rules.paid_exile_creature_power import is_closed_paid_exile_power_spell
+
+    if is_closed_paid_exile_power_spell(program):
+        return True
     from ..rules.controller_damage_redirection import is_closed_redirection_program
 
     if is_closed_redirection_program(program):
@@ -360,6 +371,14 @@ def effect_program_is_closed(program, *, recognizers, recursive_is_closed, compo
     from ..rules.cast_spell_suspend import is_closed_cast_spell_suspend_program
     if is_closed_cast_spell_suspend_program(program):
         return True
+    return None
+
+
+def effect_program_is_closed(program, *, recognizers, recursive_is_closed, composed_is_closed):
+    """Apply the shared promotion policy to a complete effect program."""
+    decision = _standalone_effect_closure(program)
+    if decision is not None:
+        return decision
     from ..card_programs.runtime_requirements import is_closed_target_death_return_program
     from ..rules.fixed_counter_movement import is_closed_fixed_counter_movement_program
     from ..rules.departure_counter_transfer import is_closed_departure_counter_transfer_program

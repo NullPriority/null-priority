@@ -9867,6 +9867,7 @@
     "tests/fixtures/commander-learn-cards.json",
     "tests/fixtures/commander-permanent-keyword-cards.json",
     "tests/fixtures/commander-runtime-dependencies.json",
+    "tests/fixtures/commander-spell-support-cards.json",
     "tests/fixtures/commander-target-timing-cards.json",
     "tests/fixtures/committed-apnap-sacrifice-token-count-cards.json",
     "tests/fixtures/committed-damage-dealer-optional-draw-cards.json",

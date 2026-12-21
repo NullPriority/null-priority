@@ -173,12 +173,15 @@ def fixed_announced_loyalty_result_capabilities(*, effects, target_schema, activ
 
 def linked_loyalty_exile_runtime_dependencies(program):
     from .liliana_heretical_healer import liliana_minus_x_program_dependencies
-    from .loyalty_damage import LOYALTY_X_DAMAGE_FIELD, loyalty_damage_runtime_dependencies
+    from .loyalty_damage import (
+        LOYALTY_X_DAMAGE_FIELD, LOYALTY_X_DEATH_EXILE_FIELD, loyalty_damage_runtime_dependencies,
+    )
     from .loyalty_stun import announced_stun_runtime_dependencies
 
     if announced_stun_runtime_dependencies(program) or liliana_minus_x_program_dependencies(program):
         return ()
-    if (len(program.effects) == 1 and LOYALTY_X_DAMAGE_FIELD in program.effects[0]
+    if (len(program.effects) == 1
+            and (LOYALTY_X_DAMAGE_FIELD in program.effects[0] or LOYALTY_X_DEATH_EXILE_FIELD in program.effects[0])
             and loyalty_damage_runtime_dependencies(program)):
         return ()  # The ordinary damage result owns its complete price and allocation scope.
     from .loyalty_spell_results import loyalty_spell_result_runtime_dependencies, uses_loyalty_colored_exile
