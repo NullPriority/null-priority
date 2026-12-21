@@ -2389,7 +2389,10 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         blocked = compile_oracle_card(
             record, capability_registry=withdrawn, capability_profile="commander_review"
         )
-        self.assertTrue(any(row.kind == "replacement_effect" for row in blocked.material_residuals))
+        self.assertTrue(any(
+            "replacement.explore.twice" in blocker
+            for row in blocked.material_residuals for blocker in row.blockers
+        ))
         ir = compile_oracle_card(
             record, capability_registry=self.capabilities, capability_profile="commander_review"
         )

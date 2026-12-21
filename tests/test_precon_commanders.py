@@ -49,6 +49,21 @@ class PreconCommanderTests(unittest.TestCase):
         self.assertEqual(["Colorless Construct"], catalog.clone_for_player(key).commanders)
         self.assertEqual(before, catalog.precon_detail(key))
 
+    def test_split_printings_share_a_list_but_count_and_zone_changes_do_not(self):
+        from server.precon_catalog import _precon_cardset_fingerprint
+        original = resolve_precon_cards(self.precon, self.db)
+        split = deepcopy(original)
+        row = next(e for e in split.deck.entries if e.name == "Wastes")
+        row.quantity -= 2
+        split.deck.entries.append(DeckEntry("Wastes", quantity=2))
+        expected = _precon_cardset_fingerprint(original, self.db)
+        self.assertEqual(expected, _precon_cardset_fingerprint(split, self.db))
+        split.deck.entries[-1].quantity = 1
+        self.assertNotEqual(expected, _precon_cardset_fingerprint(split, self.db))
+        split.deck.entries[-1].quantity = 2
+        split.deck.entries[-1].board = "commander"
+        self.assertNotEqual(expected, _precon_cardset_fingerprint(split, self.db))
+
     def test_snapshot_requires_matching_release_and_catalog(self):
         from server import precon_snapshot as snapshot
 

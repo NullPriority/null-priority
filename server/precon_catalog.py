@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Iterable
 from copy import deepcopy
 from dataclasses import dataclass
@@ -185,17 +186,18 @@ def _is_collectors_edition(precon: CanonicalPrecon) -> bool:
 
 
 def _precon_cardset_fingerprint(resolved: ResolvedPrecon, card_db: CardDatabase) -> tuple[tuple[str, str, int], ...]:
-    items: list[tuple[str, str, int]] = []
+    # MTGJSON may split identical lands across several printings. Preserve
+    # board and total copies, independent of how those rows were divided.
+    items: Counter[tuple[str, str]] = Counter()
     for entry in resolved.deck.entries:
         if entry.board not in {"commander", "mainboard", "companion"}:
             continue
         try:
             oid = card_db.lookup(entry.name, fuzzy=False).oracle_id
-        except Exception:
+        except KeyError:
             oid = f"name:{entry.name.casefold()}"
-        items.append((entry.board, oid, int(entry.quantity)))
-    items.sort()
-    return tuple(items)
+        items[entry.board, oid] += int(entry.quantity)
+    return tuple(sorted((board, oid, count) for (board, oid), count in items.items()))
 
 
 def _canonical_sort_key(precon: CanonicalPrecon) -> tuple[Any, ...]:
