@@ -43,8 +43,11 @@
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Indulge requires delayed attack-trigger and tapped-and-attacking Citizen token creation capabilities."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'indulge_attack_citizen_token_delay'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -89,8 +92,11 @@
             "token.creation.fixed_definition",
             "casting.aftermath.selected_half"
           ],
-          "lowerable": true,
-          "reason": "Excess requires current-turn combat-damage creature counting and Treasure token creation capabilities; Aftermath is preserved from the existing exact lifecycle node."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'excess_combat_damage_treasure_tokens'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

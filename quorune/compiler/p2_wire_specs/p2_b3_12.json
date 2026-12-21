@@ -101,8 +101,11 @@
             "combat.attack.restriction.player_during_next_turn",
             "permanent.sacrifice.prohibition_until_eot"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via CallForAidIntent reusing gain_control_of_refs, set_permanent_tapped, Layer 6 haste, ResolvedNextTurnAttackRestriction, and ResolvedSacrificeProhibition; awaiting trust-prom promotion of spell.call_for_aid.mass_threaten_opponent_creatures."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_12_call_for_aid'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

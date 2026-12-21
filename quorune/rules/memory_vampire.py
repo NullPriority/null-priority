@@ -523,6 +523,11 @@ def compile_memory_vampire_faces(
                 kind="triggered_ability",
                 active_zone="battlefield",
                 event="damage.dealt.self",
+                event_condition={"all": [
+                    {"field": "target_kind", "op": "eq", "value": "player"},
+                    {"field": "combat", "op": "truthy", "value": True},
+                    {"field": "source_logical_object_id", "op": "eq", "value": "$source.logical_object_id"},
+                ]},
                 # Dedicated combat-damage StackItem emitter & commit hook; op is not a generic SemanticProgram op.
                 lowerable=False,
                 template_id="memory-vampire-combat-damage-v1",

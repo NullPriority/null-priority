@@ -16,7 +16,7 @@
           "node_index": 0,
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
+          "event": "activate",
           "template_id": "p2-b6-56-maeve-insidious-singer-v1",
           "effects": [
             {

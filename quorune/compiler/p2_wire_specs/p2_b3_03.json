@@ -68,8 +68,11 @@
             "stack.copy.cast_event_spell",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via execute_twelfth_doctor_copy_trigger; awaiting trust promotion of trigger.spell_copied.twelfth_doctor_counter."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_03_twelfth_doctor_copy_trigger'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

@@ -39,7 +39,26 @@
             "damage.result.player_life"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via GhostOfRamirezReturnHandler and GhostOfRamirezChoiceHandler checking current-turn card_discarded, card_arrived_graveyard (origin=library), and card_milled_graveyard history incarnations; siblings (toughness>=3 blocker evasion and partner) are native trusted."
+          "reason": "Stage B runtime wired via GhostOfRamirezReturnHandler and GhostOfRamirezChoiceHandler checking current-turn card_discarded, card_arrived_graveyard (origin=library), and card_milled_graveyard history incarnations; siblings (toughness>=3 blocker evasion and partner) are native trusted.",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ]
     },

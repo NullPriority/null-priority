@@ -45,8 +45,11 @@
             "trigger.placement.apnap",
             "trigger.usage.once_per_turn"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via The Sixth Doctor historic spell copy binder and nonlegendary copy execution; awaiting trust promotion of trigger.spell_cast.the_sixth_doctor_historic_copy."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_02_the_sixth_doctor_copy'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

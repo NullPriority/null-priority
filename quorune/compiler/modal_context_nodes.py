@@ -242,7 +242,7 @@ def _reflexive_modal_attack_node(
         lowerable=True,
         exact=not residuals,
         template_id="reflexive-sacrifice-another-choose-two-attack-v1",
-        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE,),
+        runtime_coverage=(CURRENT_ABILITY_FRAGMENT_COVERAGE, "one_or_more_event_batch"),
         mechanics=outer_mechanics,
         residual_ids=tuple(r.residual_id for r in residuals),
         capability_dependencies=gate.capabilities,

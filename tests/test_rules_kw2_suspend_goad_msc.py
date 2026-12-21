@@ -136,7 +136,8 @@ class Kw2VariableSuspendTests(unittest.TestCase):
                     capability_profile="commander_review",
                 )
                 node = ir.faces[0].nodes[0]
-                self.assertTrue(node.lowerable)
+                self.assertFalse(node.lowerable)
+                self.assertIn("requires_effect_lowering", node.runtime_coverage)
                 self.assertEqual(node.template_id, VARIABLE_SUSPEND_TEMPLATE_ID)
                 self.assertIn(VARIABLE_SUSPEND_CAPABILITY_ID, node.capability_dependencies)
 

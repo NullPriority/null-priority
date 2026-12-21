@@ -40,13 +40,14 @@
             "partner-reference"
           ],
           "runtime_coverage": [
-            "partner_ability_reference"
+            "partner_ability_reference",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "format.commander.pairing.doctors_companion"
           ],
-          "lowerable": true,
-          "reason": "Rose Noble requires trusted doctor's companion capability."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'reveal_until_match_to_hand_rest_bottom_random'."
         }
       ]
     },
@@ -95,13 +96,14 @@
             "partner-reference"
           ],
           "runtime_coverage": [
-            "partner_ability_reference"
+            "partner_ability_reference",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "format.commander.pairing.doctors_companion"
           ],
-          "lowerable": true,
-          "reason": "An Unearthly Child requires trusted doctor's companion capability."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'reveal_until_match_to_hand_rest_bottom_random'."
         }
       ]
     },
@@ -290,13 +292,14 @@
           ],
           "runtime_coverage": [
             "optional_additional_variable_mana_cost",
-            "kicked_cast_fact"
+            "kicked_cast_fact",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "casting.kicker.fixed_mana"
           ],
-          "lowerable": true,
-          "reason": "Variable-mana Kicker requires trusted casting.kicker.fixed_mana closure."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
         }
       ]
     },
@@ -354,13 +357,14 @@
           ],
           "runtime_coverage": [
             "optional_additional_variable_mana_cost",
-            "kicked_cast_fact"
+            "kicked_cast_fact",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "casting.kicker.fixed_mana"
           ],
-          "lowerable": true,
-          "reason": "Variable-mana Kicker requires trusted casting.kicker.fixed_mana closure."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
         }
       ]
     },
@@ -418,13 +422,14 @@
           ],
           "runtime_coverage": [
             "optional_additional_variable_mana_cost",
-            "kicked_cast_fact"
+            "kicked_cast_fact",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "casting.kicker.fixed_mana"
           ],
-          "lowerable": true,
-          "reason": "Variable-mana Kicker requires trusted casting.kicker.fixed_mana closure."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.kicker.variable-mana.v1'."
         },
         {
           "match": {
@@ -500,13 +505,14 @@
           ],
           "runtime_coverage": [
             "optional_repeated_hybrid_mana_cost",
-            "multikicker_linked_count"
+            "multikicker_linked_count",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "casting.multikicker.fixed_mana"
           ],
-          "lowerable": true,
-          "reason": "Hybrid Multikicker requires trusted casting.multikicker.fixed_mana closure."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unknown runtime handler ID 'casting.multikicker.hybrid-mana.v1'."
         }
       ]
     },
@@ -538,11 +544,14 @@
             "activation.crew.once_each_turn",
             "activation.crew.fixed_power"
           ],
-          "lowerable": true,
+          "lowerable": false,
           "preserve_fields": [
             "cost"
           ],
-          "reason": "Luxurious Locomotive Crew 1 once-each-turn activation"
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'crew'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

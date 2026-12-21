@@ -151,7 +151,8 @@ class TestP2Sb79(unittest.TestCase):
         caradhras_ir = compile_oracle_card(caradhras_rec)
         caradhras_nodes = caradhras_ir.faces[0].nodes
         self.assertEqual(len(caradhras_nodes), 2)
-        self.assertTrue(all(n.lowerable for n in caradhras_nodes))
+        self.assertEqual([True, False], [n.lowerable for n in caradhras_nodes])
+        self.assertIn("requires_effect_lowering", caradhras_nodes[1].runtime_coverage)
 
         gateway_rec = self.card_db.lookup(AZORS_GATEWAY_FULL_NAME)
         self.assertEqual(gateway_rec.oracle_id, AZORS_GATEWAY_ORACLE_ID)

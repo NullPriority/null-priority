@@ -53,7 +53,7 @@
           "node_index": 0,
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
+          "event": "activate",
           "cost": {
             "mana": "{4}{G}",
             "tap": true

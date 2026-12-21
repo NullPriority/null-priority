@@ -106,8 +106,11 @@
             "token.creation.fixed_definition",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via SaintTraftTapTokenIntent tracking per-turn resolution ordinal (1st Human, 2nd Spirit flying, 3rd Angel flying, 4th+ none); awaiting trust promotion."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_23_saint_traft_tap_trigger'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -136,8 +139,11 @@
             "trigger.event.normalized_spell_cast",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via SaintTraftConvokeUntapIntent detecting spells with convoke and untapping Saint Traft and Rem Karolus; awaiting trust promotion."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_23_saint_traft_convoke_untap'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

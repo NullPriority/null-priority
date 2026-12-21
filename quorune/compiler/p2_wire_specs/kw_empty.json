@@ -15,7 +15,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "creature.mentors",
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "aegis-mentor-shield-counter-v1",
           "effects": [],
           "mechanics": [
@@ -33,13 +33,14 @@
             }
           ],
           "runtime_coverage": [
-            "aegis_mentor_shield_listener"
+            "aegis_mentor_shield_listener",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "trigger.event.creature.mentors",
             "trigger.mentor.aegis_shield_counter"
           ],
-          "reason": "Aegis of the Legion Mentor shield listener requires trusted 'trigger.event.creature.mentors' and 'trigger.mentor.aegis_shield_counter'."
+          "reason": "Execution unavailable. Unknown runtime handler ID 'aegis-mentor-shield-counter-v1'."
         }
       ]
     },
@@ -57,7 +58,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "creature.trains",
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "savior-training-linked-exile-v1",
           "effects": [],
           "mechanics": [
@@ -81,13 +82,14 @@
             }
           ],
           "runtime_coverage": [
-            "savior_training_linked_exile"
+            "savior_training_linked_exile",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "trigger.event.creature.trains",
             "trigger.training.savior_linked_exile"
           ],
-          "reason": "Savior of Ollenbock linked exile/return requires trusted 'trigger.event.creature.trains' and 'trigger.training.savior_linked_exile'."
+          "reason": "Execution unavailable. Unknown runtime handler ID 'savior-training-linked-exile-v1'."
         },
         {
           "match": {
@@ -96,7 +98,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": "permanent.leaves_battlefield.self",
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "savior-ltb-linked-return-v1",
           "effects": [],
           "mechanics": [
@@ -114,13 +116,14 @@
             }
           ],
           "runtime_coverage": [
-            "savior_ltb_linked_return"
+            "savior_ltb_linked_return",
+            "requires_effect_lowering"
           ],
           "capability_deps": [
             "trigger.event.creature.trains",
             "trigger.training.savior_linked_exile"
           ],
-          "reason": "Savior of Ollenbock linked exile/return requires trusted 'trigger.event.creature.trains' and 'trigger.training.savior_linked_exile'."
+          "reason": "Execution unavailable. Unknown runtime handler ID 'savior-ltb-linked-return-v1'."
         }
       ]
     },
@@ -138,7 +141,7 @@
           "kind": "static_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-transformed-permanents-ward-grant-v1",
           "effects": [],
           "handlers": [
@@ -182,7 +185,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-transformed-permanents-ward-grant-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'continuous.ability.transformed-permanents-ward-grant.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -200,7 +206,7 @@
           "kind": "static_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-cultist-compound-ward-grant-v1",
           "effects": [],
           "handlers": [
@@ -258,7 +264,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-cultist-compound-ward-grant-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'continuous.ability.commander-compound-ward-grant.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -276,7 +285,7 @@
           "kind": "triggered_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-dancing-sword-animation-ward-v1",
           "effects": [],
           "handlers": [
@@ -326,7 +335,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-dancing-sword-animation-ward-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'trigger.animation.equipment-become-creature-ward.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -431,7 +443,7 @@
           "kind": "activated_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-hall-of-storm-giants-ward-animation-v1",
           "effects": [],
           "handlers": [
@@ -485,7 +497,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-hall-of-storm-giants-ward-animation-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'activation.animation.land-become-creature-ward.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -503,7 +518,7 @@
           "kind": "static_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-leyline-immersion-ward-mana-grant-v1",
           "effects": [],
           "handlers": [
@@ -546,7 +561,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-leyline-immersion-ward-mana-grant-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'continuous.attached.ward-and-restricted-five-mana.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -610,7 +628,7 @@
           "kind": "static_ability",
           "active_zone": "battlefield",
           "event": null,
-          "lowerable": true,
+          "lowerable": false,
           "template_id": "kw2-tarrasque-cast-haste-ward-v1",
           "effects": [],
           "handlers": [
@@ -651,7 +669,10 @@
             "mechanics",
             "target_schema"
           ],
-          "reason": "capability pending registration for kw2-tarrasque-cast-haste-ward-v1"
+          "reason": "Execution unavailable. Unknown runtime handler ID 'continuous.ability.self-cast-haste-and-ward.v1'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

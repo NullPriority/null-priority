@@ -39,8 +39,11 @@
             "trigger.beginning_of_combat.crystalline_giant_random_counter",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via CrystallineGiantCombatCounterIntent choosing uniformly at random from the 10 counter kinds not yet on the creature; awaiting trust promotion."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_44_crystalline_giant_combat_counter'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

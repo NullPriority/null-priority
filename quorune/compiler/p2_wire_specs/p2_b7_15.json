@@ -59,8 +59,7 @@
           "event": "zone.exile",
           "event_condition": {
             "active_player": "$controller",
-            "min_cards": 1,
-            "once_per_turn": true
+            "min_cards": 1
           },
           "template_id": "p2-b7-15-stonebinders-familiar-v1",
           "effects": [
@@ -79,10 +78,15 @@
             "cr-603-2g"
           ],
           "capability_deps": [
-            "trigger.stonebinders_familiar.exile_during_turn_once_counter"
+            "trigger.stonebinders_familiar.exile_during_turn_once_counter",
+            "trigger.usage.once_per_turn"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via StonebindersFamiliarChoiceHandler: whenever one or more cards (not tokens) are put into exile during your turn, put a +1/+1 counter on this creature; triggers only once each turn."
+          "reason": "Stage B runtime wired via StonebindersFamiliarChoiceHandler: whenever one or more cards (not tokens) are put into exile during your turn, put a +1/+1 counter on this creature; triggers only once each turn.",
+          "trigger_limit": {
+            "schema_version": 1,
+            "kind": "once_per_turn"
+          }
         }
       ]
     }

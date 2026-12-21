@@ -90,7 +90,10 @@ def compile_floating_shield_faces(
             active_zone="battlefield",
             event="activate",
             template_id=TEMPLATE_ID,
-            lowerable=True,
+            # The rules helper has no registered semantic operation. Keep this
+            # material instruction visible without generating an invalid program.
+            lowerable=False,
+            runtime_coverage=("requires_effect_lowering",),
             exact=not blocked,
             cost=nodes[3].cost,
             effects=(floating_shield_protection_instruction(),),

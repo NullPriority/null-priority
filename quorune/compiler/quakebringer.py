@@ -96,7 +96,10 @@ def compile_quakebringer_faces(
                 "graveyard_requires_controlled_subtype": REQUIRED_GRAVEYARD_SUBTYPE,
             },
             template_id=TEMPLATE_ID,
-            lowerable=True,
+            # The rules helper has no registered semantic operation. Keep this
+            # material instruction visible without generating an invalid program.
+            lowerable=False,
+            runtime_coverage=("requires_effect_lowering",),
             exact=not blocked,
             effects=(quakebringer_damage_instruction(DAMAGE_AMOUNT),),
             handlers=(),

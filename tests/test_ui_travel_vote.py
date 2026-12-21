@@ -33,8 +33,8 @@ class TravelVoteTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(TRAVEL_THROUGH_CARADHRAS_VOTE_OP, default_semantic_choice_registry().operations)
         nodes = compile_oracle_card(record, capability_registry=self.registry).faces[0].nodes
         self.assertEqual(2, len(nodes))
-        self.assertTrue(all(node.lowerable for node in nodes))
-        with self.assertRaisesRegex(
-            ValueError, f"^Unsupported semantic effect operation '{TRAVEL_THROUGH_CARADHRAS_EXILE_OP}'$"
-        ):
-            generated_programs(self.db, record, capability_registry=self.registry)
+        self.assertEqual([True, False], [node.lowerable for node in nodes])
+        self.assertEqual(TRAVEL_THROUGH_CARADHRAS_EXILE_OP, nodes[1].effects[0]["op"])
+        self.assertIn("requires_effect_lowering", nodes[1].runtime_coverage)
+        # A missing instruction blocks the whole spell, including its otherwise valid vote.
+        self.assertFalse(generated_programs(self.db, record, capability_registry=self.registry))

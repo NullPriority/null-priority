@@ -501,7 +501,7 @@
             "trigger.placement.apnap"
           ],
           "reason": "Wrexial, the Risen Deep requires combat-damage free casting of an instant or sorcery from the damaged player's graveyard with exile replacement.",
-          "event": "combat_damage.player",
+          "event": "damage.dealt.self",
           "mechanics": [
             "p2-b23-combat-util",
             "cr-603-handling-triggered-abilities",
@@ -509,9 +509,23 @@
           ],
           "node_index": 1,
           "event_condition": {
-            "field": "source",
-            "op": "eq",
-            "value": "$source.ref"
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           }
         }
       ],

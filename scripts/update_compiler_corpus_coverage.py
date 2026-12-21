@@ -75,8 +75,14 @@ def _trigger_contract_error(node, text):
         if (node.trigger_limit or {}).get("kind") != "once_per_turn":
             return "lost its once-per-turn limit"
     if re.search(r"(?:^|[—|] )whenever you attack,", text):
-        if (node.event != "creature.attacks" or "one_or_more_event_batch" not in node.runtime_coverage
-                or not _requires(condition, "controller", "$source.controller")):
+        # CR 508.3c. The declaration producer dispatches once for a nonempty
+        # set of assignments. Per-creature subscriptions must explicitly batch.
+        from quorune.rules.attack_declaration_mana import EVENT as declaration
+
+        by_player = node.event == declaration and _requires(condition, "player", "$source.controller")
+        by_creature = (node.event == "creature.attacks" and "one_or_more_event_batch" in node.runtime_coverage
+                       and _requires(condition, "controller", "$source.controller"))
+        if not (by_player or by_creature):
             return "must trigger once for the controller's attack declaration"
     received = _CONTROLLER_DAMAGE.match(text)
     if received or _DEALER_DAMAGE.match(text):

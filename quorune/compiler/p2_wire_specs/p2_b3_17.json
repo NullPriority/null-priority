@@ -33,8 +33,11 @@
             "spell.subjugate_the_hobbits.mass_control_noncommander_mv3",
             "control.gain_indefinite_zone_object"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via SubjugateTheHobbitsIntent reusing gain_control_of_refs with ZONE_OBJECT duration; awaiting trust-prom promotion of spell.subjugate_the_hobbits.mass_control_noncommander_mv3."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_17_subjugate_the_hobbits'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -73,8 +76,11 @@
             "token.creation.fixed_definition",
             "library.mill.fixed_count"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via SummonsOfSarumanIntent and SummonsOfSarumanCastChoiceHandler reusing create_tokens and mill_cards; awaiting trust-prom promotion of spell.summons_of_saruman.amass_mill_free_cast."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_17_summons_of_saruman_flashback'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -107,8 +113,11 @@
           "capability_deps": [
             "casting.flashback.variable_exile_graveyard_cost"
           ],
-          "lowerable": true,
-          "reason": "Stage B flashback cost descriptor wired via SUMMONS_OF_SARUMAN_FLASHBACK_SPEC and prepare_summons_flashback_exile; awaiting trust-prom promotion of casting.flashback.variable_exile_graveyard_cost."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_17_summons_of_saruman_flashback'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

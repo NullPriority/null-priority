@@ -128,6 +128,25 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
 
     # --- Quakebringer (#150) compiler tests ---
 
+    def test_unregistered_effects_leave_material_gaps_instead_of_aborting_deck_review(self):
+        from server.deck_readiness import assess_deck, programs_ready
+
+        names = ("Quakebringer", "Floating Shield", "Plains")
+        deck = DeckDefinition("Review", [DeckEntry(name) for name in names], [])
+        checked = {}
+        report = assess_deck(self.db, deck, checked_card_programs=checked)
+        self.assertFalse(programs_ready(report))
+        by_name = {row["name"]: row for row in report["cards"]}
+        self.assertEqual(set(names), set(by_name))
+        self.assertEqual("fully_playable", by_name["Plains"]["status"])
+        for name in names[:2]:
+            with self.subTest(card=name):
+                row = by_name[name]
+                self.assertIn("program_lowering", row["unresolved"])
+                self.assertNotEqual("fully_playable", row["status"])
+                self.assertFalse(row["card_program_strict_capability_ready"])
+                self.assertTrue(checked[row["oracle_id"]].residuals)
+
     def test_p1_10_quakebringer_compiles_all_three_nodes_exact_with_extended_registry(self):
         record = self.db.lookup("Quakebringer", fuzzy=False)
         compiled = compile_oracle_card(
@@ -140,7 +159,8 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(len(face.nodes), 3)
         self.assertEqual(face.nodes[0].template_id, "static-life-gain-prohibition-opponent-v1")
         self.assertEqual(face.nodes[1].template_id, QUAKE_TEMPLATE)
-        self.assertTrue(face.nodes[1].lowerable)
+        self.assertFalse(face.nodes[1].lowerable)
+        self.assertIn("requires_effect_lowering", face.nodes[1].runtime_coverage)
         self.assertTrue(face.nodes[1].exact)
         self.assertEqual(face.nodes[1].active_zone, "battlefield|graveyard")
         self.assertEqual(face.nodes[1].event, "step.begin")
@@ -157,7 +177,8 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
             capability_profile="commander_review",
         )
         trigger = compiled.faces[0].nodes[1]
-        self.assertTrue(trigger.lowerable)
+        self.assertFalse(trigger.lowerable)
+        self.assertIn("requires_effect_lowering", trigger.runtime_coverage)
         self.assertFalse(trigger.exact)
         self.assertEqual(len(trigger.residual_ids), 1)
         residual = next(r for r in compiled.faces[0].residuals if r.residual_id == trigger.residual_ids[0])
@@ -232,7 +253,8 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(face.nodes[2].template_id, "continuous-attached-source-chosen-color-protection-v1")
         act = face.nodes[3]
         self.assertEqual(act.template_id, SHIELD_TEMPLATE)
-        self.assertTrue(act.lowerable)
+        self.assertFalse(act.lowerable)
+        self.assertIn("requires_effect_lowering", act.runtime_coverage)
         self.assertTrue(act.exact)
         self.assertEqual(act.active_zone, "battlefield")
         self.assertEqual(act.event, "activate")
@@ -249,7 +271,8 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
             capability_profile="commander_review",
         )
         act = compiled.faces[0].nodes[3]
-        self.assertTrue(act.lowerable)
+        self.assertFalse(act.lowerable)
+        self.assertIn("requires_effect_lowering", act.runtime_coverage)
         self.assertFalse(act.exact)
         self.assertEqual(len(act.residual_ids), 1)
         residual = next(r for r in compiled.faces[0].residuals if r.residual_id == act.residual_ids[0])

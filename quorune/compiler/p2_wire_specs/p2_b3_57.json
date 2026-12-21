@@ -38,7 +38,8 @@
             "activated.mogg_assassin.coin_flip_destroy"
           ],
           "lowerable": true,
-          "reason": "Stage B runtime wired via MoggAssassinChoiceHandler and MoggAssassinIntent: controller chooses target creature an opponent controls, that opponent chooses target creature, controller flips a coin, and the chosen creature corresponding to the flip outcome is destroyed (CR 608.2b / CR 705.1)."
+          "reason": "Stage B runtime wired via MoggAssassinChoiceHandler and MoggAssassinIntent: controller chooses target creature an opponent controls, that opponent chooses target creature, controller flips a coin, and the chosen creature corresponding to the flip outcome is destroyed (CR 608.2b / CR 705.1).",
+          "event": "activate"
         }
       ]
     },

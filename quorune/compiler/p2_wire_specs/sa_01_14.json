@@ -1489,9 +1489,13 @@
           "node_index": 0,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
         }
       ]
     },
@@ -1832,9 +1836,13 @@
           "node_index": 0,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
         }
       ]
     },
@@ -1883,7 +1891,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "permanent.deals_combat_damage_to_player",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-08-ss-botany-bay-return-v1",
           "effects": [
             {
@@ -1908,9 +1916,27 @@
           "node_index": 4,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ]
     },

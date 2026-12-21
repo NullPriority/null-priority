@@ -156,7 +156,8 @@ class P2Sb78WireAndFragmentTests(unittest.TestCase):
 
         ir_tg = compile_oracle_card(too_greedily_rec)
         node_tg = ir_tg.faces[0].nodes[0]
-        self.assertTrue(node_tg.lowerable)
+        self.assertFalse(node_tg.lowerable)
+        self.assertIn("requires_effect_lowering", node_tg.runtime_coverage)
         self.assertEqual(node_tg.template_id, TOO_GREEDILY_TEMPLATE_ID)
         self.assertEqual(node_tg.effects[0]["op"], TOO_GREEDILY_OP)
         self.assertIsNotNone(node_tg.target_schema)

@@ -36,8 +36,11 @@
             "spell.phyresis_outbreak.poison_and_minus_pt",
             "counter.producer.fixed_player_effect"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via PhyresisOutbreakIntent reusing CounterChange/plan_counter_changes/commit_counter_changes for poison counters and Layer 7c UNTIL_END_OF_TURN modify_power_toughness; awaiting trust-prom promotion of spell.phyresis_outbreak.poison_and_minus_pt."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_26_phyresis_outbreak'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

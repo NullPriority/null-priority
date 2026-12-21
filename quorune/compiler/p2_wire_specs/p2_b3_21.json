@@ -55,8 +55,11 @@
             "counter.producer.fixed_effect",
             "target.revalidate_resolution"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via WoodwurmBackupIntent placing three +1/+1 counters and granting the Emergent Woodwurm attack trigger until end of turn when targeting another creature; awaiting trust-prom promotion of trigger.emergent_woodwurm.backup_grant."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_21_woodwurm_backup'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -144,8 +147,11 @@
             "counter.producer.effect_entry",
             "target.revalidate_resolution"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via ExciseTheImperfectIntent reusing execute_incubate_intent and IncubateIntent; awaiting trust-prom promotion of spell.excise_the_imperfect.exile_and_incubate_mv."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_21_excise_the_imperfect'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

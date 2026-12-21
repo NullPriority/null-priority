@@ -1828,16 +1828,19 @@
             "trigger.placement.apnap"
           ],
           "reason": "Stensian Sanguinist requires an attack trigger granting deathtouch until end of turn and creating a delayed combat-damage trigger that prepares it.",
-          "event": "creature.attacks",
+          "event": "player.attacks",
           "mechanics": [
             "attack-deathtouch",
             "delayed-combat-damage-trigger",
             "prepare"
           ],
           "node_id": "Stensian Sanguinist:n1",
-          "preserve_fields": [
-            "event_condition"
-          ]
+          "preserve_fields": [],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
         }
       ]
     },
@@ -2582,7 +2585,7 @@
             "trigger.placement.apnap"
           ],
           "reason": "Foot Chopper requires an equipped-creature combat-damage trigger with optional sacrifice and card draw equal to last-known power.",
-          "event": "combat_damage.dealt_to_player",
+          "event": "damage.dealt",
           "mechanics": [
             "sa-38-foot-chopper",
             "cr-510-2-combat-damage",
@@ -2591,9 +2594,27 @@
           ],
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_attachment_target_ref",
+                "op": "eq",
+                "value": "$context.source"
+              }
+            ]
+          }
         }
       ]
     },

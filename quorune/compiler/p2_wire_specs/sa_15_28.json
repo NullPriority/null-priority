@@ -483,7 +483,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "combat_damage.player",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-16-master-of-predicaments-v1",
           "effects": [
             {
@@ -506,9 +506,26 @@
           "lowerable": false,
           "reason": "Master of Predicaments requires a combat-damage trigger with a hidden hand choice, mana-value > 4 guess, and optional free cast.",
           "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
+          "preserve_fields": [],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ],
       "source": "p2_wire_sa_16"
@@ -1595,7 +1612,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "combat_damage",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-19-damocles-base-villainous-choice-v1",
           "effects": [
             {
@@ -1615,9 +1632,26 @@
           "lowerable": false,
           "reason": "Damocles Base villainous choice trigger requires trusted capability closure",
           "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
+          "preserve_fields": [],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ],
       "source": "p2_wire_sa_19"
@@ -1737,9 +1771,9 @@
           "reason": "Doom's Time Platform requires an attack trigger exiling a nonland graveyard card with two time counters and granting suspend.",
           "node_index": 0,
           "event_condition": {
-            "field": "controller",
+            "field": "player",
             "op": "eq",
-            "value": "$controller"
+            "value": "$source.controller"
           }
         }
       ],
@@ -2494,7 +2528,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "creature.attacks",
+          "event": "player.attacks",
           "template_id": "p2-sa-23-invisible-woman-attack-v1",
           "effects": [
             {
@@ -2518,9 +2552,13 @@
           "node_index": 1,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "field": "player",
+            "op": "eq",
+            "value": "$source.controller"
+          }
         }
       ],
       "source": "p2_wire_sa_23"
@@ -2627,7 +2665,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "damage.dealt.commander",
+          "event": "damage.dealt",
           "template_id": "p2-sa-23-jocasta-commander-damage-v1",
           "effects": [
             {
@@ -2652,9 +2690,32 @@
           "node_index": 1,
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
-          ]
+          ],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_owner",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "source_commander_designation_id",
+                "op": "truthy",
+                "value": true
+              }
+            ]
+          }
         },
         {
           "match": {
@@ -3266,7 +3327,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "combat_damage.player",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-25-nyami-combat-look-top-v1",
           "effects": [
             {
@@ -3287,9 +3348,26 @@
           "lowerable": false,
           "reason": "N'Yami-Class Mother Ship requires a combat-damage-to-player trigger that looks at the top card and optionally puts a permanent card onto the battlefield, otherwise into the controller's hand.",
           "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
+          "preserve_fields": [],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ],
       "source": "p2_wire_sa_25"
@@ -3534,7 +3612,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "combat_damage.player",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-26-power-pack-random-spell-upkeep-v1",
           "effects": [
             {
@@ -3556,9 +3634,26 @@
           "lowerable": false,
           "reason": "Power Pack requires a combat-damage-to-player trigger exiling a random instant or sorcery from the graveyard with a delayed free-cast trigger at the next upkeep and a graveyard-to-exile replacement rider.",
           "node_id": "front:n2",
-          "preserve_fields": [
-            "event_condition"
-          ]
+          "preserve_fields": [],
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ],
       "source": "p2_wire_sa_26"

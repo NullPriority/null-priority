@@ -740,7 +740,7 @@
           "node_index": 2,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "combat.damage.player",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-59-evercoat-damage-v1",
           "effects": [
             {
@@ -761,7 +761,26 @@
             "trigger.placement.apnap",
             "zone.exile.linked_hideaway_play"
           ],
-          "reason": "Evercoat Ursine lets you play an exiled hideaway card for free on combat damage."
+          "reason": "Evercoat Ursine lets you play an exiled hideaway card for free on combat damage.",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ]
     },
@@ -1897,7 +1916,7 @@
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "damage.combat_to_player",
+          "event": "damage.dealt.self",
           "template_id": "p2-sa-63-bismuth-mindrender-hit-v1",
           "effects": [
             {
@@ -1917,7 +1936,26 @@
             "trigger.placement.apnap",
             "zone.exile.combat_damage_opponent_library_cast"
           ],
-          "reason": "Bismuth Mindrender requires combat-damage trigger exiling until a nonland card with immediate optional cast paying life equal to MV."
+          "reason": "Bismuth Mindrender requires combat-damage trigger exiling until a nonland card with immediate optional cast paying life equal to MV.",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ]
     },
@@ -3028,7 +3066,26 @@
             "zone.mill.fixed",
             "zone.mill.optional_land_from_current_owned_graveyard"
           ],
-          "reason": "Rampant Frogantua optionally mills equal to combat damage and deploys lands tapped."
+          "reason": "Rampant Frogantua optionally mills equal to combat damage and deploys lands tapped.",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ]
     },
@@ -3431,7 +3488,7 @@
           "node_index": 0,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "creature.attacks",
+          "event": "player.attacks",
           "template_id": "p2-sa-69-twins-attack-odd-even-v1",
           "effects": [
             {
@@ -3451,7 +3508,7 @@
             "trigger.placement.apnap"
           ],
           "event_condition": {
-            "field": "attacking_player",
+            "field": "player",
             "op": "eq",
             "value": "$source.controller"
           },
@@ -3850,9 +3907,23 @@
             "trigger.placement.apnap"
           ],
           "event_condition": {
-            "field": "source",
-            "op": "eq",
-            "value": "$source.ref"
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           },
           "reason": "Bladegriff Prototype destroys a nonland permanent of the damaged player's choice controlled by an opponent."
         }

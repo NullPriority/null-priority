@@ -39,7 +39,26 @@
             "trigger.combat_damage_player.if_swamp_optional_discard"
           ],
           "lowerable": true,
-          "reason": "Wired via SlaveringNullsCombatDiscardChoiceHandler: triggers only on combat damage to a player while its controller controls a Swamp; rechecks Swamp control on resolution (CR 603.4); controller may choose whether the damaged player discards a card, and if yes the damaged player privately chooses a card from their hand to discard."
+          "reason": "Wired via SlaveringNullsCombatDiscardChoiceHandler: triggers only on combat damage to a player while its controller controls a Swamp; rechecks Swamp control on resolution (CR 603.4); controller may choose whether the damaged player discards a card, and if yes the damaged player privately chooses a card from their hand to discard.",
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         }
       ]
     },

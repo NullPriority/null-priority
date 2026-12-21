@@ -106,8 +106,11 @@
             "permanent.destroy.fixed_set",
             "target.revalidate_resolution"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via UnlicensedDisintegrationIntent; destroys target creature, snapshots its controller prior to destruction, and deals 3 noncombat damage to that controller if the caster controls an artifact."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_29_unlicensed_disintegration'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

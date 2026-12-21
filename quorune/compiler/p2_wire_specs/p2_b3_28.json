@@ -40,8 +40,11 @@
             "zone.draw.library_to_hand",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via LaboratoryDrudgeDrawIntent checking current-turn graveyard casts (turn_history/state.events) and graveyard card activations (state.events); awaiting trust promotion of trigger.end_step.if_graveyard_cast_or_activate_draw."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_28_laboratory_drudge_draw'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -96,8 +99,11 @@
             "target.revalidate_resolution",
             "continuous.power_toughness.modify_until_eot"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via ProvokeTheTrollsIntent reusing resolve_damage_batch and Layer 7c modify_power_toughness (+5/+0 until end of turn) when a creature is actually dealt damage (dealt_amount > 0); awaiting trust promotion of spell.provoke_the_trolls.damage_and_conditional_power_boost."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_28_provoke_the_trolls'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

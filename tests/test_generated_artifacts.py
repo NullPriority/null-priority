@@ -95,6 +95,15 @@ class SharedCompilerCensusTests(unittest.TestCase):
                 node, = face.nodes
                 with self.assertRaisesRegex(CompilerCorpusCoverageError, record.oracle_id):
                     validate_trigger_contracts(replace(ir, faces=(replace(face, nodes=(replace(node, **mutation),)),)))
+                if head == "Whenever you attack":
+                    condition = {"field": "player", "op": "eq", "value": "$source.controller"}
+                    declaration = replace(node, event="player.attacks", event_condition=condition, runtime_coverage=())
+                    validate_trigger_contracts(replace(ir, faces=(replace(face, nodes=(declaration,)),)))
+                    for invalid in (None, dict(condition, field="controller"), dict(condition, op="ne"),
+                                    {"any": [condition, dict(condition, value="B")]}):
+                        with self.assertRaisesRegex(CompilerCorpusCoverageError, "once"):
+                            wrong = replace(declaration, event_condition=invalid)
+                            validate_trigger_contracts(replace(ir, faces=(replace(face, nodes=(wrong,)),)))
                 if node.event == "damage.received":
                     for nodes in ((), (replace(node, effects=()),), (replace(node, exact=False),)):
                         with self.assertRaisesRegex(CompilerCorpusCoverageError, "lost optional damage counters"):

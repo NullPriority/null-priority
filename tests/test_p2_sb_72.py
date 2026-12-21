@@ -160,7 +160,8 @@ class P2Sb72WireSpecTests(unittest.TestCase):
         self.assertEqual(c_node.kind, "spell_ability")
         self.assertEqual(c_node.event, "resolve")
         self.assertEqual(c_node.active_zone, "stack")
-        self.assertTrue(c_node.lowerable)
+        self.assertFalse(c_node.lowerable)
+        self.assertIn("requires_effect_lowering", c_node.runtime_coverage)
 
         raw = json.loads(_SPEC_PATH.read_text(encoding="utf-8"))
         for handler in raw["handlers"]:

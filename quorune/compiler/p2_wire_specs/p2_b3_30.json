@@ -38,8 +38,11 @@
             "activation.kaylas_music_box.exile_top_face_down",
             "permanent.tap.effect"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via activate_kayla_exile_top, KaylaExileTopIntent, and execute_kayla_exile_top_intent with linked face-down exile tracking and private owner viewing; awaiting trust promotion of activation.kaylas_music_box.exile_top_face_down."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_30_kayla_exile_top'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -71,8 +74,11 @@
             "activation.kaylas_music_box.grant_play_exiled",
             "permanent.tap.effect"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via activate_kayla_grant_play, KaylaGrantPlayIntent, and execute_kayla_grant_play_intent granting until-end-of-turn play permissions for cards owned by controller exiled with this incarnation of Kayla's Music Box; awaiting trust promotion of activation.kaylas_music_box.grant_play_exiled."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_30_kayla_grant_play'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

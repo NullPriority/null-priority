@@ -2893,7 +2893,11 @@
             "cr-603-2g",
             "cr-605-1a"
           ],
-          "node_index": 0
+          "node_index": 0,
+          "trigger_limit": {
+            "schema_version": 1,
+            "kind": "once_per_turn"
+          }
         }
       ]
     },
@@ -3424,13 +3428,39 @@
             "trigger.placement.apnap"
           ],
           "reason": "Staff Room combat-damage trigger turns the creature face up or puts a +1/+1 counter on it.",
-          "event": "creature.deals_combat_damage_to_player",
+          "event": "damage.dealt",
           "mechanics": [
             "p2-sa-56-combat-damage-turn-face-up-or-counter",
             "cr-708-6",
             "cr-708-7"
           ],
-          "node_index": 0
+          "node_index": 0,
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_controller",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "source_types",
+                "op": "contains_any",
+                "value": [
+                  "creature"
+                ]
+              }
+            ]
+          }
         }
       ]
     },

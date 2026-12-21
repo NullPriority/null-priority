@@ -50,8 +50,11 @@
             "spell.reanimate.too_greedily_too_deep",
             "damage.batch.fixed_set"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via TooGreedilyReanimateAndDamageIntent binding and simultaneous damage_proposal/resolve_damage_batch execution; awaiting trust promotion of spell.reanimate.too_greedily_too_deep."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_18_too_greedily_too_deep'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

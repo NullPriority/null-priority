@@ -913,7 +913,7 @@
           "node_index": 2,
           "kind": "triggered_ability",
           "active_zone": "battlefield",
-          "event": "source.deals_combat_damage_to_player",
+          "event": "damage.dealt.self",
           "event_condition": {
             "all": [
               {
@@ -954,7 +954,6 @@
           "reason": "Xyris combat-damage mutual draw trigger requires trusted p2-b48 capability.",
           "preserve_fields": [
             "cost",
-            "event_condition",
             "target_schema"
           ]
         }
@@ -1816,10 +1815,23 @@
           "active_zone": "battlefield",
           "event": "damage.dealt.self",
           "event_condition": {
-            "field": "target_kind",
-            "op": "eq",
-            "value": "player",
-            "combat": true
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           },
           "template_id": "p2-daxos-hit-exile-lifegain-cast-v1",
           "effects": [
@@ -1859,10 +1871,23 @@
           "active_zone": "battlefield",
           "event": "damage.dealt.self",
           "event_condition": {
-            "field": "target_kind",
-            "op": "eq",
-            "value": "player",
-            "combat": true
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           },
           "template_id": "p2-jeskai-infiltrator-manifest-pile-v1",
           "effects": [
@@ -1991,8 +2016,23 @@
           "active_zone": "battlefield",
           "event": "damage.dealt.self",
           "event_condition": {
-            "combat_only": true,
-            "recipient": "player"
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           },
           "target_schema": {
             "zone": "graveyard",

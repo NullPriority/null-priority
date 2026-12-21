@@ -49,8 +49,11 @@
             "trigger.event.normalized_received_damage",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via NornsDecreeCombatDamagePoisonIntent using normalized combat.damage.received events, per-opponent batching, and CounterChange poison commits."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_25_norns_decree_combat_damage_poison'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -79,8 +82,11 @@
             "trigger.event.direct_player_attack",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via NornsDecreeAttackDrawIntent using combat.player_attacked with intervening-if poisoned check and per-declaration deduplication."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_25_norns_decree_attack_draw'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },
@@ -121,8 +127,11 @@
             "trigger.delayed.until_end_of_turn",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via NoxiousAssaultIntent using Layer 7c +2/+2 until end of turn and a repeating creature.blocks delayed trigger granting a poison counter to each blocker's controller."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_25_noxious_assault'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

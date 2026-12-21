@@ -57,8 +57,11 @@
             "target.revalidate_resolution",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via bind_p2_b3_22_effect and execute_p2_b3_22_intent; awaiting trust promotion of trigger.etb.mirror_style_master_backup."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_22_mirror_style_master_backup'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -96,8 +99,11 @@
             "trigger.event.normalized_self_attack",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via bind_p2_b3_22_effect and execute_p2_b3_22_intent; awaiting trust promotion of trigger.attack.mirror_style_master_copy_modified."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_22_mirror_style_master_attack'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

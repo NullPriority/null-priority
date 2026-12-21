@@ -83,8 +83,11 @@
             "trigger.upkeep.out_of_the_tombs_eon_mill",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via OutOfTheTombsUpkeepIntent; adds two eon counters if still on battlefield then mills cards equal to its eon counter total (or last-known count if removed)."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_35_out_of_the_tombs_upkeep'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {

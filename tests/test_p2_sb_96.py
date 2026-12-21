@@ -125,7 +125,8 @@ class TestP2Sb96SpecAndWiring(unittest.TestCase):
             [n.event for n in hh_nodes],
             ["saga.chapter.1", "saga.chapter.2", "saga.chapter.3"],
         )
-        self.assertTrue(all(n.lowerable for n in hh_nodes))
+        self.assertEqual([True, False, True], [n.lowerable for n in hh_nodes])
+        self.assertIn("requires_effect_lowering", hh_nodes[1].runtime_coverage)
 
         rt_rec = db.lookup(RED_TERROR_NAME)
         self.assertEqual(rt_rec.oracle_id, RED_TERROR_ORACLE_ID)
@@ -134,7 +135,8 @@ class TestP2Sb96SpecAndWiring(unittest.TestCase):
         self.assertEqual(len(rt_nodes), 1)
         self.assertEqual(rt_nodes[0].template_id, RED_TERROR_TEMPLATE_ID)
         self.assertEqual(rt_nodes[0].event, "damage.dealt.batch")
-        self.assertTrue(rt_nodes[0].lowerable)
+        self.assertFalse(rt_nodes[0].lowerable)
+        self.assertIn("requires_effect_lowering", rt_nodes[0].runtime_coverage)
 
     def test_intents_and_choice_handlers_registered_p2_sb_96(self):
         for intent_cls in P2_B3_36_INTENT_TYPES:

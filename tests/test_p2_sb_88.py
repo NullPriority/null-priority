@@ -217,8 +217,10 @@ class P2Sb88WireAndRegistryTests(unittest.TestCase):
         self.assertEqual(len(provoke_compiled.faces), 1)
         d_node = drudge_compiled.faces[0].nodes[0]
         p_node = provoke_compiled.faces[0].nodes[0]
-        self.assertTrue(d_node.lowerable)
-        self.assertTrue(p_node.lowerable)
+        self.assertFalse(d_node.lowerable)
+        self.assertIn("requires_effect_lowering", d_node.runtime_coverage)
+        self.assertFalse(p_node.lowerable)
+        self.assertIn("requires_effect_lowering", p_node.runtime_coverage)
         self.assertIn(LABORATORY_DRUDGE_CAPABILITY, d_node.capability_dependencies)
         self.assertIn(PROVOKE_THE_TROLLS_CAPABILITY, p_node.capability_dependencies)
 

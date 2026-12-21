@@ -696,9 +696,23 @@
           ],
           "node_index": 1,
           "event_condition": {
-            "field": "source",
-            "op": "eq",
-            "value": "$source.ref"
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           }
         }
       ]
@@ -806,7 +820,8 @@
             "token.creation.fixed_definition",
             "trigger.event.normalized_zone_change",
             "trigger.placement.apnap",
-            "trigger.zone_change.land_to_graveyard_once_each_turn_sand_warrior"
+            "trigger.zone_change.land_to_graveyard_once_each_turn_sand_warrior",
+            "trigger.usage.once_per_turn"
           ],
           "reason": "Sand Scout creates a 1/1 Sand Warrior token once each turn when one or more lands enter your graveyard.",
           "event": "zone.change",
@@ -820,6 +835,10 @@
             "field": "to_zone",
             "op": "eq",
             "value": "graveyard"
+          },
+          "trigger_limit": {
+            "schema_version": 1,
+            "kind": "once_per_turn"
           }
         }
       ]
@@ -1908,7 +1927,26 @@
             "cr-208-1-base-power",
             "cr-603-2-triggered"
           ],
-          "node_index": 0
+          "node_index": 0,
+          "event_condition": {
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
+          }
         },
         {
           "match": {
@@ -2074,7 +2112,7 @@
             "trigger.placement.apnap"
           ],
           "reason": "ED-E My Love uses an intervening-if check comparing attacking creatures to quest counters.",
-          "event": "player.attack",
+          "event": "player.attacks",
           "mechanics": [
             "p2-sa-79",
             "cr-603-4-intervening-if",
@@ -2082,7 +2120,7 @@
           ],
           "node_index": 1,
           "event_condition": {
-            "field": "attacker",
+            "field": "player",
             "op": "eq",
             "value": "$source.controller"
           }
@@ -2300,9 +2338,23 @@
           ],
           "node_index": 1,
           "event_condition": {
-            "field": "source",
-            "op": "eq",
-            "value": "$source.ref"
+            "all": [
+              {
+                "field": "target_kind",
+                "op": "eq",
+                "value": "player"
+              },
+              {
+                "field": "combat",
+                "op": "truthy",
+                "value": true
+              },
+              {
+                "field": "source_logical_object_id",
+                "op": "eq",
+                "value": "$source.logical_object_id"
+              }
+            ]
           }
         },
         {

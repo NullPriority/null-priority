@@ -39,8 +39,11 @@
             "choice.modal.fixed_nonrepeating",
             "spell.escalate.borrowed_grace_team_pump"
           ],
-          "lowerable": true,
-          "reason": "Borrowed Grace wired via BorrowedGraceChoiceHandler and BorrowedGraceResolveIntent: Escalate {1}{W} two-mode team pump spell."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_grace_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -66,8 +69,11 @@
             "choice.modal.fixed_nonrepeating",
             "spell.escalate.borrowed_grace_team_pump"
           ],
-          "lowerable": true,
-          "reason": "Borrowed Grace atomic mode header choosing one or both nonrepeating printed modes at cast time."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_grace_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -168,8 +174,11 @@
             "target.revalidate_resolution",
             "spell.escalate.borrowed_malevolence_target_mod"
           ],
-          "lowerable": true,
-          "reason": "Borrowed Malevolence wired via BorrowedMalevolenceChoiceHandler and BorrowedMalevolenceResolveIntent: Escalate {2} two-mode targeted stat modifier spell."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_malevolence_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -196,8 +205,11 @@
             "target.revalidate_resolution",
             "spell.escalate.borrowed_malevolence_target_mod"
           ],
-          "lowerable": true,
-          "reason": "Borrowed Malevolence atomic mode header choosing one or both nonrepeating printed modes at cast time; same creature may be targeted by both modes."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'escalate_borrowed_malevolence_modes'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {

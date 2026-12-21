@@ -66,8 +66,11 @@
             "zone.draw.library_to_hand",
             "trigger.placement.apnap"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via HorusHeresyChapter2Intent; counts creatures on the battlefield controlled by actor and owned by another player, then draws that many cards."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_36_horus_heresy_ch2'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         },
         {
           "match": {
@@ -136,8 +139,11 @@
             "trigger.event.normalized_damage",
             "counter.producer.plus_one_plus_one"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via RedTerrorCounterIntent and count_red_terror_triggers; emits one trigger per distinct red source controlled by The Red Terror's controller that dealt positive damage in a damage batch, placing a +1/+1 counter on The Red Terror."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_36_red_terror_counter'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

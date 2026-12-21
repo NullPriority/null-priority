@@ -63,8 +63,11 @@
           "capability_deps": [
             "spell.travel_through_caradhras.exile_self"
           ],
-          "lowerable": true,
-          "reason": "Stage B runtime wired via TravelThroughCaradhrasExileIntent; awaiting trust-prom promotion of spell.travel_through_caradhras.exile_self."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'p2_b3_19_travel_through_caradhras_exile'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     },

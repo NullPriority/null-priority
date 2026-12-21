@@ -102,8 +102,11 @@
           "capability_deps": [
             "spell.vengeful_rebirth.regrowth_damage_self_exile"
           ],
-          "lowerable": true,
-          "reason": "Self-exile clause of Vengeful Rebirth; also enforced by VengefulRebirthIntent execution."
+          "lowerable": false,
+          "reason": "Execution unavailable. Unsupported semantic effect operation 'exile_self'.",
+          "runtime_coverage": [
+            "requires_effect_lowering"
+          ]
         }
       ]
     }

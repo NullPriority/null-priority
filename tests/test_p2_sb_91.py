@@ -242,7 +242,11 @@ class P2Sb91WireAndRegistryTests(unittest.TestCase):
                 ir = compile_oracle_card(rec)
                 self.assertGreaterEqual(len(ir.faces[0].nodes), 1)
                 for node in ir.faces[0].nodes:
-                    self.assertTrue(node.lowerable)
+                    if name == TERISIARES_DEVASTATION_NAME:
+                        self.assertFalse(node.lowerable)
+                        self.assertIn("requires_effect_lowering", node.runtime_coverage)
+                    else:
+                        self.assertTrue(node.lowerable)
                     self.assertIsNotNone(node.template_id)
 
     def test_runtime_and_choice_registry_registration_p2_sb_91(self) -> None:

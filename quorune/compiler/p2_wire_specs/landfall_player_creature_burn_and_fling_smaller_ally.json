@@ -87,7 +87,7 @@
           "node_index": 0,
           "kind": "activated_ability",
           "active_zone": "battlefield",
-          "event": null,
+          "event": "activate",
           "template_id": "stone-giant-fling-smaller-ally-v1",
           "effects": [
             {
