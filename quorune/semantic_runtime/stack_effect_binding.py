@@ -314,6 +314,9 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_fathom_fleet_captain_attack(host, item, raw_effect)
         if raw_effect.get("op") == BREECHES_IMPULSE_OP:
             return item, bind_breeches_pirate_impulse(host, item, raw_effect)
+        from .defending_hand_sneak_attack import ZARA_ATTACK_OP, bind_zara_attack_trigger
+        if raw_effect.get("op") == ZARA_ATTACK_OP:
+            return item, bind_zara_attack_trigger(host, item, raw_effect)
         from .tokens_counters_03_runtime import (
             BOLTBENDER_OP,
             EXPERIMENT_TWELVE_OP,

@@ -449,6 +449,7 @@ def _selection_and_replacement_handlers():
         FathomFleetCaptainAttackChoiceHandler,
         HavocEaterEtbChoiceHandler,
     )
+    from .defending_hand_sneak_attack import DEFENDING_HAND_SNEAK_ATTACK_CHOICE_HANDLERS
     from .tokens_counters_14_choices import BoltbenderRetargetChoiceHandler
     from .tokens_counters_04_choices import (
         AdmiralBrassReanimateChoiceHandler,
@@ -930,6 +931,7 @@ def _selection_and_replacement_handlers():
         NacatlWarPrideAttackChoiceHandler(),
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
+        *DEFENDING_HAND_SNEAK_ATTACK_CHOICE_HANDLERS,
         BoltbenderRetargetChoiceHandler(),
         DispersalBounceAndDiscardChoiceHandler(),
         ShaunAttackCopyChoiceHandler(),

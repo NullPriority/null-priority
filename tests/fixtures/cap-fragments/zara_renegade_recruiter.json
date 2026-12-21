@@ -1,0 +1,54 @@
+{
+  "wave": "card-zara-renegade-recruiter",
+  "branch": "card-zara-renegade-recruiter",
+  "status": "ready-to-wire",
+  "scope": "Stage B live runtime and SemanticChoiceHandler wiring for Zara, Renegade Recruiter (LCC Ahoy Mateys)",
+  "cards": [
+    {
+      "name": "Zara, Renegade Recruiter",
+      "oracle_id": "cd2720c2-522c-4fdc-9cef-9c5ce250fe7b"
+    }
+  ],
+  "schema_version": 1,
+  "capabilities": [
+    {
+      "id": "trigger.attack.zara_defending_hand_sneak_attack",
+      "version": 1,
+      "status": "ready-to-wire",
+      "official_rules": [
+        "400.7",
+        "508.4",
+        "603.7",
+        "701.16",
+        "800.4a"
+      ],
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "dependencies": [
+        "choice.defending_hand.private_observation",
+        "combat.entry.selected_card_attacking",
+        "trigger.event.normalized_self_attack",
+        "trigger.placement.apnap"
+      ],
+      "implementation_components": [
+        "quorune.semantic_choices.defending_hand_sneak_attack.ZaraAttackChoiceHandler",
+        "quorune.semantic_choices.defending_hand_sneak_attack.ZaraAttackRecipientChoiceHandler",
+        "quorune.semantic_runtime.defending_hand_sneak_attack.ZaraSneakAttackEntryIntent",
+        "quorune.semantic_runtime.defending_hand_sneak_attack.ZaraDelayedReturnIntent",
+        "quorune.semantic_runtime.defending_hand_sneak_attack.ZaraDelayedReturnHandler",
+        "quorune.semantic_runtime.defending_hand_sneak_attack.bind_zara_attack_trigger"
+      ],
+      "tests": [
+        "tests.test_zara_renegade_recruiter.ZaraRenegadeRecruiterTests.test_compiler_fail_closed_and_exact_with_fragment",
+        "tests.test_zara_renegade_recruiter.ZaraRenegadeRecruiterTests.test_default_registries_wire_zara_handlers_and_intents",
+        "tests.test_zara_renegade_recruiter.ZaraRenegadeRecruiterTests.test_bind_zara_attack_trigger_resolves_player_and_planeswalker_defender",
+        "tests.test_zara_renegade_recruiter.ZaraRenegadeRecruiterTests.test_choice_handler_privacy_autocontinue_and_recipient_followup",
+        "tests.test_zara_renegade_recruiter.ZaraRenegadeRecruiterTests.test_executor_entry_and_delayed_return_lki_and_left_game"
+      ],
+      "blockers": []
+    }
+  ]
+}
