@@ -185,7 +185,17 @@ class VillainousHostTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual((life - 1, hand + 1), (player.life, len(player.zones["hand"])))
         drawn, = set(player.zones["hand"]) - before_draw
         for principal in ("pilot:B", "spectator"):
-            self.assertNotIn(game.state.cards[drawn].ref, json.dumps(game.packet(principal, full=True)))
+            packet = game.packet(principal, full=True)
+            ref = game.state.cards[drawn].ref
+            # A short ref can occur by chance inside the opaque decision capability.
+            # Inspect every other field, including embedded references in prose.
+            decision = packet.get("decision")
+            if decision and "cap" in decision:
+                cap = decision["cap"]
+                self.assertRegex(cap, r"^c_[A-Za-z0-9_-]{40,}$")
+                self.assertNotEqual(cap, ref)
+                packet = {**packet, "decision": {k: v for k, v in decision.items() if k != "cap"}}
+            self.assertNotIn(ref, json.dumps(packet))
         previous = game.state.players["B"].life
         result = game.act("pilot:B", command("B", 0))
         self.assertTrue(result.ok, result.summary)
