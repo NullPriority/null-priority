@@ -102,6 +102,29 @@ class OpponentUpkeepCastWindow:
 
 
 @dataclass(frozen=True, slots=True)
+class AfterFirstThreeOwnTurns:
+    """A prohibition on the caster's own first three turns, including extra turns."""
+
+    def to_dict(self):
+        return {"kind": "exclude_first_three_own_turns", "schema_version": 1}
+
+    @classmethod
+    def from_dict(cls, value):
+        if (not isinstance(value, Mapping) or type(value.get("schema_version")) is not int
+                or dict(value) != cls().to_dict()):
+            raise CastTimingPermissionError("The early-turn prohibition has a fixed three-turn window")
+        return cls()
+
+    def permits(self, state, actor):
+        player = state.players.get(actor)
+        if player is None or not player.in_game:
+            return False
+        if state.active_player != actor:
+            return True
+        return type(player.turns_begun) is int and player.turns_begun > 3
+
+
+@dataclass(frozen=True, slots=True)
 class ControllerCombatCastWindow:
     schema_version: int = 1
 

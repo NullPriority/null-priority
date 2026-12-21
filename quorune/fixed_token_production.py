@@ -563,7 +563,17 @@ def sequential_investigate_count(
     raise FixedTokenProductionError("Sequential Investigate requires a fixed or represented count")
 
 
+LARGER_HAND_INVESTIGATE_CAPABILITY = "trigger.upkeep.investigate_per_opponent_larger_hand"
+
+
+def larger_hand_investigate_amount(count):
+    return (isinstance(count, Mapping) and type(count.get("schema_version")) is int
+            and dict(count) == {"kind": "opponents_with_larger_hands", "schema_version": 1})
+
+
 def _known_investigate_amount(count: Mapping[str, Any]) -> bool:
+    if larger_hand_investigate_amount(count):
+        return True
     from .query_effect_amount_model import CAST_X_AMOUNT_KIND, CastXAmountSpec
     from .characteristic_fragments import CharacteristicQuantityScope, CharacteristicQuantitySpec
     from .query_effect_amount_model import PUBLIC_QUERY_AMOUNT_KIND, PublicQueryAmountSpec

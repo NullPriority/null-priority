@@ -904,6 +904,9 @@ def _affected_quantity_payload_dependencies(
         _load_lazy_modules()
     if value.get("op") == _m_fixed_token_production.SEQUENTIAL_INVESTIGATE_OPERATION:
         count = _m_fixed_token_production.sequential_investigate_count(value)
+        if _m_fixed_token_production.larger_hand_investigate_amount(count):
+            return (_m_fixed_token_production.INVESTIGATE_CAPABILITY_ID,
+                    _m_fixed_token_production.LARGER_HAND_INVESTIGATE_CAPABILITY, "condition.player.opponent_greater_metric")
         return (_m_fixed_token_production.INVESTIGATE_CAPABILITY_ID, *typed_result_amount_runtime_dependencies(count, mechanics=mechanics))
     if value.get("op") == _m_rules_blight_model.BLIGHT_OPERATION:
         _m_rules_blight_model.fixed_blight_amount(value)

@@ -2874,41 +2874,6 @@
       ]
     },
     {
-      "handler_id": "sa-13-serra-avenger",
-      "card_name": "Serra Avenger",
-      "face_name": "Serra Avenger",
-      "expected_node_count": 2,
-      "nodes": [
-        {
-          "match": {
-            "startswith": "You can't cast Serra Avenger during your first, second, or third turns of the game."
-          },
-          "kind": "static_ability",
-          "active_zone": "all",
-          "event": null,
-          "template_id": "p2-serra-avenger-own-first-three-turns-v1",
-          "effects": [
-            {
-              "op": "p2_serra_avenger_cast_prohibition",
-              "p2_sa_13_version": 1
-            }
-          ],
-          "mechanics": [
-            "p2-sa-13",
-            "cr-101-2-cant-beats-can",
-            "cr-601-2-casting-spells"
-          ],
-          "capability_deps": [
-            "casting.prohibition.fixed_public",
-            "casting.prohibition.own_first_three_turns"
-          ],
-          "lowerable": false,
-          "reason": "Serra Avenger requires a cast prohibition during the caster's first, second, or third turns.",
-          "node_index": 0
-        }
-      ]
-    },
-    {
       "handler_id": "sa-13-tangleweave-armor",
       "card_name": "Tangleweave Armor",
       "face_name": "Tangleweave Armor",
@@ -2993,7 +2958,7 @@
       "nodes": [
         {
           "match": {
-            "startswith": "At the beginning of your upkeep, investigate once for each opponent who has more cards in hand than you."
+            "exact_material": "At the beginning of your upkeep, investigate once for each opponent who has more cards in hand than you."
           },
           "kind": "triggered_ability",
           "active_zone": "battlefield",
@@ -3001,8 +2966,13 @@
           "template_id": "p2-wojek-investigator-upkeep-clues-v1",
           "effects": [
             {
-              "op": "p2_wojek_investigator_upkeep",
-              "p2_sa_13_version": 1
+              "op": "investigate_sequential",
+              "schema_version": 1,
+              "controller": "$controller",
+              "count": {
+                "kind": "opponents_with_larger_hands",
+                "schema_version": 1
+              }
             }
           ],
           "mechanics": [
@@ -3011,18 +2981,29 @@
             "cr-503-1-upkeep-step"
           ],
           "capability_deps": [
+            "condition.player.opponent_greater_metric",
+            "keyword_action.investigate.fixed",
             "token.creation.fixed_definition",
             "trigger.event.normalized_public_action",
             "trigger.placement.apnap",
             "trigger.upkeep.investigate_per_opponent_larger_hand"
           ],
-          "lowerable": false,
-          "reason": "Wojek Investigator requires upkeep investigating once for each opponent with more cards in hand.",
+          "lowerable": true,
+          "reason": "Compare active opponents at resolution and investigate separately for each larger hand.",
           "node_index": 1,
           "event_condition": {
-            "field": "step",
-            "op": "eq",
-            "value": "upkeep"
+            "all": [
+              {
+                "field": "player",
+                "op": "eq",
+                "value": "$source.controller"
+              },
+              {
+                "field": "step",
+                "op": "eq",
+                "value": "upkeep"
+              }
+            ]
           }
         }
       ]

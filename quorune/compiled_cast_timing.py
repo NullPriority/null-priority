@@ -9,7 +9,7 @@ from .cast_timing import (
     CAST_PERMISSION_EVENT,
     COMMANDER_TARGET_FLASH_HANDLER,
     CastTimingPermission,
-    CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow,
+    AfterFirstThreeOwnTurns, CombatCastWindow, ControllerCombatCastWindow, OpponentUpkeepCastWindow,
     canonical_cast_timing_permissions,
 )
 from .semantic_runtime.cast_permissions import (
@@ -126,7 +126,7 @@ def compiled_self_cast_restriction_reason(host, actor, card, *, face_name=None):
             if actor not in host.state.players:
                 raise SemanticNodeError('Intrinsic cast restriction requires the authenticated caster')
             condition, = default_cast_permission_registry().lower(descriptor, None)
-            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow, CombatCastWindow)):
+            if isinstance(condition, (OpponentUpkeepCastWindow, ControllerCombatCastWindow, CombatCastWindow, AfterFirstThreeOwnTurns)):
                 if not condition.permits(host.state, actor):
                     return "self_cast_condition"
                 continue
