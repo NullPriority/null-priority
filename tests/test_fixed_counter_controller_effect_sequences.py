@@ -771,7 +771,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         source = self.stage_sphinx(session, replacements=False)
         with self.assertRaises(AssertionError):
             with patch(
-                "quorune.semantic_choices.intent_host.place_counters_on_refs",
+                "quorune.semantic_choices.counter_intent_host.place_counters_on_refs",
                 return_value=(),
             ):
                 self.activate_sphinx(session, source)

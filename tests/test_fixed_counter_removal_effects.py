@@ -794,7 +794,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
         source.counters.update({'charge': 3, 'study': 2})
         plan = AllCounterRemovalHandler().lower({'op': 'remove_all_counters', 'schema_version': 2,
             'card': source.ref, 'counter': 'charge', 'source': source.ref}, self.context(players=2))
-        with patch('quorune.semantic_choices.intent_host.commit_all_counter_removal_effect',
+        with patch('quorune.semantic_choices.counter_intent_host.commit_all_counter_removal_effect',
                    return_value=AllCounterRemovalResult(object_id=source.object_id, removed=(('charge', 3),))):
             with self.assertRaises(AssertionError):
                 execute_intent_plan(engine, plan)
@@ -1006,7 +1006,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
             self.context(players=2),
         )
         with patch(
-            "quorune.semantic_choices.intent_host.commit_counter_removal_effect",
+            "quorune.semantic_choices.counter_intent_host.commit_counter_removal_effect",
             return_value=CounterRemovalResult(
                 object_id=target.object_id,
                 counter_name="charge",
@@ -1174,7 +1174,7 @@ class FixedCounterRemovalRuntimeTests(unittest.TestCase):
             self.context(players=2),
         )
         with patch(
-            "quorune.semantic_choices.intent_host."
+            "quorune.semantic_choices.counter_intent_host."
             "commit_all_counter_removal_effect",
             return_value=AllCounterRemovalResult(
                 object_id=target.object_id,

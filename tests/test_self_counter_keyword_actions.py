@@ -826,7 +826,7 @@ class PermanentDesignationTests(unittest.TestCase):
         self.activate(session, source, mana={"C": 5, "R": 2}, pin_replay=True)
         result = None
         with patch(
-            "quorune.semantic_choices.intent_host.become_monstrous",
+            "quorune.semantic_choices.permanent_intent_host.become_monstrous",
             side_effect=PermanentDesignationError("designation mutation"),
         ):
             for _ in range(12):

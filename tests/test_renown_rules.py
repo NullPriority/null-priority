@@ -532,7 +532,7 @@ class RenownRuntimeTests(unittest.TestCase):
         self.deal(engine, source, "B", combat=True, suffix="rollback")
 
         with patch(
-            "quorune.semantic_choices.intent_host.become_renowned",
+            "quorune.semantic_choices.permanent_intent_host.become_renowned",
             side_effect=PermanentDesignationError("designation mutation"),
         ):
             with self.assertRaises(GameRuleError):

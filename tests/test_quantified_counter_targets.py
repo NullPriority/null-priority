@@ -295,5 +295,5 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
         from quorune import counter_placement_targets
         actual=counter_placement_targets.resolve_counter_placement_targets
         method='test_original_solidarity_snapshots_each_current_named_count_and_skips_zero'
-        with patch('quorune.semantic_choices.intent_host.resolve_counter_placement_targets',side_effect=lambda *args,**kwargs:actual(*args,**{**kwargs,'amount':1})):
+        with patch('quorune.semantic_choices.counter_intent_host.resolve_counter_placement_targets',side_effect=lambda *args,**kwargs:actual(*args,**{**kwargs,'amount':1})):
             with self.assertRaises(AssertionError):getattr(type(self)(method),method)()
