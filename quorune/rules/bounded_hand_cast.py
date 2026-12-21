@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from ..ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from ..bounded_hand_cast_model import (
-    BOUNDED_HAND_CAST_MECHANIC, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
+    BOUNDED_HAND_CAST_MECHANIC, NONHAND_PERMANENT_VERSION, BoundedHandCastSpec, LEGENDARY_WIZARD_HAND_CAST_CONDITION,
     LEGENDARY_WIZARD_HAND_CAST_VERSION, bounded_hand_cast_payload_dependencies, is_legendary_wizard_hand_cast_effect,
     DAMAGED_PLAYER_HAND_CAST_VERSION, SOURCE_COMBAT_DAMAGE_PLAYER_CONDITION, is_damaged_player_hand_cast_effect,
     ANNOUNCED_X_HAND_CAST_VERSION, has_announced_x_hand_cast_amount, is_announced_x_hand_cast_effect,
@@ -224,7 +224,12 @@ def damaged_player_hand_inspection_owner(host, *, item, actor, effect):
     return owner if owner in host.active_seats else None
 
 
-def _permits_proposed_spell(spec, effective):
+def _permits_proposed_spell(spec, effective, *, trigger_value=None):
+    if spec.schema_version == NONHAND_PERMANENT_VERSION:
+        from .kellan_the_kid import is_castable_permanent_type
+
+        return (is_castable_permanent_type(type_parts(effective["type_line"])[0])
+                and public_mana_value(effective) <= trigger_value)
     if spec.schema_version in (DAMAGED_PLAYER_HAND_CAST_VERSION, *COMBAT_CAST_VERSIONS):
         return True
     if spec.schema_version == 2:
@@ -311,6 +316,18 @@ def _require_counter_artifact_hand_cast(host, item, spec):
 def _option_pairs(host, actor, spec, *, item=None):
     pairs = []
     owner = actor
+    trigger_value = None
+    if spec.schema_version == NONHAND_PERMANENT_VERSION:
+        from .kellan_the_kid import is_nonhand_origin, kellan_runtime_dependencies
+
+        program = host.semantics.get(item.semantic_key)
+        if (program is None or not host.semantic_program_is_current_trusted(program)
+                or not kellan_runtime_dependencies(program)
+                or item.context.get("event") != "spell.cast"
+                or item.context.get("controller") != actor
+                or not is_nonhand_origin(item.context.get("from"))):
+            raise GameRuleError("The free permanent requires the original controller's nonhand spell cast")
+        trigger_value = public_mana_value(item.context)
     if spec.schema_version == ANNOUNCED_X_HAND_CAST_VERSION:
         _require_announced_x_hand_cast(host, item, spec)
     if spec.schema_version in EQUIPPED_DAMAGE_HAND_CAST_VERSIONS:
@@ -338,7 +355,7 @@ def _option_pairs(host, actor, spec, *, item=None):
                 spec,
                 host._effective_card_data(prospective_cast_card(
                     host, characteristic_cast_view(host, _card, host.card_record(_card), method)[0], face,
-                )),
+                )), trigger_value=trigger_value,
             ),
             include_card_ref_in_id=True, label_from_offer=False,
         ))

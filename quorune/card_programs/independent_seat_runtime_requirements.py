@@ -11,6 +11,7 @@ from ..rules.enduring_story import runtime_dependencies as enduring_story_depend
 from ..rules.owned_subtype_turn_death import runtime_dependencies as owned_subtype_turn_death_dependencies
 from ..rules.first_cast_reveal import runtime_dependencies as first_cast_reveal_dependencies
 from ..rules.level_up_granted_attack import runtime_dependencies as level_up_granted_attack_dependencies
+from ..rules.master_warcraft import runtime_dependencies as combat_override_dependencies
 from ..rules.opponent_block_control import runtime_dependencies as opponent_block_control_dependencies
 from ..rules.mythos_keep_types import runtime_dependencies as mythos_keep_types_dependencies
 from ..rules.narset_loyalty_mana import runtime_dependencies as narset_loyalty_mana_dependencies
@@ -47,6 +48,7 @@ _DECODERS = (
     (owned_subtype_turn_death_dependencies, "owned_subtype_turn_death"),
     (first_cast_reveal_dependencies, "first_cast_reveal"),
     (level_up_granted_attack_dependencies, "level_up_granted_attack"),
+    (combat_override_dependencies, "combat_declaration_override"),
     (opponent_block_control_dependencies, "opponent_block_control"),
     (mythos_keep_types_dependencies, "mythos_keep_types"),
     (narset_loyalty_mana_dependencies, "narset_loyalty_mana"),

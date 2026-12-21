@@ -365,7 +365,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         self.assertEqual(tuple(sorted(KELLAN_DEPS)), n1.capability_dependencies)
         self.assertEqual(PROFILE, n1.capability_profile)
         self.assertTrue(n1.capability_closure)
-        self.assertFalse(n1.lowerable)
+        self.assertTrue(n1.lowerable)
 
         programs = generated_programs(
             self.db,
@@ -373,7 +373,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
             capability_registry=self.registry,
             capability_profile=PROFILE,
         )
-        self.assertEqual(1, len(programs))
+        self.assertEqual(2, len(programs))
 
         # Fail closed when KELLAN_CAP is withdrawn.
         stripped = _registry_without(self.registry, KELLAN_CAP)

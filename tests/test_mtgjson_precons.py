@@ -954,6 +954,31 @@ class DeckClauseAuditTests(unittest.TestCase):
                                                      source_span={"start": 1})))
         self.assertEqual(([], []), clause_review(ir, program))
 
+    def test_combined_spell_needs_matching_spans_and_ordered_effects(self):
+        from dataclasses import dataclass
+        from types import SimpleNamespace as Row
+        from scripts.deck_clause_audit import owns_clause
+
+        @dataclass
+        class Span:
+            start: int
+
+        spans = [{"start": 1}, {"start": 2}]
+        effects = [{"op": "draw"}, {"op": "life"}]
+        parts = [dict(template_id=e["op"], source_span=s, effect_count=1)
+                 for e, s in zip(effects, spans)]
+        program = Row(effects=effects, provenance=dict(face_id="front", source_spans=spans, components=parts))
+        node = Row(template_id="life", span=Span(2), effects=[{"op": "life"}])
+        self.assertTrue(owns_clause(program, "front", node))
+        self.assertFalse(owns_clause(program, "back", node))
+        program.effects = list(reversed(effects))
+        self.assertFalse(owns_clause(program, "front", node))
+        program.effects = effects[:-1]
+        self.assertFalse(owns_clause(program, "front", node))
+        program.effects = effects
+        parts[1]["source_span"] = spans[0]
+        self.assertFalse(owns_clause(program, "front", node))
+
     def test_land_reminder_requires_every_subtype_on_the_correct_face(self):
         from types import SimpleNamespace as Row
         from scripts.deck_clause_audit import intrinsic_owner

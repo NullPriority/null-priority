@@ -1,12 +1,4 @@
-"""Kellan, the Kid: typed nonhand-cast trigger with free permanent cast or fallback land entry.
-
-Printed keywords ("Flying, lifelink") are already recognized by the compiler.
-
-Exact locked-file hook required to activate live commits:
-    File: quorune/rules/casting/commit.py (after line 1406, before ``enqueue_trigger_batch``)
-        from ..kellan_the_kid import collect_kellan_nonhand_cast_triggers
-        trigger_batch.extend(collect_kellan_nonhand_cast_triggers(host, cast_event))
-"""
+"""Nonhand-cast trigger with an optional free permanent or fallback land entry."""
 
 from __future__ import annotations
 
@@ -15,6 +7,10 @@ import copy
 from dataclasses import dataclass
 from typing import Any
 
+from ..bounded_hand_cast_model import (
+    BOUNDED_HAND_CAST_CAPABILITY, BOUNDED_HAND_CAST_MECHANIC, BOUNDED_HAND_CAST_FIELD,
+    NONHAND_PERMANENT_VERSION, BoundedHandCastSpec,
+)
 from ..replacement.immutable import FrozenMap
 from .p2_common import PERMANENT_TYPES as _ALL_PERMANENT_TYPES, normalize_tokens, primary_types
 from .rdup_1_common import GatedNodeSpec, compile_gated_faces
@@ -36,6 +32,11 @@ VALID_ACTIONS = frozenset({"cast_permanent", "put_land", "decline"})
 
 DEPENDENCIES = (
     CAPABILITY,
+    BOUNDED_HAND_CAST_CAPABILITY,
+    "zone.move.fixed_private_hand_choice",
+    "zone.change.destination_replacement",
+    "trigger.event.normalized_spell_cast",
+    "trigger.effect.fixed_event",
     "trigger.event.normalized_public_action",
     "trigger.placement.apnap",
 )
@@ -141,27 +142,33 @@ class KellanChoiceDecision:
             raise ValueError(f"Kellan action {self.action!r} requires a non-empty card_ref")
 
 
-def event_condition() -> dict[str, str]:
-    return {"field": "origin", "op": "ne", "value": "hand"}
+def event_condition() -> dict[str, Any]:
+    return {"all": [
+        {"field": "controller", "op": "eq", "value": "$source.controller"},
+        {"field": "from", "op": "ne", "value": "hand"},
+    ]}
 
 
 def effect_spec() -> dict[str, Any]:
-    return {"op": OPERATION, MARKER_FIELD: 1}
+    return BoundedHandCastSpec(None, NONHAND_PERMANENT_VERSION).effect()
 
 
 def uses_kellan_the_kid(effect: Any) -> bool:
-    return isinstance(effect, Mapping) and MARKER_FIELD in effect
+    spec = effect.get(BOUNDED_HAND_CAST_FIELD) if isinstance(effect, Mapping) else None
+    return isinstance(spec, Mapping) and spec.get("schema_version") == NONHAND_PERMANENT_VERSION
 
 
 def kellan_runtime_dependencies(program: Any) -> tuple[str, ...]:
     from .effect_shape_walkers import nested_effects
 
-    if not any(uses_kellan_the_kid(eff) for eff in nested_effects((program.effects, program.handlers))):
+    if (CAPABILITY not in getattr(program, "capability_dependencies", ())
+            and not any(uses_kellan_the_kid(eff) for eff in nested_effects((program.effects, program.handlers)))):
         return ()
     if (
         (program.event, program.active_zone) != ("spell.cast", "battlefield")
         or program.target_schema is not None
         or program.cost_schema is not None
+        or getattr(program, "trigger_limit", None) is not None
         or program.handlers
         or FrozenMap(program.event_condition or {}) != FrozenMap(event_condition())
         or len(program.effects) != 1
@@ -251,6 +258,11 @@ def kellan_nonhand_cast_trigger_items(
         binding = desc["binding"]
         src_card = cards_by_ref.get(binding["source_ref"])
         if src_card is None:
+            continue
+        # The normal spell.cast subscription already handled registered sources,
+        # including suppressed abilities. Never enqueue a second legacy trigger.
+        if any(CAPABILITY in program.capability_dependencies
+               for program in host.semantics.programs_for_oracle(src_card.oracle_id)):
             continue
         ref = host._next_ref("S")
         spell_label = getattr(spell_item, "label", None) if spell_item is not None else None
@@ -424,12 +436,11 @@ def compile_kellan_faces(
                 active_zone="battlefield",
                 event="spell.cast",
                 event_condition=event_condition(),
-                # Dedicated nonhand-cast StackItem emitter & commit hook; op is not a generic SemanticProgram op.
-                lowerable=False,
+                lowerable=True,
                 template_id=KELLAN_TEMPLATE_ID,
                 effects=(effect_spec(),),
                 mechanics=(
-                    "kellan-nonhand-cast-followup",
+                    BOUNDED_HAND_CAST_MECHANIC,
                     "cr-603-handling-triggered-abilities",
                     "cr-118-9-without-paying-mana-cost",
                 ),

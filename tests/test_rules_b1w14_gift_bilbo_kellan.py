@@ -36,10 +36,9 @@ from quorune.rules.casting.proposal import build_cast_proposal
 from quorune.rules.kellan_the_kid import (
     OPERATION as KELLAN_OPERATION,
     SOURCE_NAME as KELLAN_NAME,
-    KellanChoiceDecision,
+    collect_kellan_nonhand_cast_triggers,
     KellanTriggerBinding,
     project_kellan_choice_options,
-    resolve_kellan_choice,
 )
 from quorune.stack_resolution import complete_stack_resolution
 from quorune.zone_trigger_processing import _committed_entry_context as real_committed_entry_context
@@ -80,13 +79,13 @@ def _install_pinned_db_lookup(engine: CommanderEngine, db: CardDatabase) -> None
     engine.card_record = _record
 
 
-def _make_deck(name: str) -> DeckDefinition:
+def _make_deck(name: str, *, include_kellan=True) -> DeckDefinition:
     return DeckDefinition(
         name,
         [
             DeckEntry("Kenrith, the Returned King", 1, "commander"),
             DeckEntry(BILBO_NAME, 1),
-            DeckEntry(KELLAN_NAME, 1),
+            *([DeckEntry(KELLAN_NAME, 1)] if include_kellan else []),
             DeckEntry("Octomancer", 1),
             DeckEntry("Grizzly Bears", 1),
             DeckEntry("Lightning Bolt", 1),
@@ -95,17 +94,17 @@ def _make_deck(name: str) -> DeckDefinition:
             DeckEntry("Forest", 15),
             DeckEntry("Island", 15),
             DeckEntry("Mountain", 15),
-            DeckEntry("Plains", 15),
+            DeckEntry("Plains", 15 if include_kellan else 16),
             DeckEntry("Swamp", 15),
         ],
         ["Kenrith, the Returned King"],
     )
 
 
-def _make_session(db: CardDatabase, seed: int) -> CommanderSession:
+def _make_session(db: CardDatabase, seed: int, *, include_kellan=True) -> CommanderSession:
     session = CommanderSession.create(
         db,
-        {"A": _make_deck("B1w14-A"), "B": _make_deck("B1w14-B")},
+        {seat: _make_deck("B1w14-" + seat, include_kellan=include_kellan) for seat in "AB"},
         first_player="A",
         seed=seed,
         config=GameConfig(
@@ -593,7 +592,21 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
 
         self.assertEqual(_run(), _run())
 
-    # --- Kellan, the Kid: live commit.py hook ---
+    # Keep the registered evidence identities. Actual ability resolution and
+    # replay are exercised by NonhandPermanentCastTests with source admission.
+    def _legacy_descriptors(self, engine, card):
+        spell, = (item for item in engine.state.stack
+                  if item.kind == "spell" and item.card_object_id == card.object_id)
+        event = SimpleNamespace(
+            controller=spell.controller, origin=spell.context["cast_origin"], stack_ref=spell.ref,
+            mana_value=engine._effective_card_data(card)["mana_value"],
+        )
+        before = authoritative_state_hash(engine.state)
+        descriptors = collect_kellan_nonhand_cast_triggers(engine, event)
+        self.assertEqual(before, authoritative_state_hash(engine.state))
+        self.assertEqual([], _enqueued_triggers(engine, f"{KELLAN_OPERATION}:nonhand_cast"))
+        return descriptors
+
 
     def test_b1w14_kellan_live_commit_nonhand_cast_enqueues_and_resolves_trigger(self) -> None:
         session = _make_session(self.pinned_db, 20261410)
@@ -610,14 +623,14 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
         )
         commit_cast(engine, proposal, {})
 
-        trigs = _enqueued_triggers(engine, f"{KELLAN_OPERATION}:nonhand_cast")
-        self.assertEqual(len(trigs), 1)
-        trig = trigs[0]
-        self.assertEqual(trig["kind"], "triggered_ability")
-        self.assertEqual(trig["controller"], "A")
-        self.assertEqual(trig["source_object_id"], kellan.object_id)
-        self.assertEqual(trig["context"]["op"], KELLAN_OPERATION)
-        binding = KellanTriggerBinding.from_dict(trig["context"]["kellan_binding"])
+        program, = engine.semantics.programs_for_oracle(kellan.oracle_id, event="spell.cast")
+        self.assertTrue(engine.semantic_program_is_current_trusted(program))
+        trigger, = _enqueued_triggers(engine, program.key)
+        self.assertEqual(kellan.object_id, trigger["source_object_id"])
+        self.assertEqual("A", trigger["controller"])
+        descriptor, = self._legacy_descriptors(engine, commander)
+        self.assertEqual("A", descriptor["controller"])
+        binding = KellanTriggerBinding.from_dict(descriptor["binding"])
         spell_item = next(
             it for it in engine.state.stack if it.kind == "spell" and it.card_object_id == commander.object_id
         )
@@ -631,12 +644,23 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
         self.assertTrue(opp_view["redacted"])
         self.assertEqual(opp_view["put_land_refs"], ())
 
-        # Fallback land entry works without consuming a land play.
-        res = resolve_kellan_choice(engine, binding, KellanChoiceDecision("put_land", land.ref))
-        self.assertTrue(res["land_put"])
-        self.assertFalse(res["counts_as_land_play"])
-        self.assertEqual(land.zone, "battlefield")
-        self.assertEqual(land.controller, "A")
+        self.assertEqual("hand", land.zone)
+        self.assertIn(land.object_id, engine.state.players["A"].zones["hand"])
+
+    def test_b1w14_kellan_live_commit_requires_registered_source(self):
+        engine = _make_session(self.pinned_db, 20261410, include_kellan=False).engine
+        source = _place_card(engine, self.pinned_db, KELLAN_NAME, seat="A", zone="battlefield", ref="KL1")
+        self.assertFalse(engine.semantics.programs_for_oracle(source.oracle_id))
+        commander = engine.state.cards[engine.state.players["A"].zones["command"][0]]
+        engine.state.players["A"].mana_pool = {"W": 1, "C": 4}
+        proposal = build_cast_proposal(
+            engine, CastProposalRequest(actor="A", card_ref=commander.ref, zones=("command",)),
+        )
+        commit_cast(engine, proposal, {})
+        self.assertFalse(engine.state.pending_trigger_batches)
+        self.assertEqual([commander.object_id], [item.card_object_id for item in engine.state.stack])
+        descriptor, = self._legacy_descriptors(engine, commander)
+        self.assertEqual(source.ref, descriptor["binding"]["source_ref"])
 
     def test_b1w14_kellan_live_commit_exclusions(self) -> None:
         # Hand cast does NOT trigger Kellan.
@@ -650,7 +674,7 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
             CastProposalRequest(actor="A", card_ref=bears.ref, zones=("hand",)),
         )
         commit_cast(engine, hand_prop, {})
-        self.assertEqual(_enqueued_triggers(engine, f"{KELLAN_OPERATION}:nonhand_cast"), [])
+        self.assertEqual((), self._legacy_descriptors(engine, bears))
 
         # Phased-out Kellan does NOT trigger on non-hand cast.
         engine.state.stack.clear()
@@ -662,7 +686,7 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
             CastProposalRequest(actor="A", card_ref=commander.ref, zones=("command",)),
         )
         commit_cast(engine, cmd_prop, {})
-        self.assertEqual(_enqueued_triggers(engine, f"{KELLAN_OPERATION}:nonhand_cast"), [])
+        self.assertEqual((), self._legacy_descriptors(engine, commander))
 
         # Opponent-controlled, face-down, and graveyard Kellan do NOT trigger.
         session2 = _make_session(self.pinned_db, 20261412)
@@ -677,7 +701,7 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
             CastProposalRequest(actor="A", card_ref=cmd2.ref, zones=("command",)),
         )
         commit_cast(eng2, cmd2_prop, {})
-        self.assertEqual(_enqueued_triggers(eng2, f"{KELLAN_OPERATION}:nonhand_cast"), [])
+        self.assertEqual((), self._legacy_descriptors(eng2, cmd2))
 
     def test_b1w14_kellan_live_commit_replay_determinism(self) -> None:
         base_session = _make_session(self.pinned_db, 20261413)
@@ -699,8 +723,8 @@ class B1w14GiftBilboKellanTests(unittest.TestCase):
                 CastProposalRequest(actor="A", card_ref=cmd.ref, zones=("command",)),
             )
             commit_cast(engine, prop, {})
-            trig = _enqueued_triggers(engine, f"{KELLAN_OPERATION}:nonhand_cast")[0]
-            return trig["context"]["kellan_binding"], authoritative_state_hash(engine.state)
+            descriptor, = self._legacy_descriptors(engine, engine.state.cards[cmd.object_id])
+            return descriptor["binding"], authoritative_state_hash(engine.state)
 
         self.assertEqual(_run(), _run())
 

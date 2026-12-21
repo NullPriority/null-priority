@@ -60,12 +60,15 @@ def resolve_master_warcraft(
     actor: str,
     source_object_id: str,
     reason: str = "master_warcraft",
+    scopes: tuple[str, ...] = ("attack", "block"),
 ) -> dict[str, Any]:
     """Apply Master Warcraft's attack and block controller overrides for this turn."""
     state = host.state
     if actor not in state.players or not getattr(state.players[actor], "in_game", False):
         raise GameRuleError(f"Master Warcraft controller is not an active player: {actor}")
 
+    if scopes not in (("attack",), ("block",), ("attack", "block")):
+        raise GameRuleError("Invalid combat declaration scopes")
     timestamp = _next_timestamp(host)
     active_seats = tuple(
         seat for seat, player in state.players.items() if getattr(player, "in_game", False)
@@ -73,33 +76,19 @@ def resolve_master_warcraft(
     attack_entries = []
     block_entries = []
     for seat in active_seats:
-        attack_entries.append(
-            record_override(
-                state,
-                affected_seat=seat,
-                scope="attack",
-                chooser=actor,
-                timestamp=timestamp,
-                source_object_id=source_object_id,
-            )
-        )
-        block_entries.append(
-            record_override(
-                state,
-                affected_seat=seat,
-                scope="block",
-                chooser=actor,
-                timestamp=timestamp,
-                source_object_id=source_object_id,
-            )
-        )
+        for scope in scopes:
+            entries = attack_entries if scope == "attack" else block_entries
+            entries.append(record_override(
+                state, affected_seat=seat, scope=scope, chooser=actor,
+                timestamp=timestamp, source_object_id=source_object_id,
+            ))
 
     log_fn = getattr(host, "_log", None)
     if callable(log_fn):
         log_fn(
             actor,
             "combat.master_warcraft",
-            f"{actor} chooses which creatures attack and block this turn.",
+            f"{actor} chooses which creatures {' and '.join(scopes)} this turn.",
             {
                 "player": actor,
                 "timestamp": timestamp,

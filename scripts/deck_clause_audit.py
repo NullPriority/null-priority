@@ -20,6 +20,33 @@ def intrinsic_owner(node, face, owners, type_line):
     return bool(expected) and actual == expected
 
 
+def owns_clause(ability, face_id, node):
+    """A combined spell owns only the components actually represented in its source map."""
+    source = ability.provenance
+    if source.get("face_id") != face_id:
+        return False
+    span = asdict(node.span)
+    if "components" not in source:
+        return source.get("source_span") == span and source.get("template_id") == node.template_id
+    components = source["components"] or ()
+    spans = source.get("source_spans") or ()
+    if not components or len(components) != len(spans):
+        return False
+    if any(c.get("source_span") != expected or type(c.get("effect_count")) is not int
+           or c["effect_count"] < 0 for c, expected in zip(components, spans)):
+        return False
+    if sum(c["effect_count"] for c in components) != len(ability.effects):
+        return False
+    offset = 0
+    for component in components:
+        end = offset + component["effect_count"]
+        if component.get("template_id") == node.template_id and component["source_span"] == span:
+            return (component["effect_count"] > 0
+                    and tuple(ability.effects[offset:end]) == tuple(node.effects))
+        offset = end
+    return False
+
+
 def clause_review(ir, program, type_line=""):
     """Match each clause to its own source, even on cards with other working abilities."""
     owners = [ability.provenance for ability in program.abilities] if program else []
@@ -33,9 +60,7 @@ def clause_review(ir, program, type_line=""):
                 continue
             if len(ir.faces) == 1 and intrinsic_owner(node, face, owners, type_line):
                 continue
-            span = asdict(node.span)
-            if not any(p.get("face_id") == face.face_id and p.get("source_span") == span
-                       and p.get("template_id") == node.template_id for p in owners):
+            if not program or not any(owns_clause(a, face.face_id, node) for a in program.abilities):
                 unmatched.append(key)
     return deferred, unmatched
 

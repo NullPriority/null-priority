@@ -1615,10 +1615,6 @@ def _dispatch_cast_events(
     trigger_batch.extend(
         possibility_storm_trigger_items(host, cast_event, spell_item=item)
     )
-    from ..kellan_the_kid import kellan_nonhand_cast_trigger_items
-    trigger_batch.extend(
-        kellan_nonhand_cast_trigger_items(host, cast_event, spell_item=item)
-    )
     from ...semantic_runtime.draw_library_reverse_river_runtime import river_songs_diary_imprint_trigger_items
     trigger_batch.extend(
         river_songs_diary_imprint_trigger_items(host, cast_event, spell_item=item)
