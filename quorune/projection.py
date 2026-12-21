@@ -810,6 +810,9 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
                 context.get("declaration_constraints"),
             )
         self._present_resolution_choice(decision, context, principal)
+        from .match_artwork_subject import present_attacker_previews
+        present_attacker_previews(context, decision, capability.actor, self.state.cards.values(),
+                                  self._event_card_public, lambda card: self._card_visible(card, principal))
         if decision.kind == "trigger.order":
             self._present_trigger_order(decision, context, capability.actor)
         from .rules.mana_pool_payment import mana_pool_choice_context
@@ -916,12 +919,8 @@ class StateProjector(CardInspectionProjection, ProjectionPacketOwner):
             context["operation"] = EXILE_UNTIL_SAME_NAME_OFFER_OPERATION
             return
         if decision.kind == "semantic.choice" and operation == UNTARGETED_UNTAP_OPERATION:
-            offered = {row["id"] for row in context.get("objects", ())}
-            context["land_ownership"] = {
-                card.ref: {"owner": card.owner, "controller": card.controller}
-                for card in self.state.cards.values()
-                if card.zone == "battlefield" and card.ref in offered
-            }
+            from .choice_forms import present_land_ownership
+            present_land_ownership(context, self.state.cards.values())
             return
         is_search = decision.kind == "semantic.search" and operation == "search"
         is_fetch = decision.kind == "search.fetch"

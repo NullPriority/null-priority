@@ -27,6 +27,16 @@ test.describe("@interaction-live attacking token destinations", () => {
         if (request.method() === "POST" && request.url().endsWith("/commands")) writes.push(request.url());
       });
       await expect(field.locator("[data-entering-attacker]")).toHaveCount(2);
+      await expect(first).toHaveAccessibleName(/Cat Token · 1\/1/);
+      await expect(second.locator(".attacker-name")).toHaveText("Cat");
+      await expect(first.locator(".attacker-card b")).toHaveText("1/1");
+      const token = decision.ctx.attacker_previews["attacking:0"];
+      expect(token).toMatchObject({ n: "Cat Token", p: 1, q: 1, tok: 1 });
+      const art = first.locator(".attacker-art img");
+      await expect(art).toBeVisible();
+      expect(new URL(await art.evaluate((img: HTMLImageElement) => img.src)).searchParams.get("token_art"))
+        .toBe(token.art_key);
+      await expect.poll(() => art.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       await expect(A.getByTestId("choice-attacking-attacking-0")).toHaveCount(0);
       await expect(confirm).toBeDisabled();
       async function drag(target: string, cancel = false) {
@@ -35,8 +45,21 @@ test.describe("@interaction-live attacking token destinations", () => {
         await A.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
         await A.mouse.down();
         await A.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 12 });
+        const face = first.locator(".attacker-card");
+        const x = to.x + to.width / 2;
+        const y = to.y + to.height / 2;
+        await expect.poll(async () => {
+          const lifted = (await face.boundingBox())!;
+          const gap = Math.max(lifted.x - x, x - lifted.x - lifted.width);
+          return gap > 0 && gap <= 20 && lifted.y <= y && lifted.y + lifted.height >= y;
+        }).toBe(true);
+        await expect(face).toBeInViewport({ ratio: 1 });
+        if (target === "B" && process.env.NP_LAB_CAPTURE && info.project.name === "chromium") {
+          await field.screenshot({ path: path.join(process.env.NP_LAB_CAPTURE, "drag-cat.png"), animations: "disabled" });
+        }
         if (cancel) await A.keyboard.press("Escape");
         await A.mouse.up();
+        await expect(face).toHaveCSS("transform", "none");
       }
       await drag("A");
       await expect(first).not.toHaveAttribute("data-assigned-target", /.+/);

@@ -591,6 +591,14 @@ def pile_option_map(context: Mapping[str, Any]) -> dict[str, str]:
             for index, key in enumerate(context["choice_schema"]["options"], 1)}
 
 
+def present_land_ownership(context, cards):
+    offered = {row["id"] for row in context.get("objects", ())}
+    context["land_ownership"] = {
+        card.ref: {"owner": card.owner, "controller": card.controller}
+        for card in cards if card.zone == "battlefield" and card.ref in offered
+    }
+
+
 def present_exile_options(context, kind, cards, is_public, effective):
     """Expose only public replacement sources or opaque positional pile keys."""
     if kind == "search.exile_replacement":

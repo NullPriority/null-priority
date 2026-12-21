@@ -895,6 +895,14 @@ answers from the current public `previous_choices` list. A restored public
 search or shuffle summary uses the acting seat and public count without
 reading card names or order from private search details.
 
+The actor’s `ctx.attacker_previews` maps issued slot keys to display-only
+token faces. Generated tokens may include an `art_key` for their exact
+characteristics. A copy can reference its public, face-up battlefield source
+using `copy_of` and `cid`. Use the source only for artwork. Read the
+preview’s own power and toughness and omit unavailable details. Hidden and
+departed sources have no preview. The command still contains only the
+issued `attacking` assignments.
+
 ## Primer and friendship visibility
 
 Owners manage a deck primer on its saved lineage. Public deck detail can

@@ -97,6 +97,14 @@ test.describe("@interaction-live Myriad", () => {
       expect(second.ctx.destinations).toEqual(both ? { C: ["C", "T1"], D: ["D", "T2"] } : { D: ["D", "T2"] });
       expect(second.legal_actions[0].form.fields[0].keys).toEqual(both ? ["myriad:C:0", "myriad:D:0"] : ["myriad:D:0"]);
       await expect(tokens).toHaveCount(both ? 2 : 1);
+      await expect(tokens.first()).toHaveAccessibleName(/Copy of Grizzly Bears · 2\/2/);
+      const original = (await projectedPacket(A)).state.players.A.bf.find((card: { id: string }) => card.id === "A92");
+      expect(Object.values(second.ctx.attacker_previews)).toContainEqual(
+        expect.objectContaining({ n: original.n, cid: original.cid, copy_of: original.id }));
+      const copyArt = tokens.first().locator(".attacker-art img");
+      await expect(copyArt).toBeVisible();
+      expect(await copyArt.getAttribute("src")).toContain("/cards/" + original.cid + "/image");
+      await expect.poll(() => copyArt.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
       await expect(confirm).toBeDisabled();
       const defenders = field.getByText("Defenders", { exact: true });
       if (both) {

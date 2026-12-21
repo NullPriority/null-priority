@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { executableChoices, validateChoices, type ChoiceValues } from "../choices";
+import { CardArtworkThumbnail } from "../CardSurface";
+import type { JsonValue } from "../generated/protocol";
+import { list, record, executableChoices, validateChoices, type ChoiceValues } from "../choices";
 import type { LegalAction } from "../generated/protocol";
 import type { ProjectedView } from "../protocol";
 import type { CombatAim, CombatLink } from "../combatPresentation";
@@ -11,7 +13,8 @@ import "./enteringAttackers.css";
 const perPage = 4;
 type Draft = { scope: string; active: number; values: Record<string, string> };
 export type PendingAttackers = {
-  tokens: { ref: string; number: number; target?: string }[];
+  tokens: { ref: string; number: number; target?: string; face: ChoiceValues; image?: JsonValue }[];
+  tokenArt: ProjectedView["tokenArt"];
   total: number; count: number; active: number; enabled: boolean;
   targets: string[]; choose: (index: number) => void; assign: (target: string) => void;
   label: (ref: string) => string;
@@ -58,8 +61,25 @@ export function useEnteringAttackers(view: ProjectedView | null, enabled: boolea
       preview: ref => preview(ref ? { scope, ref } : undefined), drop: assign,
     } : undefined,
   };
+  const previews = record(decision.ctx.attacker_previews);
+  const publicCards = Object.values(record(view.state.players)).flatMap(player => list(record(player).bf)).map(record);
+  const tokenArt = { ...view.tokenArt };
+  const tokens = visible.map((slot, i) => {
+    const face = record(previews[slot.key]);
+    const identity = { ref: slot.ref, number: start + i + 1, target: values[slot.key] };
+    if (typeof face.n !== "string" || face.n === "?" || face.fd || face.tok !== 1) return { ...identity, face: {} };
+    if (face.copy_of) {
+      // Use the same printing and match artwork as the visible original. The
+      // preview stats come from the planned copy, never its live counters.
+      const image = publicCards.find(row => row.id === face.copy_of && row.cid === face.cid
+        && !row.fd && !row.phased_out && row.n === face.n);
+      return image ? { ...identity, face, image } : { ...identity, face: {} };
+    }
+    if (typeof face.art_key === "string") tokenArt[slot.ref] = face.art_key;
+    return { ...identity, face, image: { id: slot.ref, n: face.n, tok: 1 } };
+  });
   const entering: Omit<PendingAttackers, "label"> = {
-    tokens: visible.map((slot, i) => ({ ref: slot.ref, number: start + i + 1, target: values[slot.key] })),
+    tokens, tokenArt,
     total: slots.length, count, active: state.active, enabled, choose,
     targets: current.targets, assign: target => assign(current.ref, target),
   };
@@ -71,7 +91,7 @@ export function EnteringAttackers({ group }: { group: PendingAttackers }) {
   const { tokens, total, count, active, choose, enabled } = group;
   const label = (target: string) => tableSeat(target) ? "Seat " + target : group.label(target);
   const first = tokens[0].number - 1;
-  return <section className="entering-attackers" aria-label="Entering attackers">
+  return <section className="entering-attackers" aria-label="Entering attackers" data-fan-occluder="">
     <div className="entering-instructions">
       <strong>Drag to attack</strong>
       <span role="status">{count} / {total}</span>
@@ -79,13 +99,27 @@ export function EnteringAttackers({ group }: { group: PendingAttackers }) {
     <div className="entering-slots">
       {total > perPage && <button type="button" aria-label="Previous attackers"
         disabled={!enabled || !first} onClick={() => choose(first - perPage)}>‹</button>}
-      {tokens.map(({ ref, number, target }) => <button key={ref} type="button" disabled={!enabled}
+      {tokens.map(({ ref, number, target, face, image }) => {
+        const name = typeof face.n === "string" ? face.n : "Token";
+        const stats = face.p != null && face.q != null ? String(face.p) + "/" + face.q : "";
+        const description = (face.copy_of ? "Copy of " : "") + name + (stats ? " · " + stats : "");
+        return <button key={ref} type="button" disabled={!enabled}
         data-entering-attacker={ref} data-assigned-target={target} aria-pressed={active === number - 1}
-        aria-label={"Attacker " + number + (target ? " · " + label(target) : " · Choose defender")}
+        title={description + (target ? " → " + label(target) : "")}
+        aria-label={"Attacker " + number + " · " + description + (target ? " · " + label(target) : " · Choose defender")}
         onClick={() => choose(number - 1)}>
-        <b><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 16 16 3M7 3h9v9M3 9l8 8" /></svg>{number}</b>
-        <span>{target ? label(target) : "Aim"}</span>
-      </button>)}
+        <span className="attacker-card" aria-hidden="true">
+          <span className="attacker-art">
+            <svg viewBox="0 0 32 32"><path d="M5 27 25 7l3-3-1 6L9 28m-4-13 12 12M27 27 7 7 4 4l1 6 18 18m4-13L15 27" /></svg>
+            {image && <CardArtworkThumbnail value={image} size="art_crop" view={{ tokenArt: group.tokenArt }} />}
+          </span>
+          <span className="attacker-index">{number}</span>
+          {stats && <b>{stats}</b>}
+          <span className="attacker-name">{name.replace(/ Token$/, "")}</span>
+        </span>
+        {target && <span className="attacker-target">{label(target)}</span>}
+      </button>;
+      })}
       {total > perPage && <button type="button" aria-label="Next attackers"
         disabled={!enabled || first + perPage >= total} onClick={() => choose(first + perPage)}>›</button>}
     </div>

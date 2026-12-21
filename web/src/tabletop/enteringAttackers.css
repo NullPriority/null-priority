@@ -26,15 +26,57 @@
   border: 1px solid #58707d; border-radius: .5rem;
 }
 .entering-slots [data-entering-attacker] {
-  display: grid; gap: .18rem; width: clamp(3rem, 6vw, 5rem); min-height: 3.4rem;
-  touch-action: none; user-select: none; cursor: grab;
+  position: relative;
+  width: clamp(5rem, 7.8vw, 7rem);
+  height: clamp(6rem, 14.5vh, 8.5rem);
+  padding: 0;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  background: #071b23;
+  border: 1px dashed #88aea9;
+  overflow: visible;
 }
 .entering-slots [data-entering-attacker]:active { cursor: grabbing; }
-.entering-slots [data-assigned-target] { background: #124438; border-color: #84ceb6; }
-.entering-slots [aria-pressed=true] { border-color: #f2cc86; box-shadow: inset 0 0 0 1px #f2cc86; }
-.entering-slots b { display: flex; align-items: center; justify-content: center; gap: .3rem; color: #f4d299; }
-.entering-slots svg { width: 1rem; height: 1rem; stroke: currentColor; stroke-width: 2.5; fill: none; }
-.entering-slots span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: .75rem; }
+.entering-slots [data-entering-attacker] * { pointer-events: none; }
+.entering-slots [data-entering-attacker]::before {
+  content: "↗";
+  color: #eac686;
+  font-size: 1.3rem;
+}
+.attacker-card {
+  position: absolute; inset: -1px;
+  display: grid; grid-template-rows: 1fr auto;
+  border: 2px solid #749195; border-radius: .42rem;
+  padding: 2px; background: #09161b;
+  overflow: hidden;
+  box-shadow: 0 3px 8px #0008;
+}
+.attacker-art {
+  position: relative; display: grid; place-items: center;
+  background: radial-gradient(circle at 55% 45%, #397575, #163941 65%, #0b202a);
+  border-radius: .25rem;
+}
+.attacker-art svg { width: 45%; stroke: #dfd3ad; stroke-width: 1.6; fill: none; }
+.attacker-art img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.attacker-index, .attacker-card b {
+  position: absolute; background: #061419ed; color: #fff1d0; border: 1px solid #98a39a;
+  padding: 1px .23rem; font-size: .72rem; line-height: 1.15; border-radius: .28rem;
+}
+.attacker-index { top: 3px; left: 3px; }
+.attacker-card b { right: 2px; bottom: 1.3rem; }
+.attacker-name, .attacker-target { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.attacker-name { font: bold .74rem/1.17rem Georgia,serif; color: #fff1d0; }
+.entering-slots [data-assigned-target] .attacker-card { border-color: #84ceb6; }
+.entering-slots [aria-pressed=true] .attacker-card { border-color: #f2cc86; }
+.game-shell .entering-slots [data-entering-attacker]:has(.attacker-card[style*="translate3d"]) {
+  z-index: 3; background: #0b2832; border-color: #f2cc86;
+}
+.attacker-card[style*="translate3d"] { z-index: 4; opacity: .88; box-shadow: 0 9px 18px #000a; }
+.attacker-target {
+  position: absolute; inset: 2px 2px auto 1.25rem; background: #0c372ff2;
+  color: #b6ffe5; font-size: .7rem; padding: .1rem; border-radius: .25rem;
+}
 .entering-attackers :focus-visible { outline: 2px solid white; outline-offset: 2px; }
 .entering-alternatives summary { cursor: pointer; color: #efce95; padding-block: .55rem; }
 .entering-alternatives > div {
@@ -46,6 +88,11 @@
   bottom: calc(var(--compact-reserve) - 69px);
   padding-block: 4px;
 }
+[data-compact-table] .entering-slots [data-entering-attacker] { height: 56px; width: 56px; }
+[data-compact-table] .attacker-name { font-size: 10px; line-height: 13px; }
+[data-compact-table] .attacker-card b { bottom: 15px; right: 1px; font-size: 10px; }
+[data-compact-table] .attacker-index { top: 1px; left: 1px; font-size: 10px; }
+[data-compact-table] .attacker-target { font-size: 10px; inset: 1px 1px auto 16px; }
 @media (max-width: 650px) {
   .entering-attackers { gap: .35rem; padding: .3rem .42rem; }
   .entering-instructions { font-size: .75rem; white-space: nowrap; }

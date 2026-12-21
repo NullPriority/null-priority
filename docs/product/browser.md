@@ -64,9 +64,11 @@ arrange the cards from bottom to top. Each owner finishes privately before
 the batch appears. For random selection from an exile pile, choose the pile by
 its position and counts. The game chooses the card.
 
-For tokens entering combat, drag each numbered marker onto an eligible
-defender. You can also select a marker and then a seat or permanent with
-the keyboard. Open **Defenders** for an offscreen choice. Assignments
+For tokens entering combat, drag each token card onto an eligible defender.
+Copies use the visible original’s artwork. The numbers show the planned
+token’s power and toughness when known. The arrow records the destination
+until you confirm. Escape cancels a drag. You can also use the keyboard to
+select a token card and then a seat or permanent. Open **Defenders** for an offscreen choice. Assignments
 stay local until you confirm. The original attackers keep their arrows.
 On compact screens the hand tucks away while you aim. Use **Hand** to
 peek, then return to the board without losing your assignments.

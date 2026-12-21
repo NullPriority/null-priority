@@ -2897,7 +2897,7 @@
         "F11",
         "F28"
       ],
-      "scope": "Enter attacking using draggable token slots, keyboard reassignment, cancellation and explicit confirmation."
+      "scope": "Two actor-only 1/1 Cat cards use token art. Drag, cancel, keyboard reassignment and explicit confirmation preserve the issued slots."
     },
     {
       "file": "web/tests/interaction-map-live.spec.ts",
@@ -2978,7 +2978,7 @@
         "F11",
         "F28"
       ],
-      "scope": "Two Myriad copies independently attack a planeswalker and a player. Invalid cross-seat drops do not commit."
+      "scope": "Each Myriad copy uses the original visible artwork. Assign a planeswalker and a player independently. Invalid cross-seat drops do not commit."
     },
     {
       "file": "web/tests/interaction-myriad-live.spec.ts",
@@ -3046,6 +3046,26 @@
         "F48"
       ],
       "scope": "Replay restores public search counts and shuffle summaries without the private result list."
+    },
+    {
+      "file": "tests/test_ui_attacker_previews.py",
+      "test": "test_warleader_previews_two_independent_cats",
+      "status": "server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "The projected art key matches both created tokens, including after verified replay."
+    },
+    {
+      "file": "tests/test_ui_attacker_previews.py",
+      "test": "test_myriad_copy_preview_uses_only_public_source_and_copiable_stats",
+      "status": "server_verified",
+      "families": [
+        "F11",
+        "F28"
+      ],
+      "scope": "The source printing is public. Live counters are excluded, and a hidden source has no preview."
     }
   ],
   "variants": [

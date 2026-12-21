@@ -130,3 +130,104 @@ def visible_match_artwork_subject(
     if type(current) is not int or current != face:
         return None
     return MatchArtworkSubject(card.owner, card.oracle_id, face, public=public, other_visible_hand=other_visible_hand)
+
+_PENDING_ATTACKS = {
+    "choose_attacking_token_destinations", "choose_fixed_attacking_token_destinations",
+    "choose_myriad_token_destinations", "choose_redoubled_stormsinger_destinations",
+}
+
+
+def _pending_rows(effect, keys):
+    """Retain the engine's slot keys, including gaps left by fixed recipients."""
+    all_keys = effect.get("_token_ids")
+    if not isinstance(all_keys, (list, tuple)) or not all(isinstance(key, str) for key in all_keys):
+        return {}
+    if list(effect.get("_pending_token_ids", all_keys)) != list(keys):
+        return {}
+    rows = effect.get("_preview_specs", ())
+    if effect["op"] == "choose_redoubled_stormsinger_destinations":
+        batch, counts = effect.get("batch", ()), effect.get("slot_counts", ())
+        if len(batch) != len(counts):
+            return {}
+        rows = ({"quantity": count, "copy_of": item["source_ref"], "_attacking_group": "any",
+                 "copy_snapshot": item["copy_snapshot"]} for item, count in zip(batch, counts))
+    wanted = set(keys)
+    offset = 0
+    assigned = {}
+    for row in rows:
+        group = row.get("_attacking_group")
+        if group is None or (group == "any" and row.get("attacking") is not None):
+            continue
+        count = row.get("quantity", 1)
+        if type(count) is not int or count < 0 or offset + count > len(all_keys):
+            return {}
+        for key in all_keys[offset:offset + count]:
+            if key in wanted:
+                assigned[key] = row
+        offset += count
+    return assigned if offset == len(all_keys) else {}
+
+
+def _attacker_face(row, sources, effect):
+    traits = row.get("characteristics") or {}
+    source = row.get("copy_of")
+    if source:
+        card = sources.get(source)
+        snapshot = row.get("copy_snapshot") or {}
+        if not card or row.get("copy_source_zone", "battlefield") != "battlefield":
+            return None
+        if snapshot:
+            if (snapshot.get("printed_name") != card.printed_name
+                    or snapshot.get("oracle_id", card.oracle_id) != card.oracle_id):
+                return None
+            traits = {**snapshot.get("characteristics", {}), **traits}
+        elif (effect.get("token_entry_version") == 7 and card.is_token
+              and effect.get("populate_identity") == card.logical_object_id
+              and effect.get("copy_of") == source):
+            # Populate references a live token incarnation rather than saving a snapshot.
+            traits = {**card.annotations.get("token_characteristics", {}), **traits}
+        else:
+            return None
+        result = {"tok": 1, "n": card.printed_name, "copy_of": card.ref, "cid": card.oracle_id[:8]}
+    else:
+        name = row.get("name")
+        if not isinstance(name, str) or not name or not traits.get("type_line"):
+            return None
+        result = {"tok": 1, "n": name, "art_key": token_art_key(
+            traits["type_line"], traits.get("power"), traits.get("toughness"),
+            traits.get("colors") or (), traits.get("keywords") or (),
+        )}
+    for key, stat in (("p", "power"), ("q", "toughness")):
+        value = traits.get(stat)
+        if type(value) is int or isinstance(value, str) and value.lstrip("-").isdigit():
+            result[key] = int(value)
+    return result
+
+
+def present_attacker_previews(context, decision, actor, cards, is_public, visible):
+    """Only project offered slot faces. Never allocate a permanent or expose the saved model."""
+    op = context.get("operation")
+    if decision.kind != "semantic.choice" or not isinstance(op, str) or op not in _PENDING_ATTACKS or not context.get("destinations"):
+        return
+    effect = decision.continuation.get("effect") or {}
+    if effect.get("op") != op or not actor or effect.get("_choice_actor", effect.get("player")) != actor:
+        return
+    actions = context.get("legal_actions") or ()
+    if len(actions) != 1:
+        return
+    schema = actions[0].get("choice_schema") or {}
+    if schema.get("field") != "attacking" or schema.get("shape") != "object_map":
+        return
+    keys = schema.get("legal_refs") or ()
+    sources = {card.ref: card for card in cards if card.zone == "battlefield"
+               and not card.face_down and not card.phased_out and not card.annotations.get("hidden_after_owner_left")
+               and is_public(card) and visible(card)}
+    try:
+        rows = _pending_rows(effect, keys)
+        if set(rows) != set(keys):
+            return
+        faces = {key: face for key, row in rows.items() if (face := _attacker_face(row, sources, effect))}
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return
+    if faces:
+        context["attacker_previews"] = faces

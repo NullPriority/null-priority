@@ -4352,6 +4352,7 @@
       "test_typed_land_entry_participation",
       "test_typed_same_name_destruction",
       "test_ui_apnap",
+      "test_ui_attacker_previews",
       "test_ui_choice_discovery",
       "test_ui_continuation_review",
       "test_ui_manifest_dread",
