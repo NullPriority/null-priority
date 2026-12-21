@@ -903,5 +903,89 @@ class PreconApiAndPlayTests(unittest.TestCase):
                 )
 
 
+class DeckClauseAuditTests(unittest.TestCase):
+    def test_live_demand_uses_definitions_including_green_and_supplemental_cards(self):
+        from types import SimpleNamespace
+        from scripts.deck_priority import demand
+
+        class Catalog:
+            @staticmethod
+            def lookup(name, *, fuzzy):
+                if fuzzy:
+                    raise AssertionError("Cannot approximate a saved card")
+                return SimpleNamespace(oracle_id={"One": "one", "Two": "two"}[name])
+
+        with tempfile.TemporaryDirectory() as root:
+            store = Path(root) / "store.sqlite"
+            with sqlite3.connect(store) as db:
+                db.execute("create table decks(definition_json,preflight_json,library_removed_at)")
+                active = dict(name="private", entries=[
+                    dict(name="One", board="mainboard", quantity=4),
+                    dict(name="One", board="sideboard"), dict(name="Two", board="maybeboard")])
+                cached = dict(cards=[dict(oracle_id="stale", status="fully_playable")])
+                for removed in (None, "yesterday"):
+                    db.execute("insert into decks values (?,?,?)",
+                               (json.dumps(active), json.dumps(cached), removed))
+            db.close()
+            original = store.read_bytes()
+            self.assertEqual({"one": 1, "two": 1}, demand(store, Catalog()))
+            self.assertEqual({"one": 2, "two": 2}, demand(store, Catalog(), include_removed=True))
+            self.assertEqual(original, store.read_bytes())
+
+    def test_second_clause_needs_its_own_binding_even_if_the_first_is_trusted(self):
+        from dataclasses import dataclass
+        from types import SimpleNamespace as Row
+        from scripts.deck_clause_audit import clause_review
+
+        @dataclass
+        class Span:
+            start: int
+
+        nodes = [Row(node_id=str(i), text="Draw a card.", template_id="draw", span=Span(i),
+                     effects=("draw",), handlers=(), lowerable=i == 0) for i in range(2)]
+        ir = Row(faces=[Row(face_id="front", nodes=nodes)])
+        program = Row(abilities=[Row(provenance=dict(face_id="front", template_id="draw",
+                                                       source_span={"start": 0}))])
+        missing = [["front", "1", "draw"]]
+        self.assertEqual((missing, missing), clause_review(ir, program))
+        nodes[1].lowerable = True
+        self.assertEqual(([], missing), clause_review(ir, program))
+        program.abilities.append(Row(provenance=dict(face_id="front", template_id="draw",
+                                                     source_span={"start": 1})))
+        self.assertEqual(([], []), clause_review(ir, program))
+
+    def test_land_reminder_requires_every_subtype_on_the_correct_face(self):
+        from types import SimpleNamespace as Row
+        from scripts.deck_clause_audit import intrinsic_owner
+
+        node = Row(template_id="intrinsic-basic-land-mana-reminder-v1", kind="reminder_text",
+                   exact=True, effects=(), handlers=())
+        face = Row(face_id="front")
+        owners = [dict(face_id="front", source_kind="type_line", template_id="intrinsic_basic_land_mana",
+                       card_form_descriptor={"basic_land_type": subtype}) for subtype in ("island", "plains")]
+        line = "Land — Plains Island"
+        self.assertTrue(intrinsic_owner(node, face, owners, line))
+        self.assertFalse(intrinsic_owner(node, face, owners[:1], line))
+        owners[1]["face_id"] = "back"
+        self.assertFalse(intrinsic_owner(node, face, owners, line))
+
+    def test_error_is_isolated_and_private(self):
+        from types import SimpleNamespace
+        from scripts.deck_priority import screen_batch
+
+        cards = [SimpleNamespace(oracle_id=i, name=i, oracle_text="") for i in ("left", "bad", "right")]
+
+        def assess(batch):
+            if cards[1] in batch:
+                raise ValueError("private detail")
+            return {card.oracle_id: {} for card in batch}
+
+        rows = screen_batch(cards, assess)
+        self.assertEqual({"left", "bad", "right"}, set(rows))
+        self.assertEqual("blocked", rows["bad"]["review"]["disposition"])
+        self.assertNotIn("private detail", json.dumps(rows))
+
+
+
 if __name__ == "__main__":
     unittest.main()

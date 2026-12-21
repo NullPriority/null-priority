@@ -1,4 +1,4 @@
-"""Derive the private deck-first work queue from current saved deck preflights."""
+"""Derive the private deck-first work queue from current saved deck definitions."""
 from __future__ import annotations
 
 import argparse
@@ -11,15 +11,26 @@ import sqlite3
 import sys
 
 
-def demand(store):
+def demand(store, catalog=None, *, include_removed=False):
+    """Count once per definition. Without a catalog return only historical leads."""
     counts = Counter()
+    where = "" if include_removed else " WHERE library_removed_at IS NULL"
     with closing(sqlite3.connect(Path(store).resolve().as_uri() + "?mode=ro", uri=True)) as db:
-        for (raw,) in db.execute("SELECT preflight_json FROM decks WHERE library_removed_at IS NULL"):
-            cards = json.loads(raw or "{}").get("cards", [])
-            counts.update({c["oracle_id"] for c in cards if c.get("oracle_id") and (
-                c.get("status") != "fully_playable" or c.get("trust_level") != "trusted"
-                or not c.get("card_program_strict_capability_ready") or c.get("unresolved")
-            )})
+        if catalog is None:
+            for (raw,) in db.execute("SELECT preflight_json FROM decks" + where):
+                cards = json.loads(raw or "{}").get("cards", [])
+                counts.update({c["oracle_id"] for c in cards if c.get("oracle_id") and (
+                    c.get("status") != "fully_playable" or c.get("trust_level") != "trusted"
+                    or not c.get("card_program_strict_capability_ready") or c.get("unresolved")
+                )})
+        else:
+            from quorune.deck import DeckDefinition
+            for (raw,) in db.execute("SELECT definition_json FROM decks" + where):
+                try:
+                    deck = DeckDefinition.from_dict(json.loads(raw))
+                    counts.update({catalog.lookup(entry.name, fuzzy=False).oracle_id for entry in deck.entries})
+                except (ValueError, TypeError, LookupError):
+                    raise ValueError("Cannot resolve a saved deck against the pinned catalog") from None
     requests = Path(store).resolve().with_name("coverage-requests.sqlite3")
     if requests.is_file():
         with closing(sqlite3.connect(requests.as_uri() + "?mode=ro", uri=True)) as db:
@@ -48,26 +59,59 @@ def ordered_candidates(counts, ranked, check, excluded=()):
             yield row
 
 
-def deck_first(store, catalog, ranked, excluded=()):
+def screen_batch(cards, assess):
+    """Isolate a broken program without dropping its peers or printing private exceptions."""
+    if not cards:
+        return {}
+    try:
+        return assess(cards)
+    except (KeyError, ValueError, RuntimeError) as exc:
+        if len(cards) == 1:
+            card = cards[0]
+            return {card.oracle_id: dict(name=card.name, pinned_name=card.name, oracle=card.oracle_text,
+                status="candidate", blockers=["assessment_error"], residuals=[],
+                review=dict(disposition="blocked", failures=["assessment_error"], error=type(exc).__name__))}
+        mid = len(cards) // 2
+        return {**screen_batch(cards[:mid], assess), **screen_batch(cards[mid:], assess)}
+
+
+def deck_first(store, catalog, ranked, excluded=(), *, include_removed=False, all_cards=False):
     from quorune.carddb import CardDatabase
-    from quorune.card_programs.commands import (
-        SemanticRegistry, _compile_best_available, load_default_capability_registry,
-    )
-    counts = demand(store)
-    registry = SemanticRegistry()
+    from quorune.deck import DeckDefinition, DeckEntry
+    from quorune.rules.capabilities import load_default_capability_registry
+    from scripts.deck_clause_audit import inspect_card
+    from server.deck_readiness import assess_deck, has_integrity_blocker
+
     caps = load_default_capability_registry()
-    with CardDatabase(catalog) as db:
-        def check(oid):
-            card = db.by_oracle_id(oid)
-            if card.legalities.get("commander") != "legal":
-                return None
-            program = _compile_best_available(db, card, registry=registry, capabilities=caps, profile="commander_review")
-            trust = program.trust_closure
-            if trust["trusted"] and trust["strict_capability_ready"] and not program.residuals:
-                return None
-            return dict(name=card.name, pinned_name=card.name, oracle=card.oracle_text, status="candidate",
-                        blockers=trust["blockers"], residuals=program.to_dict()["residuals"])
-        yield from ordered_candidates(counts, ranked, check, excluded)
+    with CardDatabase(catalog) as db, db.pinned_reads():
+        counts = demand(store, db, include_removed=include_removed)
+        # Batch distinct cards for the server. This is triage, not whole-deck certification.
+        ids = sorted(counts.keys() - set(excluded), key=lambda i: (-counts[i], i))
+        candidates = {}
+        def assess(cards):
+            programs = {}
+            deck = DeckDefinition("Review", [DeckEntry(c.name) for c in cards], [])
+            report = assess_deck(db, deck, checked_card_programs=programs)
+            rows = {row["oracle_id"]: row for row in report["cards"]}
+            if set(rows) != {card.oracle_id for card in cards} or has_integrity_blocker(report):
+                raise ValueError("Incomplete saved-card assessment")
+            issues = {}
+            for card in cards:
+                oid = card.oracle_id
+                row, program = rows[oid], programs.get(oid)
+                issue = inspect_card(db, card, row, program, caps)
+                if issue:
+                    binding = row.get("card_program_runtime_binding") or {}
+                    issues[oid] = dict(name=card.name, pinned_name=card.name, oracle=card.oracle_text,
+                        status="candidate", review=issue, blockers=binding.get("blockers", []),
+                        residuals=program.to_dict()["residuals"] if program else [])
+            return issues
+
+        for start in range(0, len(ids), 90):
+            cards = [db.by_oracle_id(i) for i in ids[start:start + 90]]
+            selected = cards if all_cards else [c for c in cards if c.legalities.get("commander") == "legal"]
+            candidates.update(screen_batch(selected, assess))
+        yield from ordered_candidates(counts, ranked, candidates.get, excluded)
 
 
 def read_rows(path):
@@ -87,9 +131,15 @@ def merge_snapshot(snapshot, ranked):
 
     def candidate(oid):
         row = gaps[oid]
-        return {key: row[key] for key in (
+        result = {key: row[key] for key in (
             "name", "pinned_name", "status", "blockers", "residuals", "oracle"
         ) if key in row}
+
+        if "review" in row:
+            result["review"] = {key: row["review"][key] for key in (
+                "disposition", "failures", "unmatched", "check_native_or_missing", "bindings", "preflight"
+            ) if key in row["review"]}
+        return result
 
     yield from ordered_candidates(counts, ranked, candidate)
 
@@ -99,16 +149,20 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--store", type=Path, help="read the saved-deck store in read-only mode")
     source.add_argument("--priority-file", type=Path, help="reuse completed deck-only JSONL")
+    parser.add_argument("--all-cards", action="store_true", help="audit even supplemental and non-Commander IDs")
+    parser.add_argument("--include-removed", action="store_true", help="also inspect removed deck definitions")
     parser.add_argument("--db", type=Path, help="pinned card catalog for --store")
     parser.add_argument("--ranking", type=Path, help="append remaining EDHREC rows in their original order")
     parser.add_argument("--output", type=Path, help="create a new private JSONL file and report its SHA-256")
     args = parser.parse_args()
+    if (args.include_removed or args.all_cards) and not args.store:
+        parser.error("--include-removed and --all-cards require --store")
     if args.store and not args.db:
         parser.error("--store requires --db")
     ranked = read_rows(args.ranking) if args.ranking else []
     if args.store:
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-        rows = deck_first(args.store, args.db, ranked)
+        rows = deck_first(args.store, args.db, ranked, include_removed=args.include_removed, all_cards=args.all_cards)
     else:
         rows = merge_snapshot(read_rows(args.priority_file), ranked)
     if not args.output:
