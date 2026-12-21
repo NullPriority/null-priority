@@ -862,7 +862,7 @@ def _selection_and_replacement_handlers():
     from .swamp_combat_discard_and_attacker_blocker_burn_freeze import SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_CHOICE_HANDLERS
     from .coin_flip_burn_and_empires_tap_steal import COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_CHOICE_HANDLERS
     from .empires_scaled_burn_and_soldier_token_swarm import EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS
-    from .protection_choice_and_phyrexian_cast_burn import PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS
+    from .dispatch_extensions import extension_choice_handlers
     return (
         Vault112Chapter3ChoiceHandler(),
         Vault11SecretVoteChoiceHandler(),
@@ -1315,5 +1315,5 @@ def _selection_and_replacement_handlers():
         *SWAMP_COMBAT_DISCARD_AND_ATTACKER_BLOCKER_BURN_FREEZE_CHOICE_HANDLERS,
         *COIN_FLIP_BURN_AND_EMPIRES_TAP_STEAL_CHOICE_HANDLERS,
         *EMPIRES_SCALED_BURN_AND_SOLDIER_TOKEN_SWARM_CHOICE_HANDLERS,
-        *PROTECTION_CHOICE_AND_PHYREXIAN_CAST_BURN_CHOICE_HANDLERS,
+        *extension_choice_handlers(),
     )
