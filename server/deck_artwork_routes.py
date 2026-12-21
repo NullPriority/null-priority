@@ -30,7 +30,7 @@ from .artwork_typography import TypographyProfile, typography_prompt
 from .artwork_recipe_library import ArtworkRecipeLibrary, IngredientRequest, RecipeScope, recipe_matches, register_recipe_library
 from .artwork_frames import ARTWORK_MAX_ZOOM, ARTWORK_MIN_ZOOM, ArtworkCrop
 from .artwork_studio_direction import ARTWORK_DIRECTION_PRIORITY, ArtworkDirection, StudioFocus
-from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering, render_layered_card
+from .artwork_studio_layers import LAYER_ROLES, apply_registered_lettering
 from .codex_artwork_auth import CodexArtworkPairing, _codex_authorizer
 from .deck_artwork import (
     ARTWORK_REFERENCE_LIMIT, ARTWORK_TEXT_LIMIT, ARTWORK_THEME_LENGTH_LIMIT, ArtworkCarry, ArtworkConflict, ArtworkDeck, ArtworkImage,
@@ -38,11 +38,11 @@ from .deck_artwork import (
 )
 from .deck_artwork_batch import DEFAULT_BATCH_REQUEST_LIMIT, BatchFace, DeckArtworkBatches, batch_faces
 from .deck_artwork_direction_routes import register_artwork_direction_routes
-from .artwork_template_management import deck_frame_reference
+from .artwork_portrait_render import render_backing, render_portrait
 from .deck_artwork_feedback import FeedbackRender
 from .deck_artwork_faces import _artwork_image, _face_fields, apply_artwork_presentation, artwork_creation_fields
 from .deck_artwork_media import (
-    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PRINT_TRIM_PROMPT, PortraitReader, artwork_preview_webp,
+    DISPLAY_NAME_LIMIT, FULL_CARD_KIND, MAX_ARTWORK_BYTES, PortraitReader, artwork_preview_webp,
     PortraitLayoutMismatch, PortraitVerificationUnavailable, checked_display_name, clean_artwork_png, fit_generated_portrait,
     portrait_face_digest, portrait_mana_symbols, portrait_prompt, portrait_review_faces, portrait_rules_symbols,
     portrait_retry_canvas, portrait_size, portrait_text_matches, printed_layout,
@@ -536,73 +536,22 @@ def _generate_candidate(
             profile = typography.pinned(store, owned.key, candidate)
             manual_review = _manual_text_review(printed, direction)
             assert generate_portrait is not None and (read_portrait is not None or manual_review)
-            prompt = (
-                "Use the native image generation tool to return exactly one finished card PNG. "
-                + PRINT_TRIM_PROMPT
-                + "Use a flat, straight-on view, high text contrast, and no background outside the frame. "
-                "Keep all the text inside the card trim, with the type, punctuation, numbers, and mana symbols readable. "
-                "Style direction can guide the art, frame, and type treatment. The printed fields below are fixed.\n\n"
-                + (ARTWORK_DIRECTION_PRIORITY + "\n\n" if direction.parts else "")
-                + (direction.composition_guidance + "\n\n" if direction.composition_guidance else "")
-                + portrait_prompt(printed, direction.for_pass(), name, borderless=direction.borderless,
-                                  flavor_text=flavor, integrated_lettering=direction.integrated_lettering)
-            )
-            if reference:
-                prompt += "\nReference or franchise direction: " + reference
-            if subject:
-                prompt += "\nVisual direction: " + subject
             layers = store.studio_layers(owned.key, candidate)
             if layers is not None:
                 assert edit_portrait is not None
                 failure = "layer_proof_failed"
 
-                def authorized_render(**kwargs):
-                    authorize()
-                    return generate_portrait(**kwargs)
-
-                def authorized_edit(**kwargs):
-                    authorize()
-                    return edit_portrait(**kwargs)
-
-                if "composite" in layers:
-                    composite = store.studio_layer_image(owned.key, candidate, "composite")
-                else:
-                    composite = render_layered_card(
-                        render=authorized_render, edit=authorized_edit, original=original,
-                        subject=f"{printed.name} ({printed.type_line})" + (f", reimagined as {name}" if name else ""),
-                        direction=direction,
-                        notes="\n".join(value for value in (reference, subject) if value),
-
-                        save_proof=lambda role, png: store.add_studio_layer(owned.key, candidate, attempt, role, png),
-                    )
+                composite = render_backing(store, owned.key, candidate, attempt, authorize, layers,
+                                           generate_portrait, edit_portrait, original, printed, name,
+                                           direction, reference, subject)
                 authorize()
                 store.finish_generation(owned.key, candidate, attempt, None,
                                         failure="lettering_required", draft_png=composite)
                 return _private({"candidate": candidate, "status": "failed", "failure": "lettering_required"})
-            elif original is not None:
-                assert edit_portrait is not None
-                if direction.creative_distance is None:
-                    prompt += (
-                        "\nUse the attached original Magic printing to identify the character and composition. "
-                        "Reimagine the illustration, frame, and lettering together as one complete new card face."
-                    )
-                prompt += (
-                    "\nUse only the pinned game fields above. The source may include flavor text, a set mark, "
-                    "or credits outside those fields."
-                )
-                edit_pair = getattr(provider, "edit_template_card", None)
-                example = deck_frame_reference(store, direction) if callable(edit_pair) else None
-                if example:
-                    prompt += (
-                        "\nImage 1 supplies the subject according to creative distance. Image 2 is the fixed frame "
-                        "and typography sample only. Match its band shapes, fills, title treatment, ornament and "
-                        "alignment, subject to explicit overrides. Ignore its scene, words, symbols and stats."
-                    )
-                    rendered, attached = typography.render(edit_pair, profile, prompt, image=original, style=example)
-                else:
-                    rendered, attached = typography.render(edit_portrait, profile, prompt, image=original)
-            else:
-                rendered, attached = typography.render(generate_portrait, profile, prompt)
+            rendered, attached, prompt = render_portrait(
+                store, provider, generate_portrait, edit_portrait, original, printed, direction,
+                profile, name, flavor, reference, subject,
+            )
             authorize()
             failure = "text_check_failed"
             draft = clean_artwork_png(rendered)
