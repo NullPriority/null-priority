@@ -214,7 +214,7 @@ class InvigorateWireAndFragmentTests(unittest.TestCase):
         for residual in ir.material_residuals:
             self.assertEqual(residual.blockers, ("capability:evidence_index:unverified",))
 
-    def test_choice_handlers_register_cleanly(self) -> None:
+    def test_invigorate_choice_handlers_register_cleanly(self) -> None:
         registry = SemanticChoiceRegistry()
         for handler in INVIGORATE_CHOICE_HANDLERS:
             registry.register(handler)

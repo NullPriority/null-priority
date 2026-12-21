@@ -254,7 +254,7 @@ class StrataScytheTests(unittest.TestCase):
         )
         self.assertNotEqual(ir_missing.status, "exact")
 
-    def test_choice_handler_registered_in_defaults(self) -> None:
+    def test_strata_scythe_choice_handler_registered_in_defaults(self) -> None:
         reg = default_semantic_choice_registry()
         handler = reg.handler_for_operation(STRATA_SCYTHE_IMPRINT_OP)
         self.assertIsInstance(handler, StrataScytheImprintChoiceHandler)

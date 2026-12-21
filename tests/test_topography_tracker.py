@@ -518,6 +518,7 @@ class TopographyTrackerTests(unittest.TestCase):
         listener_prog = SemanticProgram(
             key="test:explore-listener:v1",
             oracle_id=listener_oracle,
+            ability_id="test:explore-listener:trigger",
             version=1,
             trust_level="trusted",
             event="creature.explores",

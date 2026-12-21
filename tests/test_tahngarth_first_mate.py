@@ -215,7 +215,7 @@ class TestTahngarthFirstMate(InheritedNativeFixture, unittest.TestCase):
     # Compiler wire spec & registry tests
     # ------------------------------------------------------------------
 
-    def test_wire_spec_and_choice_registry_registration(self) -> None:
+    def test_tahngarth_wire_spec_and_choice_registry_registration(self) -> None:
         handlers = load_p2_wire_spec_handlers()
         face_names = {fn for h in handlers for fn in h.face_names}
         self.assertIn(TAHNGARTH_NAME, face_names)

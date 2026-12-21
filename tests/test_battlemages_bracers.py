@@ -598,7 +598,7 @@ class BattlemagesBracersTriggerAndRuntimeTests(unittest.TestCase):
 
 
 class BattlemagesBracersRegistrationAndCompilerTests(unittest.TestCase):
-    def test_registry_and_wire_spec_registration(self) -> None:
+    def test_battlemages_bracers_registry_and_wire_spec_registration(self) -> None:
         registry = SemanticChoiceRegistry(())
         for handler in BATTLEMAGES_BRACERS_CHOICE_HANDLERS:
             registry.register(handler)
@@ -607,7 +607,7 @@ class BattlemagesBracersRegistrationAndCompilerTests(unittest.TestCase):
         all_faces = {fn for h in handlers for fn in h.face_names}
         self.assertIn(BATTLEMAGES_BRACERS_NAME, all_faces)
 
-    def test_capability_fragment_schema(self) -> None:
+    def test_battlemages_bracers_capability_fragment_schema(self) -> None:
         self.assertTrue(FRAGMENT_PATH.exists())
         frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
         caps = {entry["id"]: entry for entry in frag["capabilities"]}

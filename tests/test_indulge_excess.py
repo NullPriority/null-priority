@@ -274,7 +274,7 @@ class IndulgeExcessTests(unittest.TestCase):
         self.assertFalse(excess_face.nodes[1].exact)
         self.assertTrue(excess_face.residuals)
 
-    def test_compile_oracle_card_exact_under_fragment_cap(self) -> None:
+    def test_indulge_excess_compile_oracle_card_exact_under_fragment_cap(self) -> None:
         ir = compile_oracle_card(
             self.record,
             capability_registry=self.fragment_registry,

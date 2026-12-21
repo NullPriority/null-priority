@@ -449,7 +449,6 @@ def _selection_and_replacement_handlers():
         FathomFleetCaptainAttackChoiceHandler,
         HavocEaterEtbChoiceHandler,
     )
-    from .defending_hand_sneak_attack import DEFENDING_HAND_SNEAK_ATTACK_CHOICE_HANDLERS
     from .tokens_counters_14_choices import BoltbenderRetargetChoiceHandler
     from .tokens_counters_04_choices import (
         AdmiralBrassReanimateChoiceHandler,
@@ -590,7 +589,6 @@ def _selection_and_replacement_handlers():
     from .combat_triggers_04_choices import P2_B3_50_CHOICE_HANDLERS
     from .static_control_06_choices import P2_B3_57_CHOICE_HANDLERS
     from .static_control_09_choices import P2_B3_60_CHOICE_HANDLERS
-    from .life_of_the_party_choices import LIFE_OF_THE_PARTY_CHOICE_HANDLERS
     from .bounce_exile_05_choices import P2_B3_51_CHOICE_HANDLERS
     from .static_control_07_choices import P2_B4_02_CHOICE_HANDLERS
     from .damage_removal_11_choices import P2_B4_07_CHOICE_HANDLERS
@@ -829,7 +827,6 @@ def _selection_and_replacement_handlers():
     from .creature_damage_parry_and_combat_manifest import CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_HANDLERS
     from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS
     from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_CHOICE_HANDLERS
-    from .roar_of_resistance import ROAR_OF_RESISTANCE_CHOICE_HANDLERS
     from .noncreature_tap_freeze_and_blocker_trample import NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_HANDLERS
     from .mill_regrow_pair_and_library_manifest import MILL_REGROW_AND_MANIFEST_CHOICE_HANDLERS
     from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_CHOICE_HANDLERS
@@ -933,7 +930,6 @@ def _selection_and_replacement_handlers():
         NacatlWarPrideAttackChoiceHandler(),
         HavocEaterEtbChoiceHandler(),
         FathomFleetCaptainAttackChoiceHandler(),
-        *DEFENDING_HAND_SNEAK_ATTACK_CHOICE_HANDLERS,
         BoltbenderRetargetChoiceHandler(),
         DispersalBounceAndDiscardChoiceHandler(),
         ShaunAttackCopyChoiceHandler(),
@@ -1045,7 +1041,6 @@ def _selection_and_replacement_handlers():
         *P2_B3_50_CHOICE_HANDLERS,
         *P2_B3_57_CHOICE_HANDLERS,
         *P2_B3_60_CHOICE_HANDLERS,
-        *LIFE_OF_THE_PARTY_CHOICE_HANDLERS,
         *P2_B3_51_CHOICE_HANDLERS,
         *P2_B4_02_CHOICE_HANDLERS,
         *P2_B4_07_CHOICE_HANDLERS,
@@ -1284,7 +1279,6 @@ def _selection_and_replacement_handlers():
         *CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_HANDLERS,
         *END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_CHOICE_HANDLERS,
         *WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_CHOICE_HANDLERS,
-        *ROAR_OF_RESISTANCE_CHOICE_HANDLERS,
         *NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_HANDLERS,
         *MILL_REGROW_AND_MANIFEST_CHOICE_HANDLERS,
         *NO_REGEN_BURN_AND_UNBLOCKED_DRAW_CHOICE_HANDLERS,

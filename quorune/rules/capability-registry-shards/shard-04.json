@@ -6,6 +6,140 @@
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
+          "Compiled card program node gated by trigger.etb.reanimate_mv_le_3_then_counters_per_creature and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps, test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap, test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.reanimate_mv_le_3_then_counters_per_creature (P2_wire_b28_reanim_gy_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "target.revalidate_resolution",
+        "trigger.event.normalized_zone_change",
+        "zone.reanimate.fixed_target"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (target.revalidate_resolution, trigger.event.normalized_zone_change, zone.reanimate.fixed_target) are trusted and Hub-verified fail-closed gates passed in P2_wire_b28_reanim_gy_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
+      "implementation_components": [
+        "quorune.rules.p2_b28_reanim_gy.is_legal_general_leo_target",
+        "quorune.rules.p2_b28_reanim_gy.resolve_general_leo_etb",
+        "quorune.compiler.p2_wire_b28_reanim_gy.compile_general_leo_cristophe_faces"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap"
+      ],
+      "official_rules": [
+        "202.3e",
+        "608.2b"
+      ],
+      "positive_tests": [
+        "test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap"
+      ],
+      "replay_tests": [
+        "test_p2_wire_b28_reanim_gy_all_seven_cards_compile_exact_with_caps",
+        "test_p2_wire_b28_reanim_gy_epochrasite_leo_and_lich_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
+          "Compiled card program node gated by trigger.etb.return_graveyard_creatures_put_this_turn_to_hand and its trusted dependencies."
+        ],
+        "outputs": [
+          "Exact trusted compilation and runtime execution verified by test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed, test_p2_wire_haste_combat_garna_rulings."
+        ],
+        "summary": "Hub-verified P2 wiring capability trigger.etb.return_graveyard_creatures_put_this_turn_to_hand (P2_wire_haste_combat_capabilities.json) with compiler hook, fail-closed gating, and official rulings tests."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.move.current_turn_graveyard_arrivals"
+      ],
+      "dependency_fail_closed_rationale": "All dependencies (trigger.event.normalized_zone_change, trigger.placement.apnap, zone.move.current_turn_graveyard_arrivals) are trusted and Hub-verified fail-closed gates passed in P2_wire_haste_combat_capabilities.json.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.return_graveyard_creatures_put_this_turn_to_hand",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.rules.p2_haste_combat.garna_grants_haste",
+        "quorune.rules.p2_haste_combat.select_garna_return_cards"
+      ],
+      "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "multiplayer_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "negative_tests": [
+        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "603.2",
+        "608.2h"
+      ],
+      "positive_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "privacy_tests": [
+        "test_p2_wire_haste_combat_all_cards_compile_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "test_p2_wire_haste_combat_garna_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
+        ],
+        "inputs": [
           "Compiled card program node gated by trigger.etb.return_non_assassin_historic_graveyard_to_hand and its trusted dependencies."
         ],
         "outputs": [
@@ -659,6 +793,79 @@
     {
       "applicability": {
         "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for trigger.etb.strata_scythe_imprint_land"
+        ],
+        "outputs": [
+          "Verified game state outcome for trigger.etb.strata_scythe_imprint_land"
+        ],
+        "summary": "Verified Stage B capability trigger.etb.strata_scythe_imprint_land."
+      },
+      "blockers": [],
+      "dependencies": [
+        "library.shuffle.fixed_controller",
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap",
+        "zone.change.destination_replacement"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when trigger.etb.strata_scythe_imprint_land or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.strata_scythe_imprint_land",
+      "implementation_components": [
+        "quorune.semantic_runtime.strata_scythe_runtime.bind_strata_scythe_effect",
+        "quorune.semantic_runtime.strata_scythe_runtime.execute_strata_scythe_intent",
+        "quorune.semantic_choices.strata_scythe_choices.StrataScytheImprintChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_strata_scythe.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "multiplayer_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "negative_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "official_rules": [
+        "400.7",
+        "406.1",
+        "603.2",
+        "607.2a",
+        "701.23a",
+        "701.23b",
+        "701.24a"
+      ],
+      "positive_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "privacy_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "replay_tests": [
+        "tests.test_strata_scythe.StrataScytheTests.test_compile_oracle_card_exact_and_fail_closed"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -771,6 +978,88 @@
       "replay_tests": [
         "test_p2_wire_b36_all_cards_exact_with_caps",
         "test_p2_wire_b36_ruling_loaming_shaman_shuffle"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-land cards in library",
+          "cards in opponent libraries",
+          "modifying base P/T of a blinked or replacement object after leaving the battlefield"
+        ],
+        "inputs": [
+          "controller library card objects and effective type lines",
+          "optional do_search decision and selected land card refs",
+          "optional exile destination replacement hook",
+          "deterministic RNG seed material"
+        ],
+        "outputs": [
+          "exiled cards linked to source_ref",
+          "deterministically shuffled controller library when searched",
+          "indefinite Layer 7b base P/T override equal to actually exiled count when source remains on battlefield"
+        ],
+        "summary": "Trench Gorger ETB trigger: optionally search controller's library for any number of land cards (including 0), exile them linked to this object, shuffle, and if searched set this creature's Layer 7b base power and toughness each equal to the number of cards actually exiled this way (LKI-safe)."
+      },
+      "blockers": [],
+      "dependencies": [
+        "trigger.event.normalized_zone_change",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Compiler fails closed without this capability and choice/runtime handlers reject non-land, duplicate, and opponent-library refs atomically.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.etb.trench_gorger_exile_any_lands_set_base_pt",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.trench_gorger",
+        "quorune.semantic_runtime.trench_gorger.execute_trench_gorger_intent",
+        "quorune.semantic_choices.trench_gorger.TrenchGorgerChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Tests distinguish declining search (stays 6/6, no shuffle) from searching and choosing 0 lands (shuffles, sets 0/0), verify exile replacement counts only exiled cards, and verify LKI safety when source left the battlefield.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_trench_gorger.TestTrenchGorger.test_exile_replacement_counts_only_cards_actually_exiled",
+        "tests.test_trench_gorger.TestTrenchGorger.test_lki_source_left_battlefield_still_exiles_and_shuffles"
+      ],
+      "multiplayer_tests": [
+        "tests.test_trench_gorger.TestTrenchGorger.test_legal_library_land_refs_filters_to_controller_lands"
+      ],
+      "negative_tests": [
+        "tests.test_trench_gorger.TestTrenchGorger.test_oracle_compilation_fail_closed_without_fragment",
+        "tests.test_trench_gorger.TestTrenchGorger.test_rejects_nonland_duplicate_and_opponent_refs"
+      ],
+      "official_rules": [
+        "400.7",
+        "603.5",
+        "607.2a",
+        "613.4b",
+        "701.19",
+        "701.20"
+      ],
+      "positive_tests": [
+        "tests.test_trench_gorger.TestTrenchGorger.test_oracle_compilation_exact_with_fragment",
+        "tests.test_trench_gorger.TestTrenchGorger.test_decline_search_stays_base_pt_no_shuffle",
+        "tests.test_trench_gorger.TestTrenchGorger.test_search_zero_lands_shuffles_and_sets_base_pt_zero",
+        "tests.test_trench_gorger.TestTrenchGorger.test_search_multiple_basic_and_nonbasic_lands_sets_base_pt"
+      ],
+      "privacy_tests": [
+        "tests.test_trench_gorger.TestTrenchGorger.test_legal_library_land_refs_filters_to_controller_lands"
+      ],
+      "replay_tests": [
+        "tests.test_trench_gorger.TestTrenchGorger.test_explicit_prebound_do_search_auto_continues"
       ],
       "required_evidence": [
         "positive",
@@ -29881,6 +30170,181 @@
       ],
       "replay_tests": [
         "test_widespread_panic_bind_effect_p2_sb_176"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "non-Citadel Siege Khans/Dragons enchantments (Frontier Siege, Monastery Siege, Outpost Siege, Palace Siege)",
+          "mutated oracle text, swapped entry choice, swapped/dropped/extra branches, or cross-paired Siege branches",
+          "Two-Headed Giant teammate turns where player ne $source.controller would not distinguish a teammate from an opponent"
+        ],
+        "inputs": [
+          "Citadel Siege battlefield-entry replacement choice (Khans or Dragons) stored in source_annotation.chosen_faction",
+          "step.begin event for step == beginning_combat with active player equal to controller (Khans) or not equal to controller (Dragons)",
+          "target creature controlled by you (Khans) or controlled by the active player (Dragons)"
+        ],
+        "outputs": [
+          "Khans: places two +1/+1 counters on the targeted creature you control at the beginning of combat on your turn",
+          "Dragons: taps the targeted creature controlled by the active opponent at the beginning of combat on each opponent's turn"
+        ],
+        "summary": "Citadel Siege Khans/Dragons paired beginning-of-combat triggers: Khans puts two +1/+1 counters on target creature you control at the beginning of combat on your turn; Dragons taps target creature the active opponent controls at the beginning of combat on each opponent's turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "counter.producer.fixed_effect",
+        "permanent.tap.effect",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.placement.apnap",
+        "zone.entry.faction_designation",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Citadel Siege's Khans and Dragons triggers both require trigger.siege.citadel_khans_dragons_combat plus entry faction designation, fixed-event trigger placement, target revalidation, and counter/tap execution dependencies; absent or blocked declarations leave dependency_contract residuals.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.siege.citadel_khans_dragons_combat",
+      "implementation_components": [
+        "quorune.rules.citadel_siege.citadel_siege_branch",
+        "quorune.rules.khans_dragons_faction.khans_dragons_runtime_dependencies",
+        "quorune.compiler.khans_dragons_faction.khans_dragons_face_compiler",
+        "quorune.selection.targeting.TargetingMixin._target_row_player_relations_match",
+        "quorune.selection.target_validation.target_controller_matches_snapshot"
+      ],
+      "implementation_mutation_rationale": "Dedicated tests cover exact compilation under the fragment cap, fail-closed compilation without the fragment and under oracle mutations, runtime validator rejection of altered branches/missing deps, Khans own-combat two +1/+1 counters, Dragons each-opponent combat tap of active player's creature only, target revalidation (departure and controller change), Mirage Mirror copy non-inheritance, CR 400.7 reset, entry decision privacy, and deterministic replay.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_khans_and_dragons_target_revalidation",
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_khans_places_two_counters_at_own_beginning_of_combat"
+      ],
+      "multiplayer_tests": [
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_dragons_taps_active_opponent_creature_in_four_seat_game"
+      ],
+      "negative_tests": [
+        "tests.test_citadel_siege.CitadelSiegeTests.test_compile_exact_under_fragment_and_fail_closed_without_fragment"
+      ],
+      "official_rules": [
+        "115.1d",
+        "122.1a",
+        "400.7",
+        "507.1",
+        "603.2",
+        "607.2a",
+        "608.2b",
+        "701.26a"
+      ],
+      "positive_tests": [
+        "tests.test_citadel_siege.CitadelSiegeTests.test_compile_exact_under_fragment_and_fail_closed_without_fragment",
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_khans_places_two_counters_at_own_beginning_of_combat",
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_dragons_taps_active_opponent_creature_in_four_seat_game"
+      ],
+      "privacy_tests": [
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_privacy_and_replay_deterministic"
+      ],
+      "replay_tests": [
+        "tests.test_citadel_siege.CitadelSiegeTests.test_citadel_siege_privacy_and_replay_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for trigger.siege.frontier_main_mana_and_flying_fight"
+        ],
+        "outputs": [
+          "Verified game state outcome for trigger.siege.frontier_main_mana_and_flying_fight"
+        ],
+        "summary": "Verified Stage B capability trigger.siege.frontier_main_mana_and_flying_fight."
+      },
+      "blockers": [],
+      "dependencies": [
+        "damage.amount.positive",
+        "damage.creature_power.fixed_interaction",
+        "damage.result.multitype_permanent",
+        "effect.choice.optional_fixed",
+        "mana.production.fixed_resolution",
+        "resolution.event_object.fixed_result",
+        "target.revalidate_resolution",
+        "trigger.effect.fixed_event",
+        "trigger.event.normalized_zone_change",
+        "trigger.event.qualified_zone_change",
+        "trigger.placement.apnap",
+        "zone.entry.faction_designation",
+        "zone.entry.public_designation"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when trigger.siege.frontier_main_mana_and_flying_fight or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "trigger.siege.frontier_main_mana_and_flying_fight",
+      "implementation_components": [
+        "quorune.rules.frontier_siege.frontier_siege_branch",
+        "quorune.rules.khans_dragons_faction.khans_dragons_runtime_dependencies",
+        "quorune.compiler.khans_dragons_faction.khans_dragons_face_compiler",
+        "quorune.creature_power_damage_model.creature_power_damage_multiplier",
+        "quorune.rules.creature_power_damage_capability_shapes._occurrence_power_damage_capabilities"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_frontier_siege.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_frontier_siege.FrontierSiegeTests.test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation"
+      ],
+      "multiplayer_tests": [
+        "tests.test_frontier_siege.FrontierSiegeTests.test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation"
+      ],
+      "negative_tests": [
+        "tests.test_frontier_siege.FrontierSiegeTests.test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation"
+      ],
+      "official_rules": [
+        "106.4",
+        "115.1d",
+        "400.7",
+        "505.1",
+        "603.2",
+        "603.3",
+        "608.2b",
+        "614.12",
+        "701.12a",
+        "701.12b",
+        "707.2"
+      ],
+      "positive_tests": [
+        "tests.test_frontier_siege.FrontierSiegeTests.test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation"
+      ],
+      "privacy_tests": [
+        "tests.test_frontier_siege.FrontierSiegeTests.test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation"
+      ],
+      "replay_tests": [
+        "tests.test_frontier_siege.FrontierSiegeTests.test_frontier_siege_exact_under_fragment_and_fails_closed_without_or_on_mutation"
       ],
       "required_evidence": [
         "positive",

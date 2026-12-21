@@ -139,7 +139,7 @@ class TestSanctuaryBlade(unittest.TestCase):
         registry = default_semantic_choice_registry()
         self.assertIsNotNone(registry)
 
-    def test_compile_oracle_card_exact_under_fragment_cap(self) -> None:
+    def test_sanctuary_blade_compile_oracle_card_exact_under_fragment_cap(self) -> None:
         reg = _registry_with_fragment()
         with CardDatabase(PINNED_DB) as db:
             rec = db.lookup("Sanctuary Blade")

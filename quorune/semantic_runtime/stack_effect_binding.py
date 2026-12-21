@@ -314,9 +314,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             return item, bind_fathom_fleet_captain_attack(host, item, raw_effect)
         if raw_effect.get("op") == BREECHES_IMPULSE_OP:
             return item, bind_breeches_pirate_impulse(host, item, raw_effect)
-        from .defending_hand_sneak_attack import ZARA_ATTACK_OP, bind_zara_attack_trigger
-        if raw_effect.get("op") == ZARA_ATTACK_OP:
-            return item, bind_zara_attack_trigger(host, item, raw_effect)
         from .tokens_counters_03_runtime import (
             BOLTBENDER_OP,
             EXPERIMENT_TWELVE_OP,
@@ -630,11 +627,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b2_33 = bind_p2_b2_33_effect(host, item, raw_effect)
             if bound_b2_33 is not None:
                 return item, bound_b2_33
-        from .strata_scythe_runtime import STRATA_SCYTHE_OPS, bind_strata_scythe_effect
-        if raw_effect.get("op") in STRATA_SCYTHE_OPS:
-            bound_strata = bind_strata_scythe_effect(host, item, raw_effect)
-            if bound_strata is not None:
-                return item, bound_strata
         from .static_control_twelfth_valeyard_runtime import P2_B3_03_OPS, bind_p2_b3_03_effect
         if raw_effect.get("op") in P2_B3_03_OPS:
             bound_b3_03 = bind_p2_b3_03_effect(host, item, raw_effect)
@@ -800,11 +792,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_60 = bind_p2_b3_60_effect(host, item, raw_effect)
             if bound_b3_60 is not None:
                 return item, bound_b3_60
-        from .life_of_the_party_runtime import LIFE_OF_THE_PARTY_OPS, bind_life_of_the_party_effect
-        if raw_effect.get("op") in LIFE_OF_THE_PARTY_OPS:
-            bound_lotp = bind_life_of_the_party_effect(host, item, raw_effect)
-            if bound_lotp is not None:
-                return item, bound_lotp
         from .bounce_exile_vivien_zndrsplt_runtime import P2_B3_51_OPS, bind_p2_b3_51_effect
         if raw_effect.get("op") in P2_B3_51_OPS:
             bound_b3_51 = bind_p2_b3_51_effect(host, item, raw_effect)
@@ -1810,11 +1797,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_warrior_fb = bind_warrior_hand_discard_and_attack_firebreathing_effect(host, item, raw_effect)
             if bound_warrior_fb is not None:
                 return item, bound_warrior_fb
-        from .roar_of_resistance import ROAR_OF_RESISTANCE_OPS, bind_roar_of_resistance_effect
-        if raw_effect.get("op") in ROAR_OF_RESISTANCE_OPS:
-            bound_roar = bind_roar_of_resistance_effect(host, item, raw_effect)
-            if bound_roar is not None:
-                return item, bound_roar
         from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS, bind_no_regen_burn_and_unblocked_draw_effect
         if raw_effect.get("op") in NO_REGEN_BURN_AND_UNBLOCKED_DRAW_OPS:
             bound_nr_ud = bind_no_regen_burn_and_unblocked_draw_effect(host, item, raw_effect)
@@ -2244,11 +2226,6 @@ def _bind_original_occurrence_result(host, item, raw_effect):
             bound_b3_01 = bind_p2_b3_01_effect(host, item, raw_effect)
             if bound_b3_01 is not None:
                 return item, bound_b3_01
-        from .fireflux_squad import FIREFLUX_SQUAD_OPS, bind_fireflux_squad_effect
-        if raw_effect.get("op") in FIREFLUX_SQUAD_OPS:
-            bound_fireflux = bind_fireflux_squad_effect(host, item, raw_effect)
-            if bound_fireflux is not None:
-                return item, bound_fireflux
         from .draw_library_elven_erestor_runtime import P2_B3_13_OPS, bind_p2_b3_13_effect
         if raw_effect.get("op") in P2_B3_13_OPS:
             bound_b3_13 = bind_p2_b3_13_effect(host, item, raw_effect)

@@ -233,7 +233,7 @@ class TestTrenchGorger(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.card_db = CardDatabase(resolve_pinned_card_db())
 
-    def test_capability_fragment_ids_present(self) -> None:
+    def test_trench_gorger_capability_fragment_ids_present(self) -> None:
         frag = json.loads(FRAGMENT_PATH.read_text(encoding="utf-8"))
         ids = {entry["id"] for entry in frag["capabilities"]}
         self.assertEqual(ids, {TRENCH_GORGER_CAPABILITY})

@@ -66,7 +66,6 @@ from .combat_triggers_bronzebeak_strax_runtime import P2_B2_39_INTENT_TYPES, exe
 from .tokens_counters_12_runtime import P2_B2_53_INTENT_TYPES, execute_p2_b2_53_intent
 from .static_control_02_runtime import P2_B2_51_INTENT_TYPES, execute_p2_b2_51_intent
 from .bounce_exile_02_runtime import P2_B2_33_INTENT_TYPES, execute_p2_b2_33_intent
-from .strata_scythe_runtime import STRATA_SCYTHE_INTENT_TYPES, execute_strata_scythe_intent
 from .tokens_counters_gylwain_retether_runtime import P2_B3_07_INTENT_TYPES, execute_p2_b3_07_intent
 from .static_control_twelfth_valeyard_runtime import P2_B3_03_INTENT_TYPES, execute_p2_b3_03_intent
 from .static_control_14_runtime import P2_B3_15_INTENT_TYPES, execute_p2_b3_15_intent
@@ -373,7 +372,6 @@ from .dragon_reveal_counter_and_scorn import DRAGON_REVEAL_COUNTER_AND_SCORN_INT
 from .creature_damage_parry_and_combat_manifest import CREATURE_DAMAGE_PARRY_AND_COMBAT_MANIFEST_INTENT_TYPES, execute_creature_damage_parry_and_combat_manifest_intent
 from .end_step_bolster_and_toughness_fight import END_STEP_BOLSTER_AND_TOUGHNESS_FIGHT_INTENT_TYPES, execute_end_step_bolster_and_toughness_fight_intent
 from .warrior_hand_discard_and_attack_firebreathing import WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES, execute_warrior_hand_discard_and_attack_firebreathing_intent
-from .roar_of_resistance import ROAR_OF_RESISTANCE_INTENT_TYPES, execute_roar_of_resistance_intent
 from .noncreature_tap_freeze_and_blocker_trample import NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES, execute_noncreature_tap_freeze_and_blocker_trample_intent
 from .mill_regrow_pair_and_library_manifest import MILL_REGROW_AND_MANIFEST_INTENT_TYPES, execute_mill_regrow_or_manifest_intent
 from .no_regen_burn_and_unblocked_draw import NO_REGEN_BURN_AND_UNBLOCKED_DRAW_INTENT_TYPES, execute_no_regen_burn_and_unblocked_draw_intent
@@ -1004,8 +1002,6 @@ def execute_creation_intent(sink,intent):
         return execute_end_step_bolster_and_toughness_fight_intent(sink, intent)
     if isinstance(intent, WARRIOR_HAND_DISCARD_AND_ATTACK_FIREBREATHING_INTENT_TYPES):
         return execute_warrior_hand_discard_and_attack_firebreathing_intent(sink, intent)
-    if isinstance(intent, ROAR_OF_RESISTANCE_INTENT_TYPES):
-        return execute_roar_of_resistance_intent(sink, intent)
     if isinstance(intent, NONCREATURE_TAP_FREEZE_AND_BLOCKER_TRAMPLE_INTENT_TYPES):
         return execute_noncreature_tap_freeze_and_blocker_trample_intent(sink, intent)
     if isinstance(intent, MILL_REGROW_AND_MANIFEST_INTENT_TYPES):
@@ -1208,8 +1204,6 @@ def execute_creation_intent(sink,intent):
         return execute_p2_b4_40_intent(sink, intent)
     if isinstance(intent, P2_B4_51_INTENT_TYPES):
         return execute_p2_b4_51_intent(sink, intent)
-    if isinstance(intent, STRATA_SCYTHE_INTENT_TYPES):
-        return execute_strata_scythe_intent(sink, intent)
     if isinstance(intent,IncubateIntent):
         from ..incubate_execution import execute_incubate_intent
         return intent.controller,execute_incubate_intent(sink,intent)

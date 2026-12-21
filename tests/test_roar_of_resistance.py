@@ -205,7 +205,7 @@ def _registry_with_fragment() -> CapabilityRegistry:
                 ),
                 "implementation_mutation_status": "killed",
                 "interaction_tests": [
-                    "test_compile_oracle_card_exact_under_fragment_cap"
+                    "test_roar_of_resistance_compile_oracle_card_exact_under_fragment_cap"
                 ],
                 "multiplayer_tests": [
                     "test_pay_pumps_only_creatures_attacking_opponents_and_their_planeswalkers"
@@ -261,7 +261,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         self.registry = SemanticChoiceRegistry(())
         register_roar_of_resistance_choices(self.registry)
 
-    def test_handlers_registered_and_wire_spec_valid(self) -> None:
+    def test_roar_of_resistance_handlers_registered_and_wire_spec_valid(self) -> None:
         self.assertEqual(len(ROAR_OF_RESISTANCE_CHOICE_HANDLERS), 1)
         self.assertIsInstance(
             self.registry.handler_for_operation(ROAR_OF_RESISTANCE_OP),
@@ -279,7 +279,7 @@ class RoarOfResistanceTests(unittest.TestCase):
         self.assertEqual(node_spec["template_id"], ROAR_OF_RESISTANCE_TEMPLATE_ID)
         self.assertEqual(node_spec["capability_deps"], [ROAR_OF_RESISTANCE_CAPABILITY])
 
-    def test_compile_oracle_card_exact_under_fragment_cap(self) -> None:
+    def test_roar_of_resistance_compile_oracle_card_exact_under_fragment_cap(self) -> None:
         db_path = resolve_pinned_card_db()
         if not db_path.exists():
             self.skipTest(f"Pinned card DB not available at {db_path}")

@@ -133,7 +133,7 @@ class LifeOfThePartyTests(unittest.TestCase):
                 for alias in node.names:
                     self.assertNotEqual(alias.name, "quorune.model")
 
-    def test_compile_oracle_card_exact_under_fragment_cap(self) -> None:
+    def test_life_of_the_party_compile_oracle_card_exact_under_fragment_cap(self) -> None:
         from quorune.rules.capabilities import CapabilityClosure, load_default_capability_registry
 
         db = _card_db()

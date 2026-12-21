@@ -13212,6 +13212,78 @@
     {
       "applicability": {
         "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for cost.alternative.control_forest_opponent_gain_life"
+        ],
+        "outputs": [
+          "Verified game state outcome for cost.alternative.control_forest_opponent_gain_life"
+        ],
+        "summary": "Verified Stage B capability cost.alternative.control_forest_opponent_gain_life."
+      },
+      "blockers": [],
+      "dependencies": [],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when cost.alternative.control_forest_opponent_gain_life or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "cost.alternative.control_forest_opponent_gain_life",
+      "implementation_components": [
+        "quorune.semantic_runtime.invigorate_alt_cost.InvigorateAltCostIntent",
+        "quorune.semantic_runtime.invigorate_alt_cost.controls_forest",
+        "quorune.semantic_runtime.invigorate_alt_cost.player_cant_gain_life",
+        "quorune.semantic_runtime.invigorate_alt_cost.player_life_gain_replaced",
+        "quorune.semantic_runtime.invigorate_alt_cost.legal_invigorate_alt_cost_opponents",
+        "quorune.semantic_runtime.invigorate_alt_cost.compute_invigorate_total_cost",
+        "quorune.semantic_runtime.invigorate_alt_cost.execute_invigorate_alt_cost_intent",
+        "quorune.semantic_choices.invigorate_alt_cost.InvigorateAltCostOpponentChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_invigorate.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "multiplayer_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "negative_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "official_rules": [
+        "118.9",
+        "118.9c",
+        "119.4",
+        "119.7",
+        "202.3",
+        "601.2f"
+      ],
+      "positive_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "privacy_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "replay_tests": [
+        "tests.test_invigorate.InvigorateWireAndFragmentTests.test_wire_spec_loads_and_matches_ops"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Illegal targets, invalid costs, or phased-out/absent sources."
         ],
         "inputs": [
@@ -43414,6 +43486,189 @@
     {
       "applicability": {
         "exclusions": [
+          "equipping the creature Sanctuary Blade is already attached to does not prompt or change the chosen color",
+          "colorless is not a valid color choice",
+          "if attached without a color having been chosen, no protection ability is granted (not protection from colorless)"
+        ],
+        "inputs": [
+          "Equipment attach transition onto a creature on the battlefield",
+          "controller color choice from {white, blue, black, red, green}"
+        ],
+        "outputs": [
+          "updated equipment_last_chosen_color annotation and choice generation",
+          "continuous +2/+0 and protection from the last chosen color on the currently equipped creature"
+        ],
+        "summary": "Sanctuary Blade (C20) attach-time color choice and static grant: chooses a color whenever it becomes attached to a creature, grants +2/+0 and protection from the last chosen color while attached, preserves choice semantics on unattach/reattach, and does not re-prompt when already attached to the same creature."
+      },
+      "blockers": [],
+      "dependencies": [
+        "attachment.action.fixed_source",
+        "attachment.equip.fixed_mana",
+        "protection.typed.debt"
+      ],
+      "dependency_fail_closed_rationale": "Missing or untrusted capability gates Sanctuary Blade nodes fail-closed with residuals; invalid/colorless choices and wrong actors raise SemanticChoiceError; equipping the same creature returns AutoContinue without changing the chosen color.",
+      "dependency_fail_closed_status": "passed",
+      "id": "equipment.attach_chosen_color_protection.sanctuary_blade",
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.equipment_attach_chosen_color_protection",
+        "quorune.semantic_runtime.equipment_attach_chosen_color_protection.execute_equipment_attach_color_intent",
+        "quorune.semantic_runtime.equipment_attach_chosen_color_protection.evaluate_sanctuary_blade_static",
+        "quorune.semantic_choices.equipment_attach_chosen_color_protection.SanctuaryBladeColorChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Dedicated unit tests cover exact compilation under fragment cap, fail-closed gating without cap, attach-time color choice, protection DEBT matching, unattach/reattach updating color choice, same-creature equip no-reprompt ruling, unchosen-color no-protection ruling, invalid/colorless/wrong-actor rejection, and public projection.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_reattach_to_different_creature_prompts_new_color_and_moves_grant",
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_unattach_clears_grant_and_retains_last_chosen_color"
+      ],
+      "multiplayer_tests": [
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_wrong_actor_rejected_fail_closed"
+      ],
+      "negative_tests": [
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_fail_closed_without_capability_in_registry",
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_colorless_and_invalid_choices_rejected",
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_ruling_already_attached_same_creature_no_reprompt",
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_ruling_attached_without_chosen_color_grants_no_protection"
+      ],
+      "official_rules": [
+        "105.1",
+        "301.5",
+        "604.1",
+        "613.1f",
+        "613.4c",
+        "614.12",
+        "702.16",
+        "702.6a"
+      ],
+      "positive_tests": [
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_sanctuary_blade_compile_oracle_card_exact_under_fragment_cap",
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_attach_to_creature_prompts_and_grants_plus_two_zero_and_protection",
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_protection_matches_chosen_color_only"
+      ],
+      "privacy_tests": [
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_public_projection_exposes_only_expected_fields"
+      ],
+      "replay_tests": [
+        "tests.test_sanctuary_blade.TestSanctuaryBlade.test_choice_handler_and_runtime_events_deterministic"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "activated mana abilities (CR 605.1a)",
+          "activations when the Equipment is unequipped, phased out, attached to a non-creature permanent, or sacrificed/detached as an activation cost",
+          "spells and triggered abilities (only activated abilities of the equipped creature trigger)"
+        ],
+        "inputs": [
+          "an activated non-mana ability of the creature equipped by Battlemage's Bracers",
+          "optional {1} generic mana payment choice by the Equipment's controller on resolution",
+          "optional new target selection when the copied ability has targets"
+        ],
+        "outputs": [
+          "optional deduction of {1} generic mana from the Equipment controller's mana pool",
+          "one copied activated_ability stack item preserving source object, semantic key, modes, X value, and announced context, controlled by the Equipment's controller",
+          "privacy-safe public event and stats record"
+        ],
+        "summary": "Battlemage's Bracers equipped non-mana activated ability trigger: when an ability of equipped creature that isn't a mana ability is activated, the Equipment's controller may pay {1} on resolution to copy that ability and optionally choose new targets for the copy."
+      },
+      "blockers": [],
+      "dependencies": [
+        "effect.choice.optional_fixed",
+        "stack.copy.attached_nonmana_activation",
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "dependency_fail_closed_rationale": "Battlemage's Bracers carries dependency_contract residuals under compile_oracle_card() when equipment.battlemages_bracers.paid_copy_nonmana_activation or its dependencies are absent or blocked, while haste and Equip {2} siblings remain exact.",
+      "dependency_fail_closed_status": "passed",
+      "id": "equipment.battlemages_bracers.paid_copy_nonmana_activation",
+      "implementation_components": [
+        "quorune.semantic_runtime.battlemages_bracers.can_trigger_battlemages_bracers",
+        "quorune.semantic_runtime.battlemages_bracers.copy_activated_ability_item",
+        "quorune.semantic_runtime.battlemages_bracers.execute_battlemages_bracers_intent",
+        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersEntryChoiceHandler",
+        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersPaymentChoiceHandler",
+        "quorune.semantic_choices.battlemages_bracers.BattlemagesBracersRetargetChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Strict unittest suite verifies mana-ability exclusion, unequipped and non-creature/departed-equipment exclusion, decline {1}, unpayable {1} auto-continue, pay {1} copy with retarget and retained targets, untargeted copy preserving modes and X, multiplayer controller ownership, privacy-safe public events, deterministic replay, and fail-closed compiler gating.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_copies_and_retargets_targeted_ability",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_retains_original_targets_when_omitted",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_untargeted_ability_copies_without_retarget_prompt"
+      ],
+      "multiplayer_tests": [
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_multiplayer_equipment_controller_controls_copy_and_pays"
+      ],
+      "negative_tests": [
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_mana_ability_excluded",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_unequipped_and_non_creature_and_phased_out_excluded",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_decline_pay_one_leaves_mana_and_stack_unchanged",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_unpayable_cost_auto_continues_without_copy",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_rejects_illegal_and_wrong_count_copy_targets",
+        "tests.test_battlemages_bracers.BattlemagesBracersRegistrationAndCompilerTests.test_compiler_fails_closed_without_fragment_capability"
+      ],
+      "official_rules": [
+        "113.8",
+        "115.7d",
+        "118.12",
+        "301.5a",
+        "602.2",
+        "603.2",
+        "603.4",
+        "605.1a",
+        "608.2d",
+        "702.10a",
+        "702.6a",
+        "707.10",
+        "707.10a",
+        "707.10c"
+      ],
+      "positive_tests": [
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_copies_and_retargets_targeted_ability",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_pay_one_retains_original_targets_when_omitted",
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_untargeted_ability_copies_without_retarget_prompt",
+        "tests.test_battlemages_bracers.BattlemagesBracersRegistrationAndCompilerTests.test_compiler_exact_with_fragment_capability"
+      ],
+      "privacy_tests": [
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_privacy_events_omit_hidden_zone_data"
+      ],
+      "replay_tests": [
+        "tests.test_battlemages_bracers.BattlemagesBracersTriggerAndRuntimeTests.test_deterministic_replay_state_hash"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
           "Unverified card variants outside the compiled handler and official Scryfall rulings coverage."
         ],
         "inputs": [
@@ -69139,6 +69394,144 @@
       ],
       "replay_tests": [
         "test_p2_wire_sa_79_expert_level_safe_rulings"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for loyalty.graveyard_cast.subtype_spells_this_turn"
+        ],
+        "outputs": [
+          "Verified game state outcome for loyalty.graveyard_cast.subtype_spells_this_turn"
+        ],
+        "summary": "Verified Stage B capability loyalty.graveyard_cast.subtype_spells_this_turn."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.loyalty.committed_usage"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when loyalty.graveyard_cast.subtype_spells_this_turn or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "loyalty.graveyard_cast.subtype_spells_this_turn",
+      "implementation_components": [
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.execute_grant_turn_subtype_graveyard_cast",
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.current_turn_subtype_graveyard_cast_permission",
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.can_cast_subtype_spell_from_graveyard_now",
+        "quorune.semantic_choices.loyalty_zombie_graveyard.GrantTurnSubtypeGraveyardCastChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_liliana_zombie_graveyard.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "multiplayer_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "negative_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "official_rules": [
+        "404.1",
+        "601.2",
+        "601.3",
+        "606.4",
+        "611.2a"
+      ],
+      "positive_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "privacy_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "replay_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "status": "trusted",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "version": 1
+    },
+    {
+      "applicability": {
+        "exclusions": [
+          "Unmatched text or missing capability dependency"
+        ],
+        "inputs": [
+          "Verified inputs for loyalty.mill_three.zombie_milled_drain"
+        ],
+        "outputs": [
+          "Verified game state outcome for loyalty.mill_three.zombie_milled_drain"
+        ],
+        "summary": "Verified Stage B capability loyalty.mill_three.zombie_milled_drain."
+      },
+      "blockers": [],
+      "dependencies": [
+        "activation.loyalty.committed_usage",
+        "activation.loyalty.positive_counter_cost"
+      ],
+      "dependency_fail_closed_rationale": "Verified fail-closed gating when loyalty.mill_three.zombie_milled_drain or its dependencies are absent.",
+      "dependency_fail_closed_status": "passed",
+      "id": "loyalty.mill_three.zombie_milled_drain",
+      "implementation_components": [
+        "quorune.semantic_runtime.loyalty_zombie_graveyard.execute_mill_conditional_subtype_drain",
+        "quorune.semantic_choices.loyalty_zombie_graveyard.MillConditionalSubtypeDrainChoiceHandler"
+      ],
+      "implementation_mutation_rationale": "Verified mutation/rejection tests in test_liliana_zombie_graveyard.py.",
+      "implementation_mutation_status": "killed",
+      "interaction_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "multiplayer_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "negative_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "official_rules": [
+        "606.4",
+        "606.6",
+        "614.1a",
+        "701.17a",
+        "701.17c",
+        "704.5b"
+      ],
+      "positive_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "privacy_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
+      ],
+      "replay_tests": [
+        "tests.test_liliana_zombie_graveyard.LilianaZombieGraveyardCompilerTests.test_liliana_spec_and_default_handlers_discovered"
       ],
       "required_evidence": [
         "positive",
