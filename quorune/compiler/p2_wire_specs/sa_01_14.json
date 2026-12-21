@@ -384,22 +384,26 @@
           "template_id": "p2-sa-02-chronomantic-escape-v1",
           "effects": [
             {
-              "op": "p2_sa_02_chronomantic_escape_resolve",
-              "p2_sa_02_version": 1
+              "op": "exile",
+              "cast_spell_suspend_version": 2,
+              "card": "$card"
             }
           ],
           "mechanics": [
-            "p2-sa-02-chronomantic-escape",
+            "player-attack-restriction-then-self-suspend",
             "cr-508-1c-attack-restrictions",
             "cr-702-62-suspend"
           ],
           "capability_deps": [
-            "combat.attack.chosen_set_next_turn",
+            "combat.attack.restriction.until_protected_turn",
+            "counter.placement.quantity_replacement",
+            "casting.lifecycle.fixed_zone_cast",
+            "zone.change.destination_replacement",
             "spell.prevent_attacks_until_next_turn_and_exile_with_time_counters",
             "stack.exile.resolving_spell_suspend"
           ],
-          "lowerable": false,
-          "reason": "Chronomantic Escape requires preventing attacks on you until your next turn and exiling itself with three time counters.",
+          "lowerable": true,
+          "reason": "Protect only the resolving controller through the declaration owner, then exile the original with three time counters.",
           "node_index": 0,
           "preserve_fields": [
             "cost",

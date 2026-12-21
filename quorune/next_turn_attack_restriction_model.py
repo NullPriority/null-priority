@@ -28,10 +28,12 @@ class ResolvedNextTurnAttackRestriction:
     restricted_player: str
     protected_player: str
     own_turn: int | None
+    player_only: bool = False
 
     def __post_init__(self) -> None:
         if (not all(_identity(value) for value in (
                 self.effect_id, self.source_id, self.restricted_player, self.protected_player))
+                or type(self.player_only) is not bool or (self.player_only and self.own_turn is not None)
                 or self.restricted_player == self.protected_player
                 or type(self.timestamp) is not int or self.timestamp < 0
                 or self.own_turn is not None and (type(self.own_turn) is not int or self.own_turn < 1)):
@@ -54,10 +56,11 @@ class ResolvedNextTurnAttackRestriction:
 
     def to_dict(self) -> dict[str, Any]:
         return {
-            "schema_version": 1 if self.own_turn is not None else 2,
+            "schema_version": 3 if self.player_only else (1 if self.own_turn is not None else 2),
             "effect_kind": ATTACK_RESTRICTION_EFFECT_KIND,
             "effect_id": self.effect_id, "source_id": self.source_id, "timestamp": self.timestamp,
             "restricted_player": self.restricted_player, "protected_player": self.protected_player,
+            **({"scope": "player_only"} if self.player_only else {}),
             **({"own_turn": self.own_turn} if self.own_turn is not None
                else {"expires_on_next_turn_of": self.protected_player}),
         }
@@ -67,9 +70,13 @@ class ResolvedNextTurnAttackRestriction:
         fields = {"schema_version", "effect_kind", "effect_id", "source_id", "timestamp",
                   "restricted_player", "protected_player"}
         if (not isinstance(value, Mapping) or not fields <= set(value)
-                or type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2)
+                or type(value["schema_version"]) is not int or value["schema_version"] not in (1, 2, 3)
                 or value["effect_kind"] != ATTACK_RESTRICTION_EFFECT_KIND):
             raise ValueError("A next-turn attack restriction requires its complete versioned journal record")
+        if value["schema_version"] == 3:
+            if value.get("scope") != "player_only":
+                raise ValueError("A player-only restriction needs its exact defender scope")
+            fields.add("scope")
         if value["schema_version"] == 1:
             if set(value) != fields | {"own_turn"} or type(value["own_turn"]) is not int:
                 raise ValueError("A restricted turn needs its exact positive ordinal")
@@ -79,6 +86,7 @@ class ResolvedNextTurnAttackRestriction:
         return cls(
             value["effect_id"], value["source_id"], value["timestamp"],
             value["restricted_player"], value["protected_player"], value.get("own_turn"),
+            player_only=value["schema_version"] == 3,
         )
 
     def applies(self, state: Any, attacker: str) -> bool:
