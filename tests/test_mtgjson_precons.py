@@ -1059,6 +1059,52 @@ class DeckClauseAuditTests(unittest.TestCase):
         self.assertNotIn("private detail", json.dumps(rows))
 
 
+class CoveredPreconReportTests(unittest.TestCase):
+    def test_grouping_counts_distinct_products_and_keeps_statuses_separate(self):
+        from scripts.covered_precons import summarize
+
+        member = dict(covered=True, legal=True, review=[], trusted_only_ready=False)
+        rows = [
+            dict(members=[member, dict(member, legal=False, review=["native"]) ]),
+            dict(members=[dict(member, covered=False)]),
+        ]
+        self.assertEqual(dict(groups=2, products=3, covered_groups=1, covered_products=2,
+                              legal_products=1, review_products=1, trusted_only_products=0),
+                         summarize(rows))
+
+    def test_missing_references_and_copy_mismatch_cannot_pass(self):
+        from types import SimpleNamespace as Row
+        from unittest.mock import patch
+        from scripts.covered_precons import coverage
+
+        resolved = Row(precon=Row(name="test", precon_id="a", release_date="2026-12-01"),
+                       unresolved_cards=["unknown"], deck=object())
+        self.assertFalse(coverage(None, resolved, None)["covered"])
+        resolved.unresolved_cards = []
+        report = dict(cards=[dict(oracle_id="a", quantity=1)])
+        with patch("server.precon_catalog._precon_cardset_fingerprint", return_value=[("mainboard","a",2)]), \
+             patch("scripts.deck_clause_audit.assess_commander_list", return_value=(report, {}, {})):
+            row = coverage(None, resolved, None)
+            self.assertFalse(row["covered"])
+            self.assertIn("mismatch", row["error"])
+
+    def test_split_printings_are_summed_and_a_single_binding_failure_blocks(self):
+        from types import SimpleNamespace as Row
+        from unittest.mock import patch
+        from scripts.covered_precons import coverage
+
+        resolved = Row(precon=Row(name="test", precon_id="a", release_date="2026-12-01"),
+                       unresolved_cards=[], deck=object())
+        report = dict(cards=[dict(oracle_id="a", quantity=1), dict(oracle_id="a", quantity=1)])
+        checks = dict(format_issues=[], registration_ready=True, programs_ready=True,
+                      card_rules_ready=True, trusted_only_ready=False)
+        with patch("server.precon_catalog._precon_cardset_fingerprint", return_value=[("mainboard","a",2)]), \
+             patch("scripts.deck_clause_audit.assess_commander_list", return_value=(report, {}, checks)), \
+             patch("scripts.deck_clause_audit.inspect_card", side_effect=[None, dict(disposition="blocked")]):
+            row = coverage(Row(by_oracle_id=lambda _: None), resolved, None)
+            self.assertFalse(row["covered"])
+            self.assertEqual((2, 1), (row["copies"], row["unique"]))
+
 
 if __name__ == "__main__":
     unittest.main()
