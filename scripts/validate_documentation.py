@@ -237,10 +237,15 @@ def index_failures(root: Path, paths: list[Path]) -> list[str]:
             linked.add(target)
             if target.suffix.lower() == ".md":
                 pending.append(target)
+    # The documentation map links to the delivery workflow for downloadable
+    # reports. Their presence after CI assembly must not require dead links in
+    # a clean checkout. Keep content, metadata and freshness checks intact.
+    artifacts = _artifact_output_paths(root)
     missing = [
         path.relative_to(root).as_posix()
         for path in paths
         if path != index and path not in linked
+        and path.relative_to(root).as_posix() not in artifacts
     ]
     return [f"docs/index.md: unindexed document {path}" for path in missing]
 

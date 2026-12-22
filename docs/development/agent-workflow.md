@@ -41,6 +41,16 @@ Tests and production code remain in scope. The CLI may report that no
 backend is configured. The census runs locally without provisioning an
 instance, uploading source, or creating a searchable graph.
 
+For an optional local graph, configure the pinned CLI with a loopback Spanner
+Omni backend. Verify its endpoint and repository ID before indexing. Use
+`index` for initial creation and `sync` for updates. Supply matching SCIP
+artifacts for compiler-backed indexes and keep the compiler coverage guard
+enabled. Regenerate compiler inputs when the source changes. Record the full
+indexed SHA from `status --repo NullPriority/null-priority --json` and check
+symbol and caller retrieval against that revision. Keep the database, machine
+configuration and exports outside tracked source. Compiler overlays change the
+reference population, so validate actual callers before comparing percentages.
+
 ## Shared development and scope
 
 When the user authorizes two developers, both share the development checkout

@@ -1548,6 +1548,10 @@ observed values.
 
 ## Generated reports
 
+The documentation map links to this section for reports delivered in CI.
+Only paths declared with artifact storage are exempt from direct index links.
+When present, their content and source fingerprints remain subject to validation.
+
 Derived analysis reports, status dashboards, coverage inventories, module
 classifications, and dependency queues are delivered as immutable GitHub Actions
 artifacts rather than committed on every pull request. The authoritative split

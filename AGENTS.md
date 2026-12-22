@@ -48,6 +48,28 @@ generated evidence for changing measurements.
   downloaded card data out of Git. Use scoped worktree ownership and inspect
   staged paths before committing.
 
+## Local SpannerCG reference
+
+Use one dedicated detached checkout of the open integration pull request's
+live head as the sole local Omni index writer. Resolve the PR head branch
+and commit from GitHub before each refresh. Verify the fetched pull head
+matches that commit and the [repository settings](spannercg.json) match
+the intended repo. Never use the PR base, a local setup commit or a dirty
+development checkout as the index source. Keep development worktrees read-only
+with respect to the graph.
+
+Refresh before graph-dependent work and after new pushes. Serialize updates,
+require a clean fast-forward, and stop on divergence, PR closure, a changed
+head branch or a nonlocal backend. Reconfirm the source after merge. Run the
+[pinned census](docs/development/agent-workflow.md#local-spannercg-census)
+for language coverage. Index once, then sync. Verify backend identity, indexed
+commit and real symbol and caller queries before recording freshness outside Git.
+
+Compare the indexed revision with the actual task checkout. Inspect local
+changes, excluded paths and affected callers directly. If the graph is stale
+or unavailable, use source search and the architecture and impact policies.
+Graph coverage never establishes branch correctness or verification.
+
 ## Local checks
 
 Use a real worktree-local CPython 3.12 `.venv` and the repository's
