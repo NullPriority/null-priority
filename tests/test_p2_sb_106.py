@@ -77,23 +77,6 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_46.j
 _TARGET_ORACLE_IDS = (FAMILYS_FAVOR_ORACLE_ID, IDENTITY_THIEF_ORACLE_ID)
 
 
-def _cloned_registry_with_sb106_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
-    )
-    for cap_id in (FAMILYS_FAVOR_CAPABILITY, IDENTITY_THIEF_CAPABILITY):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
 
 
 def _build_engine(
@@ -188,7 +171,8 @@ class TestP2SB106(unittest.TestCase):
         for intent_cls in P2_B3_46_INTENT_TYPES:
             self.assertIn(intent_cls, CREATION_INTENT_TYPES)
 
-        trusted_reg = _cloned_registry_with_sb106_trusted()
+        from quorune.rules.capabilities import load_default_capability_registry
+        trusted_reg = load_default_capability_registry()
         self.assertEqual(trusted_reg.capability(FAMILYS_FAVOR_CAPABILITY)["status"], "trusted")
         self.assertEqual(trusted_reg.capability(IDENTITY_THIEF_CAPABILITY)["status"], "trusted")
 

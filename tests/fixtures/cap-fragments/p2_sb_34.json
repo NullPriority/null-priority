@@ -1,0 +1,137 @@
+{
+  "bundle": "p2-sb-34",
+  "worker": "p2-sb-34",
+  "source_family": "p2-b2-19",
+  "capabilities": [
+    {
+      "id": "activation.mesmerist.grant_skulk_and_goad",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "602.2",
+        "608.2b",
+        "613.1f",
+        "701.38",
+        "702.118"
+      ],
+      "dependencies": [
+        "combat.block.skulk",
+        "combat.goad.fixed_instruction",
+        "permanent.tap.effect",
+        "target.revalidate_resolution"
+      ],
+      "applicability": {
+        "summary": "Tap activated ability targeting an opponent's creature with power <= source power to grant skulk until end of turn and goad it.",
+        "inputs": [
+          "target creature an opponent controls on the battlefield with effective power <= source effective (or LKI) power"
+        ],
+        "outputs": [
+          "target gains Skulk via Layer 6 temporary_keywords until end of turn and receives a GoadDesignation from the activating player"
+        ],
+        "exclusions": [
+          "own creatures, non-creature permanents, or creatures with power greater than source power"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_19",
+        "quorune.semantic_runtime.p2_b2_19_runtime.MesmeristGrantSkulkAndGoadHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_activation_grants_skulk_and_goad_and_enforces_evasion"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_activation_fizzles_when_target_power_exceeds_source_power",
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_legal_target_refs_filters_controller_and_power"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_activation_uses_lki_source_power_if_master_leaves_battlefield"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_activation_grants_skulk_and_goad_and_enforces_evasion"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_legal_target_refs_filters_controller_and_power"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_replay_determinism_state_hash"
+      ],
+      "blockers": []
+    },
+    {
+      "id": "trigger.combat_damage.skulk_creature_opponent_counter_draw",
+      "version": 1,
+      "status": "tested",
+      "supported_profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "required_evidence": [
+        "positive",
+        "negative",
+        "interaction",
+        "multiplayer",
+        "privacy",
+        "replay"
+      ],
+      "official_rules": [
+        "400.7",
+        "510",
+        "603",
+        "702.118"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_damage",
+        "trigger.placement.apnap"
+      ],
+      "applicability": {
+        "summary": "Triggered ability firing whenever a creature with skulk deals combat damage to one of your opponents, putting a +1/+1 counter on The Master (if still on battlefield) and drawing a card.",
+        "inputs": [
+          "combat damage.dealt event where the source is a creature with skulk and the recipient is an opponent"
+        ],
+        "outputs": [
+          "places one +1/+1 counter on The Master if still present and draws one card for its controller"
+        ],
+        "exclusions": [
+          "non-combat damage, damage to controller, or damage dealt by creatures without skulk"
+        ]
+      },
+      "implementation_components": [
+        "quorune.compiler.p2_wire_specs.p2_b2_19",
+        "quorune.semantic_runtime.p2_b2_19_runtime.MesmeristSkulkDamageHandler"
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_skulk_damage_trigger_matches_and_places_counter_and_draws"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_skulk_damage_trigger_matches_and_places_counter_and_draws"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_skulk_damage_trigger_matches_and_places_counter_and_draws"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_skulk_damage_trigger_matches_and_places_counter_and_draws"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_skulk_damage_trigger_matches_and_places_counter_and_draws"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_34.P2Sb34MesmeristEngineTests.test_replay_determinism_state_hash"
+      ],
+      "blockers": []
+    }
+  ]
+}

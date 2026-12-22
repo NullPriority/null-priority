@@ -6,7 +6,8 @@ import { interfaceSound } from "./tabletop/audio/interfaceSound";
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { inviteLink } from "./lobbyRoutes";
 import { warmLobbyPrints } from "./MatchArtwork";
-import { api, ApiError, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type PreconSummary, type Room, type SavedDeck, type StartingPlayer } from "./api";
+import { SaveVisibilityDialog } from "./SaveVisibilityDialog";
+import { api, ApiError, type ImportVisibility, type EditableDeckEntry, type DeckCardSummary, type FollowedDeck, type Guest, type LegalityConfirmationRequired, type PreconSummary, type Room, type SavedDeck, type StartingPlayer } from "./api";
 import { RoomSeats } from "./RoomSeats";
 import { worldFor, worldSetting, worlds } from "./tabletop/scene/worlds";
 import { useTableArrival } from "./tabletop/useTableArrival";
@@ -116,7 +117,7 @@ export function RoomView({
   const automaticSubmission = useRef<Promise<void> | null>(null);
   const pickedInRoom = useRef(false);
   const [messageText, setMessage] = useState("");
-  const [repeatImport, setRepeatImport] = useState<{ preview: DeckImportPreview; edit: boolean }>();
+  const [repeatImport, setRepeatImport] = useState<{ preview: DeckImportPreview; edit: boolean; visibility?: ImportVisibility }>();
   const [savedDeckProblem, setSavedDeckProblem] = useState("");
   const [messageKind, setMessageKind] = useState<"success" | "warning" | "error">("success");
   const [roomBusy, setBusy] = useState(false);
@@ -129,7 +130,8 @@ export function RoomView({
   const startHold = room.restarting ? "Server update in progress. Your lobby is saved. Start will return automatically."
     : reconnecting ? "Reconnecting to the server. Start will return when the lobby reconnects." : "";
   const startBusy = deckBusy || codexSetupBusy || Boolean(startHold);
-  const [legalityReview, setLegalityReview] = useState<LegalityConfirmationRequired | null>(null);
+  const [confirmImport, setConfirmImport] = useState(false);
+  const [legalityReview, setLegalityReview] = useState<(LegalityConfirmationRequired & { visibility?: ImportVisibility }) | null>(null);
   const [nextPlayerCount, setNextPlayerCount] = useState<2 | 4>(initial.seat_count);
   const [codexConnectionRefresh, setCodexConnectionRefresh] = useState(0);
   const mine = room.seats.find((seat) => seat.mine);
@@ -251,8 +253,8 @@ export function RoomView({
     setName(selectedName ?? DEFAULT_DECK_NAME);
   }
 
-  function openDeckEditor(id: string, { deck, card_refs, card_details }: DeckEditorPayload) {
-    setEditor({ id, entries: deck.entries, refs: card_refs, details: card_details });
+  function openDeckEditor(id: string | null, { deck, card_refs, card_details }: DeckEditorPayload) {
+    setEditor({ id: id ?? undefined, entries: deck.entries, refs: card_refs, details: card_details });
     setVisualEditor(true);
     setPasteOpen(false);
     setName(deck.name);
@@ -448,11 +450,8 @@ export function RoomView({
     }
   }
 
-  async function submitDeck(legalityConfirmation?: string, selectedRevision?: SavedDeckSelection) {
+  async function submitDeck(legalityConfirmation?: string, selectedRevision?: SavedDeckSelection, visibility?: ImportVisibility) {
     if (deckSubmission.current) return;
-    deckSubmission.current = true;
-    setCheckingDeck(true);
-    if (!legalityConfirmation) setLegalityReview(null);
     const selected = selectedRevision
       ? (selectedRevision.precon ? "precon:" : selectedRevision.followed ? "followed:" : selectedRevision.liked ? "liked:" : "") + selectedRevision.id
       : savedDeckId;
@@ -461,6 +460,13 @@ export function RoomView({
     const savedSource = source.saved_deck_id;
     const shared = Boolean(selected && !savedSource);
     const imported = !shared && !savedSource && !(visualEditor && editor?.id);
+    if (imported && !visibility) {
+      setConfirmImport(true);
+      return;
+    }
+    deckSubmission.current = true;
+    setCheckingDeck(true);
+    if (!legalityConfirmation) setLegalityReview(null);
     try {
       const result = await api.deck(
         room.room_id,
@@ -471,12 +477,13 @@ export function RoomView({
         legalityConfirmation,
         source,
         !selectedRevision && visualEditor && editor ? { entries: editor.entries, edited_deck_id: editor.id } : undefined,
-        imported && !visualEditor,
+        imported && !visualEditor && visibility !== "session",
+        imported ? visibility : undefined,
       );
-      rememberSource(guest.guest_id, "submitted", result.deck.deck_id, savedSource ?? (visualEditor ? editor?.id : undefined));
+      rememberSource(guest.guest_id, "submitted", result.deck.deck_id, result.deck.saved_deck_id ?? savedSource ?? (visualEditor ? editor?.id : undefined));
       setLegalityReview(null);
-      if (imported) {
-        const { deck_id: id, name, commanders } = result.deck;
+      if (result.deck.saved_deck_id) {
+        const { saved_deck_id: id, name, commanders } = result.deck;
         setSavedDecks((decks) => [{ id, name, commanders }, ...decks.filter((deck) => deck.id !== id)]);
       }
       if (result.preflight.programs_ready === false && !result.preflight.data_integrity_issue) {
@@ -484,7 +491,7 @@ export function RoomView({
         setMessageKind("warning");
         if (!shared) await loadDeckForEditing();
       } else if (result.preflight.data_integrity_issue) {
-        setMessage(imported ? "Draft saved. Review the card data before starting a game with this deck."
+        setMessage(result.deck.saved_deck_id ? "Draft saved. Review the card data before starting a game with this deck."
           : "Review the card data before starting a game with this deck.");
         setMessageKind("warning");
       } else {
@@ -497,7 +504,7 @@ export function RoomView({
       const detail = caught instanceof ApiError ? caught.detail : null;
       if (detail && typeof detail === "object" && "code" in detail && detail.code === "existing_deck_import"
           && "matches" in detail && Array.isArray(detail.matches) && detail.matches.length && "deck" in detail) {
-        setRepeatImport({preview: {card_details:{}, deck:detail.deck, matches:detail.matches} as DeckImportPreview, edit:false});
+        setRepeatImport({visibility, preview: {card_details:{}, deck:detail.deck, matches:detail.matches} as DeckImportPreview, edit:false});
         return;
       }
       if (
@@ -506,7 +513,7 @@ export function RoomView({
         && "code" in detail
         && detail.code === "legality_confirmation_required"
       ) {
-        setLegalityReview(detail as LegalityConfirmationRequired);
+        setLegalityReview({ ...detail as LegalityConfirmationRequired, visibility });
         setMessageKind("warning");
         setMessage("Review and confirm the preview-card legality warning to continue.");
         return;
@@ -653,7 +660,20 @@ export function RoomView({
 
   return (
     <main className="page-shell room-shell" data-meridian-lobby={meridian || undefined}>
-      {repeatImport && <ExistingDeckImport incoming={repeatImport.preview} guestId={guest.guest_id} match
+      {confirmImport && <SaveVisibilityDialog kind="deck" onCancel={() => setConfirmImport(false)}
+        onSave={(isPublic) => {
+          setConfirmImport(false);
+          void submitDeck(undefined, undefined, isPublic ? "public" : "private");
+        }}
+        onSkip={() => {
+          setConfirmImport(false);
+          void submitDeck(undefined, undefined, "session");
+        }} />}
+      {repeatImport && <ExistingDeckImport copyVisibility={repeatImport.visibility} incoming={repeatImport.preview} guestId={guest.guest_id} match
+        onCopy={repeatImport.edit ? (copy) => {
+          setRepeatImport(undefined);
+          openDeckEditor(null, { ...copy, card_refs: {} });
+        } : undefined}
         onCancel={() => setRepeatImport(undefined)}
         onMatched={({summary}, prior) => {
           setRepeatImport(undefined);
@@ -758,7 +778,7 @@ export function RoomView({
                 <div className="deck-ready-actions">
                   {meridian && !submittedShared && <DeckAppearance guest={guest.guest_id} deck={localDeck!} onSaved={() => refreshPortrait(n => n + 1)} name={mine.deck.name} />}
                   {mine.ready || submittedShared ? <button type="button" className="quiet-button" data-testid="unready-deck" disabled={busy} onClick={unready}>Change deck</button>
-                    : <button type="button" className="quiet-button" disabled={busy} onClick={() => void loadDeckForEditing()}>Edit saved draft</button>}
+                    : <button type="button" className="quiet-button" disabled={busy} onClick={() => void loadDeckForEditing()}>Edit submitted deck</button>}
                 </div>
               </section>
             )}
@@ -843,7 +863,7 @@ export function RoomView({
                   type="button"
                   data-testid="confirm-preview-legality"
                   disabled={deckBusy}
-                  onClick={() => void submitDeck(legalityReview.confirmation)}
+                  onClick={() => void submitDeck(legalityReview.confirmation, undefined, legalityReview.visibility)}
                 >
                   {busy ? "Confirming…" : "I understand — use this preview list"}
                 </button>

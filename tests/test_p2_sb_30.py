@@ -97,19 +97,10 @@ _TARGET_OPS = frozenset({
 })
 
 
-def _cloned_registry_with_sb30_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (RASSILON_UPKEEP_CAPABILITY, list(RASSILON_UPKEEP_RUNTIME_DEPS)),
-        (RASSILON_CONSPIRE_CAPABILITY, list(RASSILON_CONSPIRE_RUNTIME_DEPS)),
-        (RENEGADE_SILENT_CAPABILITY, list(RENEGADE_SILENT_RUNTIME_DEPS)),
-        (RETURN_THE_PAST_CAPABILITY, list(RETURN_THE_PAST_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb30_program(prog) -> bool:
@@ -127,7 +118,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb30_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -300,7 +291,7 @@ class _BaseSb30Test(unittest.TestCase):
 
 class P2Sb30RassilonEngineTests(_BaseSb30Test):
     def test_rassilon_compiles_both_nodes_cleanly(self) -> None:
-        reg = _cloned_registry_with_sb30_trusted()
+        reg = _integrated_registry()
         rec = self.db.by_oracle_id(RASSILON_ORACLE_ID)
         ir = compile_oracle_card(rec, capability_registry=reg)
         self.assertEqual(len(ir.faces[0].nodes), 2)
@@ -412,7 +403,7 @@ class P2Sb30RassilonEngineTests(_BaseSb30Test):
 
 class P2Sb30RenegadeSilentEngineTests(_BaseSb30Test):
     def test_renegade_silent_compiles_cleanly(self) -> None:
-        reg = _cloned_registry_with_sb30_trusted()
+        reg = _integrated_registry()
         rec = self.db.by_oracle_id(RENEGADE_SILENT_ORACLE_ID)
         ir = compile_oracle_card(rec, capability_registry=reg)
         self.assertEqual(len(ir.faces[0].nodes), 1)
@@ -513,7 +504,7 @@ class P2Sb30RenegadeSilentEngineTests(_BaseSb30Test):
 
 class P2Sb30ReturnThePastEngineTests(_BaseSb30Test):
     def test_return_the_past_compiles_cleanly(self) -> None:
-        reg = _cloned_registry_with_sb30_trusted()
+        reg = _integrated_registry()
         rec = self.db.by_oracle_id(RETURN_THE_PAST_ORACLE_ID)
         ir = compile_oracle_card(rec, capability_registry=reg)
         self.assertEqual(len(ir.faces[0].nodes), 1)

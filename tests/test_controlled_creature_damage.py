@@ -118,17 +118,17 @@ class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
 
     def test_rollback_and_retry(self):
         s, victim, _, _ = self.game()
-        dispatch = s.engine._dispatch_semantic_event
+        from quorune import fixed_damage_set
+
+        resolve_batch = fixed_damage_set.resolve_damage_batch
         observed = []
 
-        def fault(event, context, **kwargs):
-            result = dispatch(event, context, **kwargs)
-            if event == "damage.dealt":
-                observed.append((s.state.players["B"].life, s.state.cards[victim].marked_damage))
-                raise GameRuleError("Injected controlled creature damage fault")
-            return result
+        def fault(host, *args, **kwargs):
+            resolve_batch(host, *args, **kwargs)
+            observed.append((host.state.players["B"].life, host.state.cards[victim].marked_damage))
+            raise GameRuleError("Injected controlled creature damage fault")
 
-        with patch.object(s.engine, "_dispatch_semantic_event", side_effect=fault):
+        with patch.object(fixed_damage_set, "resolve_damage_batch", side_effect=fault):
             for _ in range(8):
                 actor = s.pending_principals()[0]
                 before = authoritative_state_hash(s.state)

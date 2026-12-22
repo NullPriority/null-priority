@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("Meridian keeps one library, one details panel and starts private drafts", async ({ page }) => {
+test("Meridian keeps one library and defaults only new drafts to public", async ({ page }) => {
   page.setDefaultTimeout(9000);
   const id = "e".repeat(32);
   const deck = { id, name: "Vivi’s Spellbook", commanders: ["Vivi Ornitier"], public: false, follower_count: 3, viewer_count: 16, like_count: 1, draft: { revision: 2 } };
@@ -45,7 +45,7 @@ test("Meridian keeps one library, one details panel and starts private drafts", 
   await editor.getByRole("button", { name: "Paste list or file" }).click();
   await expect(editor.getByLabel("Deck text or Null Priority JSON")).toBeVisible();
   await expect(editor.getByRole("region", {name: "Deck settings"})).toBeVisible();
-  await expect(editor.getByRole("checkbox", { name: "List publicly in Discover" })).not.toBeChecked();
+  await expect(editor.getByRole("checkbox", { name: "List publicly in Discover" })).toBeChecked();
   await fit();
   await editor.getByRole("button", { name: "Build from scratch" }).click();
   await expect(editor.getByRole("searchbox", { name: "Find a card" })).toBeVisible();

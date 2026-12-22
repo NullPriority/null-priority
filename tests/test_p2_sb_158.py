@@ -66,9 +66,9 @@ def _make_deck(name: str, commander: str, land: str) -> DeckDefinition:
     )
 
 
-PINNED_DB_PATH = (
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+from common import resolve_pinned_card_db
+
+PINNED_DB_PATH = resolve_pinned_card_db()
 
 
 def _create_engine(seats: tuple[str, ...] = ("p1", "p2", "p3")) -> CommanderEngine:

@@ -76,18 +76,10 @@ _TARGET_ORACLE_IDS = (MR_HOUSE_ORACLE_ID, TAGGERDY_ORACLE_ID)
 _TARGET_OPS = frozenset({MR_HOUSE_TRIGGER_OP, MR_HOUSE_ACTIVATE_OP, TAGGERDY_BATTALION_OP})
 
 
-def _cloned_registry_with_sb16_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (MR_HOUSE_TRIGGER_CAPABILITY, list(MR_HOUSE_TRIGGER_DEPS)),
-        (MR_HOUSE_ACTIVATE_CAPABILITY, list(MR_HOUSE_ACTIVATE_DEPS)),
-        (TAGGERDY_CAPABILITY, list(TAGGERDY_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb16_program(prog) -> bool:
@@ -105,7 +97,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb16_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -292,12 +284,13 @@ class TestP2SB16CompilationAndRegistry(unittest.TestCase):
         self.assertTrue(all(n.exact for n in ir.faces[0].nodes))
 
     def test_mr_house_and_taggerdy_fail_closed_and_lowerable(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(MR_HOUSE_TRIGGER_CAPABILITY, MR_HOUSE_ACTIVATE_CAPABILITY, TAGGERDY_CAPABILITY)
 
         mr_rec = self.db.by_oracle_id(MR_HOUSE_ORACLE_ID)
         mr_default = compile_oracle_card(
             mr_rec,
-            capability_registry=default_reg,
+            capability_registry=withdrawn,
             capability_profile="commander_review",
         )
         self.assertEqual(len(mr_default.faces[0].nodes), 2)
@@ -310,7 +303,7 @@ class TestP2SB16CompilationAndRegistry(unittest.TestCase):
         tag_rec = self.db.by_oracle_id(TAGGERDY_ORACLE_ID)
         tag_default = compile_oracle_card(
             tag_rec,
-            capability_registry=default_reg,
+            capability_registry=withdrawn,
             capability_profile="commander_review",
         )
         self.assertEqual(len(tag_default.faces[0].nodes), 1)

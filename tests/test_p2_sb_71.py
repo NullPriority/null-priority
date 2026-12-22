@@ -47,7 +47,7 @@ from quorune.semantic_runtime.context import SemanticSourceContext, semantic_sou
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_11.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_71.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_71.json"
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:

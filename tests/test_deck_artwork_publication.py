@@ -834,14 +834,17 @@ class GalleryArtworkReviewTests(unittest.TestCase):
             with lock:
                 calls.append((image, prompt))
                 if "Fail this render" in prompt:
-                    failure.set()
+                    if sum("Fail this render" in seen for _, seen in calls) == 2:
+                        failure.set()
                     raise ValueError("Fixture render failure")
                 active += 1
                 peak = max(peak, active)
                 if active == 3:
                     reached_limit.set()
             try:
-                if "Bulk fixture" in prompt and not release.wait(25):
+                # Provider admission can reorder the first jobs. Do not occupy
+                # every slot while one of the two failure probes is still queued.
+                if "Bulk fixture" in prompt and failure.is_set() and not release.wait(25):
                     raise TimeoutError("Fixture workers were not released")
                 return finished
             finally:

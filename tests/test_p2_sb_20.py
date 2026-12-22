@@ -77,7 +77,7 @@ from quorune.session import CommanderSession
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_20.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_20.json"
 
 _TARGET_ORACLE_IDS = (
     KNOWLEDGE_IS_POWER_ORACLE_ID,
@@ -87,18 +87,10 @@ _TARGET_ORACLE_IDS = (
 _HELPER_CARD_NAMES = ("Shock", "Divination")
 
 
-def _cloned_registry_with_sb20_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    template = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (KNOWLEDGE_IS_POWER_CAPABILITY, list(KNOWLEDGE_IS_POWER_RUNTIME_DEPS)),
-        (MISSION_BRIEFING_CAPABILITY, list(MISSION_BRIEFING_RUNTIME_DEPS)),
-        (MOB_VERDICT_CAPABILITY, list(MOB_VERDICT_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _build_session(
@@ -113,7 +105,7 @@ def _build_session(
         ["Isamaru, Hound of Konda"],
     )
     decks = {seat: deck for seat in seats}
-    cap_reg = _cloned_registry_with_sb20_trusted()
+    cap_reg = _integrated_registry()
     default_reg = load_default_capability_registry()
     sem = SemanticRegistry()
 
@@ -301,7 +293,7 @@ class P2Sb20CompilerBindingTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.default_reg = CapabilityRegistry(read_capability_registry_document(_REGISTRY_PATH))
-        cls.trusted_reg = _cloned_registry_with_sb20_trusted()
+        cls.trusted_reg = _integrated_registry()
 
     def test_native_rules_extension_and_handlers_registered(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
@@ -317,8 +309,6 @@ class P2Sb20CompilerBindingTests(unittest.TestCase):
         self.assertIsNotNone(hr)
 
     def test_cap_fragment_schema_and_tests_present(self) -> None:
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment not present: {_FRAGMENT_PATH}")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-b2-05")
         self.assertEqual(doc["worker"], "p2-sb-20")

@@ -68,26 +68,10 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_50.j
 _TARGET_ORACLE_IDS = (PROTECTION_RACKET_ORACLE_ID, SIZZLING_SOLOIST_ORACLE_ID)
 
 
-def _cloned_registry_with_sb110_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
-    )
-    for cap_id in (
-        PROTECTION_RACKET_CAPABILITY,
-        SIZZLING_SOLOIST_CAPABILITY,
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -102,7 +86,7 @@ def _build_engine(
         ("Isamaru, Hound of Konda",),
     )
     decks = {seat: deck for seat in seats}
-    trusted_reg = _cloned_registry_with_sb110_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(

@@ -73,24 +73,10 @@ _ASHCLOUD_ORACLE_HASH = "e86de88f21435ecb437e45ee31d57dea93d5c81ba2de80ce979cd91
 _DUST_ORACLE_HASH = "a66d9b4c428e2ed7035f73d0126fdf2a89757c435094a70740594790f8b61b3e"
 
 
-def _cloned_registry_with_sb57_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "permanent.exile.effect")
-    for cap_id, deps in (
-        (ASHCLOUD_PHOENIX_CAPABILITY, list(ASHCLOUD_PHOENIX_RUNTIME_DEPS)),
-        (EVERYTHING_COMES_TO_DUST_CAPABILITY, list(EVERYTHING_COMES_TO_DUST_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _make_engine(db: CardDatabase, *, seed: int = 5701) -> CommanderEngine:
@@ -233,11 +219,12 @@ class P2Sb57SpecAndFragmentTests(unittest.TestCase):
                 self.assertIn(rule, valid_rules, f"Unknown CR rule {rule} in {cap['id']}")
 
     def test_fail_closed_when_capabilities_not_trusted_p2_sb_57(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(*P2_B2_47_CAPABILITIES)
         for cap_id in P2_B2_47_CAPABILITIES:
-            row = default_reg.capability(cap_id)
+            row = withdrawn.capability(cap_id)
             self.assertTrue(row is None or row.get("status") != "trusted")
-        trusted_reg = _cloned_registry_with_sb57_trusted()
+        trusted_reg = _integrated_registry()
         for cap_id in P2_B2_47_CAPABILITIES:
             row = trusted_reg.capability(cap_id)
             self.assertIsNotNone(row)

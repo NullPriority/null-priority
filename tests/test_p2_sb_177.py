@@ -43,7 +43,7 @@ from quorune.semantic_runtime.tokens_counters_10_runtime import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_57.json"
-FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_177.json"
+FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_177.json"
 
 
 def _make_deck(name: str, commander_name: str, filler_name: str = "Plains") -> DeckDefinition:

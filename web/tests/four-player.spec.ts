@@ -27,6 +27,7 @@ async function submitNamedDeck(page: Page, name: string, commander: string, text
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill(text);
   await page.getByTestId("submit-deck").click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   // These duplicated lists exercise the browser protocol, not matchup or
   // semantic-coverage evidence. A draft mechanic contract may correctly keep
   // the ready list behind a visible fail-closed fidelity warning. The first

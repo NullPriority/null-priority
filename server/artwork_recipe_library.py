@@ -32,6 +32,11 @@ CREATE TABLE IF NOT EXISTS art_saved_recipes (
   id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL, brief TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS art_saved_recipe_owner ON art_saved_recipes(owner);
+CREATE TABLE IF NOT EXISTS art_creator_templates (
+  recipe TEXT PRIMARY KEY REFERENCES art_saved_recipes(id) ON DELETE CASCADE,
+  creator TEXT NOT NULL, example TEXT NOT NULL, public INTEGER NOT NULL CHECK(public IN (0,1)), preview BLOB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS art_creator_public ON art_creator_templates(public);
 CREATE TABLE IF NOT EXISTS art_deck_recipe_assignments (
   owner TEXT NOT NULL, deck TEXT NOT NULL, digest TEXT NOT NULL, scope TEXT NOT NULL,
   name TEXT NOT NULL, brief TEXT NOT NULL, sample TEXT,

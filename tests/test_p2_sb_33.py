@@ -96,21 +96,10 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_33.json"
 _TARGET_ORACLE_IDS = (GIRL_ORACLE_ID, MASTER_FORMED_ORACLE_ID, MASTER_GALLIFREY_ORACLE_ID)
 
 
-def _cloned_registry_with_sb33_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (GIRL_CH1_CAPABILITY, list(GIRL_CH1_RUNTIME_DEPS)),
-        (GIRL_CH2_CAPABILITY, list(GIRL_CH2_RUNTIME_DEPS)),
-        (GIRL_CH3_CAPABILITY, list(GIRL_CH3_RUNTIME_DEPS)),
-        (BODY_THIEF_CAPABILITY, list(BODY_THIEF_RUNTIME_DEPS)),
-        (MASTER_FORMED_COPY_CAPABILITY, list(MASTER_FORMED_COPY_RUNTIME_DEPS)),
-        (MAKE_THEM_PAY_CAPABILITY, list(MAKE_THEM_PAY_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb33_program(prog) -> bool:
@@ -130,7 +119,7 @@ def _build_session(db: CardDatabase, seed: int = 33001) -> tuple[CommanderSessio
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb33_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -358,13 +347,14 @@ class P2Sb33GirlInFireplaceTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_compile_and_untrusted_fail_closed(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(GIRL_CH1_CAPABILITY, GIRL_CH2_CAPABILITY, GIRL_CH3_CAPABILITY, BODY_THIEF_CAPABILITY, MASTER_FORMED_COPY_CAPABILITY, MAKE_THEM_PAY_CAPABILITY)
         rec = self.db.by_oracle_id(GIRL_ORACLE_ID)
-        ir_untrusted = compile_oracle_card(rec, capability_registry=default_reg, capability_profile="commander_review")
+        ir_untrusted = compile_oracle_card(rec, capability_registry=withdrawn, capability_profile="commander_review")
         self.assertFalse(ir_untrusted.faces[0].exact)
         self.assertEqual(len(ir_untrusted.faces[0].nodes), 3)
 
-        trusted_reg = _cloned_registry_with_sb33_trusted()
+        trusted_reg = _integrated_registry()
         ir_trusted = compile_oracle_card(rec, capability_registry=trusted_reg, capability_profile="commander_review")
         self.assertEqual(ir_trusted.faces[0].nodes[0].event, "saga.chapter.1")
         self.assertEqual(ir_trusted.faces[0].nodes[1].event, "saga.chapter.2")

@@ -1,0 +1,22 @@
+{
+  "spoke": "p2-sb-74",
+  "bundle": "p2-b3-14",
+  "capabilities": [
+    {
+      "capability": "trigger.beginning_of_combat.galadriel_will_of_the_council",
+      "oracle_id": "b97a11c2-7119-4399-9565-bf69520d3988",
+      "card_name": "Galadriel, Elven-Queen",
+      "handler_id": "choice.p2-b3-14.galadriel-will-of-the-council.v1",
+      "op": "p2_b3_14_galadriel_vote",
+      "status": "stage_b_wired_pending_promotion"
+    },
+    {
+      "capability": "trigger.cast.gandalf_reveal_shared_type_copy",
+      "oracle_id": "4563ae4b-6226-4cc9-abde-582d0ab83433",
+      "card_name": "Gandalf, Westward Voyager",
+      "handler_id": "trigger.p2-b3-14.gandalf-westward-voyager.v1",
+      "op": "p2_b3_14_gandalf_reveal_copy",
+      "status": "stage_b_wired_pending_promotion"
+    }
+  ]
+}

@@ -105,21 +105,10 @@ _TARGET_OPS = frozenset(
 )
 
 
-def _cloned_registry_with_sb24_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (HAKBAL_COMBAT_EXPLORE_CAPABILITY, list(HAKBAL_COMBAT_EXPLORE_DEPS)),
-        (HAKBAL_ATTACK_CAPABILITY, list(HAKBAL_ATTACK_DEPS)),
-        (NARFI_CH1_CAPABILITY, list(NARFI_CH1_DEPS)),
-        (NARFI_CH23_CAPABILITY, list(NARFI_CH23_DEPS)),
-        (NICANZIL_LAND_CAPABILITY, list(NICANZIL_LAND_DEPS)),
-        (NICANZIL_NONLAND_CAPABILITY, list(NICANZIL_NONLAND_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb24_program(prog) -> bool:
@@ -134,7 +123,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb24_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -343,7 +332,7 @@ class P2Sb24ContractAndCompileTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.default_reg = load_default_capability_registry()
-        cls.trusted_reg = _cloned_registry_with_sb24_trusted()
+        cls.trusted_reg = _integrated_registry()
 
     def test_native_extension_and_registries_wired(self) -> None:
         self.assertIsNotNone(_quorune_rules_native)

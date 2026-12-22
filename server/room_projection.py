@@ -20,7 +20,7 @@ _READ_ONLY_DECK_SOURCES = {
 
 def room_deck_editor_source(
     connection: sqlite3.Connection, room_id: str, guest_id: str,
-) -> tuple[str, DeckDefinition] | None:
+) -> tuple[str | None, DeckDefinition] | None:
     row = connection.execute(
         """SELECT d.deck_id, d.definition_json, d.preflight_json FROM room_seats s
            JOIN decks d ON d.deck_id = s.deck_id AND d.owner_guest_id = s.guest_id
@@ -33,7 +33,7 @@ def room_deck_editor_source(
     if any(preflight.get(key) for key in _READ_ONLY_DECK_SOURCES):
         return None
     return (
-        preflight.get("primer_source_deck_id") or row["deck_id"],
+        None if preflight.get("session_only") else preflight.get("primer_source_deck_id") or row["deck_id"],
         DeckDefinition.from_dict(json.loads(row["definition_json"])),
     )
 

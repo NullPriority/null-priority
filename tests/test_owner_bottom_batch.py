@@ -96,7 +96,13 @@ class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
     def test_bottom_mutation(self):
-        with patch("quorune.zone_transitions.commit_ordered_library_arrivals", return_value=None):
+        from quorune.rules.library_partition import commit_ordered_library_arrivals
+
+        def reverse_arrivals(library, order, committed):
+            commit_ordered_library_arrivals(library, order, committed)
+            library[:len(order.members)] = reversed(library[:len(order.members)])
+
+        with patch("quorune.zone_transitions.commit_ordered_library_arrivals", side_effect=reverse_arrivals):
             self.assert_mutation_detected(type(self)("test_bottom_normal_action"))
 
     def test_bottom_native_parity(self):

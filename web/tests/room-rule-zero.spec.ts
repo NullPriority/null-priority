@@ -27,6 +27,7 @@ async function submitDeck(page: Page, commander: string, land: string, name: str
   await page.getByTestId("commander-name").fill(commander);
   await page.getByTestId("deck-list").fill("Commander:\n1 " + commander + "\n\nMainboard:\n99 " + land);
   await page.getByTestId("submit-deck").click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible();
 }
 

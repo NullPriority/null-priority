@@ -1671,6 +1671,8 @@ def register_deck_artwork_routes(
     _register_batch_routes(router, batches, owned_deck, provider=provider, codex_pairing=codex_pairing)
     register_artwork_direction_routes(router, store, owned_deck)
     register_recipe_library(router, store, owned_deck)
+    from .creator_templates import register_creator_templates
+    register_creator_templates(app, router, store, owned_deck)
 
     _register_storage_routes(router, store, owned_deck, write)
     editor = getattr(provider, "edit_illustration", None)

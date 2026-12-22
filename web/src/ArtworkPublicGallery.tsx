@@ -1,3 +1,4 @@
+import { CreatorGallery, type CreatorRecipe } from "./CreatorTemplates";
 import { ServiceNotices } from "./ServiceNotices";
 import { useEffect, useRef, useState } from "react";
 import { ArtworkTemplateRecipe } from "./ArtworkTemplateRecipe";
@@ -10,13 +11,14 @@ import { tableRendererMode } from "./tabletop/tabletopRoute";
 
 const meridian = tableRendererMode(import.meta.env.VITE_TABLETOP_ENABLED, import.meta.env.VITE_TABLETOP_DUAL_RENDERER) !== "classic";
 
-export default function ArtworkPublicGallery({ onChoose, onClose, embedded }: { embedded?: boolean; onChoose?: (id: string) => void; onClose?: () => void }) {
+export default function ArtworkPublicGallery({ onChoose, onCreator, onClose, embedded }: { onCreator?: (template: CreatorRecipe) => void; embedded?: boolean; onChoose?: (id: string) => void; onClose?: () => void }) {
   const [query, setQuery] = useState(() => onChoose ? "" : new URLSearchParams(window.location.search).get("q") ?? "");
   const filters = useRef<HTMLDivElement>(null);
   const [family, setFamily] = useState<TemplateCollection>(() => {
     const requested = onChoose ? "" : new URLSearchParams(window.location.search).get("collection");
     return recipeFamilies.find(collection => collection === requested) ?? "";
   });
+  const [section, setSection] = useState<"curated" | "community" | "mine">("curated");
   const [activeId, setActiveId] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   const { presets, rows } = useArtworkGalleryCatalog();
@@ -62,8 +64,14 @@ export default function ArtworkPublicGallery({ onChoose, onClose, embedded }: { 
         {meridian && <img className="meridian-lobby-mark" src={nullMark} alt="" />}Null Priority
       </a>}
       {!embedded && <h1>{onChoose ? "Choose a template" : "Artwork template gallery"}</h1>}
-      <p>Browse {presets.length} card treatments. Open a card to see the artwork and its recipe.</p>
+      <p>Browse {presets.length} curated treatments or discover recipes from other creators in Community.</p>
     </header>
+    <nav className="creator-tabs" aria-label="Template collections">
+      {(["curated", "community", "mine"] as const).map(value =>
+        <button key={value} type="button" aria-pressed={section === value} className={section === value ? "" : "secondary-button"}
+          onClick={() => setSection(value)}>{value === "curated" ? "Curated" : value === "community" ? "Community" : "My templates"}</button>)}
+    </nav>
+    {section !== "curated" ? <CreatorGallery key={section} mine={section === "mine"} onUse={onCreator} onClose={onClose} /> : <>
     <div className="public-artwork-filters" ref={filters}>
       <ArtworkTemplateSearch query={query} collection={family} onQueryChange={value => { revealResults(); setQuery(value); }}
         onCollectionChange={value => { revealResults(); setFamily(value); }}>
@@ -112,6 +120,7 @@ export default function ArtworkPublicGallery({ onChoose, onClose, embedded }: { 
         </div>
       </>}
     </dialog>
+    </>}
     {!embedded && !onChoose && <ServiceNotices />}
   </Container>;
 }

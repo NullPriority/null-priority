@@ -621,6 +621,20 @@ class NightlyRuleGateTests(unittest.TestCase):
                         "server.routes.indirect", "server.routes.Runtime.other"):
                 self.assertIsNone(owners.resolve(bad))
 
+    def test_declarative_compiler_owner_requires_an_exact_spec(self):
+        from scripts.rule_owner_audit import OwnerIndex
+
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            spec = root / "quorune/compiler/p2_wire_specs/sa_01_14.json"
+            spec.parent.mkdir(parents=True)
+            spec.write_text("{}", encoding="utf-8")
+            owners = OwnerIndex(root)
+            prefix = "quorune.compiler.p2_wire_specs."
+            self.assertEqual(spec.relative_to(root).as_posix(), owners.resolve(prefix + "sa_01_14"))
+            for bad in ("sa_01", "../sa_01_14", "sa_01_14.json", "sa_01_14.compile"):
+                self.assertIsNone(owners.resolve(prefix + bad))
+
     def test_rust_owner_lookup_is_confined_and_rejects_ambiguous_module_paths(self):
         from scripts.rule_owner_audit import OwnerIndex
 

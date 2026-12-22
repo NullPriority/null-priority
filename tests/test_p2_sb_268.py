@@ -44,7 +44,7 @@ from tests.common import resolve_pinned_card_db
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_28.json"
-FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_268.json"
+FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_268.json"
 
 GOBLIN_ORACLE_ID = "00000000-0000-4000-8000-000000000101"
 ELF_ORACLE_ID = "00000000-0000-4000-8000-000000000102"

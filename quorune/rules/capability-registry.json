@@ -311,35 +311,35 @@
       "first_id": "ability.grant.attack_double_source_counter_power_draw",
       "last_id": "continuous.characteristics.off_battlefield_self_creature",
       "path": "capability-registry-shards/shard-00.json",
-      "sha256": "22f8c1c202e0f8e91f03208159997dfb53b909400e5bb82e2b341526b2a332bb"
+      "sha256": "dcda9ae2f7083b2996f3b987637b657b063d30f181f2af196675fccebf88768e"
     },
     {
       "count": 879,
       "first_id": "continuous.characteristics.other_nonhuman_undying_anthem",
       "last_id": "permanent.destroy.actual_death_copy_tokens",
       "path": "capability-registry-shards/shard-01.json",
-      "sha256": "768bc859346b6eb85e96f06a194847402a8d6164a4d01efa8389cfd1ea1d7702"
+      "sha256": "1a6b08ecf3b825a8e8dc0ad26e5795329fd789361012c5c1fcbdb9418c849635"
     },
     {
       "count": 879,
       "first_id": "permanent.destroy.affected_artifacts_controller_mana_value_life",
       "last_id": "spell.tokens_and_artifact_creature_protection_choice",
       "path": "capability-registry-shards/shard-02.json",
-      "sha256": "a43f8467f5a6b1373e854a7ef5d6c71a8eae3a8e46ed7419495d5c3b3118006a"
+      "sha256": "1edb1afd7278f21490af08814c8ac6ee32e566eb48d69e778eeca73d02f56f47"
     },
     {
       "count": 879,
       "first_id": "spell.too_evil_to_stay_dead.reanimate_mv4_or_teamwork_any",
       "last_id": "trigger.etb.process_two_opponents_exile_counter_spell",
       "path": "capability-registry-shards/shard-03.json",
-      "sha256": "6f7d359f1a7675cf0b7c73a93bf3999d21bb227ebb23939583df81fc1e1fda1a"
+      "sha256": "8eecba971a341a7267a78c95ae8191c88428ee67ad69112a8a66018d056b3e47"
     },
     {
       "count": 879,
       "first_id": "trigger.etb.reanimate_mv_le_3_then_counters_per_creature",
       "last_id": "zone.turn_history.permanent_death",
       "path": "capability-registry-shards/shard-04.json",
-      "sha256": "26d45ec6fe9cee9871e110fac4c60d125cb54528a1efdd0fc4c7b04e4387e67f"
+      "sha256": "069499d1f169f5da5477aba9c6ee6fc2023946c6426dc9202bff95d6b3481cd7"
     }
   ],
   "source_sha256": "524f5195a1e5f54bb13c735edf399ac717a4458e2713f398d1a3e6877186b829"

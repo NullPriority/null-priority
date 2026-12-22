@@ -76,22 +76,10 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_36.json"
 _TARGET_ORACLE_IDS = (CHARNEL_ORACLE_ID, WATCHER_ORACLE_ID, DINOSAURS_ORACLE_ID)
 
 
-def _cloned_registry_with_sb36_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (CHARNEL_CAPABILITY, list(CHARNEL_RUNTIME_DEPS)),
-        (WATCHER_CAPABILITY, list(WATCHER_RUNTIME_DEPS)),
-        (DINOSAURS_CAPABILITY, list(DINOSAURS_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb36_program(prog) -> bool:
@@ -106,7 +94,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    trusted_reg = _cloned_registry_with_sb36_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     # Compile with trusted_reg so complete-card admission certificates are emitted
@@ -370,7 +358,7 @@ class P2Sb36BundleContractTests(unittest.TestCase):
         self.assertEqual([e.get("op") for e in dino_prog.effects], [DINOSAURS_TOKEN_OP])
 
     def test_cloned_registry_closes_all_three_capabilities(self) -> None:
-        reg = _cloned_registry_with_sb36_trusted()
+        reg = _integrated_registry()
         for cap_id in P2_B2_23_CAPABILITIES:
             closure = reg.closure((cap_id,), profile="commander_review")
             self.assertTrue(closure.trusted, f"{cap_id} not trusted: {closure.blockers}")

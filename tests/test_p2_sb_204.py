@@ -45,7 +45,7 @@ from quorune.semantic_runtime.combat_triggers_11_runtime import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_24.json"
-FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_204.json"
+FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_204.json"
 
 
 def _make_card(

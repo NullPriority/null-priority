@@ -58,9 +58,9 @@ from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurre
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b4_41.json"
-PINNED_DB_PATH = (
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+from common import resolve_pinned_card_db
+
+PINNED_DB_PATH = resolve_pinned_card_db()
 
 FOREST_NAME = "Forest"
 FOREST_ORACLE_ID = "b34bb2dc-c1af-4d77-b0b3-a0fb342a5fc6"

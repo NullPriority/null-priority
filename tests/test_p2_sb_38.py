@@ -88,22 +88,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb38_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "zone.impulse_access.fixed")
-    for cap_id, deps in (
-        (ECSTATIC_BEAUTY_CAPABILITY, list(ECSTATIC_BEAUTY_RUNTIME_DEPS)),
-        (IMPENDING_FLUX_CAPABILITY, list(IMPENDING_FLUX_RUNTIME_DEPS)),
-        (FORETOLD_SOLDIER_CAPABILITY, list(FORETOLD_SOLDIER_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb38_program(prog) -> bool:
@@ -123,7 +111,7 @@ def _build_session(
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    trusted_reg = _cloned_registry_with_sb38_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     for name in extra_card_names:

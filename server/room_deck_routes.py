@@ -75,7 +75,7 @@ async def occupied_lobby_request(room_id: str, guest=Depends(_guest), runtime=De
 
 
 def register_room_deck_routes(app: FastAPI) -> None:
-    def editor(runtime, submitted: tuple[str, DeckDefinition]) -> dict[str, Any]:
+    def editor(runtime, submitted: tuple[str | None, DeckDefinition]) -> dict[str, Any]:
         source_id, definition = submitted
         return {"source_deck_id": source_id, **deck_editor_payload(runtime.card_db, definition)}
 
@@ -114,7 +114,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 precon_deck = await asyncio.to_thread(runtime.precons.deck_for_play, body.precon_id, body.precon_commander)
             elif body.is_shared:
                 shared_source = await asyncio.to_thread(body.shared_source, runtime.store, guest["guest_id"])
-            review = body.review_import and not body.legality_confirmation
+            review = body.review_import and body.import_visibility != "session" and not body.legality_confirmation
             matches = []
             if review and body.source_url:
                 matches = await asyncio.to_thread(matching_imports, runtime.store, guest["guest_id"],
@@ -173,6 +173,7 @@ def register_room_deck_routes(app: FastAPI) -> None:
                 followed_source=shared_source,
                 saved_source_id=body.saved_deck_id or body.edited_deck_id,
                 precon_source_id=body.precon_id,
+                import_visibility=body.import_visibility,
             )
             runtime.room_rules.remember_deck(saved["deck_id"], prepared)
             if not has_integrity_blocker(preflight):

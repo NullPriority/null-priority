@@ -179,7 +179,7 @@ class TestP2Sb123(unittest.TestCase):
         self.assertIn(HauntingImitationIntent, CREATION_INTENT_TYPES)
         self.assertIn(ImposingGrandeurIntent, CREATION_INTENT_TYPES)
 
-        frag_path = Path("local/cap-fragments/p2_sb_123.json")
+        frag_path = Path("tests/fixtures/cap-fragments/p2_sb_123.json")
         self.assertTrue(frag_path.exists())
         frag = json.loads(frag_path.read_text(encoding="utf-8"))
         self.assertNotIn("test_modules", frag)

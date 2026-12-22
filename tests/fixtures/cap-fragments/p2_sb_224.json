@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-224",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b5_44.json",
+  "capabilities": [
+    "spell.razor_rings.damage_attacker_or_blocker_gain_excess_life",
+    "spell.bumi_bash.modal_land_count_damage_or_destroy_land_creature_nonbasic"
+  ],
+  "cards": [
+    {
+      "name": "Razor Rings",
+      "oracle_id": "eb5afbd7-4d21-4449-9204-eeb4ebf6a72a",
+      "capabilities": [
+        "spell.razor_rings.damage_attacker_or_blocker_gain_excess_life"
+      ]
+    },
+    {
+      "name": "Bumi Bash",
+      "oracle_id": "629f247c-1e64-4c32-8892-0716ed469d1c",
+      "capabilities": [
+        "spell.bumi_bash.modal_land_count_damage_or_destroy_land_creature_nonbasic"
+      ]
+    }
+  ]
+}

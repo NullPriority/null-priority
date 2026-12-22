@@ -117,6 +117,7 @@ export async function startPlaytestPod(
       await page.getByTestId("commander-name").fill(commander);
       await page.getByTestId("deck-list").fill(`Commander:\n1 ${commander}\n\nMainboard:\n${cards}\n`);
       await page.getByTestId("submit-deck").click();
+      await page.getByRole("button", { name: "Save as private", exact: true }).click();
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
     await startRoomGame(host);

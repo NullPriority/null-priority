@@ -68,7 +68,7 @@ from quorune.session import CommanderSession
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_61.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_61.json"
 
 _GRIZZLY_BEARS_OID = "14c8f55d-d177-4c25-a931-ebeb9e6062a0"
 _SOL_RING_OID = "6ad8011d-3471-4369-9d68-b264cc027487"
@@ -81,25 +81,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb61_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "keyword_action.investigate.fixed")
-    for cap_id, deps in (
-        (THE_RANI_MARK_CAPABILITY, list(THE_RANI_MARK_DEPS)),
-        (THE_RANI_INVESTIGATE_CAPABILITY, list(THE_RANI_INVESTIGATE_DEPS)),
-        (THE_SEVENTH_DOCTOR_CAPABILITY, list(THE_SEVENTH_DOCTOR_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb61_program(prog) -> bool:
@@ -116,7 +101,7 @@ def _build_session(db: CardDatabase, seed: int = 6101) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb61_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(

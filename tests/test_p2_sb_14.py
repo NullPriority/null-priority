@@ -82,22 +82,15 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_14.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_14.json"
 
 _TARGET_ORACLE_IDS = (LONIS_ORACLE_ID, SERENE_SLEUTH_ORACLE_ID)
 
 
-def _cloned_registry_with_sb14_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "keyword_action.investigate.fixed")
-    for cap_id, deps in (
-        (LONIS_CAPABILITY, list(LONIS_RUNTIME_DEPS)),
-        (SERENE_SLEUTH_CAPABILITY, list(SERENE_SLEUTH_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb14_program(prog) -> bool:
@@ -112,7 +105,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb14_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -301,7 +294,7 @@ class P2Sb14CompilationAndBindingTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
         cls.default_reg = load_default_capability_registry()
-        cls.trusted_reg = _cloned_registry_with_sb14_trusted()
+        cls.trusted_reg = _integrated_registry()
 
     def test_native_extension_loaded_and_registries_wired_p2_sb_14(self) -> None:
         self.assertIsNotNone(_quorune_rules_native)
@@ -372,8 +365,6 @@ class P2Sb14CompilationAndBindingTests(unittest.TestCase):
                 self.assertFalse(closure.get("trusted", False))
 
     def test_cap_fragment_schema_valid_p2_sb_14(self) -> None:
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"Gitignored local fragment {_FRAGMENT_PATH.name} absent in clean checkout")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         self.assertEqual(doc["bundle"], "p2-sb-14")
         cap_ids = {c["id"] for c in doc["capabilities"]}

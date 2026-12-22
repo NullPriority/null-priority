@@ -10764,6 +10764,7 @@
     "tests/fixtures/owner-library-position-cards.json",
     "tests/fixtures/owner-timed-loyalty-cards.json",
     "tests/fixtures/ozolith-counter-cards.json",
+    "tests/fixtures/p2-support-catalog.json",
     "tests/fixtures/paid-alternative-cast-result-cards.json",
     "tests/fixtures/paid-attacking-extra-combat-cards.json",
     "tests/fixtures/paid-color-entry-cards.json",

@@ -85,28 +85,10 @@ _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
 _TARGET_ORACLE_IDS = (GALLIFREY_ORACLE_ID, EIGHTH_DOCTOR_ORACLE_ID)
 
 
-def _cloned_registry_with_sb51_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "trigger.placement.apnap")
-    for cap_id, deps in (
-        (GALLIFREY_CAPABILITY, list(GALLIFREY_RUNTIME_DEPS)),
-        (EIGHTH_DOCTOR_CAPABILITY, list(EIGHTH_DOCTOR_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb51_program(prog) -> bool:
@@ -128,7 +110,7 @@ def _build_session(db: CardDatabase, seed: int = 5101) -> tuple[CommanderSession
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    trusted_reg = _cloned_registry_with_sb51_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -379,7 +361,7 @@ class P2Sb51GallifreyStandsTests(unittest.TestCase):
 
         trusted_oc = compile_oracle_card(
             rec,
-            capability_registry=_cloned_registry_with_sb51_trusted(),
+            capability_registry=_integrated_registry(),
             capability_profile="commander_review",
         )
         self.assertIn(GALLIFREY_CAPABILITY, trusted_oc.faces[0].nodes[1].capability_closure or ())
@@ -507,7 +489,7 @@ class P2Sb51EighthDoctorTests(unittest.TestCase):
 
         trusted_oc = compile_oracle_card(
             rec,
-            capability_registry=_cloned_registry_with_sb51_trusted(),
+            capability_registry=_integrated_registry(),
             capability_profile="commander_review",
         )
         self.assertIn(EIGHTH_DOCTOR_CAPABILITY, trusted_oc.faces[0].nodes[1].capability_closure or ())

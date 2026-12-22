@@ -1,0 +1,53 @@
+{
+  "fragment_id": "p2_sb_77",
+  "bundle_id": "p2-b3-17",
+  "worker": "p2-sb-77",
+  "capabilities": [
+    {
+      "id": "spell.subjugate_the_hobbits.mass_control_noncommander_mv3",
+      "status": "candidate",
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["control.gain_indefinite_zone_object"],
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_17_runtime.SubjugateTheHobbitsIntent",
+        "quorune.semantic_runtime.p2_b3_17_runtime.execute_subjugate_the_hobbits_intent"
+      ],
+      "cards": ["Subjugate the Hobbits"]
+    },
+    {
+      "id": "control.gain_indefinite_zone_object",
+      "status": "candidate",
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.control_effects.gain_control_of_refs"
+      ],
+      "cards": ["Subjugate the Hobbits"]
+    },
+    {
+      "id": "spell.summons_of_saruman.amass_mill_free_cast",
+      "status": "candidate",
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": ["token.creation.fixed_definition", "library.mill.fixed_count"],
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_17_runtime.SummonsOfSarumanIntent",
+        "quorune.semantic_runtime.p2_b3_17_runtime.execute_summons_of_saruman_intent",
+        "quorune.semantic_runtime.p2_b3_17_runtime.execute_summons_of_saruman_cast_choice_intent",
+        "quorune.semantic_choices.p2_b3_17_choices.SummonsOfSarumanCastChoiceHandler"
+      ],
+      "cards": ["Summons of Saruman"]
+    },
+    {
+      "id": "casting.flashback.variable_exile_graveyard_cost",
+      "status": "candidate",
+      "supported_profiles": ["traditional", "commander_duel", "commander_review"],
+      "dependencies": [],
+      "implementation_components": [
+        "quorune.semantic_runtime.p2_b3_17_runtime.SUMMONS_OF_SARUMAN_FLASHBACK_SPEC",
+        "quorune.semantic_runtime.p2_b3_17_runtime.can_cast_summons_from_graveyard_with_flashback",
+        "quorune.semantic_runtime.p2_b3_17_runtime.prepare_summons_flashback_exile"
+      ],
+      "cards": ["Summons of Saruman"]
+    }
+  ]
+}

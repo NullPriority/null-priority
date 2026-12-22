@@ -13,12 +13,13 @@ test("deck review shows every rulings mismatch and can start with reviewed data"
   await page.getByTestId("commander-name").fill("Mishra, Eminent One");
   await page.getByTestId("deck-list").fill(list);
   await page.getByTestId("submit-deck").click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   const summary = page.getByTestId("deck-review-summary");
   await expect(summary).toContainText("Commander legalityLegal");
   await expect(summary).toContainText("2 cards need a card data review");
   await expect(summary.getByText("Deflecting Swat", { exact: true })).toBeVisible();
   await expect(summary.getByText("Deadly Rollick", { exact: true })).toBeVisible();
-  await expect(summary).toContainText("Draft saved for review");
+  await expect(summary).toContainText("Card data needs review");
   await expect(page.getByTestId("deck-list")).toHaveValue(list);
   await expect(page.getByTestId("start-game")).toBeDisabled();
   await page.reload();
@@ -35,7 +36,7 @@ test("deck review shows every rulings mismatch and can start with reviewed data"
   await swat.getByText("Technical details", { exact: true }).click();
   await expect(swat.getByText("Diagnostic ID", { exact: true })).toBeVisible();
   await expect(swat.getByText(/^Reviewed program/)).toBeVisible();
-  await summary.getByRole("button", { name: "Edit saved draft" }).click();
+  await summary.getByRole("button", { name: "Edit submitted deck" }).click();
   await expect(page.locator(".visual-deck-editor")).toContainText("Deflecting Swat");
 
   if (process.env.QUORUNE_TEST_REVIEWED_SNAPSHOT !== "1") return;
@@ -58,6 +59,7 @@ test("deck review shows every rulings mismatch and can start with reviewed data"
     await opponent.getByTestId("commander-name").fill("Yargle and Multani");
     await opponent.getByTestId("deck-list").fill("99 Swamp");
     await opponent.getByTestId("submit-deck").click();
+    await opponent.getByRole("button", { name: "Save as private", exact: true }).click();
     await expect(opponent.getByTestId("deck-ready-summary")).toBeVisible();
     await expect(page.getByTestId("start-game")).toBeDisabled();
     await page.getByText("Use earlier card data", { exact: true }).click();

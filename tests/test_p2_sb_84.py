@@ -62,25 +62,10 @@ _WIRE_SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_24.j
 _TARGET_ORACLE_IDS = (VULPINE_HARVESTER_ORACLE_ID, EXPAND_THE_SPHERE_ORACLE_ID)
 
 
-def _cloned_registry_with_sb84_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c
-        for c in raw["capabilities"]
-        if c["id"] == "token.creation.fixed_attacking_definition"
-    )
-    for cap_id in (VULPINE_HARVESTER_CAPABILITY, EXPAND_THE_SPHERE_CAPABILITY):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -228,7 +213,7 @@ class P2Sb84RegistrationTests(unittest.TestCase):
         self.assertIn(VULPINE_HARVESTER_NAME, face_names)
         self.assertIn(EXPAND_THE_SPHERE_NAME, face_names)
 
-        cap_reg = _cloned_registry_with_sb84_trusted()
+        cap_reg = _integrated_registry()
         self.assertIsNotNone(cap_reg.capability(VULPINE_HARVESTER_CAPABILITY))
         self.assertIsNotNone(cap_reg.capability(EXPAND_THE_SPHERE_CAPABILITY))
 

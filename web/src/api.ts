@@ -436,7 +436,8 @@ export type DeckEditorPayload = {
   card_refs: Record<string, string>;
   card_details?: Record<string, DeckCardSummary>;
 };
-type SubmittedDeckEditor = DeckEditorPayload & { source_deck_id: string };
+export type ImportVisibility = "public" | "private" | "session";
+type SubmittedDeckEditor = DeckEditorPayload & { source_deck_id: string | null };
 
 export const deckProviderNames = {
   moxfield: "Moxfield", archidekt: "Archidekt", tappedout: "TappedOut",
@@ -878,7 +879,7 @@ export interface SystemStatus {
 }
 
 export type DeckSubmission = {
-  deck: { deck_id: string; name: string; commanders: string[] };
+  deck: { deck_id: string; name: string; commanders: string[]; saved_deck_id?: string };
   preflight: DeckPreflight;
   format_legality: { status: string; issues: LegalityIssue[] };
 };
@@ -1151,6 +1152,7 @@ export const api = {
     source: RoomDeckSource = {},
     edited?: { entries: EditableDeckEntry[]; edited_deck_id?: string },
     reviewImport = false,
+    import_visibility?: ImportVisibility,
   ) =>
     requestJson<DeckSubmission>(
       `/api/v1/rooms/${roomId}/deck`, "PUT", {
@@ -1158,6 +1160,7 @@ export const api = {
           commander,
           decklist,
           source_url: source_url || null,
+          import_visibility,
           ...(reviewImport && (source_url || decklist.trim()) && !legality_confirmation ? { review_import: true } : {}),
           legality_confirmation: legality_confirmation || null,
           saved_deck_id: null,

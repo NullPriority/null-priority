@@ -76,28 +76,10 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_49.json"
 _TARGET_ORACLE_IDS = (RAMIREZ_ORACLE_ID, EXTERMINATE_ORACLE_ID)
 
 
-def _cloned_registry_with_sb49_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "life.change.effect")
-    for cap_id, deps in (
-        (RAMIREZ_CAPABILITY, list(RAMIREZ_RUNTIME_DEPS)),
-        (EXTERMINATE_CAPABILITY, list(EXTERMINATE_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb49_program(prog: SemanticProgram) -> bool:
@@ -117,7 +99,7 @@ def _build_session(
         ["Isamaru, Hound of Konda"],
     )
     decks = {seat: deck for seat in seats}
-    trusted_reg = _cloned_registry_with_sb49_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -384,13 +366,14 @@ class P2Sb49RamirezTests(unittest.TestCase):
         rec = db.lookup(RAMIREZ_NAME)
         self.assertEqual(rec.oracle_id, RAMIREZ_ORACLE_ID)
 
-        default_reg = load_default_capability_registry()
-        ir_default = compile_oracle_card(rec, capability_registry=default_reg)
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(RAMIREZ_CAPABILITY, EXTERMINATE_CAPABILITY)
+        ir_default = compile_oracle_card(rec, capability_registry=withdrawn)
         self.assertEqual(ir_default.status, "partial")
         self.assertTrue(ir_default.faces[0].nodes[0].exact)
         self.assertFalse(ir_default.faces[0].nodes[1].exact)
 
-        trusted_reg = _cloned_registry_with_sb49_trusted()
+        trusted_reg = _integrated_registry()
         ir_trusted = compile_oracle_card(rec, capability_registry=trusted_reg)
         self.assertEqual(ir_trusted.status, "exact")
         self.assertEqual(ir_trusted.faces[0].nodes[1].template_id, RAMIREZ_TEMPLATE_ID)
@@ -613,13 +596,14 @@ class P2Sb49ExterminateTests(unittest.TestCase):
         rec = db.lookup(EXTERMINATE_NAME)
         self.assertEqual(rec.oracle_id, EXTERMINATE_ORACLE_ID)
 
-        default_reg = load_default_capability_registry()
-        ir_default = compile_oracle_card(rec, capability_registry=default_reg)
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(RAMIREZ_CAPABILITY, EXTERMINATE_CAPABILITY)
+        ir_default = compile_oracle_card(rec, capability_registry=withdrawn)
         self.assertEqual(ir_default.status, "partial")
         self.assertFalse(ir_default.faces[0].nodes[0].exact)
         self.assertTrue(ir_default.faces[0].nodes[1].exact)
 
-        trusted_reg = _cloned_registry_with_sb49_trusted()
+        trusted_reg = _integrated_registry()
         ir_trusted = compile_oracle_card(rec, capability_registry=trusted_reg)
         self.assertEqual(ir_trusted.status, "exact")
         self.assertEqual(ir_trusted.faces[0].nodes[0].template_id, EXTERMINATE_TEMPLATE_ID)

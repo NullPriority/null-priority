@@ -89,6 +89,7 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
   await workspace.getByRole("button", { name: "Review import", exact: true }).click();
   await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  await page.getByRole("button", { name: "Save as public", exact: true }).click();
   const openArtwork = workspace.getByRole("button", { name: "Artwork for " + canonical, exact: true });
   await expect(openArtwork).toBeVisible();
   const saved = (await readOwned(page, "/api/v1/me/decks")).decks.find((deck: { name: string }) => deck.name === deckName);
@@ -195,6 +196,7 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
 
   await openArtwork.click();
   const panel = page.getByTestId("deck-artwork");
+  await panel.getByRole("button", { name: "Edit & publish", exact: true }).click();
   await panel.getByLabel("Alternate display name (optional)", { exact: true }).fill(title);
   await panel.getByLabel("Image format", { exact: true }).selectOption("yugioh_overart");
   await expect(panel.getByLabel("Yu-Gi-Oh! source format", { exact: true })).toHaveValue("cropped");
@@ -208,6 +210,7 @@ test("extends the selected Yu-Gi-Oh! source and applies the pinned MTG face", as
   });
   await panel.getByRole("button", { name: "Import Yu-Gi-Oh! source", exact: true }).click();
   await expect(panel.getByRole("img", { name: "Selected Yu-Gi-Oh! source image" })).toBeVisible();
+  await panel.getByText("Print, lettering and restoration tools", { exact: true }).click();
   await panel.getByLabel("What should extend beyond the art window? (optional)", { exact: true }).fill(direction);
   await panel.getByRole("button", { name: "Extend artwork into a blank with Codex", exact: true }).click();
   const blankPreview = panel.getByRole("img", { name: "Text-free overart blank", exact: true });

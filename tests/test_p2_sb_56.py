@@ -80,24 +80,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb56_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "damage.batch.fixed_set")
-    for cap_id, deps in (
-        (PRISONERS_DILEMMA_CAPABILITY, list(PRISONERS_DILEMMA_DEPS)),
-        (THE_FIVE_DOCTORS_CAPABILITY, list(THE_FIVE_DOCTORS_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb56_program(prog) -> bool:
@@ -114,7 +100,7 @@ def _build_session(db: CardDatabase, seed: int = 5601) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb56_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -307,7 +293,7 @@ class P2Sb56MetadataAndFragmentTests(unittest.TestCase):
         rec = self.db.by_oracle_id(PRISONERS_DILEMMA_ORACLE_ID)
         compiled = compile_oracle_card(
             rec,
-            capability_registry=_cloned_registry_with_sb56_trusted(),
+            capability_registry=_integrated_registry(),
             capability_profile="commander_review",
         )
         matched = [
@@ -326,7 +312,7 @@ class P2Sb56MetadataAndFragmentTests(unittest.TestCase):
         rec = self.db.by_oracle_id(THE_FIVE_DOCTORS_ORACLE_ID)
         compiled = compile_oracle_card(
             rec,
-            capability_registry=_cloned_registry_with_sb56_trusted(),
+            capability_registry=_integrated_registry(),
             capability_profile="commander_review",
         )
         matched = [

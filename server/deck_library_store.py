@@ -80,6 +80,45 @@ class DeckLibraryStore:
             self, connection: sqlite3.Connection, guest_id: str, definition: DeckDefinition, **kwargs: Any,
         ) -> dict[str, Any]: ...
 
+    def _save_room_submission(
+        self, connection: sqlite3.Connection, guest_id: str, deck: DeckDefinition, *,
+        deck_id: str, fingerprint: str, now: str, preflight: dict[str, Any],
+        import_visibility: str | None, followed_source: SharedDeckSource | None,
+        saved_source_id: str | None, precon_source_id: str | None,
+    ) -> tuple[str | None, dict[str, Any]]:
+        """Freeze the submission and optionally save a separate editable copy in one transaction."""
+        if import_visibility in ("public", "private"):
+            draft = self._save_library_deck(
+                connection, guest_id, deck, fingerprint=fingerprint, previous_id=None,
+                public=import_visibility == "public",
+            )
+            saved_source_id = draft["id"]
+            preflight = {**preflight, "primer_source_deck_id": saved_source_id}
+        elif import_visibility == "session":
+            preflight = {**preflight, "session_only": True}
+        if followed_source is not None:
+            preflight = followed_source.bind_submission(connection, guest_id, preflight)
+        connection.execute(
+            """
+            INSERT INTO decks(
+                deck_id, owner_guest_id, name, deck_list_fingerprint,
+                definition_json, preflight_json, created_at, library_removed_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                deck_id,
+                guest_id,
+                deck.name,
+                fingerprint,
+                json.dumps(deck.to_dict(), sort_keys=True),
+                json.dumps(preflight, sort_keys=True),
+                now,
+                now if (followed_source is not None or saved_source_id is not None
+                        or precon_source_id is not None or import_visibility == "session") else None,
+            ),
+        )
+        return saved_source_id, preflight
+
     def public_decks(
         self, query: str, page: int, *, bracket: int | None = None, creator: str = "", facets: bool = False,
         commander: str = "", alphabetical: bool = False, most_liked: bool = False,

@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-184",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b5_04.json",
+  "capabilities": [
+    "trigger.upkeep.genesis_graveyard_pay_return_creature",
+    "spell.light_years.exile_creature_or_spacecraft_controller_search_basic_hand"
+  ],
+  "cards": [
+    {
+      "name": "Genesis",
+      "oracle_id": "15afdd88-05fc-4335-8a55-c6ee702f3bef",
+      "capabilities": [
+        "trigger.upkeep.genesis_graveyard_pay_return_creature"
+      ]
+    },
+    {
+      "name": "70,000 Light-Years from Home",
+      "oracle_id": "9356aee1-3d2b-4d17-8863-663e1ddf56f3",
+      "capabilities": [
+        "spell.light_years.exile_creature_or_spacecraft_controller_search_basic_hand"
+      ]
+    }
+  ]
+}

@@ -539,7 +539,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "spell.turn_order_choose_creature_you_dont_control_destroy",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_57.compile_sadistic_shell_game_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_57.turn_order_starting_with_next_opponent",
         "quorune.rules.p2_sa_57.resolve_sadistic_shell_game"
       ],
@@ -612,7 +612,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "spell.turn_watcher.opponent_nontoken_creature_etb_token_copy",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b45.compile_theoretical_duplication_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b45.create_theoretical_duplication_watcher",
         "quorune.rules.p2_b45.resolve_theoretical_duplication_trigger"
       ],
@@ -930,7 +930,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "spell.untap.all_creatures_optional_end_combat",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b38.compile_merciful_mandate_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b38.resolve_merciful_mandate"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b38_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
@@ -999,7 +999,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "spell.up_to_x_targets_counter_flying_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_36.compile_run_the_play_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_36.RunThePlayResult",
         "quorune.rules.p2_sa_36.resolve_run_the_play_spell"
       ],
@@ -1672,7 +1672,7 @@
       "id": "spell.vote.will_of_the_council_exile_most_votes",
       "implementation_components": [
         "quorune.rules.p2_sa_71.resolve_councils_judgment_vote",
-        "quorune.compiler.p2_wire_sa_71.compile_councils_judgment_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_71_councils_judgment_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -2062,7 +2062,7 @@
       "id": "spell.wheel.discard_hand_draw_four_pump_per_discarded",
       "implementation_components": [
         "quorune.rules.p2_sa_73.resolve_pyretic_charge",
-        "quorune.compiler.p2_wire_sa_73.compile_pyretic_charge_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_73_pyretic_charge_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -2313,7 +2313,7 @@
       "implementation_components": [
         "quorune.rules.p2_b32_spells_big.divine_reckoning_cast_info",
         "quorune.rules.p2_b32_spells_big.resolve_divine_reckoning",
-        "quorune.compiler.p2_wire_b32_spells_big.compile_divine_reckoning_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b32_spells_big_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -2524,7 +2524,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "spell.x_damage_per_opponent_creature_mutagen_tokens",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_40.compile_shellshock_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_40.resolve_shellshock_spell"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -2599,7 +2599,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "spell.x_damage_target_creature.excess_damage_goblin_tokens",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_31.compile_goblin_negotiation_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_31.resolve_goblin_negotiation"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_31_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -5654,7 +5654,7 @@
         "quorune.stack_counter.counter_stack_item",
         "quorune.target_predicates.target_predicate_matches",
         "quorune.zone_trigger_events.ZoneTransitionKind",
-        "quorune.effect_runtime.zones_and_attachments._apply_stack_spell_exile",
+        "quorune.effect_runtime.stack_spell_exile.apply_stack_spell_exile",
         "quorune.compiler.counter_templates.spell_targeting_counter_effect_template",
         "quorune.card_programs.runtime_requirements.stack_spell_target_counter_runtime_dependencies",
         "quorune.stack_counter.other_controller_ability_counter_capabilities"
@@ -9428,7 +9428,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.all_tribbles_plus_one_zero_and_goaded",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_06.compile_koloth_faces",
         "quorune.rules.p2_sa_06.koloth_tribble_static_bonus"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_06_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -9501,7 +9500,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.anthem.spacecraft_creatures_plus_three",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_02.compile_captain_kirk_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_02.captain_kirk_spacecraft_bonus"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_02_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -9571,7 +9570,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.artifact_creatures.menace_and_block_shrink",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_04",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_04.extraction_integrant_grants",
         "quorune.rules.p2_sa_04.extraction_integrant_block_triggers",
         "quorune.rules.p2_sa_04.apply_blocker_shrink"
@@ -9720,7 +9719,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.aura.grant_create_tarmogoyf_token_ability",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_68.compile_tarmogoyf_nest_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_68.count_graveyard_card_types",
         "quorune.rules.p2_sa_68.compute_tarmogoyf_token_spec",
         "quorune.rules.p2_sa_68.enchanted_land_granted_ability_text"
@@ -9793,7 +9792,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.aura_enchanted_cant_attack_controller_or_planeswalkers",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_33",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_33.eriette_prevents_attack",
         "quorune.rules.p2_sa_33.eriette_end_step_drain_amount"
       ],
@@ -9868,7 +9867,7 @@
         "quorune.rules.p2_b30_tokens_go_wide.eligible_folk_hero_commanders",
         "quorune.rules.p2_b30_tokens_go_wide.shares_creature_type",
         "quorune.rules.p2_b30_tokens_go_wide.trigger_folk_hero_on_cast",
-        "quorune.compiler.p2_wire_b30_tokens_go_wide.compile_folk_hero_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b30_tokens_go_wide_fail_closed_none_registry, test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -10262,7 +10261,7 @@
       "id": "static.cast_top_of_library_sacrifice_nonland_additional_cost",
       "implementation_components": [
         "quorune.rules.p2_sa_56.validate_into_the_pit_cast",
-        "quorune.compiler.p2_wire_sa_56.compile_into_the_pit_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_56_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -10331,7 +10330,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_20.compute_dragon_man_power",
         "quorune.rules.p2_sa_20.dragon_man_stats_in_zone",
-        "quorune.compiler.p2_wire_sa_20.compile_dragon_man_faces"
+        "quorune.compiler.p2_wire_specs.sa_15_28"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_20_dragon_man_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -10397,7 +10396,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.celebration.become_dragon_4_4_flying_firebreathing",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_12.compile_goddric_faces",
         "quorune.rules.p2_sa_12.goddric_celebration_active",
         "quorune.rules.p2_sa_12.evaluate_goddric_characteristics",
         "quorune.rules.p2_sa_12.resolve_goddric_firebreathing"
@@ -10541,7 +10539,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.combat.attack_most_life_opponent_unless_named_creature",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_21.compile_galactus_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_21.controls_silver_surfer_herald",
         "quorune.rules.p2_sa_21.compute_galactus_attack_requirement",
         "quorune.rules.p2_sa_21.is_galactus_attack_declaration_legal"
@@ -10684,7 +10682,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.cost_reduction.generic_per_energy_paid_or_lost_this_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_blaster_hulk_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.compute_blaster_hulk_cast_cost"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -10751,7 +10749,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.creatures_gain_exiled_land_activated_abilities",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_50.compile_steward_of_the_harvest_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_50.collect_steward_granted_abilities",
         "quorune.rules.p2_sa_50.intrinsic_basic_land_mana_abilities",
         "quorune.rules.p2_sa_50.is_activated_ability_text",
@@ -10956,7 +10954,7 @@
       "id": "static.double_hideaway_three",
       "implementation_components": [
         "quorune.rules.p2_sa_59.evercoat_hideaway_specs",
-        "quorune.compiler.p2_wire_sa_59.compile_evercoat_ursine_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_59_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -11092,7 +11090,7 @@
         "quorune.rules.p2_sa_61.CreaturePTCharacteristics",
         "quorune.rules.p2_sa_61.compute_base_power_and_toughness",
         "quorune.rules.p2_sa_61.compute_sword_of_the_squeak_bonus",
-        "quorune.compiler.p2_wire_sa_61.compile_sword_of_the_squeak_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_61_sword_of_the_squeak_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -11159,7 +11157,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.equipped.attacking_first_strike_dalek_lure",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b49.compile_aces_baseball_bat_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b49.aces_bat_stats_and_keywords",
         "quorune.rules.p2_b49.validate_dalek_block_assignment"
       ],
@@ -11233,7 +11231,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_48.infantry_shield_grant",
         "quorune.rules.p2_sa_48.resolve_mobilize_tokens",
-        "quorune.compiler.p2_wire_sa_48.compile_infantry_shield_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_48_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -11303,7 +11301,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.equipped.plus2_attack_top5_klingon_or_warrior_to_battlefield",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_10.compile_sword_of_kahless_faces",
         "quorune.rules.p2_sa_10.resolve_sword_of_kahless_attack_trigger",
         "quorune.rules.p2_sa_10.sword_of_kahless_pump"
       ],
@@ -11379,7 +11376,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.equipped_creature_prevent_damage_plus1_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_26.compile_panther_habit_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_26.resolve_panther_habit_damage_prevention"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_26_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -11514,7 +11511,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.everything_counter.lands_are_every_land_type",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_66.compile_omo_queen_of_vesuva_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_66.omo_grants_all_land_types"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_66_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -11583,7 +11580,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.everything_counter.nonland_creatures_are_every_creature_type",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_66.compile_omo_queen_of_vesuva_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_66.omo_grants_all_creature_types"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_66_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -11839,7 +11836,7 @@
       "id": "static.food_or_golem_anthem_plus_two_trample",
       "implementation_components": [
         "quorune.rules.p2_sa_45.brenard_static_buff",
-        "quorune.compiler.p2_wire_sa_45.compile_brenard_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -11905,7 +11902,7 @@
       "id": "static.gates_you_control_enter_untapped",
       "implementation_components": [
         "quorune.rules.p2_sa_54.should_gate_enter_untapped",
-        "quorune.compiler.p2_wire_sa_54.compile_gond_gate_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_54_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -11979,7 +11976,7 @@
         "quorune.rules.p2_sa_73.MARI_GRANTED_SUBTYPES",
         "quorune.rules.p2_sa_73.mari_grants_abilities",
         "quorune.rules.p2_sa_73.resolve_mari_granted_combat_damage",
-        "quorune.compiler.p2_wire_sa_73.compile_mari_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_73_mari_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -12113,7 +12110,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_75.can_cast_with_arcade_gannon",
         "quorune.rules.p2_sa_75.record_arcade_gannon_cast",
-        "quorune.compiler.p2_wire_sa_75.compile_arcade_gannon_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_75_arcade_gannon_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -12183,7 +12180,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.graveyard.cast_cycling_spells",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b49.compile_abandoned_sarcophagus_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b49.can_cast_from_graveyard_via_sarcophagus"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b49_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -12329,7 +12326,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.graveyard.once_per_turn_permanent_cast_sac_land",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_43",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_43.check_exploration_broodship_cast"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_43_all_cards_fail_closed_without_caps) verify missing registry or capability gates reject cleanly.",
@@ -12485,7 +12482,7 @@
       "id": "static.graveyard_instants_sorceries_flashback_mana_cost",
       "implementation_components": [
         "quorune.rules.p2_sa_48.evaluate_lier_flashback",
-        "quorune.compiler.p2_wire_sa_48.compile_lier_disciple_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_48_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -12559,7 +12556,7 @@
         "quorune.rules.p2_sa_72.is_outlaw_card",
         "quorune.rules.p2_sa_72.graywaters_fixer_encore_cost",
         "quorune.rules.p2_sa_72.resolve_graywaters_fixer_encore_activation",
-        "quorune.compiler.p2_wire_sa_72.compile_graywaters_fixer_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_72_graywaters_fixer_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -12628,7 +12625,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.hand_nonland_cards_have_miracle_zero",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_25.compile_molecule_man_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_25.molecule_man_grants_miracle",
         "quorune.rules.p2_sa_25.molecule_man_miracle_cost"
       ],
@@ -12954,7 +12951,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.library_top.cast_power4_creature_haste_eot",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b46.compile_thundermane_dragon_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b46.thundermane_top_library_view",
         "quorune.rules.p2_b46.can_cast_from_top_with_thundermane",
         "quorune.rules.p2_b46.cast_from_top_with_thundermane"
@@ -13025,7 +13022,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.library_top_goblin_grants_activated_abilities",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_30.compile_conspicuous_snoop_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_30.resolve_conspicuous_snoop_abilities"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_30_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -13361,7 +13358,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.permission.play_land_and_cast_spell_from_graveyards_milled_this_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_coram_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.can_play_with_coram",
         "quorune.rules.p2_sa_63.consume_coram_permission"
       ],
@@ -13553,7 +13550,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.power_toughness.greatest_power_in_all_graveyards",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_coram_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.compute_coram_power"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -13699,7 +13696,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_55.carrion_grub_power_bonus",
         "quorune.rules.p2_sa_55.project_carrion_grub_stats",
-        "quorune.compiler.p2_wire_sa_55._compile_carrion_grub"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_55_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -13762,7 +13759,7 @@
       "dependency_fail_closed_status": "not_applicable",
       "id": "static.pump.zombie_or_mutant_by_source_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_80.compile_hancock_ghoulish_mayor_faces",
+        "quorune.compiler.p2_wire_specs.sa_71_80",
         "quorune.rules.p2_sa_80.apply_hancock_static_bonus",
         "quorune.rules.p2_sa_80.hancock_counter_count"
       ],
@@ -14023,7 +14020,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.spell_grant.controlled_creatures_demonstrate",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b42._compile_silverquill_lecturer",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b42.grants_demonstrate",
         "quorune.rules.p2_b42.resolve_demonstrate_trigger"
       ],
@@ -14162,7 +14159,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.spell_grant.first_nonlegendary_artifact_casualty_2",
       "implementation_components": [
-        "quorune.compiler.p2_wire_charge_storage.compile_ashad_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_charge_storage.ashad_gains_casualty_2",
         "quorune.rules.p2_charge_storage.ashad_casualty_sacrifice_valid",
         "quorune.rules.p2_charge_storage.ashad_sacrifice_counter_gain"
@@ -14430,7 +14427,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.tribal_lord_nonstacking_and_postcombat_regrow",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b36.compile_kirri_talented_sprout_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b36.kirri_power_toughness_bonus",
         "quorune.rules.p2_b36.resolve_kirri_postcombat_regrow"
       ],
@@ -14562,7 +14559,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.vigilance.riders_human_protection_chosen_type",
       "implementation_components": [
-        "quorune.compiler.p2_wire_vigilance_util.compile_riders_of_gavony_faces",
+        "quorune.compiler.p2_wire_specs.sb_4",
         "quorune.rules.p2_vigilance_util.RidersOfGavonyProtection",
         "quorune.rules.p2_vigilance_util.is_valid_creature_type",
         "quorune.rules.p2_vigilance_util.has_protection_from_source"
@@ -14702,7 +14699,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.your_turn_non_equip_artifact_non_aura_enchantment_mv4_elemental_4_4",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_58.compile_bello_bard_of_the_brambles_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_58.bello_animation_applies",
         "quorune.rules.p2_sa_58.bello_animation_profile",
         "quorune.rules.p2_sa_58.bello_attachment_cleanup_on_opponent_upkeep"
@@ -14848,7 +14845,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static.zone_change.retain_counters_except_hand_library",
       "implementation_components": [
-        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_haste_combat.resolve_skullbriar_combat_damage",
         "quorune.rules.p2_haste_combat.resolve_skullbriar_zone_change_counters",
         "quorune.rules.p2_haste_combat.skullbriar_effective_pt"
@@ -14915,7 +14912,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "static_activated.graveyard_threshold_not_creature_and_mill_mana_stack",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b45.compile_the_warring_triad_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b45.warring_triad_characteristics",
         "quorune.rules.p2_b45.update_warring_triad_combat_state",
         "quorune.rules.p2_b45.can_activate_warring_triad",
@@ -22708,7 +22705,7 @@
         "quorune.rules.p2_flyers_a.combat_calligrapher_token_effect",
         "quorune.rules.p2_flyers_a.combat_calligrapher_triggers",
         "quorune.rules.p2_flyers_a.combat_calligrapher_can_attack",
-        "quorune.compiler.p2_wire_flyers_a.compile_combat_calligrapher_faces"
+        "quorune.compiler.p2_wire_specs.sb_3"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_flyers_a_combat_calligrapher_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -28737,7 +28734,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "token.vehicle_blackjack_and_coin_flip_win_treasures",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b41.compile_setzer_wandering_gambler_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b41.resolve_setzer_etb",
         "quorune.rules.p2_b41.resolve_setzer_vehicle_combat_damage",
         "quorune.rules.p2_b41.resolve_setzer_coin_flip_win"
@@ -29105,7 +29102,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.alliance.resolution_count_treasure_or_reflexive_x_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b41.compile_rose_room_treasurer_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b41.record_rose_room_countered_trigger",
         "quorune.rules.p2_b41.resolve_rose_room_alliance",
         "quorune.rules.p2_b41.resolve_rose_room_reflexive_damage"
@@ -29177,7 +29174,7 @@
       "id": "trigger.animation.equipment_become_creature_with_ward",
       "implementation_components": [
         "quorune.rules.kw2_ward_grants.dancing_sword_animation_spec",
-        "quorune.compiler.p2_wire_kw_ward.P2_FACE_HANDLERS"
+        "quorune.compiler.p2_wire_specs.kw_empty"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_kw_pw_ward_keyword_parts_and_fail_closed_catalog_gaps) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -29628,7 +29625,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.another_attacker_flying_and_power_pump",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_28.compile_storm_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_28.resolve_storm_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_28_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -29701,7 +29698,7 @@
       "implementation_components": [
         "quorune.rules.p2_flyers_a.resolve_conundrum_sphinx_trigger",
         "quorune.rules.p2_flyers_a.conundrum_public_view",
-        "quorune.compiler.p2_wire_flyers_a.compile_conundrum_sphinx_faces"
+        "quorune.compiler.p2_wire_specs.sb_3"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_flyers_a_conundrum_sphinx_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -29771,7 +29768,7 @@
         "quorune.rules.p2_sa_75.ASSAULTRON_COUNTER_CHOICES",
         "quorune.rules.p2_sa_75.assaultron_dominator_should_trigger",
         "quorune.rules.p2_sa_75.resolve_assaultron_dominator_trigger",
-        "quorune.compiler.p2_wire_sa_75.compile_assaultron_dominator_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_75_assaultron_dominator_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -29843,7 +29840,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.assimilate_linked_exiled_creature",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_01.compile_assimilation_assessor_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_01.apply_assimilate_type_change",
         "quorune.rules.p2_sa_01.resolve_assimilation_assessor_attack"
       ],
@@ -29922,7 +29919,7 @@
       "id": "trigger.attack.attacked_player_optional_reattach_aura",
       "implementation_components": [
         "quorune.rules.p2_lifelink_curses.archnemesis_reattach_candidates",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_archnemesis_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -30053,7 +30050,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.battlefront_klingon_warrior_tokens",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_08.compile_rite_of_ascension_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_08.count_battlefront_attacked_opponents",
         "quorune.rules.p2_sa_08.resolve_rite_of_ascension_trigger"
       ],
@@ -30212,7 +30209,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_69.effective_creature_mana_value",
         "quorune.rules.p2_sa_69.resolve_twins_of_discord_attack_trigger",
-        "quorune.compiler.p2_wire_sa_69.compile_twins_of_discord_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_twins_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -30363,7 +30360,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.commander_graveyard_return_tapped_attacking",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_jocasta_automaton_avenger_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_jocasta_commander_attack"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -30441,7 +30438,7 @@
         "quorune.rules.p2_zone_cast.FlamerushCopyTokenSpec",
         "quorune.rules.p2_zone_cast.plan_flamerush_attack_copy",
         "quorune.rules.p2_zone_cast.flamerush_tokens_to_exile_at_end_of_combat",
-        "quorune.compiler.p2_wire_zone_cast.compile_flamerush_rider_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_zone_cast_flamerush_rider_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -30510,7 +30507,7 @@
       "id": "trigger.attack.copy_nontoken_tapped_attacking_energy_sac_unless_mv",
       "implementation_components": [
         "quorune.rules.p2_sa_67.resolve_satya_attack_trigger",
-        "quorune.compiler.p2_wire_sa_67.compile_satya_aetherflux_genius_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_67_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -30719,7 +30716,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.create_tapped_attacking_spacecraft_illusion_exile_eoc",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_11.compile_uss_stargazer_faces",
         "quorune.rules.p2_sa_11.StargazerTokenSpec",
         "quorune.rules.p2_sa_11.resolve_uss_stargazer_attack_trigger",
         "quorune.rules.p2_sa_11.resolve_uss_stargazer_end_of_combat"
@@ -30798,7 +30794,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.destroy_artifact_controller_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b49.compile_acolyte_hybrid_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b49.resolve_acolyte_hybrid_attack"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b49_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -30867,7 +30863,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.discard_or_sac_draw_per_land_card",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_43",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_43.WastewakerPlayerChoice",
         "quorune.rules.p2_sa_43.resolve_eumidian_wastewaker_attack_trigger"
       ],
@@ -30939,7 +30935,7 @@
       "id": "trigger.attack.double_self_power_until_end_of_turn",
       "implementation_components": [
         "quorune.rules.p2_sa_67.resolve_overclocked_electromancer_double_power",
-        "quorune.compiler.p2_wire_sa_67.compile_overclocked_electromancer_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_67_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -31007,7 +31003,7 @@
       "id": "trigger.attack.draw_hand_diff_or_deploy_creature",
       "implementation_components": [
         "quorune.rules.p2_sa_60.resolve_mr_foxglove_attack_trigger",
-        "quorune.compiler.p2_wire_sa_60.compile_mr_foxglove_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_60_foxglove_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -31072,7 +31068,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.draw_per_equipped_attacker_power_threshold_treasures",
       "implementation_components": [
-        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_haste_combat.validate_equipment_attach_to_creature",
         "quorune.rules.p2_haste_combat.count_equipped_attacking_creatures",
         "quorune.rules.p2_haste_combat.resolve_cloud_attack_trigger"
@@ -31139,7 +31135,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.each_player_exile_gy_reflexive_nonland_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_32.compile_augusta_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_32.resolve_augusta_attack_exile"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_32_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -31211,7 +31207,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.enchanted_by_controlled_aura_draw_card",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_34.compile_killian_decisive_mentor_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_34.resolve_killian_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_34_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -31282,7 +31278,7 @@
       "implementation_components": [
         "quorune.rules.p2_lifelink_curses.should_trigger_archnemesis_attack",
         "quorune.rules.p2_lifelink_curses.resolve_archnemesis_attack",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_archnemesis_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -31352,7 +31348,7 @@
       "implementation_components": [
         "quorune.rules.p2_lifelink_curses.should_trigger_curse_of_vitality",
         "quorune.rules.p2_lifelink_curses.resolve_curse_of_vitality",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_curse_of_vitality_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -31421,7 +31417,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.energy_gain_optional_pay_eight_untap_extra_combat",
       "implementation_components": [
-        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_haste_combat.resolve_lightning_runner_attack_trigger",
         "quorune.rules.p2_haste_combat.lightning_runner_extra_combat_effect"
       ],
@@ -31491,7 +31487,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_75.aradesh_should_trigger",
         "quorune.rules.p2_sa_75.resolve_aradesh_trigger",
-        "quorune.compiler.p2_wire_sa_75.compile_aradesh_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_75_aradesh_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -31628,7 +31624,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.exactly_two_first_strike_draw_delayed_combat_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_24.compile_love_on_the_battlefield_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_24.resolve_love_on_the_battlefield_attack",
         "quorune.rules.p2_sa_24.resolve_love_on_the_battlefield_combat_damage"
       ],
@@ -31709,7 +31705,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.exile_graveyard_instant_sorcery_copy_free_cast",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_36.compile_renegade_bull_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_36.RenegadeBullAttackResult",
         "quorune.rules.p2_sa_36.resolve_renegade_bull_attack_trigger"
       ],
@@ -31858,7 +31854,7 @@
         "quorune.rules.p2_sa_49.effective_token_english_name",
         "quorune.rules.p2_sa_49.count_differently_named_tokens",
         "quorune.rules.p2_sa_49.resolve_neriv_attack_trigger",
-        "quorune.compiler.p2_wire_sa_49.compile_neriv_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_49_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -31934,9 +31930,9 @@
         "quorune.compiler.p2_wire_specs.p2_b1_w02",
         "quorune.rules.p2_b1_w02.controls_another_nontoken_pirate_on_engine",
         "quorune.rules.p2_b1_w02.bind_fathom_fleet_captain_attack",
-        "quorune.semantic_choices.p2_b1_w02_choices.FathomFleetCaptainAttackChoiceHandler",
-        "quorune.semantic_runtime.p2_b1_w02_runtime.FathomFleetCaptainTokenHandler",
-        "quorune.semantic_runtime.p2_b1_w02_runtime.execute_fathom_fleet_captain_token_intent"
+        "quorune.semantic_choices.combat_triggers_07_choices.FathomFleetCaptainAttackChoiceHandler",
+        "quorune.semantic_runtime.combat_triggers_14_runtime.FathomFleetCaptainTokenHandler",
+        "quorune.semantic_runtime.combat_triggers_14_runtime.execute_fathom_fleet_captain_token_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_05.P2Sb05FathomFleetCaptainEngineTests.test_pay_two_once_creates_2_2_black_pirate_with_menace_and_decline_creates_none.",
       "implementation_mutation_status": "killed",
@@ -32008,7 +32004,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_64.resolve_filigree_racer_attack_jump_start",
         "quorune.rules.p2_sa_64.jump_start_cast_requirements",
-        "quorune.compiler.p2_wire_sa_64.compile_filigree_racer_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_64_filigree_racer_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -32160,7 +32156,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.gain_two_energy_reflexive_pay_eight_divided_eight_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_blaster_hulk_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.resolve_blaster_hulk_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -32231,7 +32227,7 @@
       "id": "trigger.attack.gary_clone_name_pump",
       "implementation_components": [
         "quorune.rules.p2_sa_79.resolve_gary_clone_attack_triggers",
-        "quorune.compiler.p2_wire_sa_79.compile_gary_clone_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_79_gary_clone_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -32300,7 +32296,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.goaded_creatures_plus_one_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_06.compile_kang_faces",
         "quorune.rules.p2_sa_06.kang_goaded_attack_trigger_fires"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_06_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -32370,7 +32365,7 @@
       "id": "trigger.attack.grant_graveyard_creature_escape_two",
       "implementation_components": [
         "quorune.rules.p2_sa_78.resolve_desdemona_grant_escape",
-        "quorune.compiler.p2_wire_sa_78.compile_desdemona_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_78_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -32512,7 +32507,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.graveyard_cast_mv_le_power_exile_rider_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_22.compile_helmut_zemo_mastermind_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_22.is_helmut_zemo_legal_target",
         "quorune.rules.p2_sa_22.resolve_helmut_zemo_attack"
       ],
@@ -32596,7 +32591,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_20.validate_dooms_time_platform_target",
         "quorune.rules.p2_sa_20.resolve_dooms_time_platform_attack_trigger",
-        "quorune.compiler.p2_wire_sa_20.compile_dooms_time_platform_faces"
+        "quorune.compiler.p2_wire_specs.sa_15_28"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_20_dooms_time_platform_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -32663,7 +32658,7 @@
       "id": "trigger.attack.if_exiled_with_cast_without_paying_mana_cost",
       "implementation_components": [
         "quorune.rules.p2_sa_74.resolve_smirking_spelljacker_attack",
-        "quorune.compiler.p2_wire_sa_74.compile_smirking_spelljacker_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_74_smirking_spelljacker_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -32735,7 +32730,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.intervening_if_no_other_dinosaur_stun_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_12.compile_pugnacious_hammerskull_faces",
         "quorune.rules.p2_sa_12.resolve_pugnacious_hammerskull_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_12_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -32958,7 +32952,7 @@
       "implementation_components": [
         "quorune.rules.p2_b26_fly_etb2.validate_harper_recruiter_picks",
         "quorune.rules.p2_b26_fly_etb2.resolve_harper_recruiter_attack",
-        "quorune.compiler.p2_wire_b26_fly_etb2.compile_harper_recruiter_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b26_fly_etb2_harper_recruiter_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -33022,7 +33016,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.look_seven_free_cast_instant_or_sorcery_mv_le_power",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_51.compile_velomachus_lorehold_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_51.resolve_velomachus_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_51_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -33098,7 +33092,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.look_top_six_aura_or_equipment_bf_attach",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_31.compile_armored_skyhunter_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_31.is_aura_or_equipment_card",
         "quorune.rules.p2_sa_31.resolve_armored_skyhunter_attack"
       ],
@@ -33169,7 +33163,7 @@
       "implementation_components": [
         "quorune.rules.p2_b37.resolve_clash",
         "quorune.rules.p2_b37.resolve_marvo_win_clash_trigger",
-        "quorune.compiler.p2_wire_b37.compile_marvo_deep_operative_faces"
+        "quorune.compiler.p2_wire_specs.sb_2"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b37_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -33236,7 +33230,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.may_set_other_creatures_base_pt_to_source",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_36.compile_tanazir_quandrix_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_36.TanazirAttackResult",
         "quorune.rules.p2_sa_36.resolve_tanazir_quandrix_attack_trigger"
       ],
@@ -33307,7 +33301,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.metalcraft_opponents_creatures_humiliate",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b33_control_steal.compile_vedalken_humiliator_faces",
+        "quorune.compiler.p2_wire_specs.sb_1",
         "quorune.rules.p2_b33_control_steal.resolve_vedalken_humiliator",
         "quorune.rules.p2_b33_control_steal.apply_humiliator_layer_pt"
       ],
@@ -33376,7 +33370,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.mill_four_free_graveyard_instant_sorcery_exile",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_47.compile_diviner_of_mist_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_47.resolve_diviner_of_mist_attack",
         "quorune.rules.p2_sa_47.apply_diviner_cast_graveyard_replacement"
       ],
@@ -33686,7 +33680,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.modified_creatures_gain_double_strike",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_30.compile_war_machine_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_30.is_modified_creature",
         "quorune.rules.p2_sa_30.resolve_war_machine_attack_trigger"
       ],
@@ -33762,7 +33756,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.modified_optional_damage_self_and_target",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_80.compile_ian_the_reckless_faces",
+        "quorune.compiler.p2_wire_specs.sa_71_80",
         "quorune.rules.p2_sa_80.is_creature_modified",
         "quorune.rules.p2_sa_80.resolve_ian_the_reckless_attack"
       ],
@@ -33843,11 +33837,11 @@
         "quorune.compiler.p2_wire_specs.p2_b1_w05",
         "quorune.rules.p2_b1_w05.bind_motherlode_attack_reflexive",
         "quorune.rules.p2_b1_w05.bind_motherlode_reflexive_resolve",
-        "quorune.semantic_choices.p2_b1_w05_choices.MotherlodeAttackPayChoiceHandler",
-        "quorune.semantic_choices.p2_b1_w05_choices.MotherlodeReflexiveTargetChoiceHandler",
-        "quorune.semantic_runtime.p2_b1_w05_runtime.execute_motherlode_pay_and_queue_reflexive_intent",
-        "quorune.semantic_runtime.p2_b1_w05_runtime.MotherlodeReflexiveResolveHandler",
-        "quorune.semantic_runtime.p2_b1_w05_runtime.execute_motherlode_reflexive_resolve_intent"
+        "quorune.semantic_choices.tokens_counters_04_choices.MotherlodeAttackPayChoiceHandler",
+        "quorune.semantic_choices.tokens_counters_04_choices.MotherlodeReflexiveTargetChoiceHandler",
+        "quorune.semantic_runtime.tokens_counters_14_runtime.execute_motherlode_pay_and_queue_reflexive_intent",
+        "quorune.semantic_runtime.tokens_counters_14_runtime.MotherlodeReflexiveResolveHandler",
+        "quorune.semantic_runtime.tokens_counters_14_runtime.execute_motherlode_reflexive_resolve_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_06.P2Sb06MotherlodeEngineTests.test_motherlode_attack_reflexive_pays_once_destroys_land_and_blocks_nonflyers.",
       "implementation_mutation_status": "killed",
@@ -33914,7 +33908,7 @@
       "id": "trigger.attack.mutual_aura_sacrifice",
       "implementation_components": [
         "quorune.rules.p2_sa_62.tenuous_truce_should_sacrifice",
-        "quorune.compiler.p2_wire_sa_62.compile_tenuous_truce_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_62_tenuous_truce_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -33979,7 +33973,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.nitro9_artifact_sac_counter_fight",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b49.compile_ace_fearless_rebel_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b49.resolve_ace_nitro9"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b49_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -34051,7 +34045,7 @@
       "implementation_components": [
         "quorune.rules.p2_b30_tokens_go_wide.gahiji_trigger_applies",
         "quorune.rules.p2_b30_tokens_go_wide.resolve_gahiji_attack_triggers",
-        "quorune.compiler.p2_wire_b30_tokens_go_wide.compile_gahiji_honored_one_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b30_tokens_go_wide_fail_closed_none_registry, test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -34122,7 +34116,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.opponent_two_plus_at_you_or_planeswalker_drain_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_37.compile_tomik_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_37.should_trigger_tomik_attack",
         "quorune.rules.p2_sa_37.resolve_tomik_attack"
       ],
@@ -34267,7 +34261,7 @@
         "quorune.rules.p2_tokens_costmods.is_historic",
         "quorune.rules.p2_tokens_costmods.alistair_historic_cast_trigger",
         "quorune.rules.p2_tokens_costmods.alistair_attack_anthem_resolution",
-        "quorune.compiler.p2_wire_tokens_costmods.compile_alistair_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_tokens_costmods_fail_closed_none_registry, test_p2_wire_tokens_costmods_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -34339,7 +34333,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.optional_pay_rgwu_reflexive_pump_unblockable",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_invisible_woman_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_invisible_woman_attack"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -34416,7 +34410,7 @@
         "quorune.rules.p2_b25_burn_dmg.FlameblastTriggerState",
         "quorune.rules.p2_b25_burn_dmg.trigger_flameblast_dragon",
         "quorune.rules.p2_b25_burn_dmg.resolve_flameblast_dragon_trigger",
-        "quorune.compiler.p2_wire_b25_burn_dmg.compile_flameblast_dragon_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b25_burn_dmg_fail_closed_none_registry, test_p2_wire_b25_burn_dmg_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -34488,7 +34482,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.optional_sacrifice_draw_klingon_warrior_pump",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_06.compile_kor_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_06.resolve_kor_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_06_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -34557,7 +34551,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.other_attacking_modified_creatures_gain_flying",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_iron_man_armored_avenger_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.is_modified_permanent",
         "quorune.rules.p2_sa_23.resolve_iron_man_attack"
       ],
@@ -34708,7 +34702,7 @@
       "id": "trigger.attack.pay_two_energy_counter_and_tap",
       "implementation_components": [
         "quorune.rules.p2_sa_62.resolve_aetherstorm_roc_attack",
-        "quorune.compiler.p2_wire_sa_62.compile_aetherstorm_roc_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_62_aetherstorm_roc_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -34778,7 +34772,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.reanimate_creature_mv_le_source_power",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_05.compile_julian_bashir_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_05.resolve_julian_bashir_attack_reanimate"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_05_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -34854,7 +34848,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_76.resolve_butch_deloria_attack_trigger",
         "quorune.rules.p2_sa_76.resolve_butch_deloria_activate",
-        "quorune.compiler.p2_wire_sa_76.compile_butch_deloria_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_76_butch_deloria_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -34997,7 +34991,7 @@
       "id": "trigger.attack.self_or_equipped_energy_pump_until_eot",
       "implementation_components": [
         "quorune.rules.p2_sa_67.resolve_razorfield_ripper_attack",
-        "quorune.compiler.p2_wire_sa_67.compile_razorfield_ripper_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_67_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -35065,7 +35059,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.self_power_per_defending_artifact",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_killmonger_ruthless_usurper_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_killmonger_attack"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -35140,7 +35134,7 @@
       "id": "trigger.attack.shared_loot_greatest_mv_counters",
       "implementation_components": [
         "quorune.rules.p2_sa_77.resolve_cait_cage_brawler_attack_trigger",
-        "quorune.compiler.p2_wire_sa_77.compile_cait_cage_brawler_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_77_cait_cage_brawler_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -35218,9 +35212,9 @@
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_w05",
         "quorune.rules.p2_b1_w05.bind_shaun_attack_copy",
-        "quorune.semantic_choices.p2_b1_w05_choices.ShaunAttackCopyChoiceHandler",
-        "quorune.semantic_choices.p2_b1_w05_choices.ShaunAttackCopyDestChoiceHandler",
-        "quorune.semantic_runtime.p2_b1_w05_runtime.execute_shaun_synth_token_copy_intent"
+        "quorune.semantic_choices.tokens_counters_04_choices.ShaunAttackCopyChoiceHandler",
+        "quorune.semantic_choices.tokens_counters_04_choices.ShaunAttackCopyDestChoiceHandler",
+        "quorune.semantic_runtime.tokens_counters_14_runtime.execute_shaun_synth_token_copy_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_06.P2Sb06ShaunEngineTests.test_shaun_attack_creates_nonlegendary_synth_copy_with_independent_defender.",
       "implementation_mutation_status": "killed",
@@ -35426,7 +35420,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.target_deathtouch_delayed_combat_damage_prepare",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_36.compile_stensian_sanguinist_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_36.StensianAttackResult",
         "quorune.rules.p2_sa_36.StensianDelayedPrepareResult",
         "quorune.rules.p2_sa_36.resolve_stensian_sanguinist_attack_trigger",
@@ -35502,7 +35496,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.target_defending_graveyard_creature_reanimate",
       "implementation_components": [
-        "quorune/compiler/p2_wire_specs/attack_defender_graveyard_reanimate.json",
+        "quorune.compiler.p2_wire_specs.attack_defender_graveyard_reanimate",
         "quorune.semantic_runtime.attack_defender_graveyard_reanimate.execute_attack_defender_graveyard_reanimate_intent",
         "quorune.semantic_choices.attack_defender_graveyard_reanimate.AttackDefenderGraveyardReanimateChoiceHandler"
       ],
@@ -35575,7 +35569,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.target_nonland_sacrifice_or_5_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_57.compile_star_athlete_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_57.resolve_star_athlete_trigger",
         "quorune.rules.p2_sa_57.blitz_copy_inherits_blitz"
       ],
@@ -35817,7 +35811,7 @@
         "quorune.rules.p2_b23_combat_util.resolve_tardis_attack_trigger",
         "quorune.rules.p2_b23_combat_util.consume_tardis_cascade_grant",
         "quorune.rules.p2_b23_combat_util.resolve_cascade_exile",
-        "quorune.compiler.p2_wire_b23_combat_util.compile_tardis_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_tardis_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -35956,7 +35950,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.token_copy_other_villain_nonlegendary_illusion_sacrifice_end_step",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_24.compile_loki_the_deceiver_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_24.resolve_loki_attack"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -36036,7 +36030,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.token_copy_self_nonlegendary_per_discard_exile_end_step",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_24.compile_living_laser_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_24.resolve_living_laser_attack"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -36118,7 +36112,7 @@
       "id": "trigger.attack.two_or_more_quest_counters_reflexive_damage",
       "implementation_components": [
         "quorune.rules.p2_sa_78.resolve_craig_boone_attack_and_reflexive",
-        "quorune.compiler.p2_wire_sa_78.compile_craig_boone_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_78_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -36188,7 +36182,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.up_to_hundred_targets_toughness_pump_hand_size",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_46.compile_baldin_attack_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_46.baldin_effective_name",
         "quorune.rules.p2_sa_46.resolve_baldin_attack_trigger"
       ],
@@ -36259,7 +36253,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.up_to_seven_attacking_creatures_flying",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_08.compile_shuttlecraft_galileo_faces",
         "quorune.rules.p2_sa_08.validate_shuttlecraft_galileo_targets",
         "quorune.rules.p2_sa_08.resolve_shuttlecraft_galileo_attack"
       ],
@@ -36482,7 +36475,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack.with_another_look_six_creature_attacking_bounce_eoc",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_58.compile_arthur_marigold_knight_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_58.resolve_arthur_attack_trigger"
       ],
       "implementation_mutation_rationale": "Verified by fail-closed tests without capability or None registry.",
@@ -36629,7 +36622,7 @@
         "quorune.rules.p2_sa_79.ede_my_love_should_trigger",
         "quorune.rules.p2_sa_79.resolve_ede_my_love_trigger",
         "quorune.rules.p2_sa_79.resolve_ede_sacrifice_draw",
-        "quorune.compiler.p2_wire_sa_79.compile_ede_lonesome_eyebot_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_79_ede_lonesome_eyebot_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -36778,7 +36771,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_counter_indestructible_and_first_damage_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_22.compile_hercules_olympian_hero_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_22.resolve_hercules_attack",
         "quorune.rules.p2_sa_22.resolve_hercules_damage_trigger"
       ],
@@ -36856,7 +36849,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_one_or_more.untap_up_to_x_lands_greatest_power",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_57.compile_shriekwood_devourer_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_57.resolve_shriekwood_devourer_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_57_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -36928,7 +36921,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_opponent.if_monarch_pump_plus1_trample",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_25.compile_mbaku_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_25.resolve_mbaku_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_25_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -37000,7 +36993,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_opponent.optional_angel_demon_dragon_hand_attacking",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b35.compile_kaalia_of_the_vast_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b35.kaalia_attack_trigger_snapshot",
         "quorune.rules.p2_b35.resolve_kaalia_trigger"
       ],
@@ -37073,7 +37066,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_59.EchoingAssaultCopyToken",
         "quorune.rules.p2_sa_59.resolve_echoing_assault_trigger",
-        "quorune.compiler.p2_wire_sa_59.compile_echoing_assault_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_59_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -37141,7 +37134,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_player.myriad_nonlegendary_self_copy_end_combat_sac",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_40.compile_shredder_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_40.resolve_shredder_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -37219,7 +37212,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_player_more_life.other_attackers_same_player_plus2_0",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_26.compile_namor_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_26.resolve_namor_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_26_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -37365,7 +37358,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_three_flyers.directional_nonland_control_rotation",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_16.compile_inniaz_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_16.inniaz_pump_bonus",
         "quorune.rules.p2_sa_16.should_trigger_inniaz_attack",
         "quorune.rules.p2_sa_16.resolve_inniaz_control_rotation",
@@ -37445,7 +37438,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.attack_with_commander.artifact_mv4_rhino_token",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_30.compile_wkabi_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_30.resolve_wkabi_attack_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_30_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -38699,7 +38692,7 @@
         "quorune.rules.p2_b26_fly_etb2.resolve_guardian_scalelord_backup",
         "quorune.rules.p2_b26_fly_etb2.is_legal_scalelord_reanimate_target",
         "quorune.rules.p2_b26_fly_etb2.resolve_scalelord_attack_reanimate",
-        "quorune.compiler.p2_wire_b26_fly_etb2.compile_guardian_scalelord_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b26_fly_etb2_guardian_scalelord_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -39186,7 +39179,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.becomes_monstrous.damage_opponents_hand_count",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_50.compile_stormbreath_dragon_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_50.resolve_monstrosity_activation",
         "quorune.rules.p2_sa_50.resolve_stormbreath_monstrous_trigger"
       ],
@@ -39261,7 +39254,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.becomes_target.opponent_destroy_nonland_permanent",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_19.compile_black_bolt_inhuman_king_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_19.resolve_black_bolt_lethal_voice"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_19_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -39398,7 +39391,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.begin_combat.counter_delayed_attack_monarch_double_strike_trample",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_26.compile_okoye_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_26.build_okoye_combat_trigger",
         "quorune.rules.p2_sa_26.resolve_okoye_delayed_attack_trigger"
       ],
@@ -39474,7 +39467,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_52.GodPharaohsGiftTokenSpec",
         "quorune.rules.p2_sa_52.resolve_god_pharaohs_gift_trigger",
-        "quorune.compiler.p2_wire_sa_52.compile_god_pharaohs_gift_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_52_god_pharaohs_gift_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -39548,7 +39541,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.begin_combat.if_cast_instant_sorcery_create_x_elemental",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_36.compile_rootha_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_36.RoothaCombatResult",
         "quorune.rules.p2_sa_36.RoothaTokenSpec",
         "quorune.rules.p2_sa_36.resolve_rootha_combat_trigger"
@@ -39625,7 +39618,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.begin_combat.modal_commander_both_soldier_token_or_buff",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b42._compile_soldier_military_program",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b42.resolve_soldier_military_program",
         "quorune.rules.p2_b42.controls_a_commander"
       ],
@@ -39698,7 +39691,7 @@
       "implementation_components": [
         "quorune.rules.p2_b23_combat_util.validate_shadrix_modes",
         "quorune.rules.p2_b23_combat_util.resolve_shadrix_trigger",
-        "quorune.compiler.p2_wire_b23_combat_util.compile_shadrix_silverquill_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_shadrix_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -39766,7 +39759,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.begin_combat.pay_two_energy_reflexive_copy_retaining_energy_abilities",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_aurora_shifter_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.resolve_aurora_shifter_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -40688,8 +40681,8 @@
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_w06",
         "quorune.rules.p2_b1_w06.bind_brimaz_block_token",
-        "quorune.semantic_runtime.p2_b1_w06_runtime.BrimazBlockTokenHandler",
-        "quorune.semantic_runtime.p2_b1_w06_runtime.execute_brimaz_block_token_intent",
+        "quorune.semantic_runtime.combat_triggers_01_runtime.BrimazBlockTokenHandler",
+        "quorune.semantic_runtime.combat_triggers_01_runtime.execute_brimaz_block_token_intent",
         "quorune.block_transition_engine_adapter.commit_engine_put_blocking"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_01.P2Sb01BrimazEngineTests.test_brimaz_block_creates_blocking_cat_soldier_token_without_refiring_block_trigger.",
@@ -41434,7 +41427,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.each_opponent_creature_total_pt_colorless_eldrazi_copy_token",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_benthic_anomaly_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.resolve_benthic_anomaly_cast_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -41506,7 +41499,7 @@
       "id": "trigger.cast.each_opponent_threaten_trample_haste_annihilator",
       "implementation_components": [
         "quorune.rules.p2_sa_65.resolve_hideous_taskmaster_cast_trigger",
-        "quorune.compiler.p2_wire_sa_65.compile_hideous_taskmaster_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_65_taskmaster_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -41579,7 +41572,7 @@
       "id": "trigger.cast.each_player_sacrifice_x_etb_counters",
       "implementation_components": [
         "quorune.rules.p2_sa_65.resolve_gluttonous_hellkite_cast_trigger",
-        "quorune.compiler.p2_wire_sa_65.compile_gluttonous_hellkite_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_65_hellkite_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -41652,7 +41645,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_69.ulalek_should_trigger",
         "quorune.rules.p2_sa_69.resolve_ulalek_copy_stack",
-        "quorune.compiler.p2_wire_sa_69.compile_ulalek_fused_atrocity_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_ulalek_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -41725,7 +41718,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_64.magmarch_can_trigger",
         "quorune.rules.p2_sa_64.resolve_magmarch_spell_copy",
-        "quorune.compiler.p2_wire_sa_64.compile_exterminator_magmarch_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_64_magmarch_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -41889,7 +41882,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_70.arcane_bombardment_should_trigger",
         "quorune.rules.p2_sa_70.resolve_arcane_bombardment_trigger",
-        "quorune.compiler.p2_wire_sa_70.compile_arcane_bombardment_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_70_arcane_bombardment_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -41959,7 +41952,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.first_instant_sorcery_free_cast_or_first_mate_ragavan",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_46.compile_baral_and_kari_zev_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_46.should_trigger_baral_and_kari_zev",
         "quorune.rules.p2_sa_46.resolve_baral_and_kari_zev_trigger"
       ],
@@ -42030,7 +42023,7 @@
       "id": "trigger.cast.first_outlaw_spell_draw_lose_life",
       "implementation_components": [
         "quorune.rules.p2_sa_71.resolve_discreet_retreat_trigger",
-        "quorune.compiler.p2_wire_sa_71.compile_discreet_retreat_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_71_discreet_retreat_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -42237,7 +42230,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.instant_or_sorcery_intervening_if_charge_counter_cap_three",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_46.compile_adaptive_training_post_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_46.should_trigger_adaptive_training_post",
         "quorune.rules.p2_sa_46.resolve_adaptive_training_post_trigger"
       ],
@@ -42306,7 +42299,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.noncreature_damage_each_opponent_spell_colors",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_19.compile_crystal_inhuman_princess_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_19.resolve_crystal_noncreature_trigger",
         "quorune.rules.p2_sa_19.count_spell_colors"
       ],
@@ -42386,7 +42379,7 @@
       "implementation_components": [
         "quorune.rules.p2_lifelink_curses.should_trigger_graha_tia",
         "quorune.rules.p2_lifelink_curses.resolve_graha_tia_trigger",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_graha_tia_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -42458,7 +42451,7 @@
       "implementation_components": [
         "quorune.rules.p2_lifelink_curses.krile_valid_targets",
         "quorune.rules.p2_lifelink_curses.resolve_krile_trigger",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_krile_baldesion_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -42600,7 +42593,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_45.is_outlaw_spell",
         "quorune.rules.p2_sa_45.resolve_double_down_trigger",
-        "quorune.compiler.p2_wire_sa_45.compile_double_down_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -42672,7 +42665,7 @@
         "quorune.rules.p2_sa_69.EldraziScionTokenSpec",
         "quorune.rules.p2_sa_69.count_vile_redeemer_deaths",
         "quorune.rules.p2_sa_69.resolve_vile_redeemer_cast_trigger",
-        "quorune.compiler.p2_wire_sa_69.compile_vile_redeemer_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_redeemer_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -42811,7 +42804,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.remove_all_counters_reduce_next_spell_cost",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_66.compile_mutated_cultist_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_66.resolve_mutated_cultist_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_66_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -42883,7 +42876,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast.while_control_commander_copy_spell",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_18.compile_ancestral_communion_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_18.resolve_ancestral_communion_cast_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_18_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -42959,7 +42952,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast_creature.counter_power_threshold_draw_and_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_47.compile_eshki_temurs_roar_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_47.resolve_eshki_cast_creature"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_47_handlers_discovered, test_p2_wire_sa_47_all_cards_exact_with_caps, test_p2_wire_sa_47_eshki_thresholds) verify missing registry or capability gates reject cleanly.",
@@ -43123,7 +43116,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast_mv_four_or_more.optional_exile_top_play_until_next_exile",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_28.compile_superior_foes_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_28.resolve_superior_foes_cast_trigger",
         "quorune.rules.p2_sa_28.superior_foes_can_play_exiled_card"
       ],
@@ -43271,7 +43264,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast_noncreature.optional_vehicle_become_artifact_creature_eot",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_28.compile_fantasticar_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_28.resolve_fantasticar_noncreature_cast_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_28_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -43345,7 +43338,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast_or_attack.colorless_creatures_plus_one_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_68.compile_titans_vanguard_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_68.is_effective_colorless",
         "quorune.rules.p2_sa_68.resolve_titans_vanguard_trigger"
       ],
@@ -43546,7 +43539,7 @@
         "quorune.rules.p2_sa_48.spell_mana_value",
         "quorune.rules.p2_sa_48.permanent_mana_value",
         "quorune.rules.p2_sa_48.resolve_hammerhead_tyrant_trigger",
-        "quorune.compiler.p2_wire_sa_48.compile_hammerhead_tyrant_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_48_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -43617,7 +43610,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.cast_spell_single_controlled_creature.create_soldier_haste_copy_spell",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_31.compile_frontline_heroism_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_31.frontline_heroism_triggers_for_spell",
         "quorune.rules.p2_sa_31.resolve_frontline_heroism_trigger"
       ],
@@ -43759,8 +43752,8 @@
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_w05",
         "quorune.rules.p2_b1_w05.bind_admiral_brass_reanimate",
-        "quorune.semantic_choices.p2_b1_w05_choices.AdmiralBrassReanimateChoiceHandler",
-        "quorune.semantic_runtime.p2_b1_w05_runtime.execute_admiral_brass_reanimate_intent"
+        "quorune.semantic_choices.tokens_counters_04_choices.AdmiralBrassReanimateChoiceHandler",
+        "quorune.semantic_runtime.tokens_counters_14_runtime.execute_admiral_brass_reanimate_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_06.P2Sb06AdmiralBrassEngineTests.test_admiral_brass_reanimates_pirate_with_finality_base_4_4_and_haste.",
       "implementation_mutation_status": "killed",
@@ -44064,7 +44057,7 @@
       "implementation_components": [
         "quorune.rules.p2_b31_chaos_wheel.resolve_fight_rigging_hideaway_etb",
         "quorune.rules.p2_b31_chaos_wheel.resolve_fight_rigging_combat_trigger",
-        "quorune.compiler.p2_wire_b31_chaos_wheel.compile_fight_rigging_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b31_chaos_wheel_fail_closed_none_registry, test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -44137,7 +44130,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_64.SandWarriorTokenSpec",
         "quorune.rules.p2_sa_64.resolve_desert_warfare_combat_tokens",
-        "quorune.compiler.p2_wire_sa_64.compile_desert_warfare_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_64_desert_warfare_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -44298,7 +44291,7 @@
       "id": "trigger.combat.optional_energy_reflexive_copy_5_5_haste_sac",
       "implementation_components": [
         "quorune.rules.p2_sa_54.resolve_saheeli_combat_copy",
-        "quorune.compiler.p2_wire_sa_54.compile_saheeli_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_54_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -44526,7 +44519,7 @@
       "implementation_components": [
         "quorune.rules.p2_tokens_costmods.kitt_kanto_etb_effect",
         "quorune.rules.p2_tokens_costmods.kitt_kanto_combat_trigger",
-        "quorune.compiler.p2_wire_tokens_costmods.compile_kitt_kanto_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_tokens_costmods_fail_closed_none_registry, test_p2_wire_tokens_costmods_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -44693,7 +44686,7 @@
       "implementation_components": [
         "quorune.rules.p2_b31_chaos_wheel.resolve_gogo_combat_trigger",
         "quorune.rules.p2_b31_chaos_wheel.cleanup_gogo_eot",
-        "quorune.compiler.p2_wire_b31_chaos_wheel.compile_gogo_mysterious_mime_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b31_chaos_wheel_fail_closed_none_registry, test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -44915,7 +44908,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_begin.each_player_d20_highest_opponent_cant_attack",
       "implementation_components": [
-        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_haste_combat.resolve_chaos_dragon_d20_roll",
         "quorune.rules.p2_haste_combat.chaos_dragon_can_attack_recipient",
         "quorune.rules.p2_haste_combat.chaos_dragon_attack_constraints"
@@ -44985,7 +44978,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_begin.mill_random_opponent_must_attack_indestructible_type_pump",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_58.compile_ursine_monstrosity_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_58.resolve_ursine_combat_trigger",
         "quorune.rules.p2_sa_58.ursine_must_attack_player"
       ],
@@ -45058,7 +45051,7 @@
       "id": "trigger.combat_begin.optional_animate_treasures_3_3_construct_assassin",
       "implementation_components": [
         "quorune.rules.p2_sa_74.resolve_vihaan_goldwaker_combat_trigger",
-        "quorune.compiler.p2_wire_sa_74.compile_vihaan_goldwaker_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_74_vihaan_goldwaker_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -45195,7 +45188,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_begin.random_unattacked_opponent_must_attack_or_tap",
       "implementation_components": [
-        "quorune.compiler.p2_wire_haste_combat.P2_FACE_HANDLERS",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_haste_combat.choose_territorial_hellkite_opponent",
         "quorune.rules.p2_haste_combat.hellkite_attack_requirement",
         "quorune.rules.p2_haste_combat.validate_hellkite_attack_choice"
@@ -45266,7 +45259,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_begin.reveal_top_copy_until_eot_with_flying",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_17.compile_vesuvan_drifter_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_17.resolve_vesuvan_drifter_combat_trigger",
         "quorune.rules.p2_sa_17.vesuvan_drifter_can_look_at_top"
       ],
@@ -45433,7 +45426,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.attacked_last_turn_exile_nonland",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b38.compile_o_kagachi_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b38.record_declared_attack",
         "quorune.rules.p2_b38.resolve_o_kagachi_exile_trigger"
       ],
@@ -45575,7 +45568,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.commander_self_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_jocasta_automaton_avenger_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_jocasta_commander_damage"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -45649,7 +45642,7 @@
       "id": "trigger.combat_damage.creature_excess_damage_energy",
       "implementation_components": [
         "quorune.rules.p2_sa_67.resolve_overclocked_electromancer_excess_energy",
-        "quorune.compiler.p2_wire_sa_67.compile_overclocked_electromancer_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_67_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -45785,7 +45778,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.d12_double_plus_one_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b45.compile_sword_of_hours_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b45.roll_sword_d12",
         "quorune.rules.p2_b45.resolve_sword_combat_damage_trigger"
       ],
@@ -45857,7 +45850,7 @@
       "id": "trigger.combat_damage.destroy_opponent_choice_nonland_permanent",
       "implementation_components": [
         "quorune.rules.p2_sa_70.resolve_bladegriff_prototype_trigger",
-        "quorune.compiler.p2_wire_sa_70.compile_bladegriff_prototype_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_70_bladegriff_prototype_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -45928,7 +45921,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_64.TarmogoyfTokenSpec",
         "quorune.rules.p2_sa_64.resolve_disa_combat_damage_tokens",
-        "quorune.compiler.p2_wire_sa_64.compile_disa_the_restless_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_64_disa_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -45997,7 +45990,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.dragon_modal_once_per_turn_three_modes",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b39.compile_parapet_thrasher_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b39.parapet_thrasher_trigger_batches",
         "quorune.rules.p2_b39.resolve_parapet_thrasher_trigger"
       ],
@@ -46071,7 +46064,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_38.foot_chopper_should_trigger",
         "quorune.rules.p2_sa_38.foot_chopper_resolve_saboteur",
-        "quorune.compiler.p2_wire_sa_38.compile_foot_chopper_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_38_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -46147,7 +46140,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_73.resolve_nashi_combat_damage_exile",
         "quorune.rules.p2_sa_73.resolve_nashi_play_choice",
-        "quorune.compiler.p2_wire_sa_73.compile_nashi_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_73_nashi_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -46216,7 +46209,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.exile_opponent_top_facedown_play_any_mana",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_24.compile_klaw_master_of_sound_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_24.resolve_klaw_combat_damage_exile"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_24_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -46291,7 +46284,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.exile_until_nonland_free_cast_pay_life_mv",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_63.compile_bismuth_mindrender_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_63.resolve_bismuth_mindrender_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_63_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -46363,7 +46356,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.linked_exile_return_owned_creatures",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_08.compile_ss_botany_bay_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_08.resolve_botany_bay_combat_damage"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_08_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -46682,7 +46675,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.mutual_draw_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b48.compile_xyris_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b48.resolve_xyris_combat_damage_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b48_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -46821,7 +46814,7 @@
       "id": "trigger.combat_damage.one_or_more_treasure_and_manifest_top",
       "implementation_components": [
         "quorune.rules.p2_sa_73.resolve_orochi_combat_damage_trigger",
-        "quorune.compiler.p2_wire_sa_73.compile_orochi_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_73_orochi_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -46890,7 +46883,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.optional_draw_lose_life_per_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_37.compile_bebop_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_37.resolve_bebop_combat_damage"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_37_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -46961,7 +46954,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.optional_pay_nonwhite_creature_sweep",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b39.compile_oros_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b39.oros_trigger_fires",
         "quorune.rules.p2_b39.resolve_oros_trigger"
       ],
@@ -47031,7 +47024,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.pay_exile_top_face_down_linked_free_play",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b35.compile_intet_the_dreamer_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b35.resolve_intet_trigger",
         "quorune.rules.p2_b35.project_intet_exiled_card",
         "quorune.rules.p2_b35.play_intet_exiled_card"
@@ -47104,7 +47097,7 @@
       "id": "trigger.combat_damage.player_draw_base_power",
       "implementation_components": [
         "quorune.rules.p2_sa_78.resolve_curie_combat_damage_draw",
-        "quorune.compiler.p2_wire_sa_78.compile_curie_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_78_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -47175,7 +47168,7 @@
         "quorune.rules.p2_b23_combat_util.wrexial_can_be_blocked",
         "quorune.rules.p2_b23_combat_util.validate_wrexial_target",
         "quorune.rules.p2_b23_combat_util.resolve_wrexial_cast",
-        "quorune.compiler.p2_wire_b23_combat_util.compile_wrexial_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b23_combat_util_wrexial_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -47314,7 +47307,7 @@
       "id": "trigger.combat_damage.player_optional_mill_land_deploy_tapped",
       "implementation_components": [
         "quorune.rules.p2_sa_67.resolve_rampant_frogantua_combat_mill",
-        "quorune.compiler.p2_wire_sa_67.compile_rampant_frogantua_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_67_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -47382,7 +47375,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.player_rad_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_80.compile_infesting_radroach_faces",
+        "quorune.compiler.p2_wire_specs.sa_71_80",
         "quorune.rules.p2_sa_80.resolve_radroach_combat_damage"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_80_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -47531,7 +47524,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.player_sacrifice_artifact_treasure",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_killmonger_ruthless_usurper_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_killmonger_combat_damage"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -47604,7 +47597,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.player_self_plus_one_counters_per_land_controlled",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_07.compile_planet_killer_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_07.planet_killer_must_attack",
         "quorune.rules.p2_sa_07.resolve_planet_killer_combat_damage_trigger"
       ],
@@ -47760,7 +47753,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.reanimate_creature_mv_le_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_37.compile_warsinger_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_37.is_eligible_warsinger_target",
         "quorune.rules.p2_sa_37.resolve_warsinger_combat_damage"
       ],
@@ -47903,7 +47896,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.secret_hand_mv_guess_free_cast",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_16.compile_master_of_predicaments_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_16.master_of_predicaments_mana_value",
         "quorune.rules.p2_sa_16.resolve_master_of_predicaments"
       ],
@@ -48193,7 +48186,7 @@
       "id": "trigger.combat_damage.turn_face_up_or_plus_one_counter",
       "implementation_components": [
         "quorune.rules.p2_sa_56.resolve_staff_room_trigger",
-        "quorune.compiler.p2_wire_sa_56.compile_experimental_lab_staff_room_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_56_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -48262,7 +48255,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage.villainous_choice_sac_nontoken_or_drain_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_19.compile_damocles_base_sword_of_kang_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_19.resolve_damocles_base_villainous_choice"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_19_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -48495,7 +48488,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage_opponent.draw_and_may_draw_for_attack_lock",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_30.compile_willie_lumpkin_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_30.resolve_willie_lumpkin_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_30_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -48570,7 +48563,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage_opponent.one_or_more_goaded_create_treasure",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_27.compile_puppet_master_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_27.resolve_puppet_master_goaded_damage_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_27_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -48643,7 +48636,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage_player.exile_random_gy_spell_cast_next_upkeep_free",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_26.compile_power_pack_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_26.resolve_power_pack_combat_damage_trigger",
         "quorune.rules.p2_sa_26.resolve_power_pack_spell_destination"
       ],
@@ -48719,7 +48712,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage_player.exile_top_two_face_down_cast_hero_or_noncreature_free",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_27.compile_scarlet_witch_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_27.resolve_scarlet_witch_combat_damage_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_27_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -48792,7 +48785,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage_player.force_target_attack_player_until_next_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_28.compile_silver_surfer_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_28.resolve_silver_surfer_combat_damage_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_28_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -48939,7 +48932,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_damage_player.look_top_permanent_to_bf_or_hand",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_25.compile_nyami_mother_ship_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_25.resolve_nyami_combat_damage_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_25_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -49016,7 +49009,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_59.can_controller_view_hideaway_card",
         "quorune.rules.p2_sa_59.resolve_evercoat_play_exiled",
-        "quorune.compiler.p2_wire_sa_59.compile_evercoat_ursine_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_59_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -49318,7 +49311,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.combat_noncreature_keywords_and_attack_pay_rgwu_splash_combat_damage",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_22.compile_human_torch_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_22.resolve_human_torch_beginning_of_combat",
         "quorune.rules.p2_sa_22.resolve_human_torch_combat_damage_splash"
       ],
@@ -49403,7 +49396,7 @@
       "id": "trigger.commander_attacks.create_mercenary_token",
       "implementation_components": [
         "quorune.rules.p2_sa_74.resolve_we_ride_at_dawn_trigger",
-        "quorune.compiler.p2_wire_sa_74.compile_we_ride_at_dawn_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_74_we_ride_at_dawn_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -49654,7 +49647,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.commander_etb_or_attack.plus_one_counter_reveal_land_tapped",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_05.compile_janice_rand_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_05.should_janice_rand_trigger",
         "quorune.rules.p2_sa_05.resolve_janice_rand_trigger"
       ],
@@ -52777,7 +52770,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.connive.controlled_creature_counters_each_villain",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_iron_monger_sadistic_tycoon_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_iron_monger_connive"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -52853,7 +52846,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.connive.plan_counter_and_sixth_sacrifice_exile_four_free_cast",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_22.compile_glorious_purpose_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_22.resolve_glorious_purpose_connive"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_22_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -52933,7 +52926,7 @@
       "implementation_components": [
         "quorune.rules.p2_deathtouch_saboteur.ashnod_trigger_qualifies",
         "quorune.rules.p2_deathtouch_saboteur.resolve_ashnod_ability_copy",
-        "quorune.compiler.p2_wire_deathtouch_saboteur.compile_ashnod_faces"
+        "quorune.compiler.p2_wire_specs.sb_3"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_deathtouch_saboteur_fail_closed_without_cap_or_registry) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -53004,7 +52997,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.copy.opponent_entering_creature_etb",
       "implementation_components": [
-        "quorune.compiler.p2_wire_flash_tricks.compile_aboleth_spawn_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_flash_tricks.AbolethSpawnTriggerSpec",
         "quorune.rules.p2_flash_tricks.AbolethSpawnCopyPlan",
         "quorune.rules.p2_flash_tricks.should_trigger_aboleth_spawn",
@@ -53362,7 +53355,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.counters.copy_non_kree_creature_counters_optional",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_19.compile_captain_marvel_apex_avenger_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_19.resolve_captain_marvel_counter_copy"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_19_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -53439,7 +53432,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_41.CreamOfTheCropResult",
         "quorune.rules.p2_sa_41.resolve_cream_of_the_crop_trigger",
-        "quorune.compiler.p2_wire_sa_41.compile_cream_of_the_crop_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_41_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -53655,7 +53648,7 @@
         "quorune.rules.p2_b30_tokens_go_wide.resolve_decree_of_justice_cast",
         "quorune.rules.p2_b30_tokens_go_wide.cycle_decree_of_justice",
         "quorune.rules.p2_b30_tokens_go_wide.resolve_decree_of_justice_cycling_trigger",
-        "quorune.compiler.p2_wire_b30_tokens_go_wide.compile_decree_of_justice_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b30_tokens_go_wide_fail_closed_none_registry, test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -53729,9 +53722,9 @@
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_w02",
         "quorune.rules.p2_b1_w02.bind_breeches_pirate_impulse",
-        "quorune.semantic_runtime.p2_b1_w02_runtime.BreechesPirateImpulseHandler",
-        "quorune.semantic_runtime.p2_b1_w02_runtime.execute_breeches_pirate_impulse_intent",
-        "quorune.semantic_runtime.p2_b1_w02_runtime.collect_breeches_damage_batch_triggers",
+        "quorune.semantic_runtime.combat_triggers_14_runtime.BreechesPirateImpulseHandler",
+        "quorune.semantic_runtime.combat_triggers_14_runtime.execute_breeches_pirate_impulse_intent",
+        "quorune.semantic_runtime.combat_triggers_14_runtime.collect_breeches_damage_batch_triggers",
         "quorune.impulse_access.temporary_play_permission_is_current",
         "quorune.opponent_library_exile.opponent_library_exile_spend_context"
       ],
@@ -54087,7 +54080,7 @@
       "id": "trigger.death.opponent_creature_exile_with_hit_counter",
       "implementation_components": [
         "quorune.rules.p2_sa_73.resolve_mari_opponent_creature_dies_exile",
-        "quorune.compiler.p2_wire_sa_73.compile_mari_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_73_mari_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -54152,7 +54145,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.death.token_chain_fish_whale_kraken",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b40.compile_reef_worm_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b40.resolve_reef_worm_zone_change"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -54220,7 +54213,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.death.transfer_all_counters_as_plus_one",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b48.compile_yuna_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b48.resolve_yuna_death_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b48_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -54637,7 +54630,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_64.desert_warfare_watches_event",
         "quorune.rules.p2_sa_64.resolve_desert_warfare_delayed_return",
-        "quorune.compiler.p2_wire_sa_64.compile_desert_warfare_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_64_desert_warfare_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -57230,7 +57223,7 @@
         "quorune.rules.p2_pw_loyalty.install_jace_attack_shrink",
         "quorune.rules.p2_pw_loyalty.apply_jace_attack_shrink",
         "quorune.rules.p2_pw_loyalty.expire_jace_attack_shrink_triggers",
-        "quorune.compiler.p2_wire_pw_loyalty.P2_FACE_HANDLERS"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_pw_loyalty_fail_closed_without_caps_and_none_registry) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -57386,7 +57379,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_56.has_delirium",
         "quorune.rules.p2_sa_56.resolve_fear_of_burning_alive_trigger",
-        "quorune.compiler.p2_wire_sa_56.compile_fear_of_burning_alive_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_56_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -57591,7 +57584,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_42.permanent_card_mana_value_in_graveyard",
         "quorune.rules.p2_sa_42.resolve_pucas_covenant_dies_trigger",
-        "quorune.compiler.p2_wire_sa_42.compile_pucas_covenant_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_42_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -57663,7 +57656,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.create_x_tribble_tokens_lki_power",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_10.compile_tribble_cluster_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_10.resolve_tribble_cluster_dies_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_10_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -57871,7 +57864,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.enchanted_creature_draw_per_controlled_aura",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_34.compile_hateful_eidolon_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_34.resolve_hateful_eidolon_dies_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_34_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -57946,7 +57939,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_77.cass_should_trigger",
         "quorune.rules.p2_sa_77.resolve_cass_hand_of_vengeance_dies_trigger",
-        "quorune.compiler.p2_wire_sa_77.compile_cass_hand_of_vengeance_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_77_cass_hand_of_vengeance_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58019,7 +58012,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_45.is_brenard_eligible_death",
         "quorune.rules.p2_sa_45.build_brenard_food_golem_copy_token",
-        "quorune.compiler.p2_wire_sa_45.compile_brenard_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_45_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58089,7 +58082,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_79.resolve_gunner_conscript_dies_enchanted",
         "quorune.rules.p2_sa_79.resolve_gunner_conscript_dies_equipped",
-        "quorune.compiler.p2_wire_sa_79.compile_gunner_conscript_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_79_gunner_conscript_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58237,7 +58230,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.may_exile_self_other_graveyard_card_to_top",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_40.compile_cavalier_of_thorns_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_40.resolve_cavalier_dies_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_40_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -58388,7 +58381,7 @@
         "quorune.rules.p2_b26_fly_etb2.resolve_felisa_mentor",
         "quorune.rules.p2_b26_fly_etb2.felisa_total_counters",
         "quorune.rules.p2_b26_fly_etb2.resolve_felisa_death_trigger",
-        "quorune.compiler.p2_wire_b26_fly_etb2.compile_felisa_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b26_fly_etb2_felisa_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58453,7 +58446,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.opponent_creature_damaged_by_source_this_turn_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_22.compile_hawkeye_avenging_archer_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_22.should_hawkeye_draw_on_death",
         "quorune.rules.p2_sa_22.resolve_hawkeye_death_trigger"
       ],
@@ -58537,7 +58530,7 @@
       "id": "trigger.dies.opponent_minus_one_counter_reanimate",
       "implementation_components": [
         "quorune.rules.p2_sa_42.resolve_necroskitter_dies_trigger",
-        "quorune.compiler.p2_wire_sa_42.compile_necroskitter_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_42_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58612,7 +58605,7 @@
       "id": "trigger.dies.opponent_minus_one_counter_reanimate_once_per_turn",
       "implementation_components": [
         "quorune.rules.p2_sa_42.resolve_reaper_dies_trigger",
-        "quorune.compiler.p2_wire_sa_42.compile_reaper_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_42_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58686,7 +58679,7 @@
         "quorune.rules.p2_sa_13.GraveyardCardSnapshot",
         "quorune.rules.p2_sa_13.undead_butler_reflexive_targets",
         "quorune.rules.p2_sa_13.resolve_undead_butler_dies",
-        "quorune.compiler.p2_wire_sa_13.compile_undead_butler_faces"
+        "quorune.compiler.p2_wire_specs.sa_01_14"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_13_undead_butler_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58756,7 +58749,7 @@
       "id": "trigger.dies.optional_gain_life_per_graveyard_creature_exile_self",
       "implementation_components": [
         "quorune.rules.p2_sa_61.resolve_skyfisher_spider_dies_trigger",
-        "quorune.compiler.p2_wire_sa_61.compile_skyfisher_spider_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_61_skyfisher_spider_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58887,7 +58880,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_76.resolve_behemoth_of_vault_0_dies_trigger",
         "quorune.rules.p2_sa_76.resolve_behemoth_of_vault_0_reflexive_destroy",
-        "quorune.compiler.p2_wire_sa_76.compile_behemoth_of_vault_0_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_76_behemoth_of_vault_0_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -58959,7 +58952,7 @@
         "quorune.rules.p2_b27_morph_disguise.yedora_death_trigger_eligible",
         "quorune.rules.p2_b27_morph_disguise.resolve_yedora_return",
         "quorune.rules.p2_b27_morph_disguise.turn_up_yedora_forest",
-        "quorune.compiler.p2_wire_b27_morph_disguise.compile_yedora_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b27_morph_disguise_yedora_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -59096,7 +59089,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.self_return_as_aura_enchant_forest_mana_rad",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_80.compile_harold_and_bob_faces",
+        "quorune.compiler.p2_wire_specs.sa_71_80",
         "quorune.rules.p2_sa_80.resolve_harold_and_bob_dies",
         "quorune.rules.p2_sa_80.resolve_harold_and_bob_enchanted_forest_mana"
       ],
@@ -59238,7 +59231,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.vampire_optional_exile_linked_bat_token",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b46.compile_timothar_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b46.resolve_timothar_vampire_dies",
         "quorune.rules.p2_b46.copy_timothar_bat_token",
         "quorune.rules.p2_b46.resolve_timothar_bat_combat_damage"
@@ -59312,7 +59305,7 @@
       "implementation_components": [
         "quorune.rules.p2_b47.should_trigger_veteran_explorer",
         "quorune.rules.p2_b47.resolve_veteran_explorer",
-        "quorune.compiler.p2_wire_b47.compile_veteran_explorer_faces"
+        "quorune.compiler.p2_wire_specs.sb_3"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b47_veteran_explorer_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -59378,7 +59371,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.dies.zombie_or_mutant_power_differs_base_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_80.compile_jason_bright_faces",
+        "quorune.compiler.p2_wire_specs.sa_71_80",
         "quorune.rules.p2_sa_80.effective_base_power",
         "quorune.rules.p2_sa_80.resolve_jason_bright_dies"
       ],
@@ -59538,7 +59531,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.discard.may_exile_from_graveyard_play_until_next_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_25.compile_moonstone_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_25.resolve_moonstone_discard_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_25_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -59689,7 +59682,7 @@
         "quorune.rules.p2_sa_20.is_doctor_doom_land_discard_trigger",
         "quorune.rules.p2_sa_20.resolve_doctor_doom_discard_trigger",
         "quorune.rules.p2_sa_20.resolve_doctor_doom_begin_combat_trigger",
-        "quorune.compiler.p2_wire_sa_20.compile_doctor_doom_faces"
+        "quorune.compiler.p2_wire_specs.sa_15_28"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_20_doctor_doom_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -59756,7 +59749,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.draw.put_plus1_counter_on_self",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_27.compile_shang_chi_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_27.resolve_shang_chi_draw_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_27_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -62320,7 +62313,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.enchantment_enters.tap_up_to_one_and_goad",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_34.compile_killian_decisive_mentor_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_34.resolve_killian_enchantment_etb_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_34_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -62596,7 +62589,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.counter_power_seven_prepare",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_37.compile_yavimaya_bloomsage_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_37.resolve_yavimaya_bloomsage_end_step",
         "quorune.rules.p2_sa_37.can_cast_prepared_copy",
         "quorune.rules.p2_sa_37.cast_prepared_copy"
@@ -62737,7 +62730,7 @@
       "implementation_components": [
         "quorune.rules.p2_lifelink_curses.should_trigger_mog_dance",
         "quorune.rules.p2_lifelink_curses.resolve_mog_dance",
-        "quorune.compiler.p2_wire_lifelink_curses.compile_mog_moogle_warrior_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_lifelink_curses_fail_closed_without_registry_and_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -62808,7 +62801,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.delirium_exile_four_types_reanimate_finality",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_58.compile_winter_cynical_opportunist_faces",
+        "quorune.compiler.p2_wire_specs.sa_57_70",
         "quorune.rules.p2_sa_58.resolve_winter_delirium",
         "quorune.rules.p2_sa_58.finality_counter_destination"
       ],
@@ -62881,7 +62874,7 @@
         "quorune.rules.p2_sa_55.card_type_signature",
         "quorune.rules.p2_sa_55.cards_share_all_card_types",
         "quorune.rules.p2_sa_55.resolve_demonic_covenant_end_step",
-        "quorune.compiler.p2_wire_sa_55._compile_demonic_covenant"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_55_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -63019,7 +63012,7 @@
       "id": "trigger.end_step.enchanted_opponent_mutual_draw",
       "implementation_components": [
         "quorune.rules.p2_sa_62.resolve_tenuous_truce_end_step",
-        "quorune.compiler.p2_wire_sa_62.compile_tenuous_truce_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_62_tenuous_truce_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -63084,7 +63077,7 @@
       "id": "trigger.end_step.exile_creature_gy_spirit_mv4",
       "implementation_components": [
         "quorune.rules.p2_b44.resolve_summoners_sending_trigger",
-        "quorune.compiler.p2_wire_b44.compile_summoners_sending_faces"
+        "quorune.compiler.p2_wire_specs.sb_2"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b44_fail_closed_none_registry, test_p2_wire_b44_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -63153,7 +63146,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.exile_gy_noncreature_nonland_create_spirit",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_35.compile_quintorius_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_35.resolve_quintorius_end_step_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_35_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -63233,7 +63226,7 @@
         "quorune.rules.p2_b34_saboteur_util.resolve_fandaniel_surveil",
         "quorune.rules.p2_b34_saboteur_util.fandaniel_life_loss_amount",
         "quorune.rules.p2_b34_saboteur_util.resolve_fandaniel_end_step",
-        "quorune.compiler.p2_wire_b34_saboteur_util.compile_fandaniel_faces"
+        "quorune.compiler.p2_wire_specs.sb_2"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b34_saboteur_util_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -63373,7 +63366,7 @@
       "id": "trigger.end_step.four_creatures_named_biovisionary_win",
       "implementation_components": [
         "quorune.rules.p2_sa_54.check_biovisionary_end_step",
-        "quorune.compiler.p2_wire_sa_54.compile_biovisionary_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_54_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -63517,7 +63510,7 @@
         "quorune.rules.p2_b34_saboteur_util.resolve_heidegger_combat_trigger",
         "quorune.rules.p2_b34_saboteur_util.heidegger_end_step_token_count",
         "quorune.rules.p2_b34_saboteur_util.resolve_heidegger_end_step",
-        "quorune.compiler.p2_wire_b34_saboteur_util.compile_heidegger_faces"
+        "quorune.compiler.p2_wire_specs.sb_2"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b34_saboteur_util_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -63664,7 +63657,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.if_modified_creature_died_create_inkling",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_34.compile_intermediate_chirography_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_34.is_modified_creature",
         "quorune.rules.p2_sa_34.resolve_intermediate_chirography_level3_trigger"
       ],
@@ -63805,7 +63798,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.if_no_monarch_target_opponent_becomes_monarch",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_25.compile_mbaku_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_25.resolve_mbaku_end_step_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_25_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -63880,7 +63873,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.intervening_if_life_gained_distribute_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_18.compile_lathiel_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_18.resolve_lathiel_end_step"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_18_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -63954,7 +63947,7 @@
         "quorune.rules.p2_b31_chaos_wheel.should_trigger_furious_rise",
         "quorune.rules.p2_b31_chaos_wheel.resolve_furious_rise_trigger",
         "quorune.rules.p2_b31_chaos_wheel.play_furious_rise_card",
-        "quorune.compiler.p2_wire_b31_chaos_wheel.compile_furious_rise_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b31_chaos_wheel_fail_closed_none_registry, test_p2_wire_b31_chaos_wheel_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -64021,7 +64014,7 @@
       "implementation_components": [
         "quorune.rules.p2_x_sinks.resolve_killer_service_etb",
         "quorune.rules.p2_x_sinks.resolve_killer_service_end_step",
-        "quorune.compiler.p2_wire_x_sinks.compile_killer_service_faces"
+        "quorune.compiler.p2_wire_specs.sb_4"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_x_sinks_fail_closed_none_registry, test_p2_wire_x_sinks_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -64175,7 +64168,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.landfall_prime_lands_primo_token",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_37.compile_zimone_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_37.is_prime_number",
         "quorune.rules.p2_sa_37.should_trigger_zimone_end_step",
         "quorune.rules.p2_sa_37.resolve_zimone_end_step"
@@ -64247,7 +64240,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.life_gained_counters_life_lost_reanimate",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_47.compile_betor_ancestors_voice_faces",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_47.resolve_betor_end_step"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_47_handlers_discovered, test_p2_wire_sa_47_all_cards_exact_with_caps, test_p2_wire_sa_47_betor_end_step_counters_and_reanimate) verify missing registry or capability gates reject cleanly.",
@@ -64405,8 +64398,8 @@
         "quorune.rules.p2_b1_w06.bind_mirko_end_step_reanimate",
         "quorune.rules.p2_b1_w06.capture_mirko_lki_power",
         "quorune.rules.trigger_source_information.trigger_result_source_information",
-        "quorune.semantic_choices.p2_b1_w06_choices.MirkoEndStepReanimateChoiceHandler",
-        "quorune.semantic_runtime.p2_b1_w06_runtime.execute_mirko_reanimate_intent"
+        "quorune.semantic_choices.combat_triggers_07_choices.MirkoEndStepReanimateChoiceHandler",
+        "quorune.semantic_runtime.combat_triggers_01_runtime.execute_mirko_reanimate_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_01.P2Sb01MirkoEngineTests.test_mirko_end_step_reanimates_with_finality_counter_and_exiles_on_death.",
       "implementation_mutation_status": "killed",
@@ -64539,7 +64532,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.per_player_optional_plus_one_counter",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b38.compile_nils_discipline_enforcer_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b38.resolve_nils_end_step_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b38_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
@@ -64607,7 +64600,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.random_opponent_graveyard_free_cast_owner_lifeloss",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b36.compile_kefka_dancing_mad_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b36.kefka_exile_random_from_graveyards",
         "quorune.rules.p2_b36.resolve_kefka_end_step_casts"
       ],
@@ -64680,7 +64673,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.simultaneous_secret_land_drop_opponent_draw",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b36.compile_kynaios_and_tiro_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b36.resolve_kynaios_and_tiro_end_step"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b36_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -64751,7 +64744,7 @@
         "quorune.rules.p2_b25_burn_dmg.legal_enchanters_bane_targets",
         "quorune.rules.p2_b25_burn_dmg.must_target_self_enchanters_bane",
         "quorune.rules.p2_b25_burn_dmg.resolve_enchanters_bane_trigger",
-        "quorune.compiler.p2_wire_b25_burn_dmg.compile_enchanters_bane_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b25_burn_dmg_fail_closed_none_registry, test_p2_wire_b25_burn_dmg_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -64821,7 +64814,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.end_step.time_counter_draw_x_sacrifice_at_nine",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_06.compile_kes_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_06.resolve_kes_end_step"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_06_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -65031,7 +65024,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_76.brotherhood_scribe_should_trigger",
         "quorune.rules.p2_sa_76.resolve_brotherhood_scribe_trigger",
-        "quorune.compiler.p2_wire_sa_76.compile_brotherhood_scribe_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_76_brotherhood_scribe_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -65160,7 +65153,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.enter_or_attack.exile_until_nonland_suspend_two",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_23.compile_kang_prime_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_23.resolve_kang_prime_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_23_fail_closed_missing_cap_and_none_registry) verify missing registry or capability gates reject cleanly.",
@@ -65235,7 +65228,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.enter_or_attack.reveal_top_free_cast_by_unique_lands",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_03.compile_commander_spock_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_03.count_differently_named_lands",
         "quorune.rules.p2_sa_03.resolve_commander_spock_trigger"
       ],
@@ -65879,7 +65872,7 @@
         "quorune.rules.p2_sa_29.spear_of_bashenga_etb",
         "quorune.rules.p2_sa_29.validate_spear_attack_target",
         "quorune.rules.p2_sa_29.resolve_spear_of_bashenga_attack",
-        "quorune.compiler.p2_wire_sa_29.compile_spear_of_bashenga_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_29_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -66104,7 +66097,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.animate_noncreature_artifacts_end_step_sac_lord",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_43",
+        "quorune.compiler.p2_wire_specs.sa_43_56",
         "quorune.rules.p2_sa_43.validate_depthshaker_targets",
         "quorune.rules.p2_sa_43.resolve_depthshaker_etb",
         "quorune.rules.p2_sa_43.depthshaker_static_keywords",
@@ -66185,7 +66178,7 @@
       "id": "trigger.etb.any_opponents_draw_ingredient_counters",
       "implementation_components": [
         "quorune.rules.p2_sa_59.resolve_communal_brewing_etb",
-        "quorune.compiler.p2_wire_sa_59.compile_communal_brewing_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_59_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -66253,7 +66246,7 @@
       "implementation_components": [
         "quorune.rules.p2_b30_tokens_go_wide.is_legal_druid_of_purification_choice",
         "quorune.rules.p2_b30_tokens_go_wide.resolve_druid_of_purification",
-        "quorune.compiler.p2_wire_b30_tokens_go_wide.compile_druid_of_purification_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b30_tokens_go_wide_fail_closed_none_registry, test_p2_wire_b30_tokens_go_wide_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -66382,7 +66375,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.aura_remove_from_combat_draw_tapped",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b38.compile_observed_stasis_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b38.resolve_observed_stasis_etb"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b38_fail_closed_missing_cap_and_none) verify missing registry or capability gates reject cleanly.",
@@ -66454,7 +66447,7 @@
         "quorune.rules.p2_b26_fly_etb2.resolve_celes_etb",
         "quorune.rules.p2_b26_fly_etb2.celes_graveyard_entry_triggers",
         "quorune.rules.p2_b26_fly_etb2.resolve_celes_counter_trigger",
-        "quorune.compiler.p2_wire_b26_fly_etb2.compile_celes_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b26_fly_etb2_celes_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -66521,7 +66514,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.batroc_damage_power_up_to_x_kicked_targets",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_19.compile_batroc_the_leaper_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_19.resolve_batroc_etb_damage"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_19_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -66597,7 +66590,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.bounce_up_to_one_other_artifact_or_creature_counter_if_artifact",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_27.compile_rescue_pepper_potts_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_27.resolve_rescue_etb_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_27_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -66793,7 +66786,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.controlled_dragon_counter_become_dragon_flying",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_12.compile_sarkhan_faces",
         "quorune.rules.p2_sa_12.resolve_sarkhan_dragon_etb_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_12_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -66870,7 +66862,7 @@
         "quorune.rules.p2_sa_38.pizzasaur_resolve_etb_counters",
         "quorune.rules.p2_sa_38.pizzasaur_validate_reflexive_target",
         "quorune.rules.p2_sa_38.pizzasaur_resolve_reflexive_destroy",
-        "quorune.compiler.p2_wire_sa_38.compile_dimension_x_pizzasaur_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_38_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -67022,7 +67014,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.declare_attackers_reselect_up_to_two",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_10.compile_tuvok_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_10.resolve_tuvok_etb_trigger",
         "quorune.rules.p2_sa_10.defending_player_target_still_legal"
       ],
@@ -67100,7 +67092,7 @@
         "quorune.rules.p2_sa_38.electric_seaweed_create_delayed_trigger",
         "quorune.rules.p2_sa_38.electric_seaweed_should_fire_delayed_trigger",
         "quorune.rules.p2_sa_38.electric_seaweed_non_wall_damage_targets",
-        "quorune.compiler.p2_wire_sa_38.compile_electric_seaweed_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_38_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -67176,7 +67168,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_65.SaprolingTokenSpec",
         "quorune.rules.p2_sa_65.resolve_infested_thrinax_death_trigger",
-        "quorune.compiler.p2_wire_sa_65.compile_infested_thrinax_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_65_thrinax_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -67249,7 +67241,7 @@
         "quorune.compiler.p2_wire_specs.p2_b1_w06",
         "quorune.rules.p2_b1_w06.bind_yao_guai_etb_destroy",
         "quorune.rules.ravenous.ravenous_reader_present",
-        "quorune.semantic_choices.p2_b1_w06_choices.YaoGuaiEtbDestroyChoiceHandler"
+        "quorune.semantic_choices.combat_triggers_07_choices.YaoGuaiEtbDestroyChoiceHandler"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_01.P2Sb01YaoGuaiEngineTests.test_yao_guai_etb_destroys_up_to_x_total_mv_including_x_cost_and_token_and_indestructible.",
       "implementation_mutation_status": "killed",
@@ -67451,7 +67443,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.draw_three_optional_put_up_to_three_lands_tapped",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_07.compile_arex_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_07.project_arex_power_toughness",
         "quorune.rules.p2_sa_07.resolve_arex_etb"
       ],
@@ -67528,7 +67520,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_29.validate_tri_sentinel_targets",
         "quorune.rules.p2_sa_29.resolve_tri_sentinel_etb",
-        "quorune.compiler.p2_wire_sa_29.compile_tri_sentinel_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_29_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -67602,7 +67594,7 @@
       "id": "trigger.etb.each_player_creature_type_return_from_graveyard",
       "implementation_components": [
         "quorune.rules.p2_b28_reanim_gy.resolve_grave_sifter_etb",
-        "quorune.compiler.p2_wire_b28_reanim_gy.compile_grave_sifter_faces"
+        "quorune.compiler.p2_wire_specs.sb_1"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b28_reanim_gy_all_seven_cards_fail_closed_without_cap) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -67746,7 +67738,7 @@
         "quorune.rules.p2_sa_52.PeemaBlockRequirementResult",
         "quorune.rules.p2_sa_52.peema_aether_seer_etb_energy",
         "quorune.rules.p2_sa_52.peema_aether_seer_block_requirement",
-        "quorune.compiler.p2_wire_sa_52.compile_peema_aether_seer_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_52_peema_aether_seer_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -67819,8 +67811,8 @@
       "implementation_components": [
         "quorune.compiler.p2_wire_specs.p2_b1_w05",
         "quorune.rules.p2_b1_w05.bind_motherlode_etb_energy",
-        "quorune.semantic_choices.p2_b1_w05_choices.MotherlodeEtbEnergyChoiceHandler",
-        "quorune.semantic_runtime.p2_b1_w05_runtime.execute_motherlode_etb_energy_intent"
+        "quorune.semantic_choices.tokens_counters_04_choices.MotherlodeEtbEnergyChoiceHandler",
+        "quorune.semantic_runtime.tokens_counters_14_runtime.execute_motherlode_etb_energy_intent"
       ],
       "implementation_mutation_rationale": "Stage B live CommanderEngine verification in tests.test_p2_sb_06.P2Sb06MotherlodeEngineTests.test_motherlode_etb_counts_target_opponent_nonbasic_lands_at_resolution.",
       "implementation_mutation_status": "killed",
@@ -67884,7 +67876,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.exchange_text_boxes_duration",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_15.compile_exchange_of_words_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_15.create_exchange_of_words_state",
         "quorune.rules.p2_sa_15.effective_rules_text_after_exchange"
       ],
@@ -67955,7 +67947,7 @@
       "id": "trigger.etb.exile_target_opponent_spell",
       "implementation_components": [
         "quorune.rules.p2_sa_74.resolve_smirking_spelljacker_etb",
-        "quorune.compiler.p2_wire_sa_74.compile_smirking_spelljacker_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_74_smirking_spelljacker_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -68023,7 +68015,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.exile_top_eight_may_cast_aura_free_rest_bottom_random",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_34.compile_herald_of_amity_faces",
+        "quorune.compiler.p2_wire_specs.sa_29_42",
         "quorune.rules.p2_sa_34.resolve_herald_of_amity_etb_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_34_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -68097,7 +68089,7 @@
       "id": "trigger.etb.food_token_optional_exile_three_repeat",
       "implementation_components": [
         "quorune.rules.p2_sa_60.resolve_insatiable_frugivore_etb",
-        "quorune.compiler.p2_wire_sa_60.compile_insatiable_frugivore_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_60_frugivore_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -68164,7 +68156,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.giants_count_damage_nongiant_creatures",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b46.compile_thundercloud_shaman_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b46.resolve_thundercloud_shaman_etb"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b46_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -68236,8 +68228,7 @@
         "quorune.rules.p2_sa_13.ScrapshooterTargetCandidate",
         "quorune.rules.p2_sa_13.scrapshooter_trigger_should_fire",
         "quorune.rules.p2_sa_13.scrapshooter_legal_targets",
-        "quorune.rules.p2_sa_13.resolve_scrapshooter_etb",
-        "quorune.compiler.p2_wire_sa_13.compile_scrapshooter_faces"
+        "quorune.rules.p2_sa_13.resolve_scrapshooter_etb"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_13_scrapshooter_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -68311,7 +68302,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_42.resolve_subterfuge_etb_trigger",
         "quorune.rules.p2_sa_42.resolve_subterfuge_combat_damage_draw",
-        "quorune.compiler.p2_wire_sa_42.compile_subterfuge_faces"
+        "quorune.compiler.p2_wire_specs.sa_29_42"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_42_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -68524,7 +68515,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.hexproof_counter_move_counters_from_controlled",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b42._compile_slippery_bogbonder",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b42.resolve_slippery_bogbonder_etb",
         "quorune.rules.p2_b42.CounterMove"
       ],
@@ -68678,7 +68669,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_71.resolve_crackling_spellslinger_etb",
         "quorune.rules.p2_sa_71.resolve_crackling_spellslinger_storm",
-        "quorune.compiler.p2_wire_sa_71.compile_crackling_spellslinger_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_71_crackling_spellslinger_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -68746,7 +68737,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.kang_goad_self_and_target_while_controlled",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_06.compile_kang_faces",
         "quorune.rules.p2_sa_06.build_kang_etb_goad_bindings",
         "quorune.rules.p2_sa_06.evaluate_goad_attack_requirement"
       ],
@@ -68947,7 +68937,7 @@
       "id": "trigger.etb.mill_five_then_return_aura_or_equipment_to_hand",
       "implementation_components": [
         "quorune.rules.p2_sa_78.resolve_dogmeat_etb_mill_return",
-        "quorune.compiler.p2_wire_sa_78.compile_dogmeat_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_78_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -69090,7 +69080,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_76.resolve_brotherhood_outcast_etb",
         "quorune.rules.p2_sa_76.apply_shield_counter_replacement",
-        "quorune.compiler.p2_wire_sa_76.compile_brotherhood_outcast_faces"
+        "quorune.compiler.p2_wire_specs.sa_71_80"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_76_brotherhood_outcast_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -69161,7 +69151,7 @@
       "id": "trigger.etb.move_any_plus1_counters_from_other_permanents",
       "implementation_components": [
         "quorune.rules.p2_sa_70.resolve_aetherborn_marauder_move_counters",
-        "quorune.compiler.p2_wire_sa_70.compile_aetherborn_marauder_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_70_aetherborn_marauder_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -69233,7 +69223,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_56.manifest_dread",
         "quorune.rules.p2_sa_56.resolve_glitch_interpreter_trigger",
-        "quorune.compiler.p2_wire_sa_56.compile_glitch_interpreter_faces"
+        "quorune.compiler.p2_wire_specs.sa_43_56"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_56_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -69307,7 +69297,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.noncommander_shield_counter_control_duration",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b42._compile_shield_broker",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b42.resolve_shield_broker_etb",
         "quorune.rules.p2_b42.evaluate_shield_broker_control",
         "quorune.rules.p2_b42.apply_shield_damage_replacement",
@@ -69512,7 +69502,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.opponent_creature_optional_aura_move",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b48.compile_prison_term_faces",
+        "quorune.compiler.p2_wire_specs.sb_3",
         "quorune.rules.p2_b48.resolve_prison_term_etb_move"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_b48_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -69583,7 +69573,6 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.optional_behold_dragon_create_treasure",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_12.compile_sarkhan_faces",
         "quorune.rules.p2_sa_12.behold_dragon_candidates",
         "quorune.rules.p2_sa_12.resolve_sarkhan_etb_trigger"
       ],
@@ -69655,7 +69644,7 @@
       "implementation_components": [
         "quorune.rules.p2_sa_09.resolve_tpring_fight",
         "quorune.rules.p2_sa_09.resolve_tpring_delayed_die_draw",
-        "quorune.compiler.p2_wire_sa_09.compile_tpring_faces"
+        "quorune.compiler.p2_wire_specs.sa_01_14"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_09_fail_closed_none_registry, test_p2_wire_sa_09_fail_closed_missing_capability) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -69730,7 +69719,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.optional_land_discard_reflexive_regrow",
       "implementation_components": [
-        "quorune.compiler.p2_wire_b36.compile_loamcrafter_faun_faces",
+        "quorune.compiler.p2_wire_specs.sb_2",
         "quorune.rules.p2_b36.resolve_loamcrafter_faun_etb",
         "quorune.rules.p2_b36.validate_loamcrafter_reflexive_targets",
         "quorune.rules.p2_b36.resolve_loamcrafter_reflexive_trigger"
@@ -69806,7 +69795,7 @@
         "quorune.rules.p2_sa_61.CreaturePTCharacteristics",
         "quorune.rules.p2_sa_61.compute_base_power_and_toughness",
         "quorune.rules.p2_sa_61.resolve_rapid_augmenter_base_power_trigger",
-        "quorune.compiler.p2_wire_sa_61.compile_rapid_augmenter_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_61_rapid_augmenter_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -69874,7 +69863,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.other_hero_vigilance_haste_and_plus_one_counters",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_19.compile_captain_america_team_leader_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_19.resolve_captain_america_hero_etb"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_19_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -69949,7 +69938,7 @@
         "quorune.rules.p2_sa_60.effective_mana_value_on_stack_or_hand",
         "quorune.rules.p2_sa_60.kodama_east_tree_can_trigger",
         "quorune.rules.p2_sa_60.kodama_east_tree_eligible_hand_cards",
-        "quorune.compiler.p2_wire_sa_60.compile_kodama_east_tree_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_60_kodama_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -70017,7 +70006,7 @@
       "id": "trigger.etb.other_uncast_creature_counter_and_unblockable_eot",
       "implementation_components": [
         "quorune.rules.p2_sa_61.resolve_rapid_augmenter_uncast_trigger",
-        "quorune.compiler.p2_wire_sa_61.compile_rapid_augmenter_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_61_rapid_augmenter_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -70085,7 +70074,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.other_villain_optional_connive_once_each_turn",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_18.compile_baron_strucker_faces",
+        "quorune.compiler.p2_wire_specs.sa_15_28",
         "quorune.rules.p2_sa_18.resolve_baron_strucker_etb_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_18_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -70160,7 +70149,7 @@
       "id": "trigger.etb.pay_times_reflexive_counters_exile_copy_cast",
       "implementation_components": [
         "quorune.rules.p2_sa_70.resolve_bloodthirsty_adversary_etb",
-        "quorune.compiler.p2_wire_sa_70.compile_bloodthirsty_adversary_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_70_bloodthirsty_adversary_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",
@@ -70229,7 +70218,7 @@
       "dependency_fail_closed_status": "passed",
       "id": "trigger.etb.phase_out_self_and_up_to_one_creature",
       "implementation_components": [
-        "quorune.compiler.p2_wire_sa_10.compile_uss_defiant_faces",
+        "quorune.compiler.p2_wire_specs.sa_01_14",
         "quorune.rules.p2_sa_10.resolve_uss_defiant_etb_trigger"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_10_fail_closed_without_caps_or_none) verify missing registry or capability gates reject cleanly.",
@@ -70308,7 +70297,7 @@
       "id": "trigger.etb.process_two_opponents_exile_counter_spell",
       "implementation_components": [
         "quorune.rules.p2_sa_69.resolve_ulamogs_nullifier_etb",
-        "quorune.compiler.p2_wire_sa_69.compile_ulamogs_nullifier_faces"
+        "quorune.compiler.p2_wire_specs.sa_57_70"
       ],
       "implementation_mutation_rationale": "Hub-verified fail-closed tests (test_p2_wire_sa_69_nullifier_exact_and_fail_closed) verify missing registry or capability gates reject cleanly.",
       "implementation_mutation_status": "killed",

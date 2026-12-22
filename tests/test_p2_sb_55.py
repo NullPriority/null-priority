@@ -68,24 +68,10 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_55.json"
 _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 
 
-def _cloned_registry_with_sb55_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_definition")
-    for cap_id, deps in (
-        (BYGONE_DESCEND_COPY_CAPABILITY, list(BYGONE_DESCEND_COPY_DEPS)),
-        (ADIPOSE_ETB_CAPABILITY, list(ADIPOSE_ETB_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B")) -> CommanderEngine:
@@ -146,7 +132,7 @@ class P2Sb55WireSpecAndFragmentTests(unittest.TestCase):
         choices = set(default_semantic_choice_registry().operations)
         self.assertIn(BYGONE_DESCEND_COPY_OP, choices)
 
-        reg = _cloned_registry_with_sb55_trusted()
+        reg = _integrated_registry()
         db = CardDatabase(resolve_pinned_card_db())
         for oid, expected_op in (
             (BYGONE_ORACLE_ID, BYGONE_DESCEND_COPY_OP),

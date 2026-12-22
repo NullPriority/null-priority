@@ -399,6 +399,9 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
             )
             stage = root / "local" / "bundle"
             with (
+                mock.patch.object(cloud, "os", environ={"GITHUB_SHA": subprocess.check_output(
+                    ["git", "rev-parse", "HEAD"], cwd=root, text=True,
+                ).strip()}),
                 mock.patch.object(cloud, "ROOT", root),
                 mock.patch.object(cloud, "_LOCAL_ROOT", (root / "local").resolve()),
                 mock.patch.object(cloud, "load_manifest", return_value=specs),
@@ -1032,7 +1035,11 @@ class GeneratedArtifactFinalizationTests(unittest.TestCase):
         browser = validate_web_types()
         demo = validate_protocol_output(ROOT / "demo")
 
-        self.assertEqual(2, len(browser["outputs"]))
+        self.assertEqual(
+            ["web/src/generated/command-envelope.ts", "web/src/generated/decision-packet.ts",
+             "web/src/generated/outcome.ts"],
+            browser["outputs"],
+        )
         self.assertEqual("absent", demo["raw_capabilities"])
 
     def test_generated_manifest_rejects_duplicate_output_and_cycle(self):

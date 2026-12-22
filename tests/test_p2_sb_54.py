@@ -91,30 +91,10 @@ _TARGET_ORACLE_IDS = (
 _HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
 
 
-def _cloned_registry_with_sb54_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "activation.typecycling.hand")
-    for cap_id, deps in (
-        (ESCORT_DIES_RETURN_CAPABILITY, list(ESCORT_DIES_RETURN_DEPS)),
-        (ESCORT_DESTROY_CAPABILITY, list(ESCORT_DESTROY_DEPS)),
-        (LUNAR_LANDCYCLING_CAPABILITY, list(LUNAR_LANDCYCLING_DEPS)),
-        (LUNAR_ESCAPE_CAPABILITY, list(LUNAR_ESCAPE_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb54_program(prog: SemanticProgram) -> bool:
@@ -132,7 +112,7 @@ def _build_session(db: CardDatabase, seed: int = 5401) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb54_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -266,7 +246,7 @@ class TestP2Sb54(unittest.TestCase):
             self.assertRegex(digest, _HEX64_RE)
 
     def test_compile_and_registry_wiring_p2_sb_54(self) -> None:
-        trusted_reg = _cloned_registry_with_sb54_trusted()
+        trusted_reg = _integrated_registry()
         for oid in _TARGET_ORACLE_IDS:
             rec = self.db.by_oracle_id(oid)
             ir = compile_oracle_card(

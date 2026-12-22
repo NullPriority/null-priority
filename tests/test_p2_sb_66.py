@@ -73,24 +73,10 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_66.json"
 _TARGET_ORACLE_IDS = (WILFRED_ORACLE_ID, ZYGON_ORACLE_ID)
 
 
-def _cloned_registry_with_sb66_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (WILFRED_UPKEEP_CAPABILITY, list(WILFRED_UPKEEP_DEPS)),
-        (ZYGON_BODY_PRINT_CAPABILITY, list(ZYGON_BODY_PRINT_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _build_session(db: CardDatabase, seed: int = 6601) -> CommanderSession:
@@ -100,7 +86,7 @@ def _build_session(db: CardDatabase, seed: int = 6601) -> CommanderSession:
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    trusted_reg = _cloned_registry_with_sb66_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(

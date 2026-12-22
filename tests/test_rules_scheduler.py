@@ -1671,8 +1671,16 @@ class RulesSchedulerTests(unittest.TestCase):
             all(selected["rank"] < candidate["rank"] for candidate in card_candidates)
         )
 
+    @staticmethod
+    def _clear_runtime_debt(inputs):
+        architecture = inputs["architecture_audit"]["architecture"]
+        architecture["runtime_oracle_text_access"]["prohibited_runtime_interpretation_count"] = 0
+        for capsule in architecture["subsystem_capsules"]:
+            capsule["prohibited_runtime_oracle_text_accesses"] = 0
+
     def test_assurance_exit_gate_accepts_baseline_and_resumes_card_harvest(self):
         inputs = _with_dependency_ready_compiler_harvest(self.work_inputs)
+        self._clear_runtime_debt(inputs)
         interaction = inputs["reusable_piece_delta"]["interaction_coverage"]
         baseline = self.catalog["work_selection"]["interaction_assurance"][
             "starting_uncovered_high_risk_pairs"
@@ -1719,6 +1727,7 @@ class RulesSchedulerTests(unittest.TestCase):
 
     def test_complete_card_gain_outranks_large_ability_only_harvest(self):
         inputs = _with_large_ability_compiler_harvest(self.work_inputs)
+        self._clear_runtime_debt(inputs)
         work = build_work_selection(
             selected_batch=self.queue["selected_batch"],
             policy=self.catalog["work_selection"],
@@ -2526,50 +2535,33 @@ class RulesSchedulerTests(unittest.TestCase):
                     _semantic_report_sha256(path, b"", changed),
                 )
 
-    def test_historical_frontier_blob_upgrades_to_semantic_identity(self):
-        latest = self.work_inputs["harvest_outcome_history"]["entries"][-1][
-            "head_receipt"
-        ]
-        identity = dict(
-            latest["blobs"]["coverage/card-unlock-frontier.json.gz"]
-        )
-        expected = identity.pop("semantic_sha256", None)
-        if expected is None:
-            raw = subprocess.run(
-                ["git", "cat-file", "blob", identity["git_blob_oid"]],
-                cwd=ROOT,
-                check=True,
-                stdout=subprocess.PIPE,
-            ).stdout
-            from quorune.frontier_storage import unpack_frontier_document
-            value = unpack_frontier_document(json.loads(gzip.decompress(raw)))
-            expected = _semantic_report_sha256(
-                "coverage/card-unlock-frontier.json.gz",
-                raw,
-                value,
-            )
+    def _report_blob(self, raw):
+        # Generated reports are CI artifacts and may never have existed at HEAD.
+        repository = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        subprocess.run(["git", "init", "-q", str(repository)], check=True)
+        oid = subprocess.check_output(
+            ["git", "hash-object", "-w", "--stdin"], cwd=repository, input=raw,
+        ).decode("ascii").strip()
+        return repository, oid
 
+    def test_historical_frontier_blob_upgrades_to_semantic_identity(self):
+        from quorune.frontier_storage import unpack_frontier_document
+
+        path = "coverage/card-unlock-frontier.json.gz"
+        raw = (ROOT / path).read_bytes()
+        repository, oid = self._report_blob(raw)
+        value = unpack_frontier_document(json.loads(gzip.decompress(raw)))
+        identity = {"git_blob_oid": oid, "raw_sha256": hashlib.sha256(raw).hexdigest()}
         self.assertEqual(
-            expected,
-            _semantic_blob_sha256(
-                "coverage/card-unlock-frontier.json.gz",
-                identity,
-                repository=ROOT,
-            ),
+            _semantic_report_sha256(path, raw, value),
+            _semantic_blob_sha256(path, identity, repository=repository),
         )
 
     def test_historical_compiler_blob_uses_current_semantic_projection(self):
         path = "coverage/card-program-coverage-commander.json"
         raw = (ROOT / path).read_bytes()
         value = json.loads(raw)
-        oid = subprocess.run(
-            ["git", "rev-parse", f"HEAD:{path}"],
-            cwd=ROOT,
-            check=True,
-            text=True,
-            encoding="utf-8",
-            stdout=subprocess.PIPE,
-        ).stdout.strip()
+        repository, oid = self._report_blob(raw)
         expected = _semantic_report_sha256(path, raw, value)
 
         self.assertEqual(
@@ -2581,7 +2573,7 @@ class RulesSchedulerTests(unittest.TestCase):
                     "raw_sha256": hashlib.sha256(raw).hexdigest(),
                     "semantic_sha256": "f" * 64,
                 },
-                repository=ROOT,
+                repository=repository,
             ),
         )
 

@@ -1,0 +1,168 @@
+{
+  "schema_version": 1,
+  "fragment_id": "p2_sb_22",
+  "bundle": "p2-b2-07",
+  "capabilities": [
+    {
+      "id": "spell.resolve.for_each_player_exile_nonland_cloak",
+      "owner": "p2-sb-22",
+      "status": "specified",
+      "profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "official_rule_ids": [
+        "101.4",
+        "115.1",
+        "701.58",
+        "708.2"
+      ],
+      "dependencies": [
+        "keyword_action.cloak.library"
+      ],
+      "blockers": [
+        "Awaiting Dedicated Test-Executor Hub verification and trust-prom promotion."
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_22.P2Sb22UnexplainedAbsenceTests.test_exiles_one_nonland_per_player_and_each_controller_cloaks_top_card"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_22.P2Sb22UnexplainedAbsenceTests.test_lands_excluded_and_skipped_player_does_not_cloak"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_22.P2Sb22UnexplainedAbsenceTests.test_target_leaving_before_resolution_does_not_cloak_and_empty_library_is_safe"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_22.P2Sb22UnexplainedAbsenceTests.test_exiles_one_nonland_per_player_and_each_controller_cloaks_top_card"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_22.P2Sb22UnexplainedAbsenceTests.test_cloaked_card_identity_hidden_from_opponents"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_22.P2Sb22UnexplainedAbsenceTests.test_exiles_one_nonland_per_player_and_each_controller_cloaks_top_card"
+      ]
+    },
+    {
+      "id": "trigger.surveil.first_each_turn_drain_opponents",
+      "owner": "p2-sb-22",
+      "status": "specified",
+      "profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "official_rule_ids": [
+        "119.3",
+        "120.3",
+        "603.2",
+        "701.25"
+      ],
+      "dependencies": [
+        "trigger.event.normalized_public_action",
+        "trigger.placement.apnap"
+      ],
+      "blockers": [
+        "Awaiting Dedicated Test-Executor Hub verification and trust-prom promotion."
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_second_surveil_same_turn_and_surveil_before_entry_do_not_trigger"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_surveil_with_empty_library_still_triggers"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_22.P2Sb22WhisperingSnitchTests.test_first_surveil_each_turn_deals_1_to_each_opponent_and_gains_1_life"
+      ]
+    },
+    {
+      "id": "combat.requirement.must_be_blocked_by_exactly_one",
+      "owner": "p2-sb-22",
+      "status": "specified",
+      "profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "official_rule_ids": [
+        "509.1c"
+      ],
+      "dependencies": [
+        "combat.declaration.typed_components"
+      ],
+      "blockers": [
+        "Awaiting Dedicated Test-Executor Hub verification and trust-prom promotion."
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_zero_or_two_blockers_rejected_when_exactly_one_is_able"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_menace_makes_exact_one_impossible_allowing_zero_or_two_blockers"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_must_be_blocked_by_exactly_one_when_able"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_must_be_blocked_by_exactly_one_when_able"
+      ]
+    },
+    {
+      "id": "trigger.attack.create_copy_per_defender_creature_exile_end_step",
+      "owner": "p2-sb-22",
+      "status": "specified",
+      "profiles": [
+        "traditional",
+        "commander_duel",
+        "commander_review"
+      ],
+      "official_rule_ids": [
+        "508.4",
+        "603.7",
+        "608.2h",
+        "707.2"
+      ],
+      "dependencies": [
+        "token.creation.fixed_copy",
+        "token.creation.fixed_definition_cleanup",
+        "trigger.event.normalized_self_attack",
+        "trigger.placement.apnap"
+      ],
+      "blockers": [
+        "Awaiting Dedicated Test-Executor Hub verification and trust-prom promotion."
+      ],
+      "positive_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_attack_creates_tapped_attacking_copies_and_exiles_at_end_step"
+      ],
+      "negative_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_attack_with_zero_defender_creatures_creates_no_tokens"
+      ],
+      "interaction_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_nacatl_leaving_before_resolution_still_creates_lki_copies"
+      ],
+      "multiplayer_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_multiplayer_attack_copies_can_target_chosen_opponents"
+      ],
+      "privacy_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_attack_creates_tapped_attacking_copies_and_exiles_at_end_step"
+      ],
+      "replay_tests": [
+        "tests.test_p2_sb_22.P2Sb22NacatlWarPrideTests.test_attack_creates_tapped_attacking_copies_and_exiles_at_end_step"
+      ]
+    }
+  ]
+}

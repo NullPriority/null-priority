@@ -72,6 +72,61 @@ class ArtworkDirectionTests(unittest.TestCase):
         workspace = self.request("GET", path, token=owner).json()
         return deck, path, {"deck_revision": workspace["deck_revision"]}, workspace
 
+
+    def test_creator_template_visibility_and_sample_identity(self):
+        from server.deck_artwork import ArtworkDeck, ArtworkStore, ArtworkPresentation
+        with TestClient(create_app(self.settings)) as self.client:
+            alice = self.guest("Template author")
+            bob = self.guest("Template viewer")
+            guest = self.request("GET", "/me", token=alice).json()["guest"]
+            deck_id, path, revision, workspace = self.saved_deck(alice)
+            store = ArtworkStore(self.settings.database.with_name("deck-artwork.sqlite3"))
+            deck = ArtworkDeck(guest["guest_id"], deck_id, revision["deck_revision"])
+            oracle = workspace["cards"][0]["oracle"]
+            brief = "Warm light and paper grain"
+            candidate, attempt, *_ = store.begin_generation(
+                deck, oracle, 0, "", presentation=ArtworkPresentation("full_card", "a" * 64, None),
+                art_direction=brief,
+            )
+            image = png(b"\x22\x33\x44")
+            payload = {**revision, "candidate": candidate, "image_sha256": sha256(image).hexdigest(),
+                       "name": "Sunrise", "brief": brief, "oracle": oracle, "face": 0, "public": False}
+            create = path + "/templates"
+            self.request("POST", create, token=alice, body=payload, expected=409)
+            store.finish_generation(deck, candidate, attempt, image)
+            for changes in ({"brief": "wrong"}, {"image_sha256": "b"*64}, {"deck_revision": "d"*64}):
+                self.request("POST", create, token=alice, body={**payload, **changes}, expected=409)
+            self.request("POST", create, token=bob, body=payload, expected=404)
+            saved = self.request("POST", create, token=alice, body=payload, expected=201).json()
+            mine = "/me/artwork/templates"
+            public = "/public/artwork/templates"
+            url = mine + "/" + saved["id"]
+            def listing(path, token=None):
+                return self.request("GET", path, token=token).json()["templates"]
+            self.assertEqual([], listing(public))
+            self.assertEqual([], listing(mine, bob))
+            self.assertEqual(brief, listing(mine, alice)[0]["brief"])
+            self.request("PUT", url, token=bob, body={"public": True}, expected=404)
+            self.request("DELETE", url, token=bob, expected=404)
+            self.request("PUT", url, token=alice, body={"public": True})
+            shared, = listing(public + "?q=author")
+            self.assertEqual("Template author", shared["creator"])
+            self.assertEqual(brief, shared["brief"])
+            self.assertEqual(b"RIFF", base64.b64decode(shared["preview"])[:4])
+            self.assertEqual({"id","name","brief","creator","example","public","preview"}, set(shared))
+            self.assertNotIn(deck_id, str(shared))
+            self.assertEqual([], listing(public + "?q=unrelated"))
+            self.request("PUT", url, token=alice, body={"public": False})
+            self.assertEqual([], listing(public + "?template=" + saved["id"]))
+            self.request("DELETE", url, token=alice)
+            self.assertEqual([], listing(mine, alice))
+            self.assertEqual(image, store.image(deck, candidate).png)
+            store.review(deck, candidate, True, presentation_review=(payload["image_sha256"], "a"*64, None))
+            rev = store.create_revision(deck, "First sample", [candidate])
+            payload.pop("candidate")
+            self.request("POST", create, token=alice, body={**payload, "revision": rev, "public": True}, expected=201)
+            self.assertEqual(brief, listing(public)[0]["brief"])
+
     def test_reference_and_guide_persist_without_provider_and_stay_out_of_public_art(self):
         original = png(b"\x12\x90\xaa", comment=b"remove these private PNG metadata bytes")
         replacement = png(b"\x44\x10\xdd")

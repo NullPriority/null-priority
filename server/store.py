@@ -1239,6 +1239,7 @@ class ServerStore(DeckLibraryStore):
         followed_source: SharedDeckSource | None = None,
         saved_source_id: str | None = None,
         precon_source_id: str | None = None,
+        import_visibility: str | None = None,
     ) -> dict[str, Any]:
         deck_id = uuid.uuid4().hex
         now = utc_now()
@@ -1261,25 +1262,11 @@ class ServerStore(DeckLibraryStore):
             if seat is None:
                 raise StoreForbidden("Guest does not occupy a room seat")
             refresh_lobby_lease(connection, room_id, guest_id, lobby_time())
-            if followed_source is not None:
-                preflight = followed_source.bind_submission(connection, guest_id, preflight)
-            connection.execute(
-                """
-                INSERT INTO decks(
-                    deck_id, owner_guest_id, name, deck_list_fingerprint,
-                    definition_json, preflight_json, created_at, library_removed_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    deck_id,
-                    guest_id,
-                    deck.name,
-                    fingerprint,
-                    json.dumps(deck.to_dict(), sort_keys=True),
-                    json.dumps(preflight, sort_keys=True),
-                    now,
-                    now if (followed_source is not None or saved_source_id is not None or precon_source_id is not None) else None,
-                ),
+            saved_source_id, preflight = self._save_room_submission(
+                connection, guest_id, deck, deck_id=deck_id, fingerprint=fingerprint,
+                now=now, preflight=preflight, import_visibility=import_visibility,
+                followed_source=followed_source, saved_source_id=saved_source_id,
+                precon_source_id=precon_source_id,
             )
             connection.execute(
                 """
@@ -1294,19 +1281,20 @@ class ServerStore(DeckLibraryStore):
             )
         return {
             "deck_id": deck_id,
+            **({"saved_deck_id": saved_source_id} if import_visibility in ("public", "private") else {}),
             "name": deck.name,
             "commanders": list(deck.commanders),
             "deck_list_fingerprint": fingerprint,
             "total_cards": deck.total_cards(),
         }
 
-    def room_deck_editor(self, guest_id: str, room_id: str) -> tuple[str, DeckDefinition] | None:
+    def room_deck_editor(self, guest_id: str, room_id: str) -> tuple[str | None, DeckDefinition] | None:
         with self._connection() as connection:
             return room_deck_editor_source(connection, room_id, guest_id)
 
     def clear_deck(
         self, guest_id: str, room_id: str,
-    ) -> tuple[dict[str, Any], tuple[str, DeckDefinition] | None]:
+    ) -> tuple[dict[str, Any], tuple[str | None, DeckDefinition] | None]:
         with self._connection(write=True) as connection:
             room = connection.execute(
                 "SELECT status FROM rooms WHERE room_id = ?", (room_id,)

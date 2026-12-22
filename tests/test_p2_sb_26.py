@@ -85,18 +85,10 @@ _TARGET_OPS = frozenset({
 })
 
 
-def _cloned_registry_with_sb26_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (CULT_OF_SKARO_CAPABILITY, list(CULT_OF_SKARO_RUNTIME_DEPS)),
-        (CYBER_CONVERSION_CAPABILITY, list(CYBER_CONVERSION_RUNTIME_DEPS)),
-        (DAY_OF_THE_MOON_CAPABILITY, list(DAY_OF_THE_MOON_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb26_program(prog) -> bool:
@@ -112,7 +104,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb26_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -295,9 +287,10 @@ class P2Sb26CultOfSkaroEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_cult_of_skaro_compile_fail_closed(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(CULT_OF_SKARO_CAPABILITY, CYBER_CONVERSION_CAPABILITY, DAY_OF_THE_MOON_CAPABILITY)
         card = self.db.by_oracle_id(CULT_OF_SKARO_ORACLE_ID)
-        ir = compile_oracle_card(card, capability_registry=default_reg, capability_profile="commander_review")
+        ir = compile_oracle_card(card, capability_registry=withdrawn, capability_profile="commander_review")
         self.assertEqual(len(ir.faces[0].nodes), 5)
         self.assertEqual(ir.faces[0].nodes[0].event, "creature.attacks")
         self.assertFalse(ir.faces[0].nodes[0].exact)
@@ -435,9 +428,10 @@ class P2Sb26CyberConversionEngineTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_cyber_conversion_compile_fail_closed(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(CULT_OF_SKARO_CAPABILITY, CYBER_CONVERSION_CAPABILITY, DAY_OF_THE_MOON_CAPABILITY)
         card = self.db.by_oracle_id(CYBER_CONVERSION_ORACLE_ID)
-        ir = compile_oracle_card(card, capability_registry=default_reg, capability_profile="commander_review")
+        ir = compile_oracle_card(card, capability_registry=withdrawn, capability_profile="commander_review")
         self.assertEqual(len(ir.faces[0].nodes), 1)
         self.assertEqual(ir.faces[0].nodes[0].event, "resolve")
         self.assertFalse(ir.faces[0].nodes[0].exact)
@@ -553,9 +547,10 @@ class P2Sb26DayOfTheMoonEngineTests(unittest.TestCase):
         _resolve_all_stack(session)
 
     def test_day_of_the_moon_compile_expands_three_chapters_fail_closed(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(CULT_OF_SKARO_CAPABILITY, CYBER_CONVERSION_CAPABILITY, DAY_OF_THE_MOON_CAPABILITY)
         card = self.db.by_oracle_id(DAY_OF_THE_MOON_ORACLE_ID)
-        ir = compile_oracle_card(card, capability_registry=default_reg, capability_profile="commander_review")
+        ir = compile_oracle_card(card, capability_registry=withdrawn, capability_profile="commander_review")
         events = [n.event for n in ir.faces[0].nodes]
         self.assertEqual(events, ["saga.chapter.1", "saga.chapter.2", "saga.chapter.3"])
         self.assertTrue(all(not n.exact and n.lowerable for n in ir.faces[0].nodes))

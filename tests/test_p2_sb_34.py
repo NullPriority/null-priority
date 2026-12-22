@@ -64,7 +64,7 @@ from quorune.semantic_runtime.combat_triggers_09_runtime import (
 )
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-CAP_FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_34.json"
+CAP_FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_34.json"
 SK_REGEX = re.compile(r"sk-[A-Za-z0-9_-]{10,}")
 
 
@@ -257,8 +257,6 @@ class P2Sb34MesmeristCompilerTests(unittest.TestCase):
         cls.mesmerist = cls.db.by_oracle_id(MESMERIST_ORACLE_ID)
 
     def test_p2_b2_19_wire_spec_discovered_and_compiles_exact(self) -> None:
-        if not CAP_FRAGMENT_PATH.is_file():
-            self.skipTest(f"Local cap fragment absent: {CAP_FRAGMENT_PATH}")
         handlers = discover_p2_face_handlers()
         matched = [h for h in handlers if MESMERIST_NAME in h.face_names]
         self.assertEqual(len(matched), 1)

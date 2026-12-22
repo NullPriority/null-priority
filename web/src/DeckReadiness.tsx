@@ -80,7 +80,7 @@ export function DeckReadiness({ deck }: { deck: NonNullable<Seat["deck"]> }) {
     <dl className="deck-review-summary">
       <div><dt>Commander legality</dt><dd>{preview ? "Preview cards approved for this table"
         : status === "legal" ? "Legal" : "Validate this list again to check"}</dd></div>
-      {dataIssue ? <div><dt>Match readiness</dt><dd>Draft saved for review</dd></div> : <>
+      {dataIssue ? <div><dt>Match readiness</dt><dd>Card data needs review</dd></div> : <>
         <div><dt>Card data</dt><dd>{support ? "Passed deck data check" : "Run the deck checks"}</dd></div>
         <div><dt>Card behavior</dt><dd>{behaviorReady ? "Passed current checks" : "Needs review"}</dd></div>
         <div><dt>Match readiness</dt><dd>{support?.programs_ready === false ? "Replace unsupported cards to play"

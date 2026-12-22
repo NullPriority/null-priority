@@ -76,19 +76,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb73_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "damage.batch.fixed_set")
-    for cap_id, deps in (
-        (ELVEN_FARSIGHT_CAPABILITY, list(ELVEN_FARSIGHT_DEPS)),
-        (ERESTOR_CAPABILITY, list(ERESTOR_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row["id"] = cap_id
-        row["status"] = "trusted"
-        row["dependencies"] = deps
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb73_program(prog) -> bool:
@@ -105,7 +96,7 @@ def _build_session(db: CardDatabase, seed: int = 7301) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb73_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(

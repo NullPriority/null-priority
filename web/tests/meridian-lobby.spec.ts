@@ -139,6 +139,7 @@ test("@browser-lifecycle @T21 keeps four isolated lobby seats with Meridian room
       await page.getByTestId("commander-name").fill("Yargle and Multani");
       await page.getByTestId("deck-list").fill("Commander:\n1 Yargle and Multani\n\nMainboard:\n99 Swamp");
       await page.getByTestId("submit-deck").click();
+      await page.getByRole("button", { name: "Save as private", exact: true }).click();
       await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
     }));
     await expect(host.getByText("4 of 4 decks ready")).toBeVisible();

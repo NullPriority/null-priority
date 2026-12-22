@@ -73,30 +73,14 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb53_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (BRONZEBEAK_ETB_CAPABILITY, list(BRONZEBEAK_ETB_DEPS)),
-        (BRONZEBEAK_ACTIVATE_CAPABILITY, list(BRONZEBEAK_ACTIVATE_DEPS)),
-        (STRAX_GRENADES_CAPABILITY, list(STRAX_GRENADES_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb53_program(prog: SemanticProgram) -> bool:
-    return any(hasattr(e, "get") and e.get("op") in P2_B2_39_OPS for e in (prog.effects or ()))
+    return any(hasattr(e, "get") and e.get("op") in (*P2_B2_39_OPS, "linked_exile_return") for e in (prog.effects or ()))
 
 
 def _build_session(db: CardDatabase, seed: int = 5301) -> tuple[CommanderSession, CapabilityRegistry]:
@@ -107,7 +91,7 @@ def _build_session(db: CardDatabase, seed: int = 5301) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb53_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -251,6 +235,8 @@ def _push_and_resolve_item(
         context={
             "source_logical_object_id": source_card.logical_object_id,
             "source_ref": source_card.ref,
+            **({"target_snapshots": {ref: engine._target_snapshot(ref) for ref in targets or ()}}
+               if source_card.oracle_id == BRONZEBEAK_ORACLE_ID else {}),
             **dict(context or {}),
         },
     )
@@ -310,7 +296,7 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
         opp_c = _add_card(engine, "Isamaru, Hound of Konda", "C", "battlefield")
         tok_d = _add_card(engine, "Isamaru, Hound of Konda", "D", "battlefield", is_token=True)
 
-        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, BRONZEBEAK_ETB_OP)
+        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, "linked_exile_return")
         _push_and_resolve_item(
             session,
             ref="st_bb_etb_1",
@@ -340,7 +326,10 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
             source_card=foragers,
             semantic_key=act_key,
             targets=[opp_b.ref],
-            context={"announced_x": 1},
+            context={
+                "announced_x": 1,
+                "target_schema_override": {"zones": ["exile"], "categories": ["card"], "count": 1},
+            },
         )
         self.assertEqual(engine.state.cards[opp_b.object_id].zone, "graveyard")
         self.assertEqual(engine.state.players["A"].life, life_before + 1)
@@ -355,7 +344,7 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
         engine = session.engine
         foragers = _add_card(engine, BRONZEBEAK_ORACLE_ID, "A", "battlefield", by_oid=True)
         opp_b = _add_card(engine, "Isamaru, Hound of Konda", "B", "battlefield")
-        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, BRONZEBEAK_ETB_OP)
+        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, "linked_exile_return")
 
         engine.move_card(foragers.object_id, "graveyard", reason="removal before resolve")
         _push_and_resolve_item(
@@ -375,7 +364,7 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
         engine = session.engine
         foragers = _add_card(engine, BRONZEBEAK_ORACLE_ID, "A", "battlefield", by_oid=True)
         opp_b = _add_card(engine, "Isamaru, Hound of Konda", "B", "battlefield")
-        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, BRONZEBEAK_ETB_OP)
+        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, "linked_exile_return")
         _push_and_resolve_item(
             session,
             ref="st_bb_etb_mv",
@@ -397,7 +386,10 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
             source_card=foragers,
             semantic_key=act_key,
             targets=[opp_b.ref],
-            context={"announced_x": 3},
+            context={
+                "announced_x": 3,
+                "target_schema_override": {"zones": ["exile"], "categories": ["card"], "count": 1},
+            },
         )
         self.assertEqual(engine.state.cards[opp_b.object_id].zone, "exile")
         self.assertEqual(engine.state.players["A"].life, life_before)
@@ -407,7 +399,7 @@ class P2Sb53BronzebeakForagersTests(unittest.TestCase):
         engine = session.engine
         foragers = _add_card(engine, BRONZEBEAK_ORACLE_ID, "A", "battlefield", by_oid=True)
         opp_b = _add_card(engine, "Isamaru, Hound of Konda", "B", "battlefield")
-        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, BRONZEBEAK_ETB_OP)
+        etb_key = _find_program_key(engine, BRONZEBEAK_ORACLE_ID, "linked_exile_return")
         snap = copy.deepcopy(engine.state)
 
         _push_and_resolve_item(

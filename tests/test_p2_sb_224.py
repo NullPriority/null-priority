@@ -40,7 +40,7 @@ from quorune.semantic_runtime.stack_effect_binding import (
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = REPO_ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b5_44.json"
-FRAGMENT_PATH = REPO_ROOT / "local" / "cap-fragments" / "p2_sb_224.json"
+FRAGMENT_PATH = REPO_ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_224.json"
 
 
 class _FakeSink:

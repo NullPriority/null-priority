@@ -64,9 +64,8 @@ from quorune.semantic_runtime.draw_library_02_runtime import (
     CASE_VISAGE_SOLVE_OP,
     CASE_VISAGE_SOLVE_RUNTIME_DEPS,
     CASE_VISAGE_SOLVE_TEMPLATE_ID,
-    CASE_VISAGE_UPKEEP_TEMPLATE_ID,
     DISCOVERY_DISPERSAL_ORACLE_ID,
-    DISCOVERY_TEMPLATE_ID,
+
     DISPERSAL_CAPABILITY,
     DISPERSAL_OP,
     DISPERSAL_RUNTIME_DEPS,
@@ -80,7 +79,7 @@ from quorune.semantic_runtime.draw_library_02_runtime import (
     LOCKER_GRANT_ESCAPE_RUNTIME_DEPS,
     LOCKER_GRANT_ESCAPE_TEMPLATE_ID,
     LOCKER_ORACLE_ID,
-    LOCKER_SURVEIL_TEMPLATE_ID,
+
     P2_B1_19_ORACLE_IDS,
     is_case_solved,
     validate_locker_escape_option,
@@ -95,19 +94,10 @@ _FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_13.json"
 _TARGET_ORACLE_IDS = P2_B1_19_ORACLE_IDS
 
 
-def _cloned_registry_with_sb13_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    template = next(c for c in raw["capabilities"] if c["id"] == "library.surveil.fixed_controller")
-    for cap_id, deps in (
-        (CASE_VISAGE_SOLVE_CAPABILITY, list(CASE_VISAGE_SOLVE_RUNTIME_DEPS)),
-        (CASE_VISAGE_COPY_CAPABILITY, list(CASE_VISAGE_COPY_RUNTIME_DEPS)),
-        (DISPERSAL_CAPABILITY, list(DISPERSAL_RUNTIME_DEPS)),
-        (LOCKER_GRANT_ESCAPE_CAPABILITY, list(LOCKER_GRANT_ESCAPE_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(template)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, CapabilityRegistry]:
@@ -117,7 +107,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         ["Isamaru, Hound of Konda"],
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
-    cap_reg = _cloned_registry_with_sb13_trusted()
+    cap_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -282,7 +272,7 @@ class P2Sb13ContractAndWiringTests(unittest.TestCase):
         self.assertFalse(hasattr(executor, "p2_b1_19_case_visage_solve"))
 
     def test_compile_register_and_bind_all_three_cards_p2_sb_13(self) -> None:
-        cap_reg = _cloned_registry_with_sb13_trusted()
+        cap_reg = _integrated_registry()
         hreg = default_semantic_handler_registry()
         creg = default_semantic_choice_registry()
 
@@ -296,7 +286,7 @@ class P2Sb13ContractAndWiringTests(unittest.TestCase):
             capability_registry=cap_reg,
             capability_profile="commander_review",
         )
-        self.assertEqual(case_ir.faces[0].nodes[0].template_id, CASE_VISAGE_UPKEEP_TEMPLATE_ID)
+        self.assertEqual(case_ir.faces[0].nodes[0].template_id, "fixed-typed-effect-step-trigger-v1")
         self.assertEqual(case_ir.faces[0].nodes[1].template_id, CASE_VISAGE_SOLVE_TEMPLATE_ID)
         self.assertEqual(case_ir.faces[0].nodes[2].template_id, CASE_VISAGE_COPY_TEMPLATE_ID)
 
@@ -306,7 +296,7 @@ class P2Sb13ContractAndWiringTests(unittest.TestCase):
             capability_profile="commander_review",
         )
         face_map = {f.face_name: f for f in split_ir.faces}
-        self.assertEqual(face_map["Discovery"].nodes[0].template_id, DISCOVERY_TEMPLATE_ID)
+        self.assertEqual(face_map["Discovery"].nodes[0].template_id, "fixed-effect-clause-sequence-v1")
         self.assertEqual(face_map["Dispersal"].nodes[0].template_id, DISPERSAL_TEMPLATE_ID)
 
         locker_ir = compile_oracle_card(
@@ -314,7 +304,7 @@ class P2Sb13ContractAndWiringTests(unittest.TestCase):
             capability_registry=cap_reg,
             capability_profile="commander_review",
         )
-        self.assertEqual(locker_ir.faces[0].nodes[0].template_id, LOCKER_SURVEIL_TEMPLATE_ID)
+        self.assertEqual(locker_ir.faces[0].nodes[0].template_id, "surveil-fixed-controller-v1")
         self.assertEqual(locker_ir.faces[0].nodes[1].template_id, LOCKER_GRANT_ESCAPE_TEMPLATE_ID)
 
         sem = SemanticRegistry()

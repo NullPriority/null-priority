@@ -3898,6 +3898,39 @@ class ServerApplicationTests(unittest.TestCase):
         self.assertEqual(payload, self.client.get(endpoint, headers=auth).json())
         self.assertEqual(library, self.client.get("/api/v1/me/decks", headers=auth).json()["decks"])
 
+    def test_lobby_import_visibility_separates_table_and_library_decks(self):
+        for choice in ("public", "private", "session"):
+            with self.subTest(choice=choice):
+                host, _ = self.guest(f"Import {choice}")
+                headers = self.auth(host)
+                room = self.client.post("/api/v1/rooms", headers=headers, json={}).json()["room"]
+                endpoint = f"/api/v1/rooms/{room['room_id']}/deck"
+                response = self.client.put(endpoint, headers=headers, json={
+                    "name": choice, "commander": "Krenko, Tin Street Kingpin",
+                    "decklist": "99 Mountain", "import_visibility": choice,
+                })
+                self.assertEqual(200, response.status_code, response.text)
+                submitted = response.json()["deck"]
+                library = self.client.get("/api/v1/me/decks", headers=headers).json()["decks"]
+                editor = self.client.get(endpoint, headers=headers).json()
+                self.assertEqual(choice, editor["deck"]["name"])
+                self.assertEqual(submitted.get("saved_deck_id"), editor["source_deck_id"])
+                frozen = submitted["deck_id"]
+                self.assertEqual(404, self.client.get(f"/api/v1/public/decks/{frozen}").status_code)
+                if choice == "session":
+                    self.assertNotIn("saved_deck_id", submitted)
+                    self.assertEqual([], library)
+                    continue
+                saved = submitted["saved_deck_id"]
+                self.assertNotEqual(frozen, saved)
+                self.assertEqual([saved], [deck["id"] for deck in library])
+                public = self.client.get(f"/api/v1/public/decks/{saved}")
+                self.assertEqual(200 if choice == "public" else 404, public.status_code)
+                rejected = self.client.put(endpoint, headers=headers, json={
+                    "name": choice, "saved_deck_id": saved, "import_visibility": "public",
+                })
+                self.assertEqual(422, rejected.status_code)
+
     def test_room_deck_editor_reads_and_clears_only_the_requesting_seat(self):
         host, _ = self.guest("Room deck owner")
         player, _ = self.guest("Room deck peer")

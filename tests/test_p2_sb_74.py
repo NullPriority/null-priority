@@ -59,7 +59,7 @@ from quorune.semantic_runtime.draw_library_05_runtime import (
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_14.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_74.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_74.json"
 
 
 def _make_engine(seats: tuple[str, ...] = ("A", "B", "C", "D"), seed: int = 74) -> tuple[CommanderEngine, CardDatabase]:

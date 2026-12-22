@@ -141,7 +141,7 @@ class TestP2SB184(unittest.TestCase):
             self.assertEqual(handler["nodes"][0]["match"]["exact_material"], rec.oracle_text)
             self.assertTrue(handler["nodes"][0]["lowerable"])
 
-        frag_path = root / "local" / "cap-fragments" / "p2_sb_184.json"
+        frag_path = root / "tests" / "fixtures" / "cap-fragments" / "p2_sb_184.json"
         frag = json.loads(frag_path.read_text(encoding="utf-8"))
         self.assertEqual(frag["schema_version"], 1)
         self.assertEqual(frag["batch_id"], "p2-sb-184")

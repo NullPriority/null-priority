@@ -13,11 +13,11 @@ async function openRoom(page: Page, name: string) {
   return page.getByRole("region", { name: "Validate your deck" });
 }
 
-async function submitDeck(page: Page) {
+async function submitDeck(page: Page, choice?: string) {
   const submit = page.getByTestId("submit-deck");
   const [response] = await Promise.all([
     page.waitForResponse((item) => /\/api\/v1\/rooms\/[^/]+\/deck$/.test(item.url()) && item.request().method() === "PUT"),
-    submit.click(),
+    submit.click().then(() => choice ? page.getByRole("button", { name: choice, exact: true }).click() : undefined),
   ]);
   expect(response.ok(), await response.text()).toBe(true);
   return response.request().postDataJSON();
@@ -53,7 +53,13 @@ test("room picker keeps submit reachable while a pasted deck is entered and reop
   await paste.click();
   await expect(list).toBeHidden();
   await expect(submit).toBeEnabled();
-  const submitted = await submitDeck(page);
+  await submit.click();
+  const visibility = page.getByRole("dialog", { name: "Who can see this deck?" });
+  await expect(visibility).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(visibility).toBeHidden();
+  const submitted = await submitDeck(page, "Save as public");
+  expect(submitted.import_visibility).toBe("public");
   expect(submitted.decklist).toBe("99 Swamp");
   await expect(page.getByTestId("deck-ready-summary")).toContainText("Phone pasted deck");
   await page.getByTestId("unready-deck").click();
@@ -80,7 +86,7 @@ test("room picker keeps submit reachable while a pasted deck is entered and reop
   await expect(select.locator("option")).toHaveCount(2);
   const library = await page.request.get("/api/v1/me/decks");
   expect(library.ok()).toBe(true);
-  expect((await library.json()).decks).toEqual([expect.objectContaining({ id: savedId, name: "Phone pasted deck" })]);
+  expect((await library.json()).decks).toEqual([expect.objectContaining({ id: savedId, name: "Phone pasted deck", public: true })]);
 });
 
 test("room public import opens visual editing and submits through the real room route", async ({ page }) => {
@@ -102,12 +108,22 @@ test("room public import opens visual editing and submits through the real room 
   await expect(picker.locator(".visual-deck-editor").getByRole("button", { name: "99 copies Swamp Mainboard" })).toBeVisible();
   await expect(picker.getByTestId("deck-name")).toHaveValue("Public import witness");
   await expect(page.getByTestId("submit-deck")).toBeInViewport({ ratio: 1 });
-  const submitted = await submitDeck(page);
+  const submitted = await submitDeck(page, "Use without saving");
+  expect(submitted.import_visibility).toBe("session");
+  expect((await (await page.request.get("/api/v1/me/decks")).json()).decks).toEqual([]);
   expect(submitted.entries).toEqual(entries);
   expect(submitted.decklist).toBe("");
   expect(submitted.source_url).toBeNull();
   expect(requested).toBe(1);
   await expect(page.getByTestId("deck-ready-summary")).toContainText("Public import witness");
+  await page.getByTestId("unready-deck").click();
+  await expect(picker.getByTestId("deck-name")).toHaveValue("Public import witness");
+  const saved = await submitDeck(page, "Save as private");
+  expect(saved.import_visibility).toBe("private");
+  expect(saved.edited_deck_id).toBeUndefined();
+  expect((await (await page.request.get("/api/v1/me/decks")).json()).decks).toEqual([
+    expect.objectContaining({ name: "Public import witness", public: false }),
+  ]);
 });
 
 test("room collections search hundreds of lists and submit exactly one selected source", async ({ page }) => {

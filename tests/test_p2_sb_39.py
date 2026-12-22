@@ -71,7 +71,7 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_39.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_39.json"
 _RULE_INDEX_PATH = _ROOT / "rules" / "rule-index.json"
 _TARGET_ORACLE_IDS = (
     WAYTA_ORACLE_ID,
@@ -80,30 +80,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb39_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (WAYTA_FIGHT_CAPABILITY, list(WAYTA_FIGHT_DEPS)),
-        (WAYTA_MULTIPLIER_CAPABILITY, list(WAYTA_MULTIPLIER_DEPS)),
-        (BENTON_DRAW_CAPABILITY, list(BENTON_DRAW_DEPS)),
-        (SONTARAN_BATTALION_CAPABILITY, list(SONTARAN_BATTALION_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    default_reg = load_default_capability_registry()
-    if default_reg.evidence_fingerprint:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb39_program(prog: SemanticProgram) -> bool:
@@ -123,7 +103,7 @@ def _build_session(db: CardDatabase, seed: int = 3901) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb39_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -346,7 +326,7 @@ class P2Sb39ContractAndFragmentTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
-        cls.trusted_reg = _cloned_registry_with_sb39_trusted()
+        cls.trusted_reg = _integrated_registry()
 
     def test_all_three_cards_compile_exact_under_trusted_registry_p2_sb_39(self) -> None:
         for oid in _TARGET_ORACLE_IDS:
@@ -362,8 +342,6 @@ class P2Sb39ContractAndFragmentTests(unittest.TestCase):
                     self.assertTrue(node.exact, f"Node not exact on {rec.name}: {node.text}")
 
     def test_local_cap_fragment_validates_rules_and_refs_p2_sb_39(self) -> None:
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest("gitignored local/cap-fragments/p2_sb_39.json absent on Linux CI")
         frag = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         rule_index = json.loads(_RULE_INDEX_PATH.read_text(encoding="utf-8"))
         valid_rules = {r["rule_id"] for r in rule_index["rules"]}

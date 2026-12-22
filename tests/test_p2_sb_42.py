@@ -101,24 +101,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb42_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (SUSAN_FOREMAN_CAPABILITY, list(SUSAN_FOREMAN_RUNTIME_DEPS)),
-        (TEGAN_JOVANKA_CAPABILITY, list(TEGAN_JOVANKA_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb42_program(prog) -> bool:
@@ -135,7 +121,7 @@ def _build_session(db: CardDatabase, seed: int = 4201) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb42_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -426,8 +412,9 @@ class P2Sb42CompileAndFragmentTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_wire_spec_compiles_both_cards_and_leaves_siblings_exact_p2_sb_42(self) -> None:
-        default_reg = load_default_capability_registry()
-        trusted_reg = _cloned_registry_with_sb42_trusted()
+        from common import registry_without_capability
+        default_reg = registry_without_capability(SUSAN_FOREMAN_CAPABILITY, TEGAN_JOVANKA_CAPABILITY)
+        trusted_reg = _integrated_registry()
 
         for name, expected_oid, expected_nodes, expected_template, cap_id, deps in (
             (

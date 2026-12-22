@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 
@@ -61,6 +61,7 @@ class DeckRequest(RoomDeckChoice):
     commander: str = Field(default="", max_length=200)
     commander_pairing: CommanderPairingKind | None = None
     decklist: str = Field(default="", max_length=100_000)
+    import_visibility: Literal["public", "private", "session"] | None = None
     review_import: bool = Field(default=False, strict=True)
     source_url: str | None = Field(default=None, max_length=500)
     entries: list[EditableDeckEntry] | None = Field(default=None, min_length=1)
@@ -75,6 +76,8 @@ class DeckRequest(RoomDeckChoice):
     @model_validator(mode="after")
     def validate_source(self) -> "DeckRequest":
         self.validate_deck_choice(self.decklist, self.source_url, edited=self.entries is not None)
+        if self.import_visibility is not None and (any(self.deck_ids) or self.edited_deck_id):
+            raise ValueError("Import visibility applies only to a new list.")
         if self.edited_deck_id is not None and self.entries is None:
             raise ValueError("An edited saved deck requires editor entries")
         if self.decklist.strip() and not self.commander.strip():

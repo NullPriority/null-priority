@@ -65,23 +65,10 @@ _ISLAND_ORACLE_ID = "b2c6aa39-2d2a-459c-a555-fb48ba993373"
 _MOUNTAIN_ORACLE_ID = "a3fb7228-e76b-4e96-a40e-20b5fed75685"
 
 
-def _cloned_registry_with_sb119_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(
-        c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition"
-    )
-    for cap_id in (STITCH_IN_TIME_CAPABILITY, COLLISION_OF_REALMS_CAPABILITY):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=[],
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _build_engine(
@@ -102,7 +89,7 @@ def _build_engine(
         first_player=seats[0],
         config=GameConfig(seed=seed),
     )
-    engine.capabilities = _cloned_registry_with_sb119_trusted()
+    engine.capabilities = _integrated_registry()
     if engine.semantics is None:
         engine.semantics = SemanticRegistry()
     return engine

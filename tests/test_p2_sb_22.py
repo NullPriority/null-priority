@@ -101,7 +101,7 @@ from quorune.zone_trigger_events import ZoneTransitionKind
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_22.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_22.json"
 
 _TARGET_ORACLE_IDS = (
     UNEXPLAINED_ABSENCE_ORACLE_ID,
@@ -130,19 +130,10 @@ def _resolve_test_method(dotted: str):
     raise ImportError(dotted)
 
 
-def _cloned_registry_with_sb22_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_copy")
-    for cap_id, deps in (
-        (UNEXPLAINED_ABSENCE_CAPABILITY, list(UNEXPLAINED_ABSENCE_RUNTIME_DEPS)),
-        (WHISPERING_SNITCH_CAPABILITY, list(WHISPERING_SNITCH_RUNTIME_DEPS)),
-        (NACATL_STATIC_CAPABILITY, list(NACATL_STATIC_RUNTIME_DEPS)),
-        (NACATL_ATTACK_CAPABILITY, list(NACATL_ATTACK_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(id=cap_id, dependencies=deps, status="trusted", blockers=[])
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb22_program(prog) -> bool:
@@ -164,7 +155,7 @@ def _build_session(
     )
     decks = {seat: deck for seat in players}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb22_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -450,8 +441,12 @@ class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(resolve_pinned_card_db())
-        cls.default_registry = load_default_capability_registry()
-        cls.trusted_registry = _cloned_registry_with_sb22_trusted()
+        from common import registry_without_capability
+        cls.withdrawn_registry = registry_without_capability(
+            NACATL_ATTACK_CAPABILITY, NACATL_STATIC_CAPABILITY,
+            UNEXPLAINED_ABSENCE_CAPABILITY, WHISPERING_SNITCH_CAPABILITY,
+        )
+        cls.trusted_registry = _integrated_registry()
 
     def test_wire_spec_registered_without_collisions(self) -> None:
         handlers = discover_p2_face_handlers()
@@ -476,7 +471,7 @@ class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
         for oid, node_specs in expected.items():
             ir = compile_oracle_card(
                 self.db.by_oracle_id(oid),
-                capability_registry=self.default_registry,
+                capability_registry=self.withdrawn_registry,
                 capability_profile="commander_review",
             )
             for idx, template_id in node_specs:
@@ -494,7 +489,7 @@ class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
             sem,
             records,
             trust_level="provisional",
-            capability_registry=self.default_registry,
+            capability_registry=load_default_capability_registry(),
             capability_profile="commander_review",
         )
         bound = 0
@@ -521,10 +516,6 @@ class P2Sb22CompilerAndRegistrationTests(unittest.TestCase):
         self.assertGreaterEqual(bound, 3)
 
     def test_cap_fragment_references_real_tests_p2_sb_22(self) -> None:
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
-        if not _FRAGMENT_PATH.exists():
-            self.skipTest(f"gitignored local fragment absent: {_FRAGMENT_PATH}")
         doc = json.loads(_FRAGMENT_PATH.read_text(encoding="utf-8"))
         cap_ids = {c["id"] for c in doc["capabilities"]}
         self.assertEqual(cap_ids, set(P2_B2_07_CAPABILITIES))

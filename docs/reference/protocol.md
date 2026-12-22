@@ -1002,6 +1002,25 @@ runtime file atomically with valid catalog JSON to update open artwork screens
 without restarting the server. Matching template jobs compile current catalog
 directions and saved template settings when queued.
 
+Creator templates are separate from the curated catalog. An authenticated
+`POST /api/v1/me/decks/{deck_id}/artwork/templates` requires the deck revision,
+name, complete brief, explicit public boolean, Oracle face, image SHA-256
+and either a ready candidate or an applied revision with optional copy number.
+The server verifies ownership and recipe identity and saves a WebP preview.
+The deck and its original assets remain private to their existing audience.
+
+`GET /api/v1/public/artwork/templates` lists published samples.
+`GET /api/v1/me/artwork/templates` lists the caller's own templates.
+Both accept `q`, `offset` and an optional exact `template` ID, and return
+up to 12 rows plus `has_more`. Owner-only `PUT` and `DELETE` on
+`/api/v1/me/artwork/templates/{template}` change visibility or delete a
+template. Responses are not cacheable.
+
+A new lobby list may carry `import_visibility` with `public`, `private` or
+`session`. Library saves return a separate `saved_deck_id`. Session-only
+submissions remain room-scoped and have no editable library ID. Existing
+saved-deck selectors cannot set import visibility.
+
 The public template gallery reads `GET /api/v1/artwork/templates` for recipe edits and
 approved preview hashes. The administration routes require `artwork.manage_templates`.
 `POST /api/v1/admin/artwork/templates/queue` queues the collection or retries one

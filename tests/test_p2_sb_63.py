@@ -56,7 +56,7 @@ from quorune.semantic_runtime.static_control_twelfth_valeyard_runtime import (
 )
 
 _ROOT = Path(__file__).resolve().parents[1]
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_63.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_63.json"
 
 
 def _make_engine(db: CardDatabase) -> CommanderEngine:

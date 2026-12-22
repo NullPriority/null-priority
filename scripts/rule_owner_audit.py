@@ -97,6 +97,13 @@ class OwnerIndex:
             matches = [path for path in paths if (self.root / path).is_file()
                        and (self.root / path).resolve().is_relative_to(self.root.resolve())]
             return matches[0] if len(matches) == 1 else None
+        spec = re.fullmatch(r"quorune\.compiler\.p2_wire_specs\.([a-z_][a-z0-9_]*)", citation)
+        if spec:
+            relative = f"quorune/compiler/p2_wire_specs/{spec[1]}.json"
+            candidate = self.root / relative
+            if candidate.is_file() and candidate.resolve().is_relative_to(self.root.resolve()):
+                return relative
+            return None
         if citation == "rules/rule-index.json":
             return citation if (self.root / citation).is_file() else None
         if citation.startswith("mechanics/contracts/"):

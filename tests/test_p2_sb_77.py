@@ -66,7 +66,7 @@ from quorune.token_creation import create_tokens
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_17.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_77.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_77.json"
 
 
 def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:

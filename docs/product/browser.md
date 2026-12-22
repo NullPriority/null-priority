@@ -424,8 +424,15 @@ and Commander deck checks currently run Commander. **Discover label** is an
 optional Curated list or Challenge list label with a creator note.
 **Export deck** offers decklist text and a portable file for the current public revision.
 
-New drafts start with **List in Public decks** checked in the editor. Clear it
-to save privately. You can update the setting and save at any time.
+New drafts start with public listing checked. The first save and any change
+to visibility ask you to choose **Save as public** or **Save as private**.
+Later edits keep your saved preference. Public listings let others discover
+the list, view its selected art and copy the deck.
+
+When importing a link or pasted list directly into a lobby, choose either
+save option or **Use without saving**. The last option keeps the submission
+available at that table without adding a deck to your library. Choosing an
+existing saved deck does not change its visibility.
 
 The **Deck primer** opens as a reader with a table of contents built from its
 headings. Choose **Edit primer** to change and save Markdown. Primers on listed decks
@@ -484,6 +491,19 @@ manager.
 In **Alternate artwork**, the **Card workspace** shows the saved deck and its catalog-linked tokens on an adjustable card rail.
 Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and alphanumeric name. Use the board and type filters to narrow the list.
 Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
+Choose **Save template** to reuse the selected recipe across decks. Give it
+a name and choose an applied card or matching draft, or generate a new sample
+on a chosen card. **Use this sample** confirms the preview without changing
+your applied deck artwork. Review the recipe and visibility before saving.
+Public sharing starts checked and requires explicit confirmation. It shares
+your display name, preview and written recipe, even if the deck is private.
+
+In **Browse gallery**, choose **Curated**, **Community** or **My templates**.
+Search by creator, sample card or template name. **Use this template** loads
+the recipe into your current editor. From the standalone gallery, choose
+a saved deck first. Loading a recipe starts no render. You can make your own
+templates private or delete them without undoing other people's previous uses.
+
 Click a card image to choose the printing used as input for future renders.
 **Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork when there is no newer mismatched draft, and reuses the latest draft when its recipe and selected printing match. **Review & apply** shows the
 deck’s current artwork beside the new draft before you confirm the replacement.

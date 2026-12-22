@@ -43,7 +43,7 @@ from tests.common import resolve_pinned_card_db
 
 ROOT = Path(__file__).resolve().parents[1]
 WIRE_SPEC_PATH = ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b6_46.json"
-FRAGMENT_PATH = ROOT / "local" / "cap-fragments" / "p2_sb_286.json"
+FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_286.json"
 
 
 class _FakeSink:

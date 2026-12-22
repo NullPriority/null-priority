@@ -48,9 +48,9 @@ from quorune.semantic_runtime.damage_removal_bane_boneyard_runtime import (
 )
 from quorune.semantic_runtime.stack_effect_binding import _bind_original_occurrence_result
 
-PINNED_DB_PATH = (
-    r"F:\NullPriority-development\Format-Readiness-20261215\candidate287\catalog\cards.sqlite3"
-)
+from common import resolve_pinned_card_db
+
+PINNED_DB_PATH = resolve_pinned_card_db()
 
 
 def _make_engine(seed: int = 151) -> tuple[CommanderEngine, CardDatabase]:

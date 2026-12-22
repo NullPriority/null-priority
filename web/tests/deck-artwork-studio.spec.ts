@@ -649,6 +649,15 @@ test("deck rail keeps independent renders across navigation and applies the revi
     if (endpoint.includes("/revisions/") && appliedOracle) return reply(image(appliedOracle, endpoint.includes(originalRevision)));
     return reply({},404);
   });
+  const savedTemplates: { name: string; brief: string; image_sha256: string; revision: string; public: boolean }[] = [];
+  await page.route("**" + artworkPath + "/templates", route => {
+    savedTemplates.push(route.request().postDataJSON());
+    return route.fulfill({ status: 201, json: { id: "1".repeat(32), public: false } });
+  });
+  await page.route("**/api/v1/public/artwork/templates?*", route => route.fulfill({ json: {
+    templates: [{ id: "1".repeat(32), name: "Porcelain", creator: "River", example: thalia.name,
+      brief: savedTemplates[0]?.brief, public: true, preview: artwork.original }], has_more: false,
+  } }));
   const url = "/#/decks/" + deckId + "/artwork";
   await page.clock.setFixedTime(new Date(1700000165000));
   await page.goto(url);
@@ -669,8 +678,32 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(studio.getByRole("combobox", {name:"Composition ingredient"})).toHaveValue("procession");
   await expect(studio.getByRole("slider", {name:"Creative distance"})).toHaveAttribute("aria-valuetext","New scene");
   await expect(studio.getByRole("button", {name:"Remix recipe"}).locator("svg")).toBeVisible();
+  await studio.getByRole("button", { name: "Save template", exact: true }).click();
+  const saveTemplate = page.getByRole("dialog", { name: "Save template", exact: true });
+  await saveTemplate.getByLabel("Template name").fill("Porcelain");
+  await expect(saveTemplate.getByRole("checkbox")).toBeChecked();
+  await saveTemplate.getByRole("button", { name: "Use this sample" }).click();
+  await saveTemplate.getByRole("button", { name: "Save template" }).click();
+  const warning = page.getByRole("dialog", { name: "Who can see this template?" });
+  await expect(warning.getByRole("button", { name: "Save as public" })).toBeVisible();
+  expect(savedTemplates).toHaveLength(0);
+  await page.keyboard.press("Escape");
+  await expect(warning).toHaveCount(0);
+  await expect(saveTemplate.getByLabel("Template name")).toHaveValue("Porcelain");
+  await saveTemplate.getByRole("button", { name: "Save template" }).click();
+  await warning.getByRole("button", { name: "Save as private" }).click();
+  await expect(saveTemplate).toHaveCount(0);
+  expect(savedTemplates[0]).toMatchObject({ public: false, name: "Porcelain", revision: originalRevision, image_sha256: oldImageHash });
+  expect(savedTemplates[0].brief).toContain("Illustration [cel]");
+  await studio.getByRole("button", { name: "Browse gallery" }).click();
+  const communityPicker = page.getByRole("dialog", { name: "Choose a card template" });
+  await communityPicker.getByRole("button", { name: "Community", exact: true }).click();
+  await communityPicker.getByRole("button", { name: "View Porcelain" }).click();
+  await communityPicker.getByRole("button", { name: "Use this template" }).click();
+  await expect(studio.getByText(/Loaded Porcelain/)).toBeVisible();
+  await expect(studio.getByRole("combobox", {name:"Illustration ingredient"})).toHaveValue("cel");
   await rail.getByRole("button", {name:"Select Forest"}).click();
-  await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
+  await expect(studio.getByText("Using the recipe from Porcelain", {exact:false})).toBeVisible();
   await expect(studio.getByRole("button", {name:"Test recipe"})).toBeEnabled();
   await rail.getByRole("button", {name:"Select " + thalia.name}).click();
   await rail.getByLabel("Show board").selectOption("sideboard");
@@ -1275,4 +1308,103 @@ test("@browser-lifecycle layered deck typography uses the saved face and refuses
     expect(center).toBeCloseTo(.957, 3);
   }
   expect(result.error).toContain("maximum shrink");
+});
+
+test("creator gallery opens a deck and saves a new sample only after public consent", async ({ page }) => {
+  const brief = "Ink on cream\n\nTemplate recipe:\nIllustration [cel]: Painted cel.\nComposition [procession]: Street.";
+  const cards = [source, { ...vivi, faces: [vivi.name] }];
+  let render: { submission_id: string; oracle: string; art_direction: string } | undefined;
+  let published: Record<string, unknown> | undefined;
+  await page.route("**/api/v1/**", async route => {
+    const req = route.request();
+    const endpoint = new URL(req.url()).pathname;
+    const reply = (json: object, status = 200) => route.fulfill({ json, status });
+    if (endpoint.startsWith("/api/v1/cards/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(ink, "base64") });
+    switch (endpoint) {
+      case "/api/v1/public/artwork/templates":
+      case "/api/v1/me/artwork/templates": return reply({ templates: [{ id: candidate, name: "Paper city", example: thalia.name,
+        public: true, brief, preview: ink, creator: "River" }], has_more: false });
+      case "/api/v1/system": return reply({ card_data: { ready: true } });
+      case "/api/v1/me": return reply({ guest: { guest_id: "c".repeat(32), display_name: "Viewer", expires_at: "2099-01-01" } });
+      case "/api/v1/me/table-preferences": return reply({ preferences: {} });
+      case "/api/v1/me/decks": return reply({ decks: [deckSummary] });
+      case "/api/v1/me/deck-follows":
+      case "/api/v1/public/decks": return reply({ decks: [], has_more: false });
+      case deckPath: return reply({ summary: deckSummary, deck: { name: deckSummary.name, commanders: [thalia.name],
+        entries: cards.map(card => ({ name: card.name, board: "mainboard", quantity: 1, tags: [] })) }, card_details: {}, primer: null });
+      case artworkPath: return reply({
+        deck_revision: revision, theme: "", reference: "", generation_available: true, full_card_generation_available: true,
+        generation_provider: "codex", full_card_verification_available: true, parallel_artwork_limit: 4, cards,
+        candidates: render ? [{ id: render.submission_id, oracle: vivi.oracle, face: 0, kind: "full_card", status: "ready", approved: false }] : [],
+        selected_revision: null, revisions: [], publication: { deck_public: false, shared_revision: null },
+      });
+      case artworkPath + "/batch": return reply({ batch: null, can_plan: false, estimate: null });
+      case artworkPath + "/recipes": return reply({ recipes: [], ingredients: [], assignments: [] });
+      case artworkPath + "/recipes/queue": return reply({ run: null });
+      case artworkPath + "/candidates/generate":
+        render = req.postDataJSON();
+        return reply({ candidate: render!.submission_id, status: "ready" }, 202);
+      case artworkPath + "/candidates/" + render?.submission_id + "/image":
+        return reply({ image_sha256: revision, png: ink, card: { name: vivi.name, artwork_kind: "full_card" } });
+      case artworkPath + "/templates":
+        published = req.postDataJSON();
+        return reply({ id: revised, public: true }, 201);
+    }
+    return reply({}, 404);
+  });
+  await page.goto("/artwork/templates/");
+  await page.getByRole("button", { name: "Community", exact: true }).click();
+  await page.getByRole("button", { name: "View Paper city" }).click();
+  await page.getByLabel("Try on a deck").selectOption(deckId);
+  await page.getByRole("button", { name: "Use this template" }).click();
+  await expect(page.getByText(/Loaded Paper city/)).toBeVisible();
+  await page.getByRole("button", { name: "Save template", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "Save template" });
+  await dialog.getByLabel("Template name").fill("My ink city");
+  await dialog.getByLabel("Example card").selectOption({ label: vivi.name });
+  await dialog.getByRole("button", { name: "Generate sample" }).click();
+  await dialog.getByRole("button", { name: "Use this sample" }).click();
+  expect(render).toMatchObject({ oracle: vivi.oracle, art_direction: brief });
+  await dialog.getByRole("button", { name: "Save template" }).click();
+  expect(published).toBeUndefined();
+  await page.getByRole("button", { name: "Save as public" }).click();
+  await expect(page.getByText(/Published to Community/)).toBeVisible();
+  expect(published).toMatchObject({ public: true, brief, name: "My ink city", oracle: vivi.oracle,
+    candidate: render!.submission_id, image_sha256: revision });
+});
+
+test("My templates keeps private samples out of Community until confirmed", async ({ page }) => {
+  let shared = false;
+  const template = { id: candidate, name: "Winter light", creator: "River", example: vivi.name, brief: "Cool hues", preview: ink };
+  await page.route("**/api/v1/*/artwork/templates*", async route => {
+    const mine = route.request().url().includes("/me/");
+    return route.fulfill({ json: { templates: mine || shared ? [{ ...template, public: shared }] : [], has_more: false } });
+  });
+  await page.route("**/api/v1/me/decks", route => route.fulfill({ json: { decks: [] } }));
+  await page.route("**/api/v1/me/artwork/templates/" + candidate, route => {
+    expect(route.request().method()).toBe("PUT");
+    shared = route.request().postDataJSON().public;
+    return route.fulfill({ json: { public: shared } });
+  });
+  await page.goto("/artwork/templates/");
+  const mine = page.getByRole("button", { name: "My templates", exact: true });
+  const community = page.getByRole("button", { name: "Community", exact: true });
+  const tile = page.getByRole("button", { name: "View Winter light" });
+  await community.click();
+  await expect(page.getByText("No public templates yet.")).toBeVisible();
+  await mine.click();
+  await tile.click();
+  await page.getByRole("button", { name: "Make public" }).click();
+  await expect(page.getByRole("dialog", { name: "Who can see this template?" })).toBeVisible();
+  expect(shared).toBe(false);
+  await page.getByRole("button", { name: "Save as public" }).click();
+  await expect(page.getByRole("dialog", { name: "Creator template" })).not.toBeVisible();
+  await community.click();
+  await expect(tile).toBeVisible();
+  await mine.click();
+  await tile.click();
+  await page.getByRole("button", { name: "Make private" }).click();
+  await expect(page.getByRole("dialog", { name: "Creator template" })).not.toBeVisible();
+  await community.click();
+  await expect(page.getByText("No public templates yet.")).toBeVisible();
 });

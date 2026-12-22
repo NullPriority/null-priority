@@ -26,7 +26,8 @@ test("an imported list updates the selected revision or stays independent, inclu
   await importList();
   const save = () => page.waitForResponse(r=>r.url().endsWith("/api/v1/me/decks/draft") && r.request().method()==="POST");
   const first = save();
-  await page.getByRole("button",{name:"Save privately"}).click();
+  await page.getByRole("button",{name:"Save publicly"}).click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   id=(await (await first).json()).deck.id;
   await expect(page).toHaveURL(new RegExp(id+"$"));
   const original=id;
@@ -46,7 +47,8 @@ test("an imported list updates the selected revision or stays independent, inclu
   await dialog.getByRole("button",{name:"Create a separate deck"}).click();
   await expect(page.getByLabel("Deck name",{exact:true})).toHaveValue("Goblin parade (copy)");
   const copying=save();
-  await page.getByRole("button",{name:"Save privately"}).click();
+  await page.getByRole("button",{name:"Save publicly"}).click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   const copy=await (await copying).json();
   expect(copy.deck.draft).toMatchObject({revision:1,previous_id:null});
   await expect(page).toHaveURL(new RegExp(copy.deck.id+"$"));
@@ -66,6 +68,7 @@ test("an imported list updates the selected revision or stays independent, inclu
     return route.continue();
   });
   await page.getByTestId("submit-deck").click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button",{name:"Update from Archidekt"})).toBeEnabled();
   await expect(dialog.getByRole("button",{name:"Use existing deck"})).toBeEnabled();

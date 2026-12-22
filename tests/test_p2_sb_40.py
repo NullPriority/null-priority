@@ -84,26 +84,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb40_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "library.surveil.fixed_controller")
-    for cap_id, deps in (
-        (ME_IMMORTAL_COMBAT_CAPABILITY, list(ME_IMMORTAL_COMBAT_DEPS)),
-        (ME_IMMORTAL_REMAIN_CAPABILITY, list(ME_IMMORTAL_REMAIN_DEPS)),
-        (RUN_FOR_YOUR_LIFE_CAPABILITY, list(RUN_FOR_YOUR_LIFE_DEPS)),
-        (START_TARDIS_CAPABILITY, list(START_TARDIS_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb40_program(prog) -> bool:
@@ -120,7 +104,7 @@ def _build_session(db: CardDatabase, seed: int = 4001) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb40_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -247,18 +231,19 @@ class P2Sb40WiringAndCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(resolve_pinned_card_db())
 
     def test_all_three_cards_fail_closed_under_default_registry_p2_sb_40(self) -> None:
-        default_reg = load_default_capability_registry()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(ME_IMMORTAL_COMBAT_CAPABILITY, ME_IMMORTAL_REMAIN_CAPABILITY, RUN_FOR_YOUR_LIFE_CAPABILITY, START_TARDIS_CAPABILITY)
         for name in (ME_IMMORTAL_NAME, RUN_FOR_YOUR_LIFE_NAME, START_TARDIS_NAME):
             rec = self.db.lookup(name)
             ir = compile_oracle_card(
                 rec,
-                capability_registry=default_reg,
+                capability_registry=withdrawn,
                 capability_profile="commander_review",
             )
-            self.assertNotEqual(ir.status, "exact", f"{name} must stay gated before promotion")
+            self.assertNotEqual(ir.status, "exact", f"{name} must stay gated after withdrawal")
 
     def test_all_three_cards_wire_exact_templates_and_only_await_evidence_promotion_p2_sb_40(self) -> None:
-        trusted_reg = _cloned_registry_with_sb40_trusted()
+        trusted_reg = _integrated_registry()
         expected = {
             ME_IMMORTAL_NAME: (
                 "p2-b2-27-me-immortal-combat-counter-v1",
@@ -296,7 +281,7 @@ class P2Sb40WiringAndCompilerTests(unittest.TestCase):
                 )
 
     def test_run_for_your_life_target_schema_allows_one_or_two_distinct_creatures_p2_sb_40(self) -> None:
-        trusted_reg = _cloned_registry_with_sb40_trusted()
+        trusted_reg = _integrated_registry()
         rec = self.db.lookup(RUN_FOR_YOUR_LIFE_NAME)
         ir = compile_oracle_card(
             rec,

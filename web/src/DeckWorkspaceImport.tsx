@@ -238,13 +238,14 @@ export function DeckWorkspaceImport({ compact = false, name, entries, origin, ex
     </section>}
   </section>;
 }
-export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onCopy, match = false }: {
+export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onCopy, copyVisibility, match = false }: {
   incoming: DeckImportPreview;
   guestId: string;
   onCancel: () => void;
   onMatched: (workspace: SavedDeckWorkspace, priorId: string) => void;
   onCopy?: (copy: DeckImportPreview) => void;
   match?: boolean;
+  copyVisibility?: "public" | "private" | "session";
 }) {
   const choices = incoming.matches!;
   const [id, setId] = useState(choices[0].id);
@@ -300,7 +301,7 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
       const result = await api.saveDeckDraft({
         name, entries: deck.entries, previous_id: original?.summary.id,
         origin: workspaceDeckOrigin(original && !provider ? original.deck : deck),
-        ...(copy ? {public:false} : {}),
+        ...(copy ? { public: copyVisibility === "public" } : {}),
         ...(selection ? {carry_artwork: {deck_revision:selection.deck_revision, artwork_revision:selection.artwork_revision}} : {}),
       });
       if (original && result.deck.id !== id) {
@@ -329,7 +330,7 @@ export function ExistingDeckImport({ incoming, guestId, onCancel, onMatched, onC
     {!problem && !current && <p role="status">Comparing saved cards…</p>}
     {problem && <p role="alert">{problem}</p>}
     {working && <p role="status">Saving…</p>}
-    {match && <p>Use the saved version without changing it, or save a private copy of the import.</p>}
+    {match && <p>Use the saved version without changing it, or {onCopy ? "edit a separate copy" : "save a " + copyVisibility + " copy of the import"}.</p>}
     {(match || (current && !changes.length)) && <button type="button" disabled={!current || working} onClick={()=>current && onMatched(current,id)}>
       {match ? "Use existing deck" : "Open existing deck"}</button>}
     {current && changes.length > 0 && <button type="button" className={match ? "secondary-button" : undefined} disabled={!current || working} onClick={()=>void save(false)}>

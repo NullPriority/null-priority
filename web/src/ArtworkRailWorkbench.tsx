@@ -7,6 +7,7 @@ import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 import { ArtworkCardFace, type ArtworkFace } from "./ArtworkCardFace";
 import { ArtworkBaseControls, artworkInputPrinting, studioPrintingSource } from "./ArtworkBaseSource";
 import type { RecipeSourcePrinting, SaveArtworkIngredient } from "./ArtworkRecipeShelf";
+import { SaveCreatorTemplate, takeTemplate, type CreatorRecipe, type Sample } from "./CreatorTemplates";
 import { ArtworkTemplateLab } from "./ArtworkTemplateLab";
 import { useArtworkHover } from "./ArtworkHover";
 import { useArtworkSession } from "./ArtworkSession";
@@ -343,6 +344,25 @@ export function ArtworkRailWorkbench({
   }
   const sourceJob = focused ? cardJob(focused.key) : undefined;
   const [reuse, setReuse] = useState<{key: string; brief: string; from: string; preset?: string}>();
+  const [saveTemplate, setSaveTemplate] = useState(false);
+  const [templateNotice, setTemplateNotice] = useState("");
+  function useCreatorTemplate(template: CreatorRecipe) {
+    if (!focused) return;
+    setReuse({ key: focused.key, brief: template.brief, from: template.name });
+    setReused(undefined); setPlan(undefined); setBulkNotice("");
+    setToolsOpen(true);
+    setTemplateNotice("Loaded " + template.name + ". Try it on a card before applying.");
+  }
+  useEffect(() => {
+    if (!focused) return;
+    const controller = new AbortController();
+    takeTemplate(path, controller.signal).then(template => {
+      if (!controller.signal.aborted && template) useCreatorTemplate(template);
+    }).catch(err => {
+      if (!controller.signal.aborted && !(err instanceof DOMException)) setProblem(err.message);
+    });
+    return () => controller.abort();
+  }, [path, Boolean(focused)]);
   const [edited, setEdited] = useState<Set<string>>(new Set());
   const sourceFace = currentArtwork(revisions, focused);
   const copy = focused && copyArtwork(revisions, focused).find(row => row.copy_number === focused.number);
@@ -865,7 +885,8 @@ export function ArtworkRailWorkbench({
     { name: "Cards", items: shown.filter(face => !face.boards.includes("tokens")) },
     { name: "Tokens", items: shown.filter(face => face.boards.includes("tokens")) },
   ].filter(group => group.items.length);
-  const templateName = exact && !settings?.preset ? "Saved recipe" : findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Custom recipe";
+  const templateName = carried?.from && !settings?.preset ? carried.from
+    : exact && !settings?.preset ? "Saved recipe" : findArtworkPreset(settings?.preset)?.name ?? settings?.preset ?? "Custom recipe";
   const draftNames = readyDrafts.map(item => {
     const row = candidateRows.find(candidate => candidate.id === item.candidate)!;
     const face = facesByKey.get(destination(row));
@@ -873,7 +894,34 @@ export function ArtworkRailWorkbench({
       (row.text_check_warning ? " · Check text" : "");
   });
   const filtered = shown.length !== railFaces.length;
+  const samples: Sample[] = [];
+  function sampleDraft(face: WorkFace, id: string): Sample {
+    return { label: tileTitle(face) + " · Draft", url: path + "/candidates/" + id + "/image",
+      oracle: face.oracle, face: face.index, candidate: id };
+  }
+  const sampleTargets = saveTemplate ? railFaces.map(face => {
+    const job = cardJob(face.key);
+    const applied = face.number ? copyArtwork(revisions, face).find(row => row.copy_number === face.number)
+      : currentArtwork(revisions, face);
+    if (applied && revisions) {
+      const key = applied.oracle + "/" + applied.face + (face.number ? "/" + face.number : "");
+      if (index?.briefs[index.keys[key]] === selectedBrief || (face.key === focused?.key && original === selectedBrief && !sourceJob)) {
+        samples.push({ label: tileTitle(face) + " · Applied", oracle: applied.oracle, face: applied.face,
+          revision: revisions.id, copy_number: face.number,
+          url: path + selectedImage(revisions.id, applied.oracle, applied.face, face.number) });
+      }
+    }
+    const ready = job?.status === "ready" ? sampleDraft(face, job.id) : undefined;
+    if (ready && job && index?.briefs[index.keys[job.id]] === selectedBrief) samples.push(ready);
+    return { key: face.key, label: tileTitle(face), pending: !!isPending(job), ready,
+      failed: job?.status === "failed" ? job.failure ?? "Sample generation failed." : undefined };
+  }) : [];
   return <div className="artwork-rail-workbench" data-tools={toolsOpen}>
+    {saveTemplate && focused && <SaveCreatorTemplate path={path} digest={workspace.deck_revision}
+      brief={selectedBrief} samples={samples} targets={sampleTargets}
+      disabled={!readyToRender || !!saving || !!queue?.active || !!queue?.stopping || (limit !== null && activeJobs >= limit)}
+      start={key => { const face = facesByKey.get(key); return !!face && generate(face); }}
+      onClose={notice => { setSaveTemplate(false); setTemplateNotice(notice ?? ""); }} />}
     {bulkAction && <ArtworkBatchReview key={bulkAction + JSON.stringify(readyDrafts)}
       title={bulkAction === "generate" ? "Generate missing drafts?" : "Approve these drafts?"}
       scope={bulkAction === "generate" ? plan!.name + " · Missing cards" : "Ready drafts"}
@@ -903,7 +951,14 @@ export function ArtworkRailWorkbench({
       {exact ? <small role="status">Using the recipe from {carried?.from ?? focused.name}. Select unprinted cards to reuse it.</small>
         : original && <button type="button" className="quiet-button"
           onClick={() => setReuse({key:focused.key, brief:original, from:focused.name})}>Restore printing recipe</button>}
-      <ArtworkTemplateLab key={focused.key} typographyDeck={{path, revision:workspace.deck_revision, onSaved:onTypographySaved}} compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
+      <div className="creator-entry">
+        <button type="button" className="secondary-button" disabled={!selectedBrief || !!saving}
+          onClick={() => setSaveTemplate(true)}>Save template</button>
+        <small>{selectedBrief ? "Keep a style for later or share it in the Community gallery."
+          : "Select a card with saved artwork or choose a recipe to save a template."}</small>
+      </div>
+      {templateNotice && <p role="status">{templateNotice}</p>}
+      <ArtworkTemplateLab onCreator={useCreatorTemplate} key={focused.key} typographyDeck={{path, revision:workspace.deck_revision, onSaved:onTypographySaved}} compact recipe={selectedRecipe} presetName={settings?.preset ?? ""} disabled={false} canSave={false}
         savedIngredients={ingredients} saveIngredient={saveIngredient}
         onApplyIngredient={ingredient => editRecipe(focused.key, applyArtworkIngredient(selectedRecipe, ingredient))}
         onChange={value => editRecipe(focused.key, value, settings?.preset)}

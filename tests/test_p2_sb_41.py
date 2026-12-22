@@ -89,26 +89,10 @@ _TARGET_ORACLE_IDS = (
 )
 
 
-def _cloned_registry_with_sb41_trusted() -> CapabilityRegistry:
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "token.creation.fixed_attacking_definition")
-    for cap_id, deps in (
-        (HEAVEN_SENT_CH3_CAPABILITY, list(HEAVEN_SENT_CH3_RUNTIME_DEPS)),
-        (CAVES_CH23_CAPABILITY, list(CAVES_CH23_RUNTIME_DEPS)),
-        (ELEVENTH_HOUR_CH2_CAPABILITY, list(ELEVENTH_HOUR_CH2_RUNTIME_DEPS)),
-        (ELEVENTH_HOUR_CH3_CAPABILITY, list(ELEVENTH_HOUR_CH3_RUNTIME_DEPS)),
-    ):
-        row = copy.deepcopy(tmpl)
-        row.update(
-            id=cap_id,
-            dependencies=deps,
-            dependency_fail_closed_status="passed",
-            dependency_fail_closed_rationale="",
-            status="trusted",
-            blockers=[],
-        )
-        raw["capabilities"].append(row)
-    return CapabilityRegistry(raw)
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb41_program(prog) -> bool:
@@ -125,7 +109,7 @@ def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb41_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(

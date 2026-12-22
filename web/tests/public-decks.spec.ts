@@ -15,10 +15,11 @@ async function showFollowed(page: Page) {
   return rail;
 }
 
-async function saveDraft(page: Page, workspace: Locator) {
+async function saveDraft(page: Page, workspace: Locator, visibility?: "public" | "private") {
   const response = page.waitForResponse((reply) => reply.url().endsWith("/api/v1/me/decks/draft")
     && reply.request().method() === "POST");
   await workspace.getByRole("button", { name: "Save draft", exact: true }).click();
+  if (visibility) await page.getByRole("button", { name: "Save as " + visibility, exact: true }).click();
   const saved = await response;
   expect(saved.ok(), await saved.text()).toBe(true);
   return (await saved.json()).deck;
@@ -45,7 +46,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await expect(visibility).toBeChecked();
     await visibility.uncheck();
     await workspace.getByLabel("Deck name", { exact: true }).fill(privateName);
-    expect((await saveDraft(owner, workspace)).public).toBe(false);
+    expect((await saveDraft(owner, workspace, "private")).public).toBe(false);
     await workspace.getByRole("link", { name: "Back to Your decks", exact: true }).click();
     await library.getByRole("link", { name: new RegExp(privateName) }).click();
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
@@ -66,7 +67,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await workspace.getByLabel("Add to section").selectOption("commander");
     await workspace.getByRole("searchbox", { name: "Find a card" }).fill("Tin Street Kingpin");
     await workspace.getByRole("button", { name: "Add " + commander + " to Commander", exact: true }).click();
-    const original = await saveDraft(owner, workspace);
+    const original = await saveDraft(owner, workspace, "public");
     expect(original.public).toBe(true);
     await owner.goto("/#/decks/" + original.id);
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
@@ -129,7 +130,7 @@ test("@browser-lifecycle browses public drafts and saves an independent private 
     await viewer.goto("/#/decks/" + original.id);
     await expect(detail.getByRole("button", { name: "Add to Saved decks", exact: true })).toBeEnabled();
     await visibility.uncheck();
-    const hidden = await saveDraft(owner, workspace);
+    const hidden = await saveDraft(owner, workspace, "private");
     expect(hidden.id).toBe(original.id);
     expect(hidden).toMatchObject({ public: false, draft: { revision: 1, previous_id: null } });
     await detail.getByRole("button", { name: "Add to Saved decks", exact: true }).click();
@@ -170,7 +171,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     );
     await workspace.getByRole("button", { name: "Review import", exact: true }).click();
     await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
-    const original = await saveDraft(owner, workspace);
+    const original = await saveDraft(owner, workspace, "public");
 
     await owner.goto("/#/decks/" + original.id);
     const ownDetail = owner.getByRole("region", { name: "Deck workspace", exact: true });
@@ -248,7 +249,7 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await name.fill(privateName);
     await visibility.uncheck();
-    const hidden = await saveDraft(owner, workspace);
+    const hidden = await saveDraft(owner, workspace, "private");
     expect(hidden.public).toBe(false);
     await viewer.getByRole("button", { name: "Home", exact: true }).click();
     await viewer.goto("/#/decks/owned");
@@ -269,13 +270,13 @@ test("@browser-lifecycle follows published revisions and keeps followed room sel
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await name.fill(latestName);
     await visibility.check();
-    const republished = await saveDraft(owner, workspace);
+    const republished = await saveDraft(owner, workspace, "public");
     await viewer.goto("/#/decks/" + republished.id);
     await viewer.getByRole("button", { name: "Follow", exact: true }).click();
     await expect(viewer.getByRole("button", { name: "Unfollow", exact: true })).toBeVisible();
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await visibility.uncheck();
-    await saveDraft(owner, workspace);
+    await saveDraft(owner, workspace, "private");
     await viewer.goto("/#/decks/owned");
     await followed.getByRole("button", { name: "Unfollow", exact: true }).click();
     await expect(followed.getByRole("button", { name: "Unfollow", exact: true })).toHaveCount(0);
@@ -341,14 +342,14 @@ test("@browser-lifecycle publishes creator notes and downloads an exact public r
     );
     await workspace.getByRole("button", { name: "Review import", exact: true }).click();
     await workspace.getByRole("button", { name: "Replace draft contents", exact: true }).click();
-    const privateDraft = await saveDraft(owner, workspace);
+    const privateDraft = await saveDraft(owner, workspace, "private");
     expect(privateDraft.public).toBe(false);
 
     await join(viewer, "Challenge list reader");
     expect((await viewer.request.get("/api/v1/public/decks/" + privateDraft.id + "/export")).status()).toBe(404);
     await expect(workspace.getByRole("region", {name: "Deck settings"})).toBeVisible();
     await visibility.check();
-    const published = await saveDraft(owner, workspace);
+    const published = await saveDraft(owner, workspace, "public");
     expect(published.id).toBe(privateDraft.id);
     await viewer.getByRole("link", { name: "Decks", exact: true }).click();
     const row = viewer.getByRole("complementary", { name: "Discover", exact: true })
@@ -477,7 +478,7 @@ test("@browser-lifecycle likes remain independent of follows and rank discovery"
     const workspace = owner.getByRole("region", {name: "Deck workspace", exact:true});
     const name = "Likes test collection";
     await workspace.getByLabel("Deck name", {exact:true}).fill(name);
-    const draft = await saveDraft(owner, workspace);
+    const draft = await saveDraft(owner, workspace, "public");
     await viewer.goto("/tabletop");
     await viewer.getByTestId("display-name").fill("Likes reader");
     await viewer.getByTestId("create-guest").click();

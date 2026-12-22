@@ -15,7 +15,7 @@ import { useArtworkSession } from "./ArtworkSession";
 import { ArtworkRailWorkbench } from "./ArtworkRailWorkbench";
 import { type ArtworkGenerationStatus, artworkSubmissionId, submitArtworkGeneration, transientArtworkError } from "./artworkGeneration";
 import { ArtworkDeckRun, ArtworkRecipeShelf, useArtworkRecipeLibrary } from "./ArtworkRecipeShelf";
-import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
+import { artworkBriefBase, applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, emptyArtworkRecipe, readArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
 import { cardImageUrl } from "./CardSurface";
 import { ArtworkStorage } from "./ArtworkStorage";
 import { artworkPath, DECK_ARTWORK_PANEL, rowArtwork, selectedImage, type ArtworkKind,
@@ -1252,7 +1252,10 @@ export function DeckArtwork({ deckId, deckName, savedPublic, focusedOracle, onRo
               setFlavorDrafts(current => ({ ...current, [faceKey]: value }));
             }} placeholder="A line of lore, printed separately from the rules." />
         </label>}
-        {!overartImport && <ArtworkTemplateLab typographyDeck={{path, revision:data.deck_revision, onSaved:() => setTypographyVersion(v => v + 1)}} recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
+        {!overartImport && <ArtworkTemplateLab onCreator={template => {
+          setTheme(artworkBriefBase(template.brief));
+          useStudioRecipe(readArtworkRecipe(template.brief));
+        }} typographyDeck={{path, revision:data.deck_revision, onSaved:() => setTypographyVersion(v => v + 1)}} recipe={recipe} disabled={busy} sectionRef={templateLab} savedIngredients={library.data.ingredients}
           saveIngredient={library.saveIngredient} onApplyIngredient={useIngredient} canSave={cardDirection !== data.theme && themeWithinLimit(cardDirection, reference)} onChange={(value) => {
           setRecipe(value);
           setPrompt("");

@@ -9,11 +9,30 @@ maintenance: "hand-maintained"
 
 # Codex project instructions
 
-Check the actual Git worktree, branch, and relevant CI state. Start with the
-[architecture map](ARCHITECTURE.md) and the scoped instructions below. Code,
+Check the actual worktree, branch, local edits and relevant CI state. Read
+the applicable scoped instructions. Use the [architecture map](ARCHITECTURE.md)
+for ownership boundaries. Code,
 versioned schemas, executable tests, machine-readable policy, and pinned
 snapshots define behavior. Follow the [documentation map](docs/index.md) to
 generated evidence for changing measurements.
+
+## Code navigation
+
+For code questions, debugging and change impact, start with one bounded
+`spannercg_explore` MCP call when available. Use the [repo ID](spannercg.json)
+`NullPriority/null-priority` and the absolute worktree path as `projectPath`
+when required. Ask one focused question or group related symbols and a
+filename. For a flow, name both endpoints. Start with `maxFiles` of 1–3 and
+widen only for a missing dependency. Skip discovery for a known line, literal
+lookup, log or configuration value.
+
+Use the returned source, paths, callers and dependents directly. Avoid
+rereading unchanged code or dumping entire responses, inventories or logs.
+Keep only relevant excerpts and file locations. Compare the indexed SHA
+with HEAD and check staged, unstaged and untracked files. For changed or
+missing code, read the affected local ranges. Use targeted search for dynamic
+dispatch, excluded files, fixtures and missing callers. A missing edge never
+proves code is unused. If MCP is unavailable, proceed locally.
 
 | Work | Start here |
 | --- | --- |
@@ -107,15 +126,12 @@ containing local work to make it match a graph or remote.
 
 ### Graph freshness
 
-The scheduled watcher may fetch, update the clean detached checkout and refresh
-local Omni. It never integrates work, pushes, merges or deploys. During a hold,
-the graph stays at the last verified revision. Verify the [repository ID](spannercg.json),
-loopback backend, exact indexed SHA, symbols and callers. Follow the
-[compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
-Do not reuse stale SCIP inputs or disable coverage guards. Treat graph results
-as leads. Inspect differences against the task checkout, uncommitted edits,
-excluded paths and unresolved references directly. Use source search and
-impact policy when the graph is unavailable or behind.
+The watcher updates only the clean detached checkout and local Omni.
+During a hold the graph stays at the last verified revision. The controller
+verifies the loopback backend, repo ID, indexed commit and sample queries.
+Follow the [compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
+Readers must not reindex, change MCP settings or bypass SCIP guards.
+Use the impact plan and executable tests for verification.
 
 ## Local checks
 

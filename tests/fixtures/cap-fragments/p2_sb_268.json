@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "batch_id": "p2-sb-268",
+  "wire_spec": "quorune/compiler/p2_wire_specs/p2_b6_28.json",
+  "capabilities": [
+    "triggered.glorfindel_dauntless_rescuer.scry_modal_pump_and_evasion",
+    "triggered.gorbag_of_minas_morgul.goblin_or_orc_combat_damage_sac_modal"
+  ],
+  "cards": [
+    {
+      "name": "Glorfindel, Dauntless Rescuer",
+      "oracle_id": "93842030-2017-4233-a7ac-7112361c019f",
+      "capabilities": [
+        "triggered.glorfindel_dauntless_rescuer.scry_modal_pump_and_evasion"
+      ]
+    },
+    {
+      "name": "Gorbag of Minas Morgul",
+      "oracle_id": "e77e97d7-58ff-4454-ba49-66182e550f12",
+      "capabilities": [
+        "triggered.gorbag_of_minas_morgul.goblin_or_orc_combat_damage_sac_modal"
+      ]
+    }
+  ]
+}

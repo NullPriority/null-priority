@@ -66,7 +66,7 @@ from quorune.semantic_runtime.draw_library_travel_azor_runtime import (
 
 _ROOT = Path(__file__).resolve().parents[1]
 _SPEC_PATH = _ROOT / "quorune" / "compiler" / "p2_wire_specs" / "p2_b3_19.json"
-_FRAGMENT_PATH = _ROOT / "local" / "cap-fragments" / "p2_sb_79.json"
+_FRAGMENT_PATH = _ROOT / "tests" / "fixtures" / "cap-fragments" / "p2_sb_79.json"
 
 
 def _make_deck(name: str, commander_name: str, fill_name: str) -> DeckDefinition:

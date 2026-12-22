@@ -23,6 +23,7 @@ async function registerDeck(page: Page, seat: string) {
     ? "1 Viscera Seer\n1 Plagued Rusalka\n1 Ornithopter\n1 Dark Ritual\n95 Swamp"
     : "99 Swamp"));
   await page.getByTestId("submit-deck").click();
+  await page.getByRole("button", { name: "Save as private", exact: true }).click();
   await expect(page.getByRole("button", { name: "Change deck", exact: true })).toBeVisible({ timeout: 60_000 });
 }
 

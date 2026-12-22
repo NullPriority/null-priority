@@ -100,39 +100,10 @@ _TEZZERET_PLUS_ONE_MECHANICS = frozenset({
 })
 
 
-def _cloned_registry_with_sb44_trusted() -> CapabilityRegistry:
-    default_reg = load_default_capability_registry()
-    raw = read_capability_registry_document(_REGISTRY_PATH)
-    tmpl = next(c for c in raw["capabilities"] if c["id"] == "activation.loyalty.committed_usage")
-    existing = {c["id"]: c for c in raw["capabilities"]}
-    for cap_id, deps in (
-        (TEZZERET_DISCOUNT_CAPABILITY, list(TEZZERET_DISCOUNT_RUNTIME_DEPS)),
-        (TEZZERET_ANIMATE_CAPABILITY, list(TEZZERET_ANIMATE_RUNTIME_DEPS)),
-        (SORIN_ULTIMATE_CAPABILITY, list(SORIN_ULTIMATE_RUNTIME_DEPS)),
-    ):
-        if cap_id in existing:
-            existing[cap_id].update(
-                dependencies=deps,
-                dependency_fail_closed_status="passed",
-                dependency_fail_closed_rationale="",
-                status="trusted",
-                blockers=[],
-            )
-        else:
-            row = copy.deepcopy(tmpl)
-            row.update(
-                id=cap_id,
-                dependencies=deps,
-                dependency_fail_closed_status="passed",
-                dependency_fail_closed_rationale="",
-                status="trusted",
-                blockers=[],
-            )
-            raw["capabilities"].append(row)
-    reg = CapabilityRegistry(raw)
-    if default_reg.evidence_fingerprint is not None:
-        reg.mark_evidence_verified(default_reg.evidence_fingerprint)
-    return reg
+def _integrated_registry() -> CapabilityRegistry:
+    """Use the integrated registry with its real dependencies and evidence."""
+    from quorune.rules.capabilities import load_default_capability_registry
+    return load_default_capability_registry()
 
 
 def _is_sb44_program(prog) -> bool:
@@ -156,7 +127,7 @@ def _build_session(db: CardDatabase, seed: int = 4401) -> tuple[CommanderSession
     )
     decks = {"A": deck, "B": deck, "C": deck, "D": deck}
     default_reg = load_default_capability_registry()
-    trusted_reg = _cloned_registry_with_sb44_trusted()
+    trusted_reg = _integrated_registry()
     sem = SemanticRegistry()
     records = [db.by_oracle_id(oid) for oid in _TARGET_ORACLE_IDS]
     register_generated_programs(
@@ -353,22 +324,23 @@ class P2Sb44WireSpecAndFragmentTests(unittest.TestCase):
         self.assertIn(TEZZERET_NAME, names)
         self.assertIn(SORIN_NAME, names)
 
-        default_reg = load_default_capability_registry()
-        trusted_reg = _cloned_registry_with_sb44_trusted()
+        from common import registry_without_capability
+        withdrawn = registry_without_capability(TEZZERET_DISCOUNT_CAPABILITY, TEZZERET_ANIMATE_CAPABILITY, SORIN_ULTIMATE_CAPABILITY)
+        trusted_reg = _integrated_registry()
 
         for name, expected_caps in (
             (TEZZERET_NAME, (TEZZERET_DISCOUNT_CAPABILITY, TEZZERET_ANIMATE_CAPABILITY)),
             (SORIN_NAME, (SORIN_ULTIMATE_CAPABILITY,)),
         ):
             rec = self.db.lookup(name)
-            # Fail-closed under default registry (new capabilities not yet promoted).
+            # Fail-closed with the relevant capabilities removed.
             untrusted = compile_oracle_card(
                 rec,
                 trusted_mechanics=_TEZZERET_PLUS_ONE_MECHANICS,
-                capability_registry=default_reg,
+                capability_registry=withdrawn,
             )
-            self.assertFalse(untrusted.faces[0].exact, f"{name} must stay fail-closed before promotion")
-            # Exact under cloned trusted registry.
+            self.assertFalse(untrusted.faces[0].exact, f"{name} must stay fail-closed after withdrawal")
+            # Exact under production registry.
             trusted = compile_oracle_card(
                 rec,
                 trusted_mechanics=_TEZZERET_PLUS_ONE_MECHANICS,
