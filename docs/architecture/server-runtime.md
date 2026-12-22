@@ -298,8 +298,8 @@ allowance covers the model calls.
 
 The host picks an advertised model and reasoning effort, requests
 Ultrafast when offered.
-Each seat uses a pasted deck list or a public Moxfield or Archidekt
-deck. The same Commander deck validation and checked rules preparation
+Each seat uses a pasted deck list or a public deck from Moxfield, Archidekt,
+TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. The same Commander deck validation and checked rules preparation
 apply as for a human seat.
 
 The server instantiates a versioned prompt with the current seat's

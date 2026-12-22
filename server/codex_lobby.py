@@ -17,7 +17,7 @@ from pydantic import Field, ValidationError, model_validator
 
 from quorune import CardDatabase, DeckLoader, deck_list_fingerprint, parse_deck_text
 from quorune.deck import DeckDefinition, MoxfieldFetchError, is_moxfield_source
-from quorune.deck_imports import DeckImportError, public_deck_source
+from quorune.deck_imports import PUBLIC_DECK_SITES, DeckImportError, public_deck_source
 from quorune.runtime import BROWSER_RESUMABLE_PAUSE_KINDS, GameActor
 
 from .browser_deck_input import RoomDeckChoice
@@ -474,8 +474,8 @@ def _prepare_deck(
         deck = runtime.store.saved_deck(guest_id, body.saved_deck_id)
     elif source:
         parsed = public_deck_source(source)
-        if not is_moxfield_source(source) and (parsed is None or parsed[0] != "archidekt"):
-            raise ValueError("Enter a public Moxfield or Archidekt deck URL.")
+        if not is_moxfield_source(source) and parsed is None:
+            raise ValueError(f"Enter a public {PUBLIC_DECK_SITES} deck URL.")
         deck = loader.load(source, commander=commander, deck_name=name)
     else:
         deck = parse_deck_text(body.decklist or "", commander=commander, name=name, source="browser-upload")

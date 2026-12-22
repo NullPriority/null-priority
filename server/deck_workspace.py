@@ -17,7 +17,7 @@ from quorune.deck import (
     DeckBoard, DeckDefinition, DeckEntry, DeckParseError, MoxfieldFetchError, QUANTITY_RE,
     is_moxfield_source,
 )
-from quorune.deck_imports import DeckImportError, fetch_public_deck, public_deck_source
+from quorune.deck_imports import PUBLIC_DECK_SITES, DeckImportError, fetch_public_deck, public_deck_source
 from quorune.record import database_fingerprint
 
 from .card_name_search import suggest_card_names
@@ -187,7 +187,7 @@ def _import_origin(origin: WorkspaceOrigin, metadata: dict) -> str:
     if source:
         provider = ("moxfield", "") if is_moxfield_source(source) else public_deck_source(source)
         if provider is None:
-            raise ValueError("Deck file source must be a public Moxfield, Archidekt, or TappedOut link")
+            raise ValueError(f"Deck file source must be a public {PUBLIC_DECK_SITES} link")
         metadata["import_provider"] = provider[0]
     if format_name := (origin.format or "").strip():
         metadata["format"] = format_name.casefold()
@@ -206,7 +206,7 @@ def _import_definition(runtime, body: WorkspaceImport, *, refresh: bool = False)
         elif public_deck_source(url):
             deck = fetch_public_deck(url, cache_dir=loader.cache_dir, force_refresh=refresh)
         else:
-            raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
+            raise ValueError(f"Enter a public {PUBLIC_DECK_SITES} deck link")
         deck.name = deck.name.strip()[:100] or name
         try:
             loader.resolve_names(deck)

@@ -3,6 +3,9 @@ import path from "node:path";
 import { expect, test } from "@playwright/test";
 
 for (const [provider, deckId, source] of [
+  ["mtggoldfish", "7601404", "https://www.mtggoldfish.com/deck/7601404#paper"],
+  ["mtgtop8", "847547", "https://www.mtgtop8.com/event?e=85243&d=847547&f=cEDH"],
+  ["mtgwtf", "cmm-sliver-swarm", "https://mtg.wtf/deck/cmm/sliver-swarm"],
   ["archidekt", "9011001", "https://archidekt.com/decks/9011001/"],
   ["tappedout", "quorune-workspace-9011001", "https://tappedout.net/mtg-decks/quorune-workspace-9011001/"],
 ]) {
@@ -40,7 +43,9 @@ for (const [provider, deckId, source] of [
       await releaseCoverage.promise;
       await route.fulfill({ json: { issues: [], legality_issues: [], preflight: null } });
     });
-    await workspace.getByLabel("Moxfield, Archidekt, or TappedOut link").fill(source);
+    const url = workspace.getByLabel("Public deck URL", { exact: true });
+    await expect(url).toHaveAccessibleDescription(/MTGGoldfish.*MTGTop8.*MTG\.WTF/);
+    await url.fill(source);
     await workspace.getByRole("button", { name: "Import deck", exact: true }).click();
     try {
       await expect(workspace.getByRole("region", { name: "Visual deck editor" })).toBeVisible();

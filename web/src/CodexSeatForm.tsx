@@ -1,5 +1,5 @@
 import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
-import { ApiError, api, type CodexSeatConfiguration, type CodexSeatInput, type Room, type SavedDeck } from "./api";
+import { ApiError, api, deckProviderHint, type CodexSeatConfiguration, type CodexSeatInput, type Room, type SavedDeck } from "./api";
 import "./codex-seat-form.css";
 import { collectionOf, deckSourceFor, RoomDeckPicker, type RoomLibrary } from "./RoomDeckPicker";
 import { CodexDeckAssignments } from "./CodexDeckAssignments";
@@ -346,7 +346,7 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
                   setSource(value === "saved" || value === "link" ? value : "text");
                 }}>
                   <option value="text">Paste deck list</option>
-                  <option value="link">Moxfield or Archidekt link</option>
+                  <option value="link">Public deck link</option>
                   <option value="saved">Deck library</option>
                 </select>
               </label>}
@@ -371,7 +371,8 @@ export function CodexSeatForm({ roomId, openSeats, ownSeat, canSetUpCodexTable, 
               </label>}
               {source === "link" && <label>Public deck link
                 <input type="url" value={sourceUrl} maxLength={400} required
-                  onChange={(event) => setSourceUrl(event.target.value)} />
+                  aria-label="Public deck link" aria-describedby="seat-deck-sites" onChange={(event) => setSourceUrl(event.target.value)} />
+                <small id="seat-deck-sites">{deckProviderHint}</small>
               </label>}
             </>}
           </div>

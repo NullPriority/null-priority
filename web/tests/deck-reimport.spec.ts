@@ -20,7 +20,7 @@ test("an imported list updates the selected revision or stays independent, inclu
   await expect(page.getByTestId("create-room")).toBeVisible();
   const importList=async()=>{
     await page.goto("/tabletop#/decks/new");
-    await page.getByLabel("Moxfield, Archidekt, or TappedOut link").fill(source);
+    await page.getByLabel("Public deck URL").fill(source);
     await page.getByRole("button",{name:"Import deck",exact:true}).click();
   };
   await importList();

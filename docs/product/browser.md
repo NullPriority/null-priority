@@ -239,7 +239,11 @@ can read both in the lobby. Use **Clear room rules** to reset them.
 
 Choose a saved deck or enter a public deck URL. Open **Paste a deck list**
 to enter a deck name, commander, and list. Public URLs can come from Moxfield,
-Archidekt, or TappedOut. If a provider blocks import, paste its text export.
+Archidekt, TappedOut, MTGGoldfish, MTGTop8, or MTG.WTF. Paste the deck page
+link, including the deck ID (`d`) for MTGTop8 events. MTGGoldfish imports
+use the Arena list for card counts and commander assignments. Printing
+details are added when the paper export has a unique matching row.
+If a provider blocks import, paste its text export.
 **Import and edit visually** opens the imported cards in the editor. Editing
 a saved or submitted deck opens the visual editor too. **Check and submit
 deck** stays above the room start controls while you work. The editor shows
@@ -299,7 +303,7 @@ On a narrow screen, use the workspace panel controls to switch between the
 three areas. Choose **Focus mode** to hide both rails while working. **Exit
 focus** restores their filters and selections.
 
-Import a public Moxfield, Archidekt, or TappedOut deck, or choose **Build from
+Import a public deck from any of the supported sites above, or choose **Build from
 scratch** to start with an empty list. In the visual editor, **Card grid** shows
 multiple card images alongside their names. The selected card keeps its
 printing and editing controls in both views. Commander and Mainboard are

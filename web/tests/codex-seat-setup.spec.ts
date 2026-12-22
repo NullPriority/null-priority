@@ -158,8 +158,8 @@ test("the host adds Codex under a live grant without a browser credential", asyn
   const commander = setup.getByLabel("Commander (optional)");
   await expect(commander).toHaveAttribute("maxlength", "160");
   await commander.fill("Yargle and Multani");
-  await setup.getByRole("combobox", { name: "Deck source", exact: true }).selectOption({ label: "Moxfield or Archidekt link" });
-  const link = setup.getByLabel("Public deck link");
+  await setup.getByRole("combobox", { name: "Deck source", exact: true }).selectOption({ label: "Public deck link" });
+  const link = setup.getByRole("textbox", { name: "Public deck link", exact: true });
   await expect(link).toHaveAttribute("maxlength", "400");
   await link.fill("https://archidekt.com/decks/1234");
   await add.click();

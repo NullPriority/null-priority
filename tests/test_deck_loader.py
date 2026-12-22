@@ -71,6 +71,78 @@ class _DeckExportTransport(HTTPSHandler, HTTPHandler):
 
 
 class PublicDeckImportTests(unittest.TestCase):
+    def test_goldfish_preserves_commander_and_cards_missing_from_paper_export(self):
+        url = "https://www.mtggoldfish.com/deck/7601404#paper"
+        html = """<textarea class="copy-paste-box">About
+Name Jin Sakai &amp; My Hopes
+Commander
+1 Jin Sakai, Ghost of Tsushima
+Deck
+98 Island
+1 Strip Mine
+Sideboard
+1 Forest
+</textarea>"""
+        printing = "98 Island (dom) 254\n1 Jin Sakai, Ghost of Tsushima (sld) 2226\n1 Forest (dom) 266"
+        transport = _DeckExportTransport((200, {}, _DeckExportBody(html.encode())),
+                                         (200, {}, _DeckExportBody(printing.encode())))
+        with tempfile.TemporaryDirectory() as temporary, transport.install():
+            deck = fetch_public_deck(url, cache_dir=Path(temporary))
+            self.assertEqual("Jin Sakai & My Hopes", deck.name)
+            self.assertEqual(["Jin Sakai, Ghost of Tsushima"], deck.commanders)
+            self.assertEqual(["commander", "mainboard", "mainboard", "sideboard"], [e.board for e in deck.entries])
+            self.assertEqual("2226", deck.entries[0].printing.collector_number)
+            self.assertEqual("Strip Mine", deck.entries[2].name)
+            self.assertIsNone(deck.entries[2].printing)
+            self.assertEqual(deck.to_dict(), fetch_public_deck(
+                "https://mtggoldfish.com/deck/download/7601404?type=paper", cache_dir=Path(temporary)).to_dict())
+        self.assertEqual(["https://www.mtggoldfish.com/deck/arena_download/7601404",
+                          "https://www.mtggoldfish.com/deck/download/7601404?output=moxfield&type=paper"],
+                         [call.args[0] for call in transport.requested.call_args_list])
+
+    def test_top8_partner_boards_and_stable_source(self):
+        url = "https://www.mtgtop8.com/event?e=85243&d=900346&f=cEDH"
+        page = """<title>Partners @ mtgtop8.com</title>
+        <div class=O14>COMMANDER</div>
+        <div class="deck_line hover_tr">1 <span class=L14>Akiri, Line-Slinger</span></div>
+        <div class=deck_line>1 <span class=L14>Thrasios, Triton Hero</span></div>
+        <div class=O14>98 LANDS</div><div class=deck_line>98 <span class=L14>Island</span></div>
+        <div class=O14>SIDEBOARD</div><div class=deck_line>1 <span class=L14>Sol Ring</span></div>"""
+        with patch("quorune.deck_imports._download", return_value=page) as read:
+            deck = fetch_public_deck(url, cache_dir=None)
+        self.assertEqual(["Akiri, Line-Slinger", "Thrasios, Triton Hero"], deck.commanders)
+        self.assertEqual("sideboard", deck.entries[-1].board)
+        self.assertEqual("https://www.mtgtop8.com/event?d=900346", read.call_args.args[1])
+        with patch("quorune.deck_imports._download", side_effect=[TimeoutError(), page]) as retry:
+            alternate = fetch_public_deck(url, cache_dir=None)
+        self.assertEqual(deck.to_dict(), alternate.to_dict())
+        self.assertEqual("https://mtgtop8.com/event?d=900346", retry.call_args.args[1])
+        self.assertIs(retry.call_args_list[0].args[3], retry.call_args_list[1].args[3])
+        self.assertEqual(public_deck_source(url), public_deck_source("https://mtgtop8.com/mtgo?d=900346"))
+
+    def test_mtg_wtf_ignores_display_copy_and_mana_labels(self):
+        page = """<title>Sliver Swarm - Commander Masters - mtg.wtf</title>
+        <h6>Commander (1)</h6><div class="card_entry">1 <span><a href="/card/cmm/707/Sliver">
+        Sliver Gravemother<span class="manacost"><span>{W}</span></span></a></span></div>
+        <h6>Artifact (1)</h6><div class="card_entry">1 <a href="/card/trc/484/Orb">Orb (Alhammarret&#39;s Archive)</a></div>
+        <h6>Display Commander (1)</h6><div class="card_entry">1 <a href="/card/cmm/1/Copy">Copy</a></div>"""
+        with patch("quorune.deck_imports._download", return_value=page):
+            deck = fetch_public_deck("https://mtg.wtf/deck/cmm/sliver-swarm", cache_dir=None)
+        self.assertEqual(["Sliver Gravemother"], deck.commanders)
+        self.assertEqual("707", deck.entries[0].printing.collector_number)
+        self.assertEqual(["Sliver Gravemother", "Alhammarret's Archive"], [entry.name for entry in deck.entries])
+
+    def test_new_public_imports_reject_unrelated_pages_and_bad_sources(self):
+        for bad in ("https://mtggoldfish.com.invalid/deck/7601404", "https://mtgtop8.com/event?e=1",
+                    "https://mtgtop8.com/event?d=2&d=1", "https://mtg.wtf/deck/cmm/../outside",
+                    "https://www.mtggoldfish.com:443/deck/1", "https://user@mtg.wtf/deck/cmm/test"):
+            self.assertIsNone(public_deck_source(bad))
+        with patch("quorune.deck_imports._download", return_value="<title>Sign in</title>"):
+            for link in ("https://mtggoldfish.com/deck/12", "https://mtgtop8.com/event?d=12",
+                         "https://mtg.wtf/deck/cmm/test"):
+                with self.assertRaises(DeckImportError):
+                    fetch_public_deck(link, cache_dir=None)
+
     def test_archidekt_preserves_board_tags_and_printing(self):
         printing = "00000000-0000-4891-8060-00000000da01"
         payload = {

@@ -8,7 +8,7 @@ from pydantic import Field, model_validator
 from quorune import DeckLoader, parse_deck_text
 from quorune.commander_pairing_model import CommanderPairingKind
 from quorune.deck import DeckBoard, DeckDefinition, DeckEntry, is_moxfield_source
-from quorune.deck_imports import public_deck_source
+from quorune.deck_imports import PUBLIC_DECK_SITES, public_deck_source
 
 from .deck_follows import SharedDeckSource
 from .request_auth import StrictModel
@@ -117,7 +117,7 @@ def _browser_deck_input(
             deck.commander_pairing = prior.commander_pairing
     elif body.source_url:
         if not is_moxfield_source(body.source_url.strip()) and not public_deck_source(body.source_url):
-            raise ValueError("Enter a public Moxfield, Archidekt, or TappedOut deck link")
+            raise ValueError(f"Enter a public {PUBLIC_DECK_SITES} deck link")
         deck = loader.load(
             body.source_url.strip(), commander=body.commander.strip() or None, deck_name=body.name.strip(), force_refresh=refresh,
         )

@@ -438,7 +438,12 @@ export type DeckEditorPayload = {
 };
 type SubmittedDeckEditor = DeckEditorPayload & { source_deck_id: string };
 
-export type DeckImportMatch = { id: string; name: string; revision: number | null; provider: "moxfield" | "archidekt" | "tappedout" | null };
+export const deckProviderNames = {
+  moxfield: "Moxfield", archidekt: "Archidekt", tappedout: "TappedOut",
+  mtggoldfish: "MTGGoldfish", mtgtop8: "MTGTop8", mtgwtf: "MTG.WTF",
+} as const;
+export const deckProviderHint = "Supported sites include " + new Intl.ListFormat("en").format(Object.values(deckProviderNames)) + ".";
+export type DeckImportMatch = { id: string; name: string; revision: number | null; provider: keyof typeof deckProviderNames | null };
 export type DeckImportPreview = { deck: WorkspaceDeck; card_details: Record<string, DeckCardSummary>; matches?: DeckImportMatch[] };
 export type WorkspaceDeckOrigin = { source_url: string | null; format: string | null };
 export type WorkspaceDeckInput = { name: string; entries: EditableDeckEntry[]; previous_id?: string; origin?: WorkspaceDeckOrigin };

@@ -1,6 +1,6 @@
 import { BugReport } from "./BugReport";
 import { ExistingDeckImport } from "./DeckWorkspaceImport";
-import type { DeckImportPreview } from "./api";
+import { deckProviderHint, type DeckImportPreview } from "./api";
 import { ServiceNotices } from "./ServiceNotices";
 import { interfaceSound } from "./tabletop/audio/interfaceSound";
 import { type FormEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -796,7 +796,7 @@ export function RoomView({
                     <label className="wide">Public deck URL<input data-testid="deck-source-url" value={sourceUrl}
                       autoComplete="off" inputMode="url" disabled={deckBusy}
                       onChange={(event) => { setEditor(undefined); setSourceUrl(event.target.value); }}
-                      placeholder="Moxfield, Archidekt, or TappedOut" /></label>
+                      aria-label="Public deck URL" aria-describedby="room-deck-sites" /><small id="room-deck-sites">{deckProviderHint}</small></label>
                     {hasLink && <button type="button" className="secondary-button" disabled={busy}
                       onClick={() => void editPublicDeck()}>Import and edit visually</button>}
                     <details open={pasteOpen} onToggle={(event) => setPasteOpen(event.currentTarget.open)} className="room-deck-paste wide">
