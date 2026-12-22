@@ -1,0 +1,59 @@
+{
+  "template_version": 1,
+  "id": "fill-with-stable-candidate-id",
+  "status": "lead",
+  "priority": "P1",
+  "mechanic": null,
+  "source": {
+    "head": null,
+    "dirty_source": null,
+    "audit_report": null,
+    "file_hashes": {}
+  },
+  "evidence": {
+    "detector": null,
+    "version": null,
+    "options": [],
+    "kind": null,
+    "members": [],
+    "candidate_union_lines": null,
+    "skipped_or_unknown": []
+  },
+  "ownership": {
+    "existing_owners": [],
+    "proposed_canonical_owner": null,
+    "known_callers": [],
+    "dynamic_or_ffi_entry_points": [],
+    "intentional_duplicates_to_keep": [],
+    "file_and_symbol_claims": []
+  },
+  "behavior_contract": {
+    "inputs_defaults_preconditions": null,
+    "outputs_and_errors": null,
+    "mutation_costs_targets_ordering": null,
+    "replay_randomness_rollback": null,
+    "privacy_serialization_compatibility": null,
+    "python_rust_numeric_and_ffi_differences": null,
+    "material_differences": [],
+    "independent_expected_outcomes": [],
+    "unresolved_questions": []
+  },
+  "plan": {
+    "why_this_wave": null,
+    "implementation_steps": [],
+    "caller_migration": [],
+    "estimated_removable_authored_lines": null,
+    "estimate_basis": null,
+    "risk": null,
+    "focused_tests": [],
+    "impact_policy_checks": [],
+    "rollback_or_recovery": null
+  },
+  "acceptance": {
+    "exact_candidate_commit": null,
+    "test_evidence": [],
+    "independent_review": null,
+    "accepted_integration_commit": null,
+    "cleanup_record": null
+  }
+}

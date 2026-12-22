@@ -5142,6 +5142,7 @@
       "test_ci_escape_report",
       "test_ci_pipeline",
       "test_ci_policy_delta",
+      "test_code_health_audit",
       "test_colorless_reveal",
       "test_combat_hit_results",
       "test_committed_zombie",

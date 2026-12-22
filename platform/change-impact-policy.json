@@ -35,6 +35,17 @@
   ],
   "path_rules": [
     {
+      "id": "code-health-audit-contract",
+      "patterns": [
+        "scripts/code_health_audit.py",
+        "tools/code-health/audit.json",
+        "tests/test_code_health_audit.py"
+      ],
+      "test_modules": [
+        "test_code_health_audit"
+      ]
+    },
+    {
       "id": "persisted-library-search-dispatch-retention",
       "patterns": [
         "quorune/library_search_model.py",

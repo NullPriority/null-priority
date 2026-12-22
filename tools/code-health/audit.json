@@ -1,0 +1,19 @@
+{
+  "generated": [],
+  "vendor": ["third-party/**", "**/third_party/**", "**/third-party/**"],
+  "tests": ["fixtures/**", "**/fixtures/**", "benches/**", "**/benches/**", "**/*_test.rs", "**/test_*.rs"],
+  "tools": ["rust/migration/**"],
+  "exclude": [],
+  "module_roots": [".", "src"],
+  "min_statements": 6,
+  "min_function_lines": 8,
+  "max_files": 20000,
+  "max_file_bytes": 4194304,
+  "max_total_bytes": 268435456,
+  "max_ast_nodes": 100000,
+  "max_functions": 50000,
+  "max_import_edges": 100000,
+  "max_candidates": 200,
+  "max_hotspots": 50,
+  "max_issues": 1000
+}
