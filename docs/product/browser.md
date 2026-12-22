@@ -308,7 +308,11 @@ scratch** to start with an empty list. In the visual editor, **Card grid** shows
 multiple card images alongside their names. The selected card keeps its
 printing and editing controls in both views. Commander and Mainboard are
 selected on open. Toggle any of the section counts to show those sections
-together. Sort by name, mana value, card type, quantity, board, or first tag.
+together. The default order puts commanders first, then groups cards by type
+and sorts names alphanumerically within each group. PDF exports and manual
+print sheets use this default order, with tokens last, regardless of the
+selected display sort. Sort by name, mana value, card type, quantity, board,
+or first tag.
 **Filter by tags** requires every selected tag. **Group by tags** shows a card
 in each matching group. To create tags, select a card and enter comma-separated
 labels in **Tags**, or use a quick-tag button.
@@ -478,7 +482,7 @@ artwork, add the token to the deck and save the revision, then open its artwork
 manager.
 
 In **Alternate artwork**, the **Card workspace** shows the saved deck and its catalog-linked tokens on an adjustable card rail.
-Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and mana value. Use the board and type filters to narrow the list.
+Opening it from a saved card row selects that card. The rail starts with the commander, then orders cards by type and alphanumeric name. Use the board and type filters to narrow the list.
 Choose a template and adjust the recipe for the selected card. An unconfigured card without artwork inherits the recipe when selected.
 Click a card image to choose the printing used as input for future renders.
 **Generate** on any card uses the currently selected recipe. **Generate all** queues that recipe for the saved deck, skips matching applied artwork when there is no newer mismatched draft, and reuses the latest draft when its recipe and selected printing match. **Review & apply** shows the

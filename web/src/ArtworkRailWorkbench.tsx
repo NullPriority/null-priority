@@ -14,6 +14,7 @@ import { artworkPreviewSource, type ArtworkPixels, type ArtworkPreviewWidth } fr
 import { findArtworkPreset } from "./artworkCuratedRecipes";
 import { ManaText } from "./ManaText";
 import { request, type DeckBoard, type DeckPrinting } from "./api";
+import { compareDeckCards } from "./deckReviewLayout";
 import { deckBoardLabels } from "./DeckEditor";
 import { printingLabel } from "./CardSurface";
 import { applyArtworkIngredient, artworkUsesIntegratedLettering, combineArtworkBrief, readArtworkRecipe, emptyArtworkRecipe, type ArtworkRecipe, type RecipeIngredient } from "./artworkTemplates";
@@ -54,8 +55,12 @@ function orderFaces(left: WorkFace, right: WorkFace, order: CardOrder): number {
     const rank = (face: WorkFace) => face.boards.length ? boardOrder.indexOf(face.boards[0]) : boardOrder.length;
     return rank(left) - rank(right) || type || mana || name;
   }
-  if (order === "type") return type || mana || name;
-  return Number(right.boards.includes("commander")) - Number(left.boards.includes("commander")) || type || mana || name;
+  // Keep alternate faces and numbered copies together under the front face.
+  return compareDeckCards(
+    { board: left.boards[0] ?? "mainboard", name: left.card.name },
+    { board: right.boards[0] ?? "mainboard", name: right.card.name },
+    left.card.type_lines?.[0], right.card.type_lines?.[0],
+  );
 }
 type State = ArtworkGenerationStatus["status"] | "submitting";
 type Job = {
@@ -927,7 +932,7 @@ export function ArtworkRailWorkbench({
           {availableTypes.map(type => <option key={type}>{type}</option>)}
         </select></label>
         <label className="workbench-card-order studio-filter">Order cards<select value={cardOrder} onChange={event => setCardOrder(event.currentTarget.value as CardOrder)}>
-          <option value="default">Commander first</option>
+          <option value="default">Commander first, then type and name</option>
           <option value="list">List order</option><option value="board">Board</option><option value="type">Card type</option>
           <option value="mana">Mana value low to high</option><option value="mana-desc">Mana value high to low</option>
           <option value="name">Name A–Z</option><option value="name-desc">Name Z–A</option>

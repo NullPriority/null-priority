@@ -657,7 +657,7 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const pick = studio.getByRole("combobox", { name: "Recipe preset" });
   const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
   await expect(names).toHaveCount(6);
-  await expect(names.locator("strong")).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  await expect(names.locator("strong")).toHaveText([thalia.name, vivi.name, "Counterspell", "Sol Ring", "Forest", "Swamp"]);
   const fallback = rail.getByRole("button", { name: "Select Counterspell", exact: true });
   await fallback.scrollIntoViewIfNeeded();
   await expect(fallback.getByText("Default image · Printing unavailable")).toBeVisible();

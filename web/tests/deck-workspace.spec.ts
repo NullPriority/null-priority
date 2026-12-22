@@ -264,13 +264,13 @@ test("@browser-lifecycle filters exact saved tag groups alongside board and text
   const selected = editor.getByRole("region", { name: "Selected card" });
   const names = rows.locator("[data-deck-entry] .deck-editor-card-label > strong");
   await expect(editor.getByLabel("Order cards")).toHaveValue("type");
-  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Sol Ring", "Arcane Signet", "Mountain"]);
+  await expect(names).toHaveText(["Krenko, Tin Street Kingpin", "Arcane Signet", "Sol Ring", "Mountain"]);
   await expect(rows.getByRole("button", { name: "Add one Sol Ring" })).toHaveCount(0);
   await expect(rows.getByRole("button", { name: "Add one Mountain" })).toBeVisible();
   await editor.getByRole("button", { name: "Compact", exact: true }).click();
   await editor.getByLabel("Jump to card type").selectOption({ label: "Artifacts (2)" });
-  await expect(rampant).toBeFocused();
-  await expect(selected.getByLabel("Card name", { exact: true })).toHaveValue("Sol Ring");
+  await expect(rows.getByRole("button", { name: /copies Arcane Signet Mainboard/ })).toBeFocused();
+  await expect(selected.getByLabel("Card name", { exact: true })).toHaveValue("Arcane Signet");
   await rows.getByRole("button", { name: "Remove one Sol Ring" }).click();
   await expect(rampant).toHaveCount(0);
   await editor.getByRole("button", { name: "Undo", exact: true }).click();

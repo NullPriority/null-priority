@@ -1,4 +1,5 @@
 import { api, request, type DeckCardSummary, type EditableDeckEntry } from "./api";
+import { orderedDeckRows } from "./deckReviewLayout";
 import { cardImageUrl } from "./CardSurface";
 import type { SharedArtworkFace } from "./DeckCardArtwork";
 import { artworkPath, selectedImage, type ArtworkWorkspace } from "./deckArtworkWorkspace";
@@ -120,7 +121,9 @@ export async function preparePrintImages({
   const fronts = new Map<string, Front>();
   const cards: PrintCard[] = [];
   const partialArtwork = new Set<string>();
-  for (const [index, entry] of all.entries()) {
+  // Compute copy offsets in saved order. Only reorder the print sequence,
+  // before limiting a first-sheet preview or paginating a manual print job.
+  for (const { index, value: entry } of orderedDeckRows(all, details)) {
     if ((!maybeboard && entry.board === "maybeboard") || (!extras && entry.board === "sideboard")
         || entry.board === "companion" || (index < entries.length && entry.board === "tokens")) continue;
     if (!Number.isSafeInteger(entry.quantity) || entry.quantity < 1) throw new Error("Each card needs a valid quantity.");

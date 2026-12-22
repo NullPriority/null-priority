@@ -163,7 +163,7 @@ export function DeckEditor({
   const selected = selectedToken
     ? entries.findIndex((row, index) => tokenOracle(row, rowArtwork?.get(index)) === selectedToken) : selectedIndex;
   const workspace = deckFormat !== undefined && browseControls;
-  const [sort, setSort] = useState<SortOrder>(workspace ? "type" : "list");
+  const [sort, setSort] = useState<SortOrder>(workspace || browseControls ? "type" : "list");
   const [removal, setRemoval] = useState<{ index: number; card: EditableDeckEntry; after: EditableDeckEntry[] }>();
   const revealIndex = useRef<number | undefined>(undefined);
   const [query, setQuery] = useState("");
@@ -620,7 +620,7 @@ export function DeckEditor({
           <option value="tag">First tag</option>
           {browseControls && <>
             <option value="name-desc">Name Z–A</option><option value="mana-desc">Mana value high to low</option>
-            <option value="type">{workspace ? "Card type, then mana value" : "Card type"}</option><option value="quantity">Most copies first</option>
+            <option value="type">Card type, then name</option><option value="quantity">Most copies first</option>
           </>}
         </select></label>
         {onChange && !onDiscover && !practiceCatalog && <button type="button" onClick={() => {
