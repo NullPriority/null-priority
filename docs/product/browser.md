@@ -312,6 +312,12 @@ together. Sort by name, mana value, card type, quantity, board, or first tag.
 **Filter by tags** requires every selected tag. **Group by tags** shows a card
 in each matching group. To create tags, select a card and enter comma-separated
 labels in **Tags**, or use a quick-tag button.
+In Artwork, older List and Mystery Booster references can resolve by card,
+language and collector number when the catalog has one matching printing.
+If the selected image is unavailable, a labeled default image appears in
+the card grid. This preview leaves the saved printing and generation input
+unchanged. Choose **Printing** to select a different edition.
+
 Choose **Browse printings** for the current artwork, approved custom
 alternatives, official printings, and available foil finishes. Custom artwork
 appears first. The current card has a dedicated preview beside the choices.

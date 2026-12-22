@@ -11779,17 +11779,14 @@
     "batch_id": "counter-producer-replacement-closure",
     "subsystem_id": "replacement-prevention",
     "rule_ids": [
-      "614.16"
+      "614.12"
     ],
     "target_capability_ids": [],
-    "rationale": "The bounded mandatory fixed additional-token, ordinary Fabricate, single-permanent Explore, ordinary Proliferate, intrinsic entry including represented prospective Planeswalker and Battle tokens, fixed player, fixed positive ordinary-mana and fixed positive life cumulative-upkeep, normalized controller life-gain and draw-trigger, and closed public permanent-entry and creature-death counter-trigger families are capability-closed through shared replacement-aware transactions. Cumulative upkeep commits its age-counter replacement result before calculating payment, token creation exhausts additional-token choices before its simultaneous intrinsic-counter batch, player-result triggers consume public committed events, and zone-change triggers consume immutable current or last-known public facts before their counter bodies enter the canonical transaction. The remaining dependency-ready CR 614.16 boundary is counter-producer migration: loyalty costs, remaining rule-generated producers, and unsupported optional, variable, movement, prevention, subtype-qualified, aggregated, or linked families must enter typed resumable owners rather than bypassing replacement ordering. This remains a producer-ownership harvest, not a claim that aggregate replacement effects, Cumulative Upkeep, Fabricate variants, simultaneous Explore, or every event-trigger family is complete.",
+    "rationale": "CR 614.16 now has passing conformance evidence for counter replacement. The remaining entry-counter producer boundary falls under CR 614.12. An effect that makes a permanent enter with counters can depend on how that permanent would exist on the battlefield after another replacement changes its characteristics.",
     "exit_criteria": [
-      "Inventory every represented permanent- and player-counter producer and identify which paths still bypass the canonical counter-placement owner.",
-      "Route one coherent reusable producer family through the immutable resumable counter-placement transaction without adding direct GameState writes.",
-      "Preserve cost timing, entry timing, simultaneous APNAP ordering, rollback, privacy, and exact replay for migrated producers.",
-      "Add generic CardProgram lowering and precise source spans where the migrated family originates in Oracle text.",
-      "Add focused positive, negative, interaction, multiplayer, rollback, replay, and killed implementation-mutation evidence for the migrated boundary.",
-      "Leave unrepresented movement, removal, variable, optional, and linked-choice counter variants as explicit residuals and report actual Commander-card gains."
+      "Select one entry-counter producer whose applicability depends on the prospective permanent and identify the replacement that changes its characteristics.",
+      "Recompute applicability for that producer after each relevant replacement using the selected face and immutable entry facts. Route the resulting counters through the canonical counter-placement transaction.",
+      "Test positive and negative applicability, simultaneous entries, hidden information, rollback and exact replay. Keep unrepresented copy and layer interactions blocked."
     ]
   }
 }

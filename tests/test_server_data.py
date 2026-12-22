@@ -1457,6 +1457,91 @@ class CardImageDatabaseTests(unittest.TestCase):
 
 
 class CardImageCacheTests(unittest.IsolatedAsyncioTestCase):
+    async def test_legacy_list_image_requires_unique_oracle_language_and_number(self):
+        oracle = "13575cf9-0000-0000-0000-000000000000"
+        other = "d9517c5d-0000-0000-0000-000000000000"
+        database = Mock()
+        database.image_uris.return_value = [{"oracle_id": oracle}]
+        cache = CardImageCache(Path(self.enterContext(tempfile.TemporaryDirectory())), lambda: (database,))
+        metadata = {"oracle_id": oracle, "image_uris": {"normal": "https://cards.scryfall.io/front/a.jpg"}}
+        async def lookup(path):
+            if path == "resolved":
+                return metadata
+            try:
+                raise HTTPError("https://api.scryfall.com", 404, "missing", {}, None)
+            except HTTPError as exc:
+                raise KeyError("missing") from exc
+
+        def row(number, identifier="resolved", language="en"):
+            return {"printing": {"set_code": "plst", "collector_number": number,
+                                 "language": language, "scryfall_id": identifier}}
+
+        page = {"printings": [row("ABC-42"), row("Z-42", "foreign", "fr"), row("ABC-142")],
+                "has_more": False}
+        with patch.object(cache, "_metadata_for_printing", side_effect=lookup), patch.object(
+            cache, "printing_options", return_value=page,
+        ) as options:
+            for path in ("plist/42/en", "PLST/42/en", "mb1/ABC-42/en"):
+                self.assertEqual(await cache._image_metadata(path, oracle[:8]), metadata)
+                options.assert_awaited_with(oracle, 1, include_other_languages=False, set_code="plst")
+            for path in ("mb1/371/en", "plist/42/ja", "unrelated/42/en", "missing-id"):
+                with self.assertRaises(KeyError):
+                    await cache._image_metadata(path, oracle[:8])
+            with self.assertRaises(KeyError):
+                await cache._image_metadata("mb1/42/en", oracle[:8])
+            database.image_uris.return_value = [{"oracle_id": oracle}, {"oracle_id": other}]
+            with self.assertRaises(KeyError):
+                await cache._image_metadata("plist/42/en", oracle[:8])
+            database.image_uris.return_value = [{"oracle_id": oracle}]
+            page["printings"].append(row("ABC-42★"))
+            path = cache._printing_path(CardPrinting(set_code="plist", collector_number="42★"))
+            self.assertEqual(path, "plist/42%E2%98%85/en")
+            self.assertEqual(await cache._image_metadata(path, oracle[:8]), metadata)
+            page["has_more"] = True
+            with self.assertRaises(KeyError):
+                await cache._image_metadata("plist/42/en", oracle[:8])
+            page["has_more"] = False
+            page["printings"].append(row("XYZ-42", "another"))
+            with self.assertRaises(KeyError):
+                await cache._image_metadata("plist/42/en", oracle[:8])
+            page["printings"] = [row("ABC-42")]
+            metadata["oracle_id"] = other
+            with self.assertRaises(KeyError):
+                await cache._image_metadata("plist/42/en", oracle[:8])
+
+    async def test_legacy_preview_does_not_warm_exact_generation_or_other_printing_cache(self):
+        from PIL import Image
+
+        cache = CardImageCache(Path(self.enterContext(tempfile.TemporaryDirectory())), lambda: ())
+        oracle = "13575cf9-0000-0000-0000-000000000000"
+        printing = CardPrinting(set_code="plist", collector_number="232")
+        metadata = {"oracle_id": oracle, "image_uris": {"normal": "https://cards.scryfall.io/front/a.jpg"}}
+        def download(_url, destination, _budget):
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            Image.new("RGB", (16, 16), "blue").save(destination, format="JPEG")
+            return "image/jpeg"
+
+        with patch.object(cache, "_image_metadata", return_value=metadata) as recover, \
+                patch.object(cache, "_metadata_for_printing", side_effect=KeyError("strict")), \
+                patch.object(cache, "_download", side_effect=download):
+            for _ in range(2):
+                preview, _ = await cache.get_preview(oracle, face=0, size="normal", printing=printing)
+                self.assertTrue(preview.is_file())
+            for size in ("normal", "png"):
+                with self.assertRaisesRegex(KeyError, "strict"):
+                    await cache.get(oracle, face=0, size=size, printing=printing)
+            recover.assert_awaited_once()
+
+    async def test_existing_print_and_transient_failures_do_not_search_for_substitutes(self):
+        cache = CardImageCache(Path(self.enterContext(tempfile.TemporaryDirectory())), lambda: ())
+        with patch.object(cache, "_metadata_for_printing", return_value={"oracle_id": "exact"}) as lookup, \
+                patch.object(cache, "printing_options") as options:
+            self.assertEqual(await cache._image_metadata("plst/ABC-42/en", "13575cf9"), {"oracle_id": "exact"})
+            lookup.side_effect = TimeoutError()
+            with self.assertRaises(TimeoutError):
+                await cache._image_metadata("plist/42/en", "13575cf9")
+            options.assert_not_awaited()
+
     async def test_preview_clients_share_conversion_when_one_request_is_cancelled(self):
         from threading import Event
         from PIL import Image

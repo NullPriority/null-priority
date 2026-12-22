@@ -1,3 +1,4 @@
+import { cardImageUrl } from "./CardSurface";
 import { TypographyResult } from "./DeckTypography";
 import { ArtworkBatchReview } from "./ArtworkBatchReview";
 import { ArtworkRenderTime } from "./ArtworkRenderTime";
@@ -171,7 +172,17 @@ function RailFaceImage({ face, source, printing, known, previousSource, imageKey
     return () => observer.disconnect();
   }, [visible]);
   const image = usePortrait(visible || known ? source : undefined, known, previousSource, imageKey, 488);
-  const original = studioPrintingSource(face.name, face.oracle, face.index, printing ?? face.card.printing);
+  const selectedPrint = printing ?? face.card.printing;
+  const requested = selectedPrint ? cardImageUrl({ n: face.name, cid: face.oracle, printing: { ...selectedPrint } },
+    "normal", face.index, { preview: true, allowDefault: false }) : undefined;
+  const legacyPreview = /^(plist|plst|mb1)$/i.test(selectedPrint?.set_code ?? "");
+  const [failedPrinting, setFailedPrinting] = useState<string>();
+  const [failedDefault, setFailedDefault] = useState<string>();
+  const defaultImage = cardImageUrl({ n: face.name, cid: face.oracle }, "normal", face.index, { preview: true });
+  const substituted = Boolean(requested && requested === failedPrinting && requested !== defaultImage);
+  // The tile and its hover are illustrative. Keep the selected generation input exact.
+  const displayImage = substituted ? defaultImage : requested ?? defaultImage;
+  const original = displayImage === failedDefault ? undefined : displayImage;
   const detailKey = source ? imageKey ?? source : undefined;
   const large = detail && detail.key === detailKey ? detail.src : undefined;
   const thumbnail = image?.portrait && artworkPreviewSource(image.portrait);
@@ -192,7 +203,12 @@ function RailFaceImage({ face, source, printing, known, previousSource, imageKey
     {hover.preview}
     {image?.portrait ? <PortraitImage portrait={image.portrait} />
       : source && !image ? <span>Loading artwork…</span>
-      : original ? <img src={original} alt={face.name} loading="lazy" /> : <span>{source ? "Artwork unavailable" : face.name}</span>}
+      : original ? <>
+        <img key={original} src={original} alt={face.name} loading="lazy"
+          onError={() => original === defaultImage ? setFailedDefault(original) : setFailedPrinting(original)} />
+        {substituted ? <span className="workbench-printing-notice">Default image · Printing unavailable</span>
+          : legacyPreview && <span className="workbench-printing-notice">Preview · Verify printing</span>}
+      </> : <span>Image unavailable · {face.name}</span>}
   </div>;
 }
 

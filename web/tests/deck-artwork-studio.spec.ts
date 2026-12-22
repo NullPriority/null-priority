@@ -519,8 +519,10 @@ test("deck rail keeps independent renders across navigation and applies the revi
   }));
   const cards = [
     { ...vivi, type_lines: ["Legendary Creature — Wizard"], boards: ["mainboard"], mana_value: 3 },
-    { ...extra[0], type_lines: ["Instant"], boards: ["mainboard"], mana_value: 2 },
-    { ...extra[1], type_lines: ["Basic Land — Forest"], boards: ["mainboard"], mana_value: 0 },
+    { ...extra[0], type_lines: ["Instant"], boards: ["mainboard"], mana_value: 2,
+      printing: { set_code: "unknown", collector_number: "999" } },
+    { ...extra[1], type_lines: ["Basic Land — Forest"], boards: ["mainboard"], mana_value: 0,
+      printing: { set_code: "plist", collector_number: "12" } },
     { ...extra[2], copy_count: 5, type_lines: ["Basic Land — Swamp"], boards: ["mainboard"], mana_value: 0 },
     { ...extra[3], type_lines: ["Artifact"], boards: ["sideboard"], mana_value: 1 },
     { ...thalia, type_lines: ["Legendary Creature — Human"], boards: ["commander"], mana_value: 2, commander: true },
@@ -563,6 +565,9 @@ test("deck rail keeps independent renders across navigation and applies the revi
     const req = route.request();
     const endpoint = new URL(req.url()).pathname;
     const reply = (json: object, status = 200) => route.fulfill({ json, status });
+    if (endpoint.startsWith("/api/v1/cards/" + extra[1].oracle + "/")) return reply({}, 404);
+    if (endpoint.startsWith("/api/v1/cards/") && new URL(req.url()).searchParams.get("edition") === "unknown")
+      return reply({ detail: "Printing missing" }, 404);
     if (endpoint.startsWith("/api/v1/cards/")) return route.fulfill({ contentType: "image/png", body: Buffer.from(ink, "base64") });
     switch (endpoint) {
       case "/api/v1/system": return reply({ card_data: { ready: true } });
@@ -651,7 +656,14 @@ test("deck rail keeps independent renders across navigation and applies the revi
   const rail = studio.getByRole("region", { name: "Deck cards" });
   const pick = studio.getByRole("combobox", { name: "Recipe preset" });
   const names = rail.locator(".workbench-card-tile").getByRole("button", { name: /^Select / });
-  await expect(names).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  await expect(names).toHaveCount(6);
+  await expect(names.locator("strong")).toHaveText([thalia.name, "Sol Ring", vivi.name, "Counterspell", "Forest", "Swamp"]);
+  const fallback = rail.getByRole("button", { name: "Select Counterspell", exact: true });
+  await fallback.scrollIntoViewIfNeeded();
+  await expect(fallback.getByText("Default image · Printing unavailable")).toBeVisible();
+  await expect.poll(() => fallback.locator("img").evaluate(img => (img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(fallback.locator("img")).not.toHaveAttribute("src", /edition=/);
+  await expect(names.first()).toBeVisible();
   await expect(studio.getByText("Using the recipe from " + thalia.name, {exact:false})).toBeVisible();
   await expect(studio.getByRole("combobox", {name:"Illustration ingredient"})).toHaveValue("cel");
   await expect(studio.getByRole("combobox", {name:"Composition ingredient"})).toHaveValue("procession");
@@ -665,10 +677,11 @@ test("deck rail keeps independent renders across navigation and applies the revi
   await expect(names).toHaveText(["Sol Ring"]);
   await rail.getByLabel("Show board").selectOption("");
   await rail.getByLabel("Filter by type").selectOption("Land");
-  await expect(names).toHaveText(["Forest", "Swamp"]);
+  await expect(names.locator("strong")).toHaveText(["Forest", "Swamp"]);
+  await expect(rail.getByText("Image unavailable · Forest")).toBeVisible();
   await rail.getByLabel("Filter by type").selectOption("");
   await rail.getByLabel("Order cards").selectOption("mana");
-  await expect(names).toHaveText(["Forest", "Swamp", "Sol Ring", "Counterspell", thalia.name, vivi.name]);
+  await expect(names.locator("strong")).toHaveText(["Forest", "Swamp", "Sol Ring", "Counterspell", thalia.name, vivi.name]);
   await rail.getByLabel("Order cards").selectOption("default");
   await expect(rail.getByRole("button", { name: "Review and apply Sol Ring" })).toBeVisible();
   const cardSize = rail.getByRole("slider", { name: "Card size" });

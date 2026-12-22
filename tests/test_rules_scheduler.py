@@ -20,6 +20,7 @@ from quorune.rules_corpus import (
     execute_rules_corpus_operation,
     rules_next,
 )
+from quorune.rules.capabilities import read_capability_registry_document
 from quorune.rules_scheduler import (
     RulesSchedulerError,
     build_rules_dependency_queue,
@@ -1296,8 +1297,8 @@ class RulesSchedulerTests(unittest.TestCase):
         cls.rule_index = _json("rules/rule-index.json")
         cls.conformance = _json("rules/conformance-cases.json")
         cls.catalog = _json("platform/rules-subsystems.json")
-        cls.capabilities = _json(
-            "quorune/rules/capability-registry.json"
+        cls.capabilities = read_capability_registry_document(
+            ROOT / "quorune/rules/capability-registry.json"
         )
         cls.queue = load_rules_dependency_queue(ROOT)
         cls.work_inputs = load_work_selection_inputs(ROOT)
@@ -1419,7 +1420,7 @@ class RulesSchedulerTests(unittest.TestCase):
             "replacement-prevention", selected["subsystem_id"]
         )
         self.assertEqual(
-            {"614.16"},
+            {"614.12"},
             set(selected["rule_ids"]),
         )
         self.assertTrue(
@@ -1487,11 +1488,17 @@ class RulesSchedulerTests(unittest.TestCase):
                 self.capabilities,
             )
 
+        # Cycling now passes conformance. Model a stale queue entry so the
+        # completed-capability guard is reached after the rule-status guard.
+        stale_conformance = deepcopy(self.conformance)
+        for case in stale_conformance["cases"]:
+            if case["rule_id"] == "702.29b":
+                case["status"] = "blocked"
         completed_selection = deepcopy(self.catalog)
         completed_selection["selected_batch"] = {
             "batch_id": "typed-ordinary-cycling-activation",
             "subsystem_id": "keyword-abilities",
-            "rule_ids": ["702.29a", "702.29b"],
+            "rule_ids": ["702.29b"],
             "target_capability_ids": ["activation.cycling.hand"],
             "exit_criteria": ["The bounded family is already complete."],
         }
@@ -1501,7 +1508,7 @@ class RulesSchedulerTests(unittest.TestCase):
         ):
             build_rules_dependency_queue(
                 self.rule_index,
-                self.conformance,
+                stale_conformance,
                 completed_selection,
                 self.capabilities,
                 repository_root=ROOT,

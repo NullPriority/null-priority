@@ -1241,7 +1241,7 @@ def _register_catalog_routes(app: FastAPI, resolved: ServerSettings) -> None:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except (OSError, ValueError) as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
-        if used_default:
+        if used_default or (preview and CardImageCache.is_legacy_printing(printed)):
             cache_control = "public, max-age=300"
         elif token_name:
             cache_control = "public, max-age=86400"

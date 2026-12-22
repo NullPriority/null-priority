@@ -471,6 +471,67 @@ class CardImageCache:
             pending.add_done_callback(forget)
         return await asyncio.shield(pending)
 
+    @staticmethod
+    def _legacy_list_coordinates(path: str) -> tuple[str, str, str] | None:
+        """Translate a supported provider path to List search coordinates."""
+        parts = urllib.parse.unquote(path).lower().split("/")
+        if len(parts) != 3:
+            return None
+        edition, collector, language = parts
+        # MB1 used an independent sequence. Only a qualified original-set
+        # number can be matched to The List for that source.
+        if edition == "mb1" and "-" not in collector:
+            return None
+        if edition not in {"plist", "plst", "mb1"}:
+            return None
+        return "plst", collector, language
+
+    @classmethod
+    def is_legacy_printing(cls, printing: CardPrinting | None) -> bool:
+        if not printing:
+            return False
+        try:
+            return cls._legacy_list_coordinates(cls._printing_path(printing)) is not None
+        except KeyError:
+            # Invalid coordinates remain subject to the normal strict lookup.
+            return False
+
+    async def _image_metadata(self, path: str, oracle_prefix: str) -> dict[str, Any]:
+        """Resolve historical List coordinates without mutating the saved deck."""
+        try:
+            return await self._metadata_for_printing(path)
+        except KeyError as error:
+            # Only repair missing coordinates, never a transient outage or a
+            # mismatched UUID. Scryfall now groups Mystery Booster under PLST.
+            cause = error.__cause__
+            coordinates = self._legacy_list_coordinates(path)
+            if not isinstance(cause, urllib.error.HTTPError) or cause.code != 404 or not coordinates:
+                raise
+            edition, collector, language = coordinates
+            ids = {row["oracle_id"] for db in self._databases()
+                   for row in db.image_uris(oracle_prefix)}
+            if len(ids) != 1:
+                raise
+            oracle = ids.pop()
+            page = await self.printing_options(
+                oracle, 1, include_other_languages=language != "en", set_code=edition,
+            )
+            if page["has_more"]:
+                raise
+            matches = set()
+            for row in page["printings"]:
+                candidate = row["printing"]
+                number = candidate.get("collector_number", "").lower()
+                if (candidate.get("set_code") == edition and candidate.get("language") == language
+                        and (number == collector or ("-" not in collector and number.partition("-")[2] == collector))):
+                    matches.add(candidate["scryfall_id"])
+            if len(matches) != 1:
+                raise
+            metadata = await self._metadata_for_printing(matches.pop())
+            if metadata.get("oracle_id") != oracle:
+                raise
+            return metadata
+
     async def printing_oracle_id(self, printing_id: str) -> str:
         return await self.oracle_for_printing(CardPrinting(scryfall_id=printing_id))
 
@@ -641,6 +702,7 @@ class CardImageCache:
     async def get(
         self, oracle_prefix: str, *, face: int = 0, size: str = "normal",
         printing: CardPrinting | None = None, token_name: str | None = None, token_art: str | None = None,
+        legacy_preview: bool = False,
     ) -> tuple[Path, str]:
         if printing is None:
             oracle_id, face, source = self._source(oracle_prefix, face, size, token_name=token_name, token_art=token_art)
@@ -648,7 +710,9 @@ class CardImageCache:
             suffix = Path(urllib.parse.urlparse(source).path).suffix.casefold()
         else:
             printing_path = self._printing_path(printing)
-            fingerprint = hashlib.sha256(f"{oracle_prefix}:{printing_path}".encode()).hexdigest()[:28]
+            # Never serve a recovered display image as an exact generation input.
+            cache_path = f"legacy-preview:{printing_path}" if legacy_preview else printing_path
+            fingerprint = hashlib.sha256(f"{oracle_prefix}:{cache_path}".encode()).hexdigest()[:28]
             oracle_id, source, suffix = f"printing-{fingerprint}", "", ""
         if suffix not in _RASTER_MIME_BY_SUFFIX:
             suffix = ".png" if size == "png" else ".jpg"
@@ -663,7 +727,8 @@ class CardImageCache:
                     return destination, warmed_mime
                 image_url = source
                 if printing_path:
-                    metadata = await self._metadata_for_printing(printing_path)
+                    metadata = (await self._image_metadata(printing_path, oracle_prefix) if legacy_preview
+                                else await self._metadata_for_printing(printing_path))
                     image_url = self._printing_image(metadata, oracle_prefix, face, size)
                 budget = HttpsFetchBudget(_ARTWORK_DOWNLOAD_TIMEOUT * 2 + _ARTWORK_RETRY_DELAY)
                 try:
@@ -694,6 +759,9 @@ class CardImageCache:
     async def get_preview(
         self, oracle_prefix: str, *, face: int, size: str, width: Literal[488, 976] = 488, **identity,
     ) -> tuple[Path, str]:
+        printing = identity.get("printing")
+        if self.is_legacy_printing(printing):
+            identity["legacy_preview"] = True
         variants = ("art_crop",) if size == "art_crop" else ("normal",)
         if width == 976 and size != "art_crop":
             variants = ("png", "large", "normal") if size == "png" else ("large", "normal")

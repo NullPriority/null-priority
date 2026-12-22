@@ -2083,6 +2083,9 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
   await fixture.publish(cuePriority("during-attacks"), "active", [], [cueAttacker], []);
   await expect(cues).toHaveCount(0);
 
+  // Finish the initial WebGL setup before starting the live receipt-to-paint measurement.
+  await expect(page.getByTestId("meridian-field").locator("canvas").first()).toHaveAttribute("data-environment", /.+/);
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   fixture.showTurn("A", "postcombat_main", "main");
   const first = combatHit(22);
   const second = combatHit(23, { step: 2 });
@@ -2110,7 +2113,7 @@ test("@browser-rules @T29 plays confirmed steps after combat while the next deci
         if (actionable && sample.isConnected) active.click();
       });
     });
-    observer.observe(document.body, { childList: true, subtree: true });
+    observer.observe(document.body, { childList: true, subtree: true, attributeFilter: ["data-decision-id"] });
   });
   fixture.showMotionEvents([first, second]);
   await fixture.publish(cuePriority("second-main-after-damage"), "active", [], [cueAttacker], []);
@@ -2395,13 +2398,16 @@ test("@browser-rules @T17 @T29 queues only confirmed contact and yields to cance
   };
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 5_000));
   await send("second-main",both);
+  // The paused clock bounds simulated motion. Allow slow software rendering to finish the browser round trip.
+  const hitSteps = () => page.evaluate(() => (window as any).evidence.events
+    .filter((e: any) => e.type === "meridian-card-contact").map((e: any) => e.step));
   await frames(10);
-  await expect.poll(async()=> (await hits()).length,{timeout:3200}).toBe(1);
+  await expect.poll(hitSteps).toEqual([1]);
   await expect(page.getByTestId("action-pass")).toBeEnabled();
   await page.getByTestId("action-pass").press("Enter");
   await expect.poll(()=>fixture.commands.map(c=>c.action_id)).toEqual(["pass"]);
   await frames(15);
-  await expect.poll(async()=> (await hits()).map((c:any)=>c.step),{timeout:3200}).toEqual([1,2]);
+  await expect.poll(hitSteps).toEqual([1,2]);
   const [first,second]=await hits();
   expect(second.t-first.t).toBeGreaterThan(700);
   await frames(8);
