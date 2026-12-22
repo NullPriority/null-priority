@@ -7,14 +7,12 @@ from quorune.state_based_execution import _commit_terminal, StateBasedExecutionE
 from quorune.zone_object_state import mark_fixed_zone_cast_designation
 
 
-_runtime = fixture.FixedZoneCastLifecycleRuntimeTests
-
 
 class TerminalTests(unittest.TestCase):
-    setUpClass = classmethod(_runtime.setUpClass.__func__)
-    tearDownClass = classmethod(_runtime.tearDownClass.__func__)
-    session = _runtime.session
-    add_card = _runtime.add_card
+    setUpClass = classmethod(fixture.FixedZoneCastLifecycleRuntimeTests.setUpClass.__func__)
+    tearDownClass = classmethod(fixture.FixedZoneCastLifecycleRuntimeTests.tearDownClass.__func__)
+    session = fixture.FixedZoneCastLifecycleRuntimeTests.session
+    add_card = fixture.FixedZoneCastLifecycleRuntimeTests.add_card
 
     def test_draw_reveal_order_and_replay(self):
         session = self.session(27304, players=3)

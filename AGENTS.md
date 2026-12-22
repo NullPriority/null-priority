@@ -2,7 +2,7 @@
 title: "Codex project instructions"
 status: "current"
 authoritative_source: "repository-wide agent boundaries and navigation"
-verified: "2026-12-01"
+verified: "2026-12-22"
 audience: "coding agents"
 maintenance: "hand-maintained"
 ---
@@ -48,27 +48,74 @@ generated evidence for changing measurements.
   downloaded card data out of Git. Use scoped worktree ownership and inspect
   staged paths before committing.
 
-## Local SpannerCG reference
+## Integration checkout and SpannerCG
 
-Use one dedicated detached checkout of the open integration pull request's
-live head as the sole local Omni index writer. Resolve the PR head branch
-and commit from GitHub before each refresh. Verify the fetched pull head
-matches that commit and the [repository settings](spannercg.json) match
-the intended repo. Never use the PR base, a local setup commit or a dirty
-development checkout as the index source. Keep development worktrees read-only
-with respect to the graph.
+Use one persistent checkout as the local graph writer and consolidation point.
+Keep task worktrees separate. The checkout has two modes, detached for tracking
+and on a local branch for consolidation. Use the integration controller when
+installed. Without it, follow the same checks manually. Never move a checkout
+containing local work to make it match a graph or remote.
 
-Refresh before graph-dependent work and after new pushes. Serialize updates,
-require a clean fast-forward, and stop on divergence, PR closure, a changed
-head branch or a nonlocal backend. Reconfirm the source after merge. Run the
-[pinned census](docs/development/agent-workflow.md#local-spannercg-census)
-for language coverage. Index once, then sync. Verify backend identity, indexed
-commit and real symbol and caller queries before recording freshness outside Git.
+### Select the source
 
-Compare the indexed revision with the actual task checkout. Inspect local
-changes, excluded paths and affected callers directly. If the graph is stale
-or unavailable, use source search and the architecture and impact policies.
-Graph coverage never establishes branch correctness or verification.
+- Resolve the default branch from live GitHub metadata. Only follow open PRs
+  into that branch from this same repository, authored by the repository
+  owner or the verified Codex connector bot. Verify repository and author IDs.
+  Codex acting under the owner's credentials counts as the owner. Ignore
+  forks, labels, names in commit text and branch naming conventions.
+- Prefer an explicit eligible PR pin, then the current eligible PR, then a sole
+  eligible PR. Stop on an invalid pin or multiple ambiguous candidates.
+  Drafts may be indexed. With no eligible PR, track the default branch.
+  Re-evaluate after merge or closure, including squash merges. Never push
+  consolidation work to the default branch. A task's explicit target governs
+  that task and does not implicitly retarget the shared checkout.
+- Compare the PR metadata, its pull ref and the actual remote head branch.
+  Fetch and verify the exact SHA again before switching. Require a fast-forward
+  for the same target. A confirmed change of target may cross histories only
+  from a clean detached checkout at the last recorded SHA. Retain a recovery
+  ref. Stop on divergence, a renamed head, dirty files, unrecorded commits,
+  an unfinished Git operation or unavailable metadata. Never reset or stash
+  another task's work.
+
+### Consolidate, publish and cut over
+
+1. Serialize refreshes and take a persistent hold before integrating. Start a
+   dedicated local branch at the resolved PR head. Record the PR, remote head
+   branch, base SHA, local branch, claims and evidence outside Git. Preserve
+   existing source branches. Inventory local-only commits before selecting
+   work. Bring in explicitly scoped, reviewed commits by fast-forward or
+   cherry-pick. Resolve overlap with the owner. Never sweep in all worktrees.
+2. Freeze the exact candidate. Follow the [development workflow](docs/development/agent-workflow.md)
+   for environment, impact, tests, generation and independent review. Record
+   the commit and tree hashes. A changed input invalidates affected evidence.
+   Keep the hold across sessions and failures. Check remote freshness before
+   publishing. If the PR moves, preserve the candidate, reconcile on the new
+   head and repeat affected checks.
+3. Only with publication authorization, push the exact reviewed checkout to
+   that PR's head through the normal hooks. No force pushes or automatic merge.
+   Confirm GitHub's head SHA and CI status separately. Release the hold only
+   with a clean, confirmed remote match, then refresh the graph. Retain
+   unpublished branches for explicit recovery if the PR closes mid-session.
+4. Cutover requires separate authorization. Build from the verified consolidation
+   commit, record release and browser identities, preserve the previous release
+   and durable store, check backups and probe the candidate. For a server switch,
+   confirm the listener, active games, artwork batches, recipe leases and pending
+   renders. Completed or failed images with leftover progress rows do not count
+   as active. Never clear leases to force a window. Verify health, served asset
+   hashes and data continuity after switching. Keep a tested rollback path.
+   Publication, CI, deployment and merge are separate outcomes.
+
+### Graph freshness
+
+The scheduled watcher may fetch, update the clean detached checkout and refresh
+local Omni. It never integrates work, pushes, merges or deploys. During a hold,
+the graph stays at the last verified revision. Verify the [repository ID](spannercg.json),
+loopback backend, exact indexed SHA, symbols and callers. Follow the
+[compiler coverage workflow](docs/development/agent-workflow.md#local-spannercg-census).
+Do not reuse stale SCIP inputs or disable coverage guards. Treat graph results
+as leads. Inspect differences against the task checkout, uncommitted edits,
+excluded paths and unresolved references directly. Use source search and
+impact policy when the graph is unavailable or behind.
 
 ## Local checks
 

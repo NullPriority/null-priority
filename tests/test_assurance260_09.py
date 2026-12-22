@@ -126,14 +126,12 @@ class AnnouncementTests(fixtures.StateTriggerFixture, unittest.TestCase):
                 self.assertEqual("hand", session.state.cards[other.object_id].zone)
 
 
-_runtime = lifecycle.FixedZoneCastLifecycleRuntimeTests
-
 
 class PlotWindowTests(unittest.TestCase):
-    setUpClass = classmethod(_runtime.setUpClass.__func__)
-    tearDownClass = classmethod(_runtime.tearDownClass.__func__)
-    session = _runtime.session
-    add_card = _runtime.add_card
+    setUpClass = classmethod(lifecycle.FixedZoneCastLifecycleRuntimeTests.setUpClass.__func__)
+    tearDownClass = classmethod(lifecycle.FixedZoneCastLifecycleRuntimeTests.tearDownClass.__func__)
+    session = lifecycle.FixedZoneCastLifecycleRuntimeTests.session
+    add_card = lifecycle.FixedZoneCastLifecycleRuntimeTests.add_card
 
     def test_plot_requires_own_main_and_actor_even_with_empty_stack(self):
         # CR 702.170a narrows the own-turn description in 116.2k.
@@ -144,7 +142,7 @@ class PlotWindowTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"C": 2, "R": 1})
 
         def window(phase, step):
-            _runtime.prepare_main(session)
+            lifecycle.FixedZoneCastLifecycleRuntimeTests.prepare_main(session)
             engine.permissions.invalidate_current()
             state = engine.state
             state.pending_decision = None

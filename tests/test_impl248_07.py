@@ -8,15 +8,13 @@ from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
 
 
-_runtime = fixture.FixedZoneCastLifecycleRuntimeTests
-
 
 class SpecialActionWindowTests(unittest.TestCase):
-    setUpClass = classmethod(_runtime.setUpClass.__func__)
-    tearDownClass = classmethod(_runtime.tearDownClass.__func__)
-    session = _runtime.session
-    add_card = _runtime.add_card
-    prepare_main = staticmethod(_runtime.prepare_main)
+    setUpClass = classmethod(fixture.FixedZoneCastLifecycleRuntimeTests.setUpClass.__func__)
+    tearDownClass = classmethod(fixture.FixedZoneCastLifecycleRuntimeTests.tearDownClass.__func__)
+    session = fixture.FixedZoneCastLifecycleRuntimeTests.session
+    add_card = fixture.FixedZoneCastLifecycleRuntimeTests.add_card
+    prepare_main = staticmethod(fixture.FixedZoneCastLifecycleRuntimeTests.prepare_main)
 
     def test_foretell_over_trigger_excludes_plot_and_land(self):
         session = self.session(2480704, players=3)

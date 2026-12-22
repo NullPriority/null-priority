@@ -28,7 +28,7 @@ from scripts.test_shards import (
     rebalance_primary_shards,
     run_modules,
     suite_modules,
-    test_collection_fingerprint,
+    test_collection_fingerprint as collection_fingerprint,
     TestShardError,
     validate_partition,
     validate_imported_test_case_aliases,
@@ -459,12 +459,12 @@ class TestShardManifestTests(unittest.TestCase):
         self.assertEqual(first, second)
         self.assertEqual(len(first), len(set(first)))
         self.assertEqual(
-            test_collection_fingerprint(first),
-            test_collection_fingerprint(second),
+            collection_fingerprint(first),
+            collection_fingerprint(second),
         )
         self.assertNotEqual(
-            test_collection_fingerprint(first),
-            test_collection_fingerprint((*first[:-1], first[-1] + "-changed")),
+            collection_fingerprint(first),
+            collection_fingerprint((*first[:-1], first[-1] + "-changed")),
         )
 
     def test_parallel_worker_configuration_fails_closed(self):

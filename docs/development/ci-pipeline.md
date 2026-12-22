@@ -1471,6 +1471,12 @@ partition executes every discovered test module exactly once per platform.
 `windows-compat` remains the intentionally overlapping focused Windows suite
 for pull requests.
 
+The bundle job has a 120-minute ceiling including report preparation and
+sequential validation. It verifies the compact dependency producer receipt,
+output hashes and source fingerprint before testing the assembled report.
+Standalone runs still compute the report. Card-only support tests run in
+the functional matrix so they can proceed alongside artifact preparation.
+
 The launch order places generated validation first so its measured long
 sequential workload overlaps functional shards instead of starting in the last
 wave. The remaining launch order uses complete observed cross-platform job

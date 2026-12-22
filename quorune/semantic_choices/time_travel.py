@@ -155,6 +155,11 @@ from .model import (
 OPTIONS = ("add", "remove", "keep")
 
 
+def needs_time_travel_choice(effect: Mapping[str, Any]) -> bool:
+    """Only the initial instruction needs a choice before typed lowering."""
+    return effect.get("op") == "time_travel" and "decisions" not in effect
+
+
 @dataclass(frozen=True, slots=True)
 class TimeTravelHandler:
     operation: str = "time_travel"

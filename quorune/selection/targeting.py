@@ -1501,7 +1501,7 @@ class TargetSelectionOwnerMixin:
             if seat != item.context.get("player"):
                 raise GameRuleError("Only the declaring player chooses this target")
             legality_controller = item.controller
-        if continuation_payload.get("trigger_creation") and target_schema and ENTRY_EXCHANGE_TARGET_FIELD in target_schema:
+        elif continuation_payload.get("trigger_creation") and target_schema and ENTRY_EXCHANGE_TARGET_FIELD in target_schema:
             from ..trigger_targeting import exchange_choice_actor
             if seat != exchange_choice_actor(self, item, target_schema):
                 raise GameRuleError("The entry exchange target belongs to its entrant controller")

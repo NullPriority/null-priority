@@ -18,18 +18,17 @@ from quorune.rules.morph_actions import build_turn_face_up_offer, commit_turn_fa
 from quorune.semantic_runtime import static_cast_rules as static
 
 
-_runtime = fixture.FixedManaMorphRuntimeTests
 _METHODS = (("disguise", "Defenestrated Phantom"), ("morph", "Lumithread Field"))
 
 
 class ConcealedCastTests(unittest.TestCase):
-    setUpClass = classmethod(_runtime.setUpClass.__func__)
-    tearDownClass = classmethod(_runtime.tearDownClass.__func__)
-    session = _runtime.session
-    add_card = _runtime.add_card
-    prepare_priority = staticmethod(_runtime.prepare_priority)
-    resolve_spell_with_passes = staticmethod(_runtime.resolve_spell_with_passes)
-    cast_face_down = _runtime.cast_face_down
+    setUpClass = classmethod(fixture.FixedManaMorphRuntimeTests.setUpClass.__func__)
+    tearDownClass = classmethod(fixture.FixedManaMorphRuntimeTests.tearDownClass.__func__)
+    session = fixture.FixedManaMorphRuntimeTests.session
+    add_card = fixture.FixedManaMorphRuntimeTests.add_card
+    prepare_priority = staticmethod(fixture.FixedManaMorphRuntimeTests.prepare_priority)
+    resolve_spell_with_passes = staticmethod(fixture.FixedManaMorphRuntimeTests.resolve_spell_with_passes)
+    cast_face_down = fixture.FixedManaMorphRuntimeTests.cast_face_down
     replay = bound.BoundEffectProgramRuntimeTests.replay
 
     def test_exile_needs_permission_then_preserves_public_values_through_entry(self):

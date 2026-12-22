@@ -4,6 +4,7 @@ from contextlib import redirect_stdout
 from hashlib import sha256
 from io import StringIO
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -904,7 +905,20 @@ class FixtureAliasPriorityTests(unittest.TestCase):
 class CompactCIDependencyTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.current = build_dependency_report(root=ROOT)
+        if os.environ.get("QUORUNE_VERIFY_ASSEMBLED_COMPACT") == "1":
+            # The generated job just assembled this exact producer output.
+            # Require the source commit, output hashes and current tree fingerprint.
+            from scripts.cloud_generated_artifacts import _owner_receipt_inventory
+            from scripts.compact_ci_report import _require_current_dependency_report
+
+            owner = next(s for s in load_manifest() if s.id == "compact-ci-card-dependencies")
+            receipts = _owner_receipt_inventory([owner], required=True)
+            if owner.id not in receipts:
+                raise GeneratedOwnerCacheError("Missing compact validation receipt")
+            cls.current = load_dependency_report(ROOT / COMPACT_CI_REPORT_PATH)
+            _require_current_dependency_report(cls.current, root=ROOT)
+        else:
+            cls.current = build_dependency_report(root=ROOT)
 
     def temporary(
         self,

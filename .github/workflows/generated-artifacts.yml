@@ -810,7 +810,7 @@ jobs:
       source_tree_fingerprint: ${{ steps.meta.outputs.source_tree_fingerprint }}
     needs: [plan, foundations, corpus, frontier, platform_status, reusable, measurements, architecture_and_compact]
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 120
     env:
       CLOUD_GENERATED_SOURCE_SHA: ${{ needs.plan.outputs.source_sha }}
     steps:
@@ -888,6 +888,7 @@ jobs:
         if: inputs.generated_test_modules != '' || inputs.source_sha == ''
         env:
           MTG_CARD_DB: data/test-ci.sqlite3
+          QUORUNE_VERIFY_ASSEMBLED_COMPACT: "1"
           GENERATED_TEST_MODULES: ${{ inputs.generated_test_modules }}
           GENERATED_SOURCE_SHA: ${{ inputs.source_sha }}
         run: |

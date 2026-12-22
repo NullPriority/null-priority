@@ -266,6 +266,7 @@ class ArchitectureAuditTests(unittest.TestCase):
         self.assertEqual(
             tests["python"]["discovered_total"],
             tests["python"]["conventional_ast_cases"]
+            + tests["python"]["inherited_cases"]
             + tests["python"]["generated_rule_conformance_cases"],
         )
 

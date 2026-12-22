@@ -322,6 +322,8 @@ class CiDynamicShardingTests(unittest.TestCase):
         # Every generated-artifacts.yml job has timeout-minutes and schedule remains valid.
         gen_jobs = re.split(r"(?m)^  ([a-z][a-z0-9_]*):\n", gen_text.split("\njobs:\n", 1)[1])
         gen_map = dict(zip(gen_jobs[1::2], gen_jobs[2::2]))
+        self.assertIn("timeout-minutes: 120", gen_map["bundle"])
+        self.assertIn('QUORUNE_VERIFY_ASSEMBLED_COMPACT: "1"', gen_map["bundle"])
         for job_name, body in gen_map.items():
             with self.subTest(workflow="generated-artifacts.yml", job=job_name):
                 self.assertRegex(body, r"(?m)^    timeout-minutes: [1-9]\d*$")

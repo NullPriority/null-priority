@@ -1203,7 +1203,7 @@ def _regex_test_count(directory: Path, pattern: str) -> int:
     )
 
 
-def _discover_test_case_count() -> int:
+def _discover_test_case_count(*, inherited: list[str] | None = None) -> int:
     loader = unittest.TestLoader()
     suite = loader.discover(str(ROOT / "tests"), pattern="test_*.py")
     if loader.errors:
@@ -1211,6 +1211,16 @@ def _discover_test_case_count() -> int:
             "Test discovery failed while generating architecture evidence:\n\n"
             + "\n\n".join(loader.errors)
         )
+    if inherited is not None:
+        # An inherited test runs once per concrete subclass, even though its
+        # definition occurs only once in the syntax inventory.
+        pending = list(suite)
+        while pending:
+            case = pending.pop()
+            if isinstance(case, unittest.TestSuite):
+                pending.extend(case)
+            elif case._testMethodName not in vars(type(case)):
+                inherited.append(case.id())
     return suite.countTestCases()
 
 
@@ -1220,7 +1230,8 @@ def _test_metrics() -> dict[str, Any]:
     root_text = str(ROOT)
     if root_text not in sys.path:
         sys.path.insert(0, root_text)
-    discovered = _discover_test_case_count()
+    inherited: list[str] = []
+    discovered = _discover_test_case_count(inherited=inherited)
     rules = _load_json(ROOT / "coverage" / "rules-conformance.json")
     generated_rules = int(rules.get("total_cases") or 0)
     requirements = (ROOT / "requirements-dev.txt").read_text(encoding="utf-8").casefold()
@@ -1236,7 +1247,8 @@ def _test_metrics() -> dict[str, Any]:
             "discovered_total": discovered,
             "conventional_ast_cases": conventional,
             "generated_rule_conformance_cases": generated_rules,
-            "reconciles": discovered == conventional + generated_rules,
+            "inherited_cases": len(inherited),
+            "reconciles": discovered == conventional + generated_rules + len(inherited),
             "test_files": len(tests),
             "named_cross_cutting_counts": dict(sorted(categories.items())),
         },
@@ -1675,6 +1687,7 @@ def render_architecture_status(report: Mapping[str, Any]) -> str:
             f"- Python discovered: {tests['python']['discovered_total']:,}",
             f"- Conventional Python cases: "
             f"{tests['python']['conventional_ast_cases']:,}",
+            f"- Inherited Python cases: {tests['python']['inherited_cases']:,}",
             f"- Generated CR conformance cases: "
             f"{tests['python']['generated_rule_conformance_cases']:,}",
             f"- Playwright journeys: {tests['browser']['playwright_e2e_journeys']}",

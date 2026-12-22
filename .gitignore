@@ -82,3 +82,6 @@ docs/COMPILER_COVERAGE_STATUS.md
 docs/PLATFORM_IMPLEMENTATION_STATUS.md
 docs/RULES_DEPENDENCY_QUEUE.md
 docs/reference/protocol-inventory.md
+
+# Machine-local graph databases, locks, and indexer metadata.
+/.spannercg/

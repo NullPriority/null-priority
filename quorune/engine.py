@@ -383,6 +383,7 @@ from .semantic_choices.engine_coordination import (
     SemanticChoiceCoordinationMixin,
 )
 from .semantic_choices.intent_host import SemanticChoiceIntentHostMixin
+from .semantic_choices.time_travel import needs_time_travel_choice
 from .semantic_runtime.values import resolve_semantic_value
 from .state_based_actions import (
     ObjectSnapshot,
@@ -4307,7 +4308,7 @@ class CommanderEngine(
                     instruction_pointer=instruction_pointer + index,
                 )
                 return
-            if effect.get("op") == "time_travel" and "decisions" not in effect:
+            if needs_time_travel_choice(effect):
                 self._begin_semantic_choice(
                     item=item,
                     effect=effect,
