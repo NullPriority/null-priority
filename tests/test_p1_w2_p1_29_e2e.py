@@ -21,7 +21,6 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.ashling_the_limitless import (
     ASHLING_EFFECT_HANDLERS,
     ASHLING_NAME,
-    COPY_TRIGGER_MARKER_FIELD,
     END_STEP_PAYMENT_COST_TEXT,
     END_STEP_PAYMENT_OPERATION,
     TOKEN_COPY_OPERATION,
@@ -576,7 +575,7 @@ class P1W2P129E2ETests(unittest.TestCase):
         self.assertTrue(token_card.is_token)
         self.assertEqual(token_card.zone, "battlefield")
         self.assertEqual(token_card.controller, "A")
-        self.assertEqual(token_card.annotations.get(COPY_TRIGGER_MARKER_FIELD), 1)
+        self.assertEqual(token_card.printed_name, "Flamekin Harbinger")
         self.assertIn("Haste", token_card.temporary_keywords)
 
         trig = next(
@@ -585,10 +584,17 @@ class P1W2P129E2ETests(unittest.TestCase):
         self.assertTrue(trig.active)
         self.assertEqual(trig.controller, "A")
         self.assertEqual(trig.event_kind, "step.begin")
-        self.assertEqual(trig.condition, {"step": "end", "active_player": "A"})
-        self.assertEqual(trig.stack_template["op"], END_STEP_PAYMENT_OPERATION)
-        self.assertEqual(trig.stack_template["token_ref"], token_ref)
-        self.assertEqual(trig.stack_template["pay_cost"], END_STEP_PAYMENT_COST_TEXT)
+        self.assertEqual(trig.condition, {"step": "end_step", "player": "A"})
+        self.assertTrue(trig.once)
+        self.assertEqual(trig.referred_object_ids, [token_card.object_id])
+        effect, = trig.stack_template["context"]["dynamic_effects"]
+        self.assertEqual(effect["op"], END_STEP_PAYMENT_OPERATION)
+        self.assertEqual(effect["schema_version"], 3)
+        self.assertEqual(effect["player"], "A")
+        self.assertEqual(effect["token_name"], "Flamekin Harbinger")
+        self.assertEqual(effect["tokens"], [{"ref": token_ref, "identity": token_card.logical_object_id}])
+        self.assertEqual(effect["pay_cost"], END_STEP_PAYMENT_COST_TEXT)
+        self.assertEqual(effect["cost"], {"W": 1, "U": 1, "B": 1, "R": 1, "G": 1})
 
 
 

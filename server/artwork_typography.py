@@ -117,14 +117,18 @@ def reference_png(profile: TypographyProfile) -> bytes:
         x += draw.textlength(word, font=font)
     stat = "2/2"
     font = _font(p, p.stats_size, True)
-    left, top, right, bottom = draw.textbbox((0, 0), stat, font=font)
-    cx = round(sheet.width * _STATS_RIGHT) - right
-    cy = round(sheet.height * _STATS_CENTER - (top + bottom) / 2)
-    draw.text((cx, cy), stat, font=font, fill=ink)
-    draw.line((64, round(sheet.height * _STATS_CENTER), cx + left - 28,
+    # Font metrics include side bearings. Anchor the painted pixels so a
+    # fallback face on another host cannot move the badge inward.
+    mask = Image.new("L", (sheet.width, p.stats_size * 3))
+    ImageDraw.Draw(mask).text((p.stats_size, p.stats_size), stat, font=font, fill=255)
+    glyph = mask.crop(mask.getbbox())
+    x = round(sheet.width * _STATS_RIGHT) - glyph.width
+    y = round(sheet.height * _STATS_CENTER - glyph.height / 2)
+    sheet.paste(ink, (x, y, x + glyph.width, y + glyph.height), glyph)
+    draw.line((64, round(sheet.height * _STATS_CENTER), x - 28,
                round(sheet.height * _STATS_CENTER)), fill="#8094a7", width=2)
     pitch = round(p.rules_size * p.line_height)
-    last = cy + top - 48
+    last = y - 48
     type_y = last - 2 * pitch - p.rules_size - 28
     line(type_y, "Creature — Elf", p.type_size, True)
     draw.line((64, type_y + 19, 944, type_y + 19), fill="#8094a7", width=2)

@@ -90,7 +90,7 @@ class OptionalTargetResultModelTests(unittest.TestCase):
         from quorune.semantic_runtime.executor import prepare_stack_resolution_effect
         _, effects, _, _ = lower()
         host = SimpleNamespace(_semantic_value=lambda *_: self.fail('Absent target was queried'))
-        item = SimpleNamespace(targets=[])
+        item = SimpleNamespace(targets=[], context={})
         self.assertIsNone(prepare_stack_resolution_effect(host, item, effects[1]))
         item.targets = [None]
         self.assertIsNone(prepare_stack_resolution_effect(host, item, effects[1]))
@@ -260,7 +260,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
         body = record.oracle_text.split("enters, ", 1)[1]
         self.assertIsNone(lower(body.replace("nonbasic land", "creature"))[0])
         host = SimpleNamespace(_semantic_value=lambda *_: self.fail("Absent land was queried"))
-        item = SimpleNamespace(targets=[])
+        item = SimpleNamespace(targets=[], context={})
         self.assertIsNone(prepare_stack_resolution_effect(host, item, optional))
         with patch("quorune.rules.optional_target_results.bind_optional_target_result",
                    side_effect=lambda effect, targets: effect):
