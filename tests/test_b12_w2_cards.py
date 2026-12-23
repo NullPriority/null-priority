@@ -26,6 +26,7 @@ from quorune.rules.damage_permanent_recipients import (
 )
 from quorune.rules.modal_capability_shapes import FIXED_MODAL_WRAPPER_MECHANICS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -311,10 +312,7 @@ class Batch12Wave2CardTests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")

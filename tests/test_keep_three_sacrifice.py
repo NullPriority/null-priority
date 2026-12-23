@@ -3,17 +3,13 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -23,7 +19,6 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.keep_three_sacrifice import KEEP_THREE_SACRIFICE_CAPABILITY, KEEP_THREE_SACRIFICE_FIELD
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_controller_creature_keyword_absence import register_card
 
@@ -33,7 +28,7 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
     purification = "Razia's Purification"
     profile = "commander_review"
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="keep-three.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -42,8 +37,6 @@ class KeepThreeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
             "opponent-end-step-retention-cards.json",
         ),
         deck_name="Keep three permanents",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def lands(self, game, seat, count):

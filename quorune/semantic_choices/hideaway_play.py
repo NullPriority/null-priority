@@ -9,8 +9,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from .fixed_top_exile import _land_play_intent
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

@@ -3,19 +3,15 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_vanishing_rules as upkeep_witness
 from quorune.ability_fragments import canonical_ability_fragments, granted_triggered_specs
-from quorune.carddb import CardDatabase
 from quorune.rules.copied_flip_faces import COPIED_FLIP_FACES, FLIPPED_STATUS
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import COPIABLE_FACE_FIELD, COPIABLE_ORACLE_FIELD
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics
 from quorune.oracle_ir import compile_oracle_card
@@ -24,7 +20,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.color_retaining_copy import RETAINED_COLOR_COPY_CAPABILITY
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -36,7 +31,7 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
     flip_normal = "Trial Sprout Keeper"
     flip_alternative = "Trial Grove Elder"
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="retained-color-copy.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -44,8 +39,6 @@ class RetainedColorCopyTests(InheritedNativeFixture, unittest.TestCase):
             "copiable-entry-ability-grant-cards.json",
         ),
         deck_name="Retained color copy",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _entry(self, game, model=None, *, source_name=None):

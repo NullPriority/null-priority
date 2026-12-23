@@ -17,12 +17,8 @@ from ..rules.player_draw_mana_tax import (
 from ..semantic_runtime.intents import PayManaCostIntent
 from ..semantic_runtime.life_batch_intent import LifeLossBatchIntent
 from .model import (
-    AutoContinue,
     ScalarChoice,
-    SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

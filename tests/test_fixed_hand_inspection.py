@@ -38,6 +38,7 @@ from quorune.rules.hand_inspection_capability_shapes import (
     fixed_hand_inspection_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -249,10 +250,7 @@ class FixedHandInspectionRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, card_name: str):
         mishra = copy.deepcopy(self.mishra)
@@ -709,9 +707,7 @@ class NonlandPermanentHandActionTests(unittest.TestCase):
         cls.db=CardDatabase(path)
         cls.deck=DeckDefinition('Generic hand review deck',[DeckEntry('Generic Hand Review Commander',1,'commander'),DeckEntry('Generic Hand Review Swamp',15)],['Generic Hand Review Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from quorune.model import GameConfig

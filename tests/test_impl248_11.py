@@ -7,6 +7,7 @@ from common import assert_fixture_replays, load_assets, make_rules_fixture_sessi
 from quorune import CommanderSession, GameConfig
 from quorune.model import StackItem
 from quorune.record import authoritative_state_hash, checkpoint_envelope
+from native_database_fixture import native_database_teardown
 
 
 class ApnapVisibilityTests(unittest.TestCase):
@@ -14,9 +15,7 @@ class ApnapVisibilityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.first, cls.second = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def round_session(self, *, hand, flag=True, skip=None):
         session = make_rules_fixture_session(self.db, self.first, self.second, seed=24811, players=3)

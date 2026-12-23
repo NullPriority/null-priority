@@ -9,7 +9,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.carddb_characteristics import public_object_rules_names
 from quorune.deck import DeckDefinition,DeckEntry
@@ -29,6 +29,8 @@ from quorune.query_effect_amount_model import (
 from scripts.build_test_database import build_fixture_database
 import test_created_token_counters as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 COLLECTION='quantity_expression.public_owned_zone_collection'
 SIZE='quantity_expression.zone_cardinality'
@@ -103,7 +105,7 @@ class PublicNamedQuantityContractTests(unittest.TestCase):
 
 
 class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="public-named-quantity.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -113,8 +115,6 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
             "public-named-quantity-cards.json",
         ),
         deck_name="Public named quantities",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_original_named_owners_close_and_runtime_requires_the_dependency(self):
@@ -169,8 +169,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:B", {"action_id": offered["id"]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         mana = session.state.players["A"].mana_pool["C"]
-        accepted = session.act("pilot:A", {"action_id": offered["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offered["id"]})
         self.assertEqual(mana + 1, session.state.players["A"].mana_pool["C"])
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertFalse(session.state.stack)
@@ -253,7 +252,7 @@ class PublicNamedQuantityNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="source-relative-effect-count.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -262,8 +261,6 @@ class SourceRelativeEffectCountTests(InheritedNativeFixture, unittest.TestCase):
             "source-relative-effect-count-cards.json",
         ),
         deck_name="Source-relative effects",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_hare_counts_a_returned_source_as_another_creature(self):
@@ -404,11 +401,9 @@ class PublicZoneQuantityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'public-zone-quantity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/public-zone-quantity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Closed card collection quantities',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Closed card collection quantities')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def clear_hands(self,s):
         for player in s.state.players.values():

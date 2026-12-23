@@ -25,6 +25,7 @@ from quorune.rules.source_references import (
     SourceReferenceError,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 def _resolve_db_path() -> Path:
@@ -79,9 +80,7 @@ class RulesCore6Oracle2015Tests(unittest.TestCase):
         cls.db = CardDatabase(db_path)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_core6_real_granted_equipment_nodes_and_programs_emit_201_5a_provenance(self) -> None:
         expected_cards = (

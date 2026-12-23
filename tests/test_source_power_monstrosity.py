@@ -3,19 +3,14 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.commands import execute_card_operation
 from quorune.card_programs.model import CardProgram, CardProgramError
-from quorune.carddb import CardDatabase
 from quorune.counter_placement_sets import SOURCE_POWER_COMBAT_TARGET_COUNTER_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import freeze_value
@@ -25,7 +20,6 @@ from quorune.rules.controlled_counter_monstrosity import (
     controlled_counter_monstrosity_effect,
     controlled_counter_monstrosity_node_capabilities,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -108,7 +102,7 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
     green_land_name = "Generic Counter Forest"
     blue_land_name = "Generic Counter Island"
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-power-monstrosity.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -116,8 +110,6 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
             'counter-replacement-cards.json',
         ),
         deck_name='Counter quantity witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def begin(self, game, source, *, mana=None):
@@ -126,13 +118,11 @@ class SourcePowerMonstrosityNativeTests(InheritedNativeFixture, TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def submit(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def pick_combat_target(self, game, source, target):

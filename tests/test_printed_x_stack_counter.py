@@ -1,29 +1,21 @@
 """A printed X target does not depend on its announced value."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class PrintedXStackCounterTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="printed-x-stack-counter.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "printed-x-stack-counter-cards.json",
         ),
         deck_name="Printed X stack target",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_frontline_medic_targets_printed_x_at_zero_and_preserves_the_payment(self):
@@ -57,8 +49,7 @@ class PrintedXStackCounterTests(InheritedNativeFixture, unittest.TestCase):
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", {"action_id": "choose", "pay": paid})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": paid})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("battlefield" if paid else "graveyard", game.state.cards[variable.object_id].zone)
                 self.replay(game, load=True)

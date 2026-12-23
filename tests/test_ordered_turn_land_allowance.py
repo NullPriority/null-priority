@@ -1,9 +1,8 @@
 """Exercise optional target resolution and the ordered effects of a fixed land allowance."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -11,15 +10,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.land_play_permissions import (
     TURN_LAND_PLAY_ALLOWANCE_CAPABILITY,
     additional_land_plays_this_turn,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_fixed_one_counter_movement as movement_fixture
 
@@ -130,8 +125,7 @@ class OrderedTurnLandAllowanceTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIn(draw.object_id, player.zones["hand"])
         self.priority(game, "A")
         for land in lands[:2]:
-            played = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-            self.assertTrue(played.ok, played.summary)
+            played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.reject(game, "A", {"action_id": "play-land:" + lands[2].ref})
 
         for _ in range(72):
@@ -147,8 +141,7 @@ class OrderedTurnLandAllowanceTests(InheritedNativeFixture, unittest.TestCase):
             else:
                 self.fail(f"Unexpected turn transition decision {decision.kind}")
             principal, = game.pending_principals()
-            accepted = game.act(principal, command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, principal, command)
         else:
             self.fail("The ordinary turn change did not occur")
         self.assertEqual(0, additional_land_plays_this_turn(game.state.players["A"].stats, game.state.turn_sequence))

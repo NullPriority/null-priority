@@ -2,25 +2,19 @@
 
 import scenario_protocol_fixture as scenario
 import json
-import tempfile
 import unittest
 from dataclasses import replace
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.compiler.counter_placement_templates import fixed_counter_placement_set_effect_template
 from quorune.counter_placement_sets import controlled_nonflying_counter_payload_dependencies
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaNonflyingCounterSetTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="saga-nonflying.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -30,8 +24,6 @@ class SagaNonflyingCounterSetTests(InheritedNativeFixture, unittest.TestCase):
             "saga-nonflying-counter-set-cards.json",
         ),
         deck_name="Saga counter batch",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_only_the_closed_flying_counter_and_control_scope_bind(self):

@@ -51,13 +51,7 @@ from ..semantic_runtime.damage_removal_capricious_cruel_runtime import (
     legal_own_nonland_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.damage_removal_10_runtime import (
     BURN_CAPABILITY,
@@ -158,10 +152,8 @@ class ValiantEndeavorChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_18_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_18_version for Valiant Endeavor"
-            )
+        require_choice_version(effect, 'p2_b4_18_version',
+                               'Unsupported p2_b4_18_version for Valiant Endeavor')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -226,10 +218,8 @@ class ValiantEndeavorChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_18_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_18_version for Valiant Endeavor"
-            )
+        require_choice_version(effect, 'p2_b4_18_version',
+                               'Unsupported p2_b4_18_version for Valiant Endeavor')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         raw_rolls = effect.get("_roll_results")
@@ -292,10 +282,8 @@ class VrondissEnrageChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_18_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_18_version for Vrondiss (Enrage)"
-            )
+        require_choice_version(effect, 'p2_b4_18_version',
+                               'Unsupported p2_b4_18_version for Vrondiss (Enrage)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -326,10 +314,8 @@ class VrondissEnrageChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_18_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_18_version for Vrondiss (Enrage)"
-            )
+        require_choice_version(effect, 'p2_b4_18_version',
+                               'Unsupported p2_b4_18_version for Vrondiss (Enrage)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         create_token = _extract_scalar(response, "create_token")
@@ -379,10 +365,8 @@ class VrondissDiceRollChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_18_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_18_version for Vrondiss (Dice Roll)"
-            )
+        require_choice_version(effect, 'p2_b4_18_version',
+                               'Unsupported p2_b4_18_version for Vrondiss (Dice Roll)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -412,10 +396,8 @@ class VrondissDiceRollChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_18_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_18_version for Vrondiss (Dice Roll)"
-            )
+        require_choice_version(effect, 'p2_b4_18_version',
+                               'Unsupported p2_b4_18_version for Vrondiss (Dice Roll)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         deal_damage = _extract_scalar(response, "deal_damage")
@@ -519,10 +501,8 @@ class CapriciousEfreetUpkeepChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_49_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_49_version for Capricious Efreet"
-            )
+        require_choice_version(effect, 'p2_b4_49_version',
+                               'Unsupported p2_b4_49_version for Capricious Efreet')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -638,10 +618,8 @@ class CapriciousEfreetUpkeepChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_49_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_49_version for Capricious Efreet"
-            )
+        require_choice_version(effect, 'p2_b4_49_version',
+                               'Unsupported p2_b4_49_version for Capricious Efreet')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         raw_rand = effect.get("random_index")
@@ -735,10 +713,8 @@ class CruelUltimatumChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_49_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_49_version for Cruel Ultimatum"
-            )
+        require_choice_version(effect, 'p2_b4_49_version',
+                               'Unsupported p2_b4_49_version for Cruel Ultimatum')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -844,10 +820,8 @@ class CruelUltimatumChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_49_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_49_version for Cruel Ultimatum"
-            )
+        require_choice_version(effect, 'p2_b4_49_version',
+                               'Unsupported p2_b4_49_version for Cruel Ultimatum')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         opps = legal_opponents(context, actor)
@@ -896,6 +870,9 @@ P2_B4_49_CHOICE_HANDLERS = (
 
 # === p2_b7_02_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 @dataclass(frozen=True)
@@ -988,13 +965,8 @@ class BurnTheAccursedChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BURN_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BURN_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1070,8 +1042,7 @@ class PestilentHazeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         preset_mode = effect.get("mode")
         if isinstance(preset_mode, str) and preset_mode in PESTILENT_HAZE_MODES:
             intent = PestilentHazeIntent(
@@ -1119,8 +1090,7 @@ class PestilentHazeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = _extract_single_value(response, "mode")
         if mode not in PESTILENT_HAZE_MODES:
             raise SemanticChoiceError(
@@ -1248,8 +1218,7 @@ class RedcapMeleeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         if target_ref:
             return self._prepare_for_target(
@@ -1307,8 +1276,7 @@ class RedcapMeleeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         stage = str(effect.get("_stage") or "target")
 
         if stage == "sacrifice_land":

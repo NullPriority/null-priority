@@ -19,7 +19,6 @@ from ..semantic_runtime.bounce_exile_03_runtime import (
     SteamboatEtbExileIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -55,13 +54,7 @@ from ..semantic_runtime.bounce_exile_journey_psionic_runtime import (
     is_instant_or_sorcery_row,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_dffa2074 as _extract_selected_refs
 from ..semantic_runtime.bounce_exile_02_runtime import (
@@ -82,7 +75,6 @@ from ..semantic_runtime.bounce_exile_02_runtime import (
     _current_turn_sequence,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -90,6 +82,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import require_choice_version
 
 
 # === p2_b1_14_choices ===
@@ -1079,10 +1072,8 @@ class BountyOfTheLuxaTriggerChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_32_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_32_version for Bounty of the Luxa"
-            )
+        require_choice_version(effect, 'p2_b4_32_version',
+                               'Unsupported p2_b4_32_version for Bounty of the Luxa')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         return automatic_preparation(
@@ -1107,10 +1098,8 @@ class BountyOfTheLuxaTriggerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_32_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_32_version for Bounty of the Luxa"
-            )
+        require_choice_version(effect, 'p2_b4_32_version',
+                               'Unsupported p2_b4_32_version for Bounty of the Luxa')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         return intent_completion(

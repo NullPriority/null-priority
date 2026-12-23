@@ -79,6 +79,7 @@ from quorune.semantic_runtime.entry_choices import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.trigger_processing import enqueue_trigger_batch
+from common import assert_saved_fixture_replay
 
 
 class SagaCounterProgressionTests(unittest.TestCase):
@@ -684,11 +685,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                 self.assertEqual("battlefield", engine.state.cards[saga.object_id].zone)
                 outcomes.append((stack_events, trace))
                 expected_hash = authoritative_state_hash(engine.state)
-                with tempfile.TemporaryDirectory() as temporary:
-                    record_dir = Path(temporary) / "paired-chapters"
-                    session.save(record_dir)
-                    replay = replay_record(record_dir, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "paired-chapters")
                 self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertEqual(2, len(outcomes))
         self.assertEqual(outcomes[0], outcomes[1])
@@ -893,11 +890,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
             labels,
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "read-ahead-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "read-ahead-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_read_ahead_quantity_replacement_uses_exact_chapter_gate(self):
@@ -1275,11 +1268,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertEqual(4, first.counters["lore"])
         self.assertEqual(4, second.counters["lore"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "saga-turn-event-order"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "saga-turn-event-order")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_multiple_sagas_commit_lore_before_any_chapter_dispatch(self):
@@ -2004,11 +1993,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
                                  [e.details["objects"] for e in session.state.events
                                   if e.code == "state.saga_sacrificed"])
                 expected = authoritative_state_hash(session.state)
-                with tempfile.TemporaryDirectory() as temp:
-                    target = Path(temp) / "saga-legend"
-                    session.save(target)
-                    replay = replay_record(target, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "saga-legend")
                 self.assertEqual(expected, replay["final_state_hash"])
 
     def test_final_chapter_completion_replays_exactly(self):
@@ -2042,11 +2027,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
         self.assertEqual("graveyard", saga.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "saga-final-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "saga-final-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_saga_lifecycle_mutation_is_killed(self):
@@ -2129,11 +2110,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
         self.assertIn(saga.counters["lore"], {3, 4})
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "saga-entry-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "saga-entry-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_saga_entry_replacement_continuation_survives_process_restart(self):
@@ -2226,11 +2203,7 @@ class SagaCounterProgressionTests(unittest.TestCase):
 
         self.assertEqual(2, saga.counters["lore"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "saga-precombat-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "saga-precombat-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_saga_counter_producer_mutations_are_killed(self):

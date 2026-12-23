@@ -36,6 +36,7 @@ from quorune.rules.p2_vigilance_util import (
     resolve_yennett_attack_trigger,
     vigilance_can_attack_and_activate_tap,
 )
+from native_database_fixture import native_database_teardown
 
 
 class P2VigilanceSharedTests(unittest.TestCase):
@@ -189,9 +190,7 @@ class RegisteredParleyTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat(self, *, active="A", bounce=False):
         game = self.session(122121)

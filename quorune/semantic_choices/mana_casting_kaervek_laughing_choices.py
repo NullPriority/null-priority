@@ -38,7 +38,6 @@ from ..semantic_runtime.mana_casting_kaervek_laughing_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -47,6 +46,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
@@ -117,10 +118,7 @@ class KaervekThePunisherChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_cards = legal_graveyard_black_cards(host_or_query, controller)
         if not legal_cards:
             return automatic_preparation(
@@ -139,13 +137,8 @@ class KaervekThePunisherChoiceHandler:
                 maximum=min(1, len(legal_cards)),
                 controller_relation="self",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": KAERVEK_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                KAERVEK_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -157,10 +150,7 @@ class KaervekThePunisherChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_optional_ref(response, "target_card_ref")
         if not target_ref:
             return intent_completion(
@@ -202,10 +192,7 @@ class KaervekCastCopyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_card_ref = str(effect.get("target_card_ref") or "")
         if not target_card_ref:
             return automatic_preparation(
@@ -238,10 +225,7 @@ class KaervekCastCopyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_card_ref = str(effect.get("target_card_ref") or "")
         decision = _extract_scalar(response, "decision")
         if decision not in (KAERVEK_DECISION_CAST, KAERVEK_DECISION_DECLINE):
@@ -278,10 +262,7 @@ class LaughingJasperFlintChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opponents = legal_opponents(host_or_query, controller)
         if not opponents:
             return automatic_preparation(
@@ -321,10 +302,7 @@ class LaughingJasperFlintChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen = _extract_scalar(response, "opponent_seat")
         opponents = set(legal_opponents(host_or_query, controller))
         if chosen not in opponents:

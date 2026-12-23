@@ -1,4 +1,5 @@
 """CR 120.4 and 608.2c: the committed damage amount determines life gained."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -127,8 +128,7 @@ class FixedDamageDealtLifeGainTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_for(game, "B", palm)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, list(pending.actors)))
-        chosen = game.act("pilot:B", {"action_id": "choose", "source": damage_source})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "source": damage_source})
         self.cast_for(game, "B", passage)
         self.resolve_top(game)
         pending = self.resolve(game)
@@ -142,8 +142,7 @@ class FixedDamageDealtLifeGainTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assert_life(game, [42, 40, 40, 38])
         self.assertEqual(2, game.state.cards[angel.object_id].marked_damage)

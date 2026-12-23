@@ -12,8 +12,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -25,6 +23,7 @@ from quorune.rules.revealed_creature_statistics import (
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_bound_effect_programs import record
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = (
@@ -97,12 +96,7 @@ class RevealedCreatureStatisticsNativeTests(InheritedNativeFixture, TestCase):
         fixture_names = ("bound-effect-program-cards", "revealed-library-top-cards",
                          "qualified-library-search-cards", FIXTURE)
         build_fixture_database([ROOT / "tests/fixtures" / (name + ".json") for name in fixture_names], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public reveal", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Public reveal")
 
     def _start(self, session):
         source = self.add(session.engine, "Nissa's Revelation", zone="hand")
@@ -118,10 +112,9 @@ class RevealedCreatureStatisticsNativeTests(InheritedNativeFixture, TestCase):
         return source, looked
 
     def _choose(self, session, top, bottom):
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": "choose", "cards": {"top": list(top), "bottom": list(bottom)},
         })
-        self.assertTrue(result.ok, result.summary)
         return self.resolve(session)
 
     def _events(self, session, code):
@@ -210,8 +203,7 @@ class RevealedCreatureStatisticsNativeTests(InheritedNativeFixture, TestCase):
         self.assertIsNone(opponent["decision"])
         self.assertNotIn(followup.ref, json.dumps(opponent))
         session = self.replay(session, load=True)
-        result = session.act("pilot:A", {"action_id": "choose", "choice": dredge.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": dredge.ref})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(life + 3, session.state.players["A"].life)
         self.assertEqual("graveyard", session.state.cards[top.object_id].zone)

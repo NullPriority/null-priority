@@ -1,23 +1,17 @@
 """An arbitrary counter pays Fain's Treasure only from a controlled creature."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.source_counter_choices import SOURCE_COUNTER_PAYMENT_FIELD, source_counter_payment_choices
 from quorune.rules.activation_counter_cost import SourceCounterRemovalCost
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.selected_counter_costs import SELECTED_PERMANENT_COUNTER_COST_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class FainCounterPaymentsTests(InheritedNativeFixture, unittest.TestCase):
@@ -68,8 +62,7 @@ class FainCounterPaymentsTests(InheritedNativeFixture, unittest.TestCase):
             refused = game.act("pilot:" + actor, {**command, SOURCE_COUNTER_PAYMENT_FIELD: payment.choice_id})
             self.assertFalse(refused.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(0, game.state.cards[own.object_id].counters.get("charge", 0))
         self.assertEqual(1, game.state.cards[own.object_id].counters["+1/+1"])

@@ -10,13 +10,9 @@ All test method names use the globally unique ``test_b1f5_`` prefix.
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.crew import (
     CrewAbilityError,
     CrewCostPlan,
@@ -24,18 +20,17 @@ from quorune.crew import (
     has_crewed_source_this_turn,
     prepare_crew_cost,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.static_cast_rules import default_static_cast_rule_registry
 from quorune.tap_state import set_permanent_tapped
 from quorune.turn_history_model import CREW_PAYMENT_HISTORY, CREW_RESOLVED_HISTORY
-from scripts.build_test_database import build_fixture_database
 import test_cascade_rules as cascade_cases
 import test_cycle_or_discard_events as cycle_discard_cases
 import test_impl241_37 as crew_payments
 import test_self_cycling_and_dies_optional_results as self_cycling_cases
+from native_database_fixture import native_database_teardown
 
 
 class RulesB1F5CrewTests(unittest.TestCase):
@@ -277,7 +272,7 @@ class RulesB1F5SelfCyclingTests(InheritedNativeFixture, unittest.TestCase):
     assert_result = fixture.assert_result
     target_ref = fixture.target_ref
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='b1f5-70229c.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -285,14 +280,9 @@ class RulesB1F5SelfCyclingTests(InheritedNativeFixture, unittest.TestCase):
             'cycle-or-discard-event-cards.json',
         ),
         deck_name='b1f5-70229c',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b1f5_702_29c_self_cycling_triggers_from_exile_when_discard_replaced(self):
         game = self.session(70229301)

@@ -6,12 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('First strike\nAt the beginning of each of your postcombat main phases, look at the top X cards of your library, '
       'where X is the total amount of life your opponents lost this turn. Exile one of those cards and put the rest '
@@ -34,9 +32,7 @@ class FlorianTopSelectionTests(InheritedNativeFixture,unittest.TestCase):
             row(4,'Hidden Top Two','Sorcery','You gain 1 life.')))
         fixture=folder/'florian.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'florian.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Life loss selection',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Life loss selection')
 
     def test_original_source_and_closed_native_grammar(self):
         source=self.db.lookup('Florian, Voldaren Scion',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

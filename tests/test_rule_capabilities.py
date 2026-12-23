@@ -31,6 +31,7 @@ from quorune.rules.component_resolution import (
     implementation_component_resolves,
 )
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -834,9 +835,7 @@ class GeneratedCapabilityTrustTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_generated_bolt_uses_exact_trusted_capability_closure(self):
         record = _lightning_bolt_record()

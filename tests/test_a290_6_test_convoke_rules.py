@@ -5,6 +5,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.casting.commit import commit_cast
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_proposal
+from native_database_fixture import native_database_teardown
 
 class ConvokeRuntimeTests(unittest.TestCase):
 
@@ -12,9 +13,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def card(engine, seat: str, name: str):

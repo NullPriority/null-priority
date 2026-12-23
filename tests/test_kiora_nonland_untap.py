@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -14,12 +12,8 @@ from quorune.affected_permanents import (
     TARGET_OPPONENT_NONLAND_UNTAP_CAPABILITY, TARGET_OPPONENT_NONLAND_UNTAP_SNAPSHOT_FIELD,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_next_player_untap_restrictions as untap_fixture
 

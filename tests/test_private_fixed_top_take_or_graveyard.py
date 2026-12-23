@@ -3,25 +3,19 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_library_imprint_model import uses_library_imprint_selection
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     PRIVATE_FIXED_TOP_TAKE_OR_GRAVEYARD_CAPABILITY,
     validate_private_fixed_top_take_or_graveyard,
 )
-from scripts.build_test_database import build_fixture_database
 
 PROFILE = "commander_review"
 
@@ -44,13 +38,11 @@ class PrivateFixedTopTakeOrGraveyardTests(InheritedNativeFixture, unittest.TestC
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def assert_hidden_from_opponents(self, game, top):
         current = game.state.cards[top.object_id]

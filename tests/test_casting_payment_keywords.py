@@ -43,6 +43,8 @@ from quorune.semantic_runtime.cast_costs import (
     affinity_handler_descriptor,
     default_cast_cost_component_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -314,9 +316,7 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -876,11 +876,7 @@ class CastingPaymentKeywordRuntimeTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual("graveyard", spell.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "evoke-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "evoke-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

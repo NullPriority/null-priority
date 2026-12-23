@@ -15,9 +15,7 @@ from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from quorune import return_to_hand as return_module
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope
@@ -41,6 +39,7 @@ from quorune.semantic_runtime.return_to_hand_handlers import (
 from quorune.semantics import SemanticProgram
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -62,10 +61,7 @@ class ReturnToOwnerHandRuleTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(
         self,
@@ -560,10 +556,7 @@ class CurrentArrivalGraveyardReturnTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps({**base, "cards": cards}), encoding="utf-8")
         path = root / "arrival-return.sqlite3"
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Synthetic recovery", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Synthetic recovery")
 
     def _scene(self, seed):
         game = self.session(seed)

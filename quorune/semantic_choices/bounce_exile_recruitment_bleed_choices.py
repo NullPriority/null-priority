@@ -36,7 +36,6 @@ from ..semantic_runtime.bounce_exile_03_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -45,6 +44,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -86,8 +87,7 @@ class RecruitmentOfficerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         top_cards = top_four_library_cards(host_or_query, controller, count=RECRUITMENT_LOOK_COUNT)
         if not top_cards:
             return automatic_preparation(
@@ -128,8 +128,7 @@ class RecruitmentOfficerChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         top_cards = top_four_library_cards(host_or_query, controller, count=RECRUITMENT_LOOK_COUNT)
         looked_refs = tuple(str(card.ref) for card in top_cards)
         raw_choice = _extract_single_ref(response, "selected_ref")
@@ -172,8 +171,7 @@ class BleedDryChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_bleed_dry_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -188,13 +186,8 @@ class BleedDryChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(1, len(targets)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BLEED_DRY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BLEED_DRY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -206,8 +199,7 @@ class BleedDryChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_bleed_dry_targets(host_or_query))
         if target_ref not in legal:

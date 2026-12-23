@@ -37,6 +37,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.ability_fragments import fragments_from_descriptors
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 HANDLER_ID = "ability.static.query-power-toughness-definition.v1"
@@ -365,9 +366,7 @@ class QueryPowerToughnessDefinitionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(

@@ -20,6 +20,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 PROFILE = "commander_review"
@@ -53,16 +54,9 @@ class OwnGraveyardManaValueTests(unittest.TestCase):
             "own-graveyard-mana-value-target-cards.json",
             "artifact-graveyard-departure-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Own graveyard X", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Own graveyard X")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offer(self, session, spell):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

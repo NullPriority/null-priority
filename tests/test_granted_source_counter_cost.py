@@ -186,8 +186,7 @@ class GrantedSourceCounterCostTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", {"action_id": empty_action, "pay": "auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
-        paid = game.act("pilot:A", {"action_id": granted_id, "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": granted_id, "pay": "auto"})
         self.assertEqual((1, 2, 2), tuple(game.state.cards[card.object_id].counters.get("spore")
             for card in (holder, donor, foreign)))
         ability, = game.state.stack

@@ -19,6 +19,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
 
 
 class CurrentTurnHistoryRuleTests(unittest.TestCase):
@@ -26,9 +27,7 @@ class CurrentTurnHistoryRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 3):
         session = make_session(

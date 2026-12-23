@@ -18,7 +18,6 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs.admission import REQUIRES_COMPLETE_CARD_PROGRAM_FIELD
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.disturb_model import DISTURB_CAPABILITY, FixedManaDisturbSpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.replacement.model import ReplacementClass
@@ -29,6 +28,7 @@ from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-disturb-cards.json'
@@ -136,15 +136,9 @@ class FixedDisturbRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'disturb.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
             ROOT / 'tests/fixtures/target-restriction-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Disturb witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Disturb witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def disturb(self, session, card, targets=(), **payment):
         for _ in range(16):

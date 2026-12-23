@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -151,7 +152,7 @@ class ExactTargetingTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -162,7 +163,6 @@ class ExactTargetingTests(unittest.TestCase):
                 "reason": "Counter the exposed noncreature spell.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(target.ref, session.commands[-1]["payload"]["targets"][0])
         offer_stack_ref = engine.state.stack[-1].ref
         for _ in range(8):
@@ -171,7 +171,7 @@ class ExactTargetingTests(unittest.TestCase):
             ):
                 break
             principal = session.pending_principals()[0]
-            passed = session.act(
+            passed = scenario.accepted_action(self, session.act,
                 principal,
                 {
                     "action_id": "pass",
@@ -179,7 +179,6 @@ class ExactTargetingTests(unittest.TestCase):
                     "reason": "Pass priority for deterministic resolution.",
                 },
             )
-            self.assertTrue(passed.ok, passed.summary)
 
         self.assertFalse(
             any(item.ref == target.ref for item in engine.state.stack)

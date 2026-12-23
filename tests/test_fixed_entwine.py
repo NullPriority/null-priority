@@ -13,7 +13,6 @@ from unittest import mock
 
 from common import ROOT
 from quorune.carddb import CardDatabase,CardRecord
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry,capability_dependencies_for_node
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.card_programs import bind_card_program_runtime
@@ -23,6 +22,7 @@ from quorune.entwine_model import EntwineModeCost,ENTWINE_FIXED_CAPABILITY
 from quorune.util import mana_cost_to_vector
 import test_spree_mode_costs as spree
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/fixed-entwine-cards.json'
 TEXT='Choose one —\n• Tap target permanent.\n• Untap target permanent.\nEntwine {1}'
@@ -108,12 +108,9 @@ class FixedEntwineRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'entwine.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Entwine witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Entwine witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_entwine_binds_both_targets_and_requires_the_extra_cost(self):
         session=self.session(70204201);engine=session.engine

@@ -71,8 +71,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        receipt = game.act("pilot:A", command)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual([], game.state.stack[-1].targets)
         self.assertEqual(available_mana, sum(game.state.players["A"].mana_pool.values()))
         pending = self.resolve(game)
@@ -91,8 +90,7 @@ class OwnGraveyardTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         for other in ("kindred", "instant", "sorcery"):
             self.assertFalse(game.act("pilot:A", {**command, "choice": other}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        receipt = game.act("pilot:A", command)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def test_versioned_option_has_all_six_typed_owner_hand_branches(self):

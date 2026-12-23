@@ -1,25 +1,19 @@
 """CR 106.6 and 605.3. Keep activation and spend gates independent."""
 from quorune.rules.capabilities import read_capability_registry_document
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.mana_restrictions import (
     ability_mana_spend_context, mana_restriction_allows, spell_mana_spend_context,
     with_spell_spend_colors,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class ShrineTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="shrine.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -27,8 +21,6 @@ class ShrineTests(InheritedNativeFixture, unittest.TestCase):
             "precons-wave3-cards.json",
         ),
         deck_name="Shrine",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_withdrawal(self):

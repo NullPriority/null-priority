@@ -67,6 +67,8 @@ from quorune.semantic_runtime.intents import (
     SetCardDesignationIntent,
 )
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def activated_characteristic_card(text: str) -> CardRecord:
@@ -1900,11 +1902,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
                 card.acquired_control_turn_count, card.acquired_control_timestamp,
             ))
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "same-controller-control-record"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "same-controller-control-record")
         self.assertEqual(expected, replay["final_state_hash"])
 
         archive = getattr(self, "archive_same_control_record", None)
@@ -1975,11 +1973,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
             self.assertTrue(session.act(principal, {"action_id":"pass"}).ok)
         self.assertEqual("C", engine.state.cards[card.object_id].controller)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "control-record"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "control-record")
         self.assertEqual(expected, replay["final_state_hash"])
         archive = getattr(self, "archive_control_record", None)
         if archive is not None:
@@ -2023,9 +2017,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -2534,11 +2526,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         rendered = json.dumps(session.packet("pilot:D", full=True), sort_keys=True)
         self.assertNotIn(controlled_b.object_id, rendered)
         self.assertNotIn(controlled_b.logical_object_id, rendered)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "target-player-characteristic-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "target-player-characteristic-record")
         self.assertEqual(4, replay["commands"])
 
     def test_malformed_fixed_characteristic_keywords_roll_back(self):
@@ -2792,11 +2780,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
         self.assertEqual(3, engine._numeric_stat(source.object_id, "power"))
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "continuous-duration-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "continuous-duration-record")
         self.assertEqual(2, replay["commands"])
 
     def test_fixed_controlled_characteristic_command_replays_exactly(self):
@@ -2888,11 +2872,7 @@ class ContinuousEffectEngineTests(unittest.TestCase):
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "controlled-characteristic-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "controlled-characteristic-record")
         self.assertEqual(2, replay["commands"])
 
 

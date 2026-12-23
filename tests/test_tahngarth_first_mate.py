@@ -70,6 +70,7 @@ from quorune.semantic_runtime.tahngarth_first_mate import (
     tahngarth_intervening_if_holds,
 )
 from quorune.trigger_discovery import semantic_event_condition_matches
+from native_database_fixture import native_database_teardown
 
 TAHNGARTH_ORACLE_ID = "1a8a41a1-6fc5-4dc8-bd28-9bf404c777d7"
 ROOT = Path(__file__).resolve().parents[1]
@@ -168,9 +169,7 @@ class TestTahngarthFirstMate(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _new_engine(self, *, players=("A", "B")):
         del players

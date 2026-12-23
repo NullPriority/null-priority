@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.controlled_attachment_batch import CAPABILITY, COMMIT_FIELD, OPERATION, VERSION, decode_attachment_set_choice
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

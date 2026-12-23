@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -13,14 +11,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_fixed_one_counter_movement as movement_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.external_entry_counter_model import EXTERNAL_NONTOKEN_ENTRY_COUNTER_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_arrival_proliferate import CONTROLLED_ARRIVAL_PROLIFERATE_CAPABILITY
 from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -54,8 +48,7 @@ class TromellEntryCounterProliferateTests(InheritedNativeFixture, unittest.TestC
     def activate(self, game, source):
         action = f"activate:{source.ref}:ab2"
         self.priority(game, "A")
-        accepted = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertTrue(self.live(game, source).tapped)
 
     def lands(self, game, color, amount, *, seat="A"):
@@ -129,8 +122,7 @@ class TromellEntryCounterProliferateTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "objects": list(refs)}
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "objects": ["unoffered-tromell-permanent"]})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_tromell_counts_live_arrivals_once_and_each_decision_replays(self):
         game = self.session(80455002)

@@ -2,32 +2,23 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.trigger_processing import enqueue_trigger_batch
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Summon: Knights of Round"
 
 
 class CreatureSagaStatCounterSetTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='creature-saga-stat-counter.sqlite3',
         sources=('bound-effect-program-cards.json', 'creature-saga-stat-counter-set-cards.json'),
         deck_name='Final Saga creature set',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def arrange_final_chapter(self, seed, *, prevent=False, exile=False):

@@ -1,25 +1,19 @@
 """Ordinary token creation followed by a nontargeted vigilance counter."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.permanent_resolution_choices import permanent_resolution_choice_capabilities
 from quorune.replacement.immutable import thaw_value
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaControlledKeywordCounterTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="saga-controlled-keyword.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -28,8 +22,6 @@ class SagaControlledKeywordCounterTests(InheritedNativeFixture, unittest.TestCas
             "saga-controlled-keyword-counter-cards.json",
         ),
         deck_name="Saga counter choice",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_malformed_order_and_result_fail_closed(self):

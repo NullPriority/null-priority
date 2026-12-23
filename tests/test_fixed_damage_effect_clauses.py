@@ -40,6 +40,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules import damage_capability_shapes
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class FixedDamageEffectTemplateTests(unittest.TestCase):
@@ -378,9 +380,7 @@ class FixedDamageEffectCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Bolt")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         record = replace(
@@ -847,9 +847,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
         deck = copy.deepcopy(self.mishra)
@@ -907,11 +905,7 @@ class FixedDamageEffectRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-damage-effect-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-damage-effect-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_same_spell_clauses_compile_as_one_canonical_program(self):
@@ -1566,8 +1560,7 @@ class ControllerDamageRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/controller-damage-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Controller damage',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
     add=_Witnesses.add

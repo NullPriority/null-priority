@@ -6,8 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..soulbond_model import SoulbondOpportunity, SOULBOND_CAPABILITY, SOULBOND_CHOICE_OPERATION
 from ..semantic_runtime.soulbond_intent import PairSoulbondIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

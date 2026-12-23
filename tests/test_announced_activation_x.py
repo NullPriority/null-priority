@@ -24,6 +24,7 @@ from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalog
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedActivationXCompilerTests(unittest.TestCase):
@@ -115,12 +116,9 @@ class AnnouncedActivationXRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'activation-X.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/announced-x-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Activation X',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Activation X', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def action(self,session,source):
         return next(row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
@@ -544,16 +542,9 @@ class HybridAnnouncedSacrificeRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/announced-x-activation-cards.json",
             ROOT / "tests/fixtures/qualified-library-search-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hybrid activation witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Hybrid activation witnesses", land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def world(self, seed, mana, *, ready=True, offer_fodder=True, main_phase=True):
         session = self.session(seed)

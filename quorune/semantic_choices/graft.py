@@ -7,8 +7,7 @@ from typing import Mapping
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.counter_movement_intent import MoveCountersIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

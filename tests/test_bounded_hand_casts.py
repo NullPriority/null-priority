@@ -228,7 +228,7 @@ class BoundedHandCastRegistrationTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedXHandCastNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -468,10 +468,8 @@ class BoundedHandCastRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'bounded-hand-casts.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bounded free hand spells',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Bounded free hand spells')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def test_actual_sram_creates_three_servos_then_casts_offered_blue_spell_for_no_mana_privately(self):
         s=self.start(928010);source=self.add(s.engine,"Sram's Expertise",zone='hand')
         child=self.add(s.engine,'Wind Drake',zone='hand');above=self.add(s.engine,'Hill Giant',zone='hand')
@@ -787,11 +785,7 @@ class AnnouncedXDamageHandCastNativeTests(InheritedNativeFixture, unittest.TestC
             files.append(part)
         path = folder / "electrodominance.sqlite3"
         build_fixture_database(files, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced-X hand cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Announced-X hand cast")
 
     def okay(self, game, seat, command):
         result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)

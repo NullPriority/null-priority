@@ -23,6 +23,8 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
@@ -170,14 +172,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
                 target_keys.add(prog.key)
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
+    p2_session.trust_program_keys(engine, target_keys)
     engine._p2_sb06_synth = {}  # type: ignore[attr-defined]
     synth_map = engine._p2_sb06_synth  # type: ignore[attr-defined]
 
@@ -202,19 +197,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
 
     engine.card_db = _SynthCardDbProxy(engine.card_db, synth_map)  # type: ignore[assignment]
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 

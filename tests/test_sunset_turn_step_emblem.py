@@ -10,16 +10,14 @@ from unittest.mock import patch
 from common import ROOT, set_fixture_turn
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import untap_step_coordination
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.emblem_program_model import CompiledEmblemSpec, EMBLEM_PROGRAM_ANNOTATION
 from quorune.emblems import create_compiled_emblem
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.grouped_controller_tap_state import CAPABILITY as GROUPED, grouped_loyalty_runtime_dependencies
 from quorune.semantic_runtime.command_step_emblems import DRAW_EVENT, UNTAP_EVENT, command_step_program_dependencies
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 SUNSET = "Teferi, Who Slows the Sunset"
@@ -57,12 +55,7 @@ class SunsetTurnStepTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         db = local / "sunset-step.sqlite3"
         build_fixture_database([support, fixtures / "sunset-turn-step-emblem-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Command turn steps", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Command turn steps")
 
     def source(self, game, *, loyalty=4):
         source = self.add(game.engine, SUNSET)

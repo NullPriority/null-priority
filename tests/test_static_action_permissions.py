@@ -59,6 +59,8 @@ from quorune.semantic_runtime.action_permissions import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -598,9 +600,7 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -858,11 +858,7 @@ class StaticActionPermissionRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("battlefield", land.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "graveyard-land-play-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "graveyard-land-play-replay")
 
 
 class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
@@ -871,9 +867,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -994,11 +988,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
             "pilot:B",
             {"action_id": cast["id"], "pay": "auto"},
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "library-top-cast-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "library-top-cast-replay")
 
         public_session = self.session(116_313_005)
         public_source = self.add_card(
@@ -1223,11 +1213,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                 "lands"
             ],
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additional-land-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additional-land-replay")
 
     def test_shared_static_land_allowance_is_independent_per_turn_and_replays(self):
         for index, (actor, allowance) in enumerate((("A", 3), ("C", 2))):
@@ -1270,11 +1256,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                 self.assertEqual((), land_play_permission_options(engine, actor))
                 self.assertEqual("hand", lands[-1].zone)
                 self.assertEqual(2, len(land_play_permission_options(engine, "D")))
-                with tempfile.TemporaryDirectory() as temporary:
-                    record_dir = Path(temporary) / "shared-static-land-replay"
-                    session.save(record_dir)
-                    replay = replay_record(record_dir, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "shared-static-land-replay")
 
     def test_shared_static_land_allowance_tracks_effective_provider_presence(self):
         session = self.session(116_313_059)
@@ -1620,11 +1602,7 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
                 expected_remaining,
                 len(land_play_permission_options(engine, "B")),
             )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additional-land-origins-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additional-land-origins-replay")
 
     def test_current_ability_removal_suppresses_library_permissions(self):
         session = self.session(116_313_004)
@@ -1692,12 +1670,10 @@ class PublicLibraryActionPermissionRuntimeTests(unittest.TestCase):
 
 
 class QualifiedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='qualified-library-top.sqlite3',
         sources=('bound-effect-program-cards.json', 'public-library-action-permission-cards.json'),
         deck_name='Qualified library top',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def add_top(self, session, name, ref='qualified-top'):

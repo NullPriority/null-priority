@@ -37,6 +37,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.khans_dragons_faction import khans_dragons_runtime_dependencies
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -84,9 +85,7 @@ class TarkirSiegesExactRulingsTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _commit_siege_faction(self, game, card, faction: str, pending, *, entering_from: str = "stack"):
         self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
@@ -100,8 +99,7 @@ class TarkirSiegesExactRulingsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choices": {"replacement": "forged"}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         entered = game.state.cards[card.object_id]
         self.assertEqual("battlefield", entered.zone)

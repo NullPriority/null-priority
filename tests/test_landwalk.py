@@ -23,6 +23,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class BasicLandwalkTests(unittest.TestCase):
@@ -141,9 +143,7 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -267,11 +267,7 @@ class BasicLandwalkIntegrationTests(unittest.TestCase):
             "pilot:C",
             {"a": "block", "blk": {blocker.ref: attacker.ref}},
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "basic-landwalk"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "basic-landwalk")
         self.assertEqual(1, replay["commands"])
 
 
@@ -291,10 +287,7 @@ class QualifiedLandwalkRuntimeTests(unittest.TestCase):
         cls.registry=cls.capabilities
         cls.deck=DeckDefinition('Qualified Landwalk',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
     import test_bound_effect_programs as _bound
@@ -558,9 +551,7 @@ class LandwalkAsThoughRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Landwalk permissions',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     register_fixture_cards_on_add=True
     import test_bound_effect_programs as _bound

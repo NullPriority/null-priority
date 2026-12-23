@@ -42,7 +42,6 @@ from ..semantic_runtime.damage_removal_07_runtime import (
     snapshot_steer_clear_cast,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -51,6 +50,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_single_value(response: Any, field_name: str) -> str:
@@ -92,8 +92,7 @@ class PurphorosInterventionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_purphoros_x(item, effect)
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         modes = legal_purphoros_modes(host_or_query)
@@ -139,8 +138,7 @@ class PurphorosInterventionChoiceHandler:
         if mode not in modes:
             raise SemanticChoiceError(f"Illegal mode {mode!r} for {PURPHOROS_NAME}; legal={modes!r}")
 
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_purphoros_x(item, effect)
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
 
@@ -183,8 +181,7 @@ class PurphorosInterventionTargetChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_purphoros_x(item, effect)
         legal_refs = legal_purphoros_damage_targets(host_or_query)
         if not legal_refs:
@@ -235,8 +232,7 @@ class PurphorosInterventionTargetChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target {target_ref!r} for {PURPHOROS_NAME}; legal={legal_refs!r}"
             )
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_purphoros_x(item, effect)
         return intent_completion(
             intent=PurphorosInterventionDamageIntent(
@@ -263,8 +259,7 @@ class SteerClearChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if STEER_CLEAR_MOUNT_SNAPSHOT_KEY in effect:
             controlled_mount = bool(effect[STEER_CLEAR_MOUNT_SNAPSHOT_KEY])
         else:
@@ -323,8 +318,7 @@ class SteerClearChoiceHandler:
             raise SemanticChoiceError(
                 f"Illegal target {target_ref!r} for {STEER_CLEAR_NAME}; legal={legal_refs!r}"
             )
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if STEER_CLEAR_MOUNT_SNAPSHOT_KEY in effect:
             controlled_mount = bool(effect[STEER_CLEAR_MOUNT_SNAPSHOT_KEY])
         else:

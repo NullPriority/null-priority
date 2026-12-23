@@ -21,7 +21,6 @@ from ..semantic_runtime.draw_library_09_runtime import (
     StitchInTimeIntent,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
@@ -50,11 +49,8 @@ from ..semantic_runtime.draw_library_07_runtime import (
     tale_of_momo_cost_reduction,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
     SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
@@ -105,15 +101,11 @@ from ..semantic_runtime.draw_library_06_runtime import (
     _resolve_target_ref,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b3_59_choices ===
@@ -708,8 +700,7 @@ class CryOfTheCarnariumHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -732,8 +723,7 @@ class CryOfTheCarnariumHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -768,8 +758,7 @@ class TestOfTalentsTargetHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -824,8 +813,7 @@ class TestOfTalentsTargetHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -907,8 +895,7 @@ class TestOfTalentsExileChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -970,8 +957,7 @@ class TestOfTalentsExileChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1073,8 +1059,7 @@ class MomirVigGreenChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1130,8 +1115,7 @@ class MomirVigGreenChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1182,8 +1166,7 @@ class MomirVigBlueChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1207,8 +1190,7 @@ class MomirVigBlueChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1241,8 +1223,7 @@ class OrzhovPontiffHauntChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1274,13 +1255,8 @@ class OrzhovPontiffHauntChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ORZHOV_PONTIFF_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ORZHOV_PONTIFF_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -1295,8 +1271,7 @@ class OrzhovPontiffHauntChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1336,8 +1311,7 @@ class OrzhovPontiffModalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1392,8 +1366,7 @@ class OrzhovPontiffModalChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )

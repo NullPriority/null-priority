@@ -47,7 +47,6 @@ from ..semantic_runtime.damage_removal_powerful_rhino_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -56,6 +55,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -98,8 +99,7 @@ class PowerfulBrokerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_broker_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -112,13 +112,8 @@ class PowerfulBrokerChoiceHandler:
                 field_name="target",
                 legal_values=targets,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": POWERFUL_BROKER_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                POWERFUL_BROKER_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -130,8 +125,7 @@ class PowerfulBrokerChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_target = _extract_single_ref(response, "target")
         legal = set(legal_broker_targets(host_or_query))
         target_kind, target_id = parse_broker_target(host_or_query, raw_target)
@@ -161,8 +155,7 @@ class RhinosRampageChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = legal_own_creatures(host_or_query, controller)
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not own_refs or not opp_refs:
@@ -178,13 +171,8 @@ class RhinosRampageChoiceHandler:
                 zones=("battlefield",),
                 controller_relation="self",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": RHINOS_RAMPAGE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                RHINOS_RAMPAGE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -196,8 +184,7 @@ class RhinosRampageChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_ref = _extract_single_ref(response, "own_creature_ref")
         legal = set(legal_own_creatures(host_or_query, controller))
         if own_ref not in legal:
@@ -228,8 +215,7 @@ class RhinosRampageRivalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_ref = str(effect.get("own_creature_ref") or "")
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
@@ -264,8 +250,7 @@ class RhinosRampageRivalChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_ref = str(effect.get("own_creature_ref") or "")
         opp_ref = _extract_single_ref(response, "opponent_creature_ref")
         legal = set(legal_opponent_creatures(host_or_query, controller))
@@ -312,8 +297,7 @@ class RhinosRampageDestroyArtifactChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         excess = int(effect.get("excess_damage", 0) or 0)
         if excess <= 0:
             return automatic_preparation(
@@ -351,8 +335,7 @@ class RhinosRampageDestroyArtifactChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_choice = _extract_single_ref(response, "artifact_ref")
         if raw_choice == RHINOS_OPTION_DECLINE or raw_choice == "":
             return intent_completion(

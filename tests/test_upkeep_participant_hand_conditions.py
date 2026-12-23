@@ -2,20 +2,16 @@
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
@@ -30,7 +26,6 @@ from quorune.scheduled_player import (
 )
 from quorune.trigger_batches import PendingTriggerItem, create_pending_trigger_batch
 from quorune.trigger_processing import pin_upkeep_hand_at_departure
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_scheduled_player_triggers as scheduled
 
@@ -118,7 +113,7 @@ class UpkeepParticipantHandConditionTests(unittest.TestCase):
 class UpkeepParticipantHandActionTests(InheritedNativeFixture, unittest.TestCase):
     enter_upkeep = scheduled.ScheduledPlayerTriggerRuntimeTests.enter_upkeep_from_untap
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="upkeep-hand-count.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -126,8 +121,6 @@ class UpkeepParticipantHandActionTests(InheritedNativeFixture, unittest.TestCase
             "upkeep-participant-hand-cards.json",
         ),
         deck_name="Upkeep hand-count originals",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=20,
     )
 

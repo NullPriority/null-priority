@@ -1,6 +1,4 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
@@ -9,17 +7,13 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime import player_life_exchange as runtime
 from quorune.life_gain_permission import LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.player_life_exchange import (
     PLAYER_LIFE_EXCHANGE_CAPABILITY, PlayerLifeExchangeSpec, plan_player_life_exchange,
     player_life_exchange_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
@@ -48,8 +42,7 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
         offered = self.offer(game, card)
         self.assertIsNotNone(offered)
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def upkeep(self, game, seat):
         upkeep_witness.VanishingRuntimeTests.upkeep(self, game, seat=seat)
@@ -140,8 +133,7 @@ class PlayerLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:A", response).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:B", response)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:B", response)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual((26, 62, 10, 40) if apply else (26, 10, 23, 40), self.life(game))
                 self.replay(game, load=True)

@@ -5,16 +5,12 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 import json
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.endure_templates import fixed_endure_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.endure_model import ENDURE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -23,9 +19,9 @@ from quorune.rules.endure_shapes import fixed_endure_node_capabilities
 from quorune.semantic_choices.endure import SourceEndureChoiceHandler
 from quorune.semantic_choices.intent_replacement import counter_intent_identity, validate_counter_intent_identity
 from quorune.semantic_runtime.intents import PlaceCountersIntent
-from scripts.build_test_database import build_fixture_database
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_token_creation_triggers as creation_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class EndureCompilerTests(unittest.TestCase):
@@ -80,7 +76,7 @@ class SourceEndureRuntimeTests(unittest.TestCase):
     replay = Witnesses.replay
     assert_normal_admission = Witnesses.assert_normal_admission
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='endure.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -89,15 +85,10 @@ class SourceEndureRuntimeTests(unittest.TestCase):
             'endure-cards.json',
         ),
         deck_name='Endure',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=16,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast(self, session, seat, card, targets=(), *, payment=None):
         packet = session.packet(f"pilot:{seat}", full=True)

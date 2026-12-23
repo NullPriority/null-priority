@@ -67,12 +67,10 @@ class PublicStateTriggerNativeTests(fixtures.StateTriggerFixture,unittest.TestCa
 class NineLivesNativeTests(actions.InheritedNativeFixture, unittest.TestCase):
     original = "Nine Lives"
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='static-incarnation-prevention.sqlite3',
         sources=('bound-effect-program-cards.json', 'static-incarnation-prevention-cards.json'),
         deck_name='Incarnation counter witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def count(self, game, source):

@@ -1,31 +1,23 @@
 """Observe the opponent's cast turn and create one fixed creature token."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.spell_cast_events import OFF_TURN_OPPONENT_TOKEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class OffTurnOpponentCastTokenTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="off-turn-opponent-cast.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "off-turn-opponent-cast-token-cards.json",
         ),
         deck_name="March",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_march_uses_only_original_opponent_off_turn_casts_and_replays(self):

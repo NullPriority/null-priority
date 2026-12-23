@@ -20,6 +20,7 @@ import test_attached_protection_exceptions as controls
 import test_qualified_hexproof as target_controls
 import test_random_discard_activation_costs as privacy_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedHandDiscardCostTests(unittest.TestCase):
@@ -44,11 +45,9 @@ class AnnouncedHandDiscardCostTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/announced-hand-discard-cards.json',ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Announced hand price',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Announced hand price')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_aether_tide_pays_two_creatures_and_returns_two_distinct_opponent_targets(self):
         session=self.session(750700);source=self.add(session.engine,'Aether Tide',zone='hand')
@@ -296,11 +295,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
             "announced-destruction-controller-tokens-cards.json", "redirected-draw-cards.json",
             "ability-source-counter-cards.json", "self-graveyard-reveal-and-owner-shuffle-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid discard damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Paid discard damage")
 
     def _prize(self, seed):
         game = self.session(seed)
@@ -327,8 +322,7 @@ class PaidDiscardDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:A", {**payload, "discard_cards": refs}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         identity = price.logical_object_id
-        result = game.act("pilot:A", payload)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", payload)
         receipt = PaidDiscardSnapshot.from_dict(game.state.stack[-1].context[PAID_DISCARD_CONTEXT])
         self.assertEqual(identity, receipt.logical_object_id)
         return receipt

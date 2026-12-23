@@ -47,6 +47,8 @@ from quorune.semantic_runtime.zone_replacements import (
     prepare_zone_change_replacement_snapshot,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,10 +78,7 @@ class SunburstCompilerAndModelTests(unittest.TestCase):
         cls.noncreature = cls.db.lookup("Pentad Prism")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, card):
         return compile_oracle_card(
@@ -527,10 +526,7 @@ class SunburstRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -781,11 +777,7 @@ class SunburstRuntimeTests(unittest.TestCase):
             self.assertEqual("battlefield", permanent.zone)
             self.assertEqual({"+1/+1": 2}, permanent.counters)
             expected = authoritative_state_hash(engine.state)
-            with tempfile.TemporaryDirectory() as temporary:
-                directory = Path(temporary) / "modular-value"
-                session.save(directory)
-                replay = replay_record(directory, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
+            replay = assert_saved_fixture_replay(self, session, "modular-value")
             self.assertEqual(expected, replay["final_state_hash"])
 
     def test_failed_cast_restores_payment_and_retry_uses_one_receipt(self):
@@ -1048,11 +1040,7 @@ class SunburstRuntimeTests(unittest.TestCase):
         self.assertEqual("C", card.controller)
         self.assertEqual(3, card.counters["+1/+1"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "sunburst-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "sunburst-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_sunburst_runtime_mutation_is_killed(self):

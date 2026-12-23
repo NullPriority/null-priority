@@ -20,13 +20,12 @@ from common import ROOT
 from test_qualified_zone_event_queries import query_record
 import test_job_select as actions
 import test_public_target_spell_costs as source_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targeted_spell_costs import DISTINCT_TARGET_COST_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class DistinctTargetCostModelTests(unittest.TestCase):
@@ -166,12 +165,9 @@ class DistinctTargetCostNativeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'distinct-targets.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/distinct-target-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Distinct target costs',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Distinct target costs', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def action(self,session,seat,card):
         packet=session.packet('pilot:'+seat,full=True)

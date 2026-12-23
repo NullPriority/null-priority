@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -299,7 +299,7 @@ class PaidSacrificeManaValueTests(unittest.TestCase):
 
 
 class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="paid-creature-stats.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -307,8 +307,6 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
             "paid-sacrifice-mana-value-cards.json",
         ),
         deck_name="Paid creature stats",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=25,
     )
 
@@ -323,8 +321,7 @@ class PaidSacrificeCreatureNativeTests(InheritedNativeFixture, unittest.TestCase
             denied = session.act('pilot:A', {**command, 'sacrifice_cards': [invalid_price.ref]})
             self.assertFalse(denied.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return next(item for item in session.state.stack if item.card_object_id == spell.object_id)
 
     def test_original_nasty_end_and_copy_read_the_same_legendary_price(self):

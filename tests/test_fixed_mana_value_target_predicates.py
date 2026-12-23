@@ -34,6 +34,8 @@ from quorune.target_numeric import (
     TargetNumericComparison,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 TARGET_CAPABILITY = "target.permanent.characteristic_predicate"
@@ -345,10 +347,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_current_copy_derived_mana_value_governs_offer_command_and_resolution(
         self,
@@ -648,11 +647,7 @@ class FixedManaValueTargetRuntimeTests(unittest.TestCase):
         self.assertNotIn(item, engine.state.stack)
         self.assertEqual("battlefield", high.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-power-target"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-power-target")
         self.assertEqual(len(engine.seats), replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

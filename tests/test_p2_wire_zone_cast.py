@@ -64,6 +64,7 @@ from capability_registry_fixture import (
     promote_fragment_capabilities,
     without_capabilities_preserving_missing_dependencies,
 )
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_zone_cast_capabilities.json")
@@ -118,9 +119,7 @@ class P2WireZoneCastTests(unittest.TestCase):
         cls.base_registry = base
         cls.reg_with_caps = _registry_with_fragment_caps(base)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _assert_card_exact_and_fail_closed(
         self,

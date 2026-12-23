@@ -172,8 +172,7 @@ class DestructionControllerTokenTests(InheritedNativeFixture, unittest.TestCase)
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = [action for action in actions if action["id"].startswith(f"activate:{troll.ref}:")]
-        result = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[troll.object_id].regeneration_shields)
 

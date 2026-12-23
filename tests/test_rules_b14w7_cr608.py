@@ -8,7 +8,7 @@ from quorune.model import CardInstance, StackItem
 from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import object_matches_query, object_query_result
 from quorune.permissions import PermissionDenied
-from quorune.record import replay_record
+from native_database_fixture import native_database_teardown
 
 
 class Cr608SubBehaviorTests(unittest.TestCase):
@@ -22,9 +22,7 @@ class Cr608SubBehaviorTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session_and_engine(self, seed: int, *, players: int = 2):
         session = make_session(

@@ -37,6 +37,8 @@ from quorune.semantic_runtime.entry_state import (
     FixedEntryConditionReplacementHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -373,10 +375,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -614,11 +613,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
         accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"]})
         self.assertFalse(land.tapped)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "fixed-entry-condition"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-entry-condition")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_planeswalker_entry_uses_prospective_controller_and_replays(self):
@@ -696,11 +691,7 @@ class FixedEntryConditionRuntimeTests(unittest.TestCase):
             play_native(replay_session, replay_land)
             self.assertFalse(replay_engine.state.cards[replay_land.object_id].tapped)
             expected = authoritative_state_hash(replay_engine.state)
-            with tempfile.TemporaryDirectory() as temporary:
-                record = Path(temporary) / "planeswalker-entry"
-                replay_session.save(record)
-                replay = replay_record(record, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
+            replay = assert_saved_fixture_replay(self, replay_session, "planeswalker-entry")
             self.assertEqual(expected, replay["final_state_hash"])
 
     def test_equipment_entry_reads_effective_subtype_and_controller(self):
@@ -878,10 +869,7 @@ class ConditionalEntryLibraryTargetRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Entry library targets',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session

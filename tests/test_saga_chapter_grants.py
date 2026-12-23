@@ -380,8 +380,7 @@ class SagaLoreRewardNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertFalse(game.act("pilot:A", {**command, "objects": [first.ref, first.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(expected, game.state.cards[attacker.object_id].counters.get("+1/+1", 0))
                 self.assertEqual((1, 1) if select else (2, 2),

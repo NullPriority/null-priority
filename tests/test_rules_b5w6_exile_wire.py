@@ -25,6 +25,7 @@ from quorune.rules.hostile_negotiations import (
     resolve_hostile_negotiations_exile,
 )
 from quorune.zone_object_state import reveal_exiled_card
+from native_database_fixture import native_database_teardown
 
 
 class RulesB5w6HostileNegotiationsExileWireTests(unittest.TestCase):
@@ -32,9 +33,7 @@ class RulesB5w6HostileNegotiationsExileWireTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_session(self, seed: int = 40640, *, players: int = 4):
         session = make_session(

@@ -1,26 +1,21 @@
 """Turn-scoped mode usage is shared across actual controller discard occurrences."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_distinct_turn_trigger_modes as modal_witnesses
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.modal_selection import (
     DISTINCT_TURN_TRIGGER_MODES_CAPABILITY as CAPABILITY, DISTINCT_TURN_TRIGGER_MODES_FIELD,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Monument to Endurance"
@@ -35,7 +30,7 @@ class DiscardDistinctTurnModesTests(InheritedNativeFixture, unittest.TestCase):
     _reject = modal_witnesses.DistinctTurnTriggerModeTests._reject
     _mode_events = modal_witnesses.DistinctTurnTriggerModeTests._mode_events
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="discard-distinct-turn-modes.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -45,17 +40,14 @@ class DiscardDistinctTurnModesTests(InheritedNativeFixture, unittest.TestCase):
             "discard-distinct-turn-modes-cards.json",
         ),
         deck_name="Discard distinct turn modes",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def discard_to_cast(self, game, seat, spell, *payments):
         self.priority(game, seat)
         offer = self.action(game, seat, spell)
-        result = game.act(f"pilot:{seat}", {
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {
             "action_id": offer["id"], "discard_cards": [card.ref for card in payments], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
 
     def next_turn(self, game, *, keep):
         reserved = {game.state.cards[card.object_id].ref for card in keep}
@@ -70,8 +62,7 @@ class DiscardDistinctTurnModesTests(InheritedNativeFixture, unittest.TestCase):
             principal, = game.pending_principals()
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"] if row["id"] not in reserved][:context["count"]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail("The next turn did not begin")
 
     def test_actual_discard_occurrences_consume_modes_before_resolution_and_reset_next_turn(self):

@@ -4,36 +4,29 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.qualified_hexproof import TURN_COLOR_SPELL_PROTECTION_CAPABILITY, TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class VeilColorSpellProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="veil-color-protection.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "veil-color-spell-protection-cards.json",
         ),
         deck_name="Turn color protection",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _ready(self, game, *cards):
@@ -178,8 +171,7 @@ class VeilColorSpellProtectionTests(InheritedNativeFixture, unittest.TestCase):
         game = self.replay(game, load=True)
         command = {"action_id": "choose", "choice": loam.ref}
         self._denied(game, "B", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", game.state.cards[loam.object_id].zone)
         self.assertIn("hexproof from blue", self._keywords(game, stays))

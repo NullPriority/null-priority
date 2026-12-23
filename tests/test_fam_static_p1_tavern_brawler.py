@@ -5,17 +5,13 @@ Zero new capabilities.
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access_model import (
     IMPULSE_EXILE_SOURCE_POWER_VERSION,
     impulse_exile_source_power_effect,
@@ -23,7 +19,6 @@ from quorune.impulse_access_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticP1TavernBrawlerTests(InheritedNativeFixture, unittest.TestCase):
@@ -33,10 +28,7 @@ class FamilyStaticP1TavernBrawlerTests(InheritedNativeFixture, unittest.TestCase
         deck_name="Family D P1 Tavern Brawler fixture",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _assert_tavern_brawler_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

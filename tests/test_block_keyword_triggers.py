@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -19,6 +17,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
@@ -26,9 +26,7 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -291,11 +289,7 @@ class BlockKeywordTriggerIntegrationTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(session.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "block-keyword-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "block-keyword-trigger")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

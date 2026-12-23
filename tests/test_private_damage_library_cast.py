@@ -8,15 +8,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.private_opponent_library_cast_model import (
     DAMAGE_LIBRARY_CAST_CAPABILITY, damage_library_cast_selection, has_private_opponent_library_cast_access,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
@@ -30,11 +28,7 @@ class PrivateDamageLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
             "damage-death-exile-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private combat-damage library cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Private combat-damage library cast")
 
     def top(self, game, name, index, seat="B"):
         card = self.add(game.engine, name, seat=seat, zone="library", ref=f"thief-window-{seat}-{index}")

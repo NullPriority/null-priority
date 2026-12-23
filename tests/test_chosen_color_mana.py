@@ -13,8 +13,6 @@ import unittest
 
 from common import ROOT
 from quorune.abilities import ActivatedAbility
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -23,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'mana.production.source_chosen_color'
@@ -126,15 +125,9 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/event-player-subject-cards.json', ROOT / 'tests/fixtures/granted-skulk-cards.json',
             ROOT / 'tests/fixtures/chosen-color-mana-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Chosen mana witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Chosen mana witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_color(self, session, color):
         self.resolve(session)
@@ -232,8 +225,7 @@ class ChosenColorManaRuntimeTests(unittest.TestCase):
         self.cast(session, 'A', untap, [source.ref])
         self.resolve(session)
         action = self.action(session, source, 'ab3')
-        result = session.act('pilot:A', {'action_id': action['id']})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': action['id']})
         self.assertEqual(1, session.state.players['A'].mana_pool['U'])
         self.cast(session, 'A', bounce, [source.ref])
         self.resolve(session)

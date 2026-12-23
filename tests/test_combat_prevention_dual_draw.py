@@ -2,24 +2,18 @@
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.compiler.activated_costs import parse_compiled_activation_line
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class CombatPreventionDualDrawTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="combat-prevention-dual-draw.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -27,8 +21,6 @@ class CombatPreventionDualDrawTests(InheritedNativeFixture, unittest.TestCase):
             "captured-draw-keyword-grant-cards.json",
         ),
         deck_name="Combat damage and draw",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_activation_reader_retains_the_whole_printed_granted_replacement(self):

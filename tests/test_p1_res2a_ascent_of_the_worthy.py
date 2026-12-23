@@ -201,8 +201,7 @@ class AscentOfTheWorthyReplayTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(session)
         self.assertEqual("semantic.choice", pending.kind)
         session = self.replay(session, load=True)
-        res = session.act("pilot:A", {"action_id": "choose", "card": chosen.ref})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "card": chosen.ref})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(1, len(session.state.damage_redirections))
         self.assertEqual(

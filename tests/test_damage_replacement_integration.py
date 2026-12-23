@@ -20,7 +20,6 @@ from quorune.damage import (
     prepare_damage_batch,
 )
 from quorune.mana_mode_effects import apply_mana_mode_effects
-from quorune.deck import DeckLoader
 from quorune.model import CardInstance, CombatState, StackItem
 from quorune.projection import StateProjector
 from quorune.record import (
@@ -49,6 +48,7 @@ from damage_replacement_support import (
     prevention_descriptor,
     quantity_descriptor,
 )
+from common import assert_saved_fixture_replay
 
 
 class RedOrArtifactBonusShapeTests(unittest.TestCase):
@@ -544,11 +544,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         self.assertEqual(life_before_choice - 4, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mana-damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mana-damage-replacement-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -622,11 +618,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         self.assertEqual("priority", engine.state.pending_decision.kind)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "combat-damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "combat-damage-replacement-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_permuted_combat_assignment_has_identical_replacement_replay(self):
@@ -821,11 +813,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         self.assertEqual(4, defender.marked_damage)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -909,11 +897,7 @@ class DamageReplacementIntegrationTests(DamageReplacementPipelineBase):
         self.assertEqual(life_before - 6, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additive-damage-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additive-damage-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

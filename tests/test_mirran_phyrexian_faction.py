@@ -4,27 +4,18 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class MirranPhyrexianFactionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='mirran-phyrexian.sqlite3',
         sources=('bound-effect-program-cards.json', 'mirran-phyrexian-faction-cards.json'),
         deck_name='Mirran or Phyrexian',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def enter(self, game, source, branch):
@@ -60,8 +51,7 @@ class MirranPhyrexianFactionTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", action).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", action)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
         self.assertFalse(game.state.players["C"].in_game)

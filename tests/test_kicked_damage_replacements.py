@@ -11,8 +11,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
@@ -20,6 +18,7 @@ from quorune.resolution_conditions import cast_fact_result_is_fixed
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class KickedDamageReplacementCompilerTests(unittest.TestCase):
@@ -77,12 +76,9 @@ class KickedDamageReplacementRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'kicked-damage.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/kicked-damage-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Kicked damage witnesses',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Kicked damage witnesses')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def bodies(self,session):
         ground=self.add(session.engine,'Generic Bound Body',seat='B',ref='kicked-ground')

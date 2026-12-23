@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 
 from tests import test_combat_declaration_costs as costs
@@ -37,8 +38,7 @@ class CombatHistory(unittest.TestCase):
         engine = session.engine
         lead = self.creature(engine, "A", "Lead", keywords=("Haste",))
         engine._issue_attackers()
-        result = session.act("pilot:A", {"a": "attack", "atk": {lead.ref: "B"}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {lead.ref: "B"}})
         extra = self.creature(engine, "A", "Reinforcement")
         commit_attacking_entry(engine, extra, AttackingEntryRecipient("C", None))
         event = next(event for event in engine.state.events if event.code == "combat.attack")
@@ -50,8 +50,7 @@ class CombatHistory(unittest.TestCase):
         for size in (1, 2):
             session, attacker, blockers, _, command = self.fixture._block_payment_fixture(self, taxed=False)
             command["blocks"] = {card.ref: attacker.ref for card in blockers[:size]}
-            result = session.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", command)
             event = next(event for event in session.state.events if event.code == "combat.block")
             self.assertEqual(size, event.details["declared_blockers_so_far"])
             edges = tuple(BlockDeclarationAssignment("other", oid) for oid in ("a", "b"))

@@ -31,8 +31,7 @@ class VariableTests(_ProposalFixture, unittest.TestCase):
             self.assertEqual((2, 2), (choices[field]["minimum"], choices[field]["maximum"]))
         command = {"action_id": action["id"], "targets": [target.ref], "pay": "auto"}
         board._reject(game, "A", dict(command, x=1, cost_cards=refs[:1]))
-        result = game.act("pilot:A", dict(command, x=2, cost_cards=refs))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", dict(command, x=2, cost_cards=refs))
         self.assertEqual(2, game.state.stack[-1].x_value)
 
     def test_stack_cost(self):
@@ -46,8 +45,7 @@ class VariableTests(_ProposalFixture, unittest.TestCase):
             data = {"targets": [target.ref], "pay": "auto", "x": x}
             proposal = self.inspect_cast(engine, CastProposalRequest.from_submission("A", dict(data, card=card.ref)))
             self.assertEqual(x, thaw_json(proposal.details)["selected_cost_option"]["announced_additional_x"])
-            result = session.act("pilot:A", dict(data, action_id="cast:" + card.ref))
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", dict(data, action_id="cast:" + card.ref))
             self.assertEqual(x, session.state.stack[-1].x_value)
             self.assertEqual(40 - x, session.state.players["A"].life)
             self.private_replay(session, private)

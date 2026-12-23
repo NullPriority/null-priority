@@ -83,6 +83,7 @@ class EntryCopyPredicateModelTests(unittest.TestCase):
 
 
 import test_entry_copy_values as values
+from native_database_fixture import native_database_teardown
 
 
 class EntryCopyPredicateCompilerTests(unittest.TestCase):
@@ -136,8 +137,7 @@ class EntryCopyPredicateRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/entry-copy-predicate-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Copy predicates',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_mockingbird_filters_by_actual_total_mana_paid_and_copies_entry_draw(self):
         s=self.session(707230);e=s.engine

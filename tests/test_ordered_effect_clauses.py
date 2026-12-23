@@ -12,6 +12,7 @@ import quorune.compiler.fixed_effect_clause_sequences as owner
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='resolution.effect_sequence.fixed_clauses'
 BURNING='Each player draws three cards, then discards three cards at random.'
@@ -107,8 +108,7 @@ class OrderedClauseNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Ordered clauses',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions

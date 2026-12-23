@@ -13,15 +13,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_source_counter_payment_model import LAND_MANA_TAP_VERSION_FIELD
 from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.triggered_mana_model import (
     LAND_MANA_TAP_EVENT, land_mana_tap_condition, land_mana_tap_damage_effect,
     SOURCE_MANA_TAP_CAPABILITY, SOURCE_MANA_TAP_EVENT, source_mana_tap_condition,

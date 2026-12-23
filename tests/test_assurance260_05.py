@@ -11,6 +11,7 @@ from quorune.model import CardInstance, GameState, StackItem
 from quorune.reflexive_trigger_model import ReflexiveTriggerProgram
 from quorune.rules.reflexive_triggers import enqueue_resolving_reflexive
 from quorune.turn_creature_cast_draw_model import TURN_PERMANENT_ENTRY_DRAW_VERSION
+from native_database_fixture import native_database_teardown
 
 
 class EntryOccurrenceTests(unittest.TestCase):
@@ -18,9 +19,7 @@ class EntryOccurrenceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_stolen_spell_uses_entry_controller_and_original_payment(self):
         fixture = payment.CastingPaymentKeywordRuntimeTests

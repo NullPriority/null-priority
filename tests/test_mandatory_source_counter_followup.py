@@ -2,18 +2,12 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -121,8 +115,7 @@ class MandatorySourceCounterFollowupTests(InheritedNativeFixture, unittest.TestC
         self.priority(game, "B")
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row["id"] for row in actions if row["id"].startswith(f"activate:{hydra.ref}:")]
-        applied = game.act("pilot:B", {"action_id": action, "pay": "auto"})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action, "pay": "auto"})
         self.resolve_top(game)
         self.assertTrue(game.state.cards[hydra.object_id].tapped)
         self.assertEqual(4, game.state.cards[hydra.object_id].counters["+1/+1"])

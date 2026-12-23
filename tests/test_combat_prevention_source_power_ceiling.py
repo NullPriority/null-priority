@@ -2,20 +2,14 @@
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_all_damage_prevention import fixed_all_damage_prevention_specs
 from quorune.damage_modifier_state import DamageModifierError, DamagePreventionScope
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -149,8 +143,7 @@ class CombatPreventionSourcePowerCeilingTests(InheritedNativeFixture, unittest.T
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(36, game.state.players["A"].life)
         shield, = game.state.damage_prevention_shields
         self.assertEqual(3, shield.scope.source_power_max)

@@ -29,6 +29,7 @@ from quorune.state_based_actions import (
     PermanentSnapshot,
     evaluate_permanent_state_based_actions,
 )
+from native_database_fixture import native_database_teardown
 
 
 INDESTRUCTIBLE_CAPABILITY = "permanent.indestructible.ordinary"
@@ -62,9 +63,7 @@ class IndestructibleCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_plain_indestructible_compiles_to_closed_capability(self):
         text = "Indestructible"
@@ -190,9 +189,7 @@ class IndestructibleRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(

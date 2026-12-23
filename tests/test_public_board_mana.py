@@ -159,8 +159,7 @@ class ControlledCommanderManaTests(ActivatedOracleFixture, unittest.TestCase):
                 for invalid in ({"G": total + 1}, {"C": total or 1}, {"B": 1, "U": max(total - 1, 1)}):
                     self.assertFalse(game.act("pilot:A", {**command, "mana_output": invalid}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertFalse(game.state.stack)
                 self.assertEqual(total, game.state.players["A"].mana_pool.get("G", 0))

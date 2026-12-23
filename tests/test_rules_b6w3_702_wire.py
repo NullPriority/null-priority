@@ -62,6 +62,7 @@ from quorune.rules.transfigure import (
     transfigure_candidate_ids,
 )
 from quorune.util import normalize_mana_bundle
+from native_database_fixture import native_database_teardown
 
 
 class B6w3DependencyGateTests(unittest.TestCase):
@@ -118,9 +119,7 @@ class B6w3EpicLiveTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(
@@ -226,9 +225,7 @@ class B6w3HauntLiveTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(
@@ -402,9 +399,7 @@ class B6w3TransfigureDispatchTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(

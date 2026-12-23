@@ -20,6 +20,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_fixed_reveal_additional_costs as reveal
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CLAUSE='As an additional cost to cast this spell, tap four untapped creatures you control.'
@@ -90,11 +91,9 @@ class FixedTapCostRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();p=Path(cls.temp.name)/'fixed-tap-cost.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-tap-additional-cost-cards.json'],p)
-        cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Fixed tap price witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, p, deck_name='Fixed tap price witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered(self,session,source,actor='A'):
         actions=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']

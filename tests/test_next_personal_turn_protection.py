@@ -1,5 +1,6 @@
 """Native evidence for next-personal-turn protection and controlled phasing."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -55,8 +56,7 @@ class NextPersonalTurnProtectionTests(InheritedNativeFixture, unittest.TestCase)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def until_following_turn(self, game, after, seat):
@@ -73,8 +73,7 @@ class NextPersonalTurnProtectionTests(InheritedNativeFixture, unittest.TestCase)
             principal = game.pending_principals()[0]
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail(f"The following turn for {seat} was not reached")
 
     def test_actual_protection_exiles_source_and_restores_permanents_on_the_resolvers_untap(self):

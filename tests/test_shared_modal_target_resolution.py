@@ -9,12 +9,9 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class BoundTargetMutationIdentityTests(unittest.TestCase):
@@ -75,12 +72,9 @@ class SharedModalTargetRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'shared-modal-target.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/spree-mode-cost-cards.json',ROOT/'tests/fixtures/fixed-nonrepeating-modal-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Shared modal target',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Shared modal target')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def target(self,engine,*,creature=False,shield=0):
         values={'type_line':'Artifact Creature' if creature else 'Artifact Enchantment'}

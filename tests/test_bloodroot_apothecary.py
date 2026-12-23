@@ -4,32 +4,25 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.event_player_result_shapes import SACRIFICED_NONCREATURE_TOKEN_POISON_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class BloodrootApothecaryTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="bloodroot.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "bloodroot-apothecary-cards.json",
         ),
         deck_name="Bloodroot",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def treasure(self, session, seat):
@@ -43,11 +36,10 @@ class BloodrootApothecaryTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(session, seat)
         mana, = (ability for ability in session.engine._activated_abilities(token) if ability.mana_ability)
         bundle = next(dict(output.bundle) for output in mana.fixed_mana_outputs if output.bundle.get("G", 0) > 0)
-        result = session.act("pilot:" + seat, {
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, {
             "action_id": "activate:" + token.ref + ":" + mana.ability_id,
             "mana_output": bundle, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertFalse(any(card.object_id == token.object_id and card.zone == "battlefield"
                              for card in session.state.cards.values()))
 

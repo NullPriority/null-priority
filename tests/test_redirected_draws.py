@@ -1,8 +1,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -10,8 +8,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_vanishing_rules as upkeep_witness
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_rule_effects import continuous_journal_effect_from_dict
 from quorune.draw_redirect_model import (
     DRAW_REDIRECT_CAPABILITY,
@@ -20,8 +16,6 @@ from quorune.draw_redirect_model import (
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement import CreateResultDraws
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class RedirectedDrawsTests(InheritedNativeFixture, unittest.TestCase):
@@ -53,8 +47,7 @@ class RedirectedDrawsTests(InheritedNativeFixture, unittest.TestCase):
     def choose_replacement(self, game, actor, source_ref):
         options = self.replacement_options(game, actor)
         option, = (row["id"] for row in options if row["label"].startswith(source_ref+":"))
-        result = game.act("pilot:"+actor, {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:"+actor, {"action_id": "choose", "choice": option})
 
     def draw_replacements(self, game):
         return tuple(rule for rule in game.state.continuous_effects if isinstance(rule, ResolvedDrawRedirect))
@@ -191,8 +184,7 @@ class RedirectedDrawsTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         self.cast_with_player_target(game, "B", redirect, "A")
         self.priority(game, "B")
-        result = game.act("pilot:B", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "concede", "confirm_concede": True})
         self.assertFalse(game.state.players["B"].in_game)
         self.cast_for(game, "A", spell)
         self.assertIsNone(self.resolve(game))

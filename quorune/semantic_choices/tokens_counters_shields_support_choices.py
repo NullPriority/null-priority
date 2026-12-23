@@ -33,7 +33,6 @@ from ..semantic_runtime.tokens_counters_14_runtime import (
     legal_shields_up_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -44,6 +43,8 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_first_stripped_ref as _extract_single_ref
+from .model import legal_refs_choice_context
+from .model import require_choice_version
 
 
 # ---------------------------------------------------------------------------
@@ -96,10 +97,8 @@ class ShieldsUpChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_09_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_09_version for Shields Up!"
-            )
+        require_choice_version(effect, 'p2_b5_09_version',
+                               'Unsupported p2_b5_09_version for Shields Up!')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -160,13 +159,8 @@ class ShieldsUpChoiceHandler:
         request = SemanticChoiceRequest(
             prompt=f"Choose target artifact or creature you control for {SHIELDS_UP_NAME}.",
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": SHIELDS_UP_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal_refs,
-                }
+            public_context=legal_refs_choice_context(
+                SHIELDS_UP_NAME, source_ref, actor, legal_refs,
             ),
         )
         return SemanticChoicePreparation(
@@ -187,10 +181,8 @@ class ShieldsUpChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_09_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_09_version for Shields Up!"
-            )
+        require_choice_version(effect, 'p2_b5_09_version',
+                               'Unsupported p2_b5_09_version for Shields Up!')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -258,10 +250,8 @@ class SupportMissionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_09_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_09_version for Support Mission"
-            )
+        require_choice_version(effect, 'p2_b5_09_version',
+                               'Unsupported p2_b5_09_version for Support Mission')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         entering_ref = str(effect.get("entering_ref") or "")
@@ -297,10 +287,8 @@ class SupportMissionChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_09_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_09_version for Support Mission"
-            )
+        require_choice_version(effect, 'p2_b5_09_version',
+                               'Unsupported p2_b5_09_version for Support Mission')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         entering_ref = str(effect.get("entering_ref") or "")

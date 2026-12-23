@@ -22,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 CANDIDATES = {"Thief's Knife", "Black Mage's Rod", "Sage's Nouliths",
@@ -92,10 +93,7 @@ class AttachedQuoteDelimiterRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Attached quotes', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_candidates_have_complete_normal_binding(self):
         for name in sorted(CANDIDATES):

@@ -1,21 +1,16 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.model import CombatState, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.attacking_entry_copy import CAPABILITY, ENTRY_FACT
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -50,15 +45,13 @@ class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertEqual(expected, state.combat.attackers.get(entered.object_id))
                 self.assertEqual(expected is not None, entered.object_id in state.combat.attack_target_context)
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="attacking-entry-copy.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "attacking-entry-copy-cards.json",
         ),
         deck_name="Attacking entry copy",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def setup_combat(self, seed):
@@ -112,8 +105,7 @@ class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
             result = game.act("pilot:A", {"action_id": "choose", "targets": [wrong.ref]})
             self.assertFalse(result.ok, result.summary)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id": "choose", "targets": [model.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [model.ref]})
         self.assertIs(game.state.stack[-1].context[ENTRY_FACT], True)
 
     def test_actual_ninjutsu_offer_and_other_attacker_copy_enters_tapped_against_chosen_seat_and_replays(self):
@@ -125,8 +117,7 @@ class AttackingEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
         self.assertEqual(("C", True, "Grizzly Bears"), (token.attacking, token.tapped, game.engine.display_name(token.object_id)))
         self.assertEqual({}, token.counters)

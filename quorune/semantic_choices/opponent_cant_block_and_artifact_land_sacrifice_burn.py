@@ -30,7 +30,6 @@ from ..semantic_runtime.opponent_cant_block_and_artifact_land_sacrifice_burn imp
     sacrifice_plan_for,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -42,6 +41,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -116,8 +116,7 @@ class MarkForDeathChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _optional_int(effect.get("turn_sequence"))
         legal_refs = legal_opponent_creature_refs(host_or_query, controller)
 
@@ -241,8 +240,7 @@ class StructuralCollapseChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _optional_int(effect.get("turn_sequence"))
         damage_amount = int(effect.get("damage_amount", STRUCTURAL_COLLAPSE_DAMAGE))
         stage = str(effect.get("stage") or "")

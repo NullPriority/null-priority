@@ -5,8 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

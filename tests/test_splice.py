@@ -24,6 +24,7 @@ from quorune.rules.splice import SPLICE_CAPABILITY, SpliceSpec
 from quorune.rules.tap_additional_cost import COLOR_TAP_ADDITIONAL_COST_CAPABILITY, COLOR_TAP_SCHEMA_VERSION, FixedTapAdditionalCost
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 ORIGINALS = (
@@ -144,15 +145,9 @@ class SpliceRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/fixed-nonrepeating-modal-cards.json",
             ROOT / "tests/fixtures/opponent-spell-or-permanent-return-cards.json",
             ROOT / "tests/fixtures/assist-payment-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Splice witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Splice witness")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def start_splice(self, session, card, *, modes=()):
         ctx = session.packet("pilot:A", full=True)["decision"]["ctx"]

@@ -11,14 +11,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.paid_noncreature_counter_transform import CAPABILITY, paid_cast_transform_runtime_dependencies
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 FRONT = "The Emperor of Palamecia"
 BACK = "The Lord Master of Hell"
@@ -47,11 +46,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         assert not support, support
         path = folder / "paid-counter-transform.sqlite3"
         build_fixture_database(pieces, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid counter transform", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Paid counter transform")
 
     def compile_original(self, registry=None):
         return compile_oracle_card(self.db.lookup(CARD), capability_registry=registry or self.registry,
@@ -74,8 +69,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.players["A"].mana_pool[color])
 
     def test_original_wire_payment_and_transform_authorities_are_closed(self):
@@ -125,8 +119,7 @@ class PaidNoncreatureCounterTransformTests(InheritedNativeFixture, unittest.Test
         self.cast(game, "A", untap, [game.state.cards[source.object_id].ref])
         pending = self.resolve(game)
         self.assertEqual("semantic.choice", pending.kind)
-        result = game.act("pilot:A", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "untap"})
         self.settle(game)
         self.attack(game, [(game.state.cards[source.object_id], "B")])
         self.assertEqual(1, self.trigger_count(game, source))

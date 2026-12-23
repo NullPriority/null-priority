@@ -27,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAP='untap.step.static_participation'
@@ -166,13 +167,9 @@ class FixedUntapParticipationRuntimeTests(unittest.TestCase):
         path=Path(cls.temp.name)/'fixed-untap-participation.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-untap-participation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Fixed untap participation',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fixed untap participation')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def end_step(self,session,active='A'):
         e=session.engine

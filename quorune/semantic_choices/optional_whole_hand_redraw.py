@@ -7,8 +7,7 @@ from ..rules.optional_whole_hand_redraw import (
     ACCEPT, DECLINE, DEPENDENCIES, OPERATION, redraw_followups, redraw_player_order, redraw_stage,
 )
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

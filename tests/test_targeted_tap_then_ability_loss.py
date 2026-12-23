@@ -2,21 +2,15 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import TARGET_CREATURE_ABILITY_LOSS_VERSION
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -73,8 +67,7 @@ class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase)
         actions = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         activate, = (action for action in actions if action["id"].startswith(f"activate:{creature.ref}:"))
         action = {"action_id": activate["id"], "targets": ["A"], "pay": "auto"}
-        result = game.act("pilot:B", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", action)
         self.assertTrue(self.current(game, creature).tapped)
         self.cast_and_choose(game, source, creature)
         game = self.replay(game, load=True)
@@ -84,8 +77,7 @@ class TargetedTapThenAbilityLossTests(InheritedNativeFixture, unittest.TestCase)
         self.cast_for(game, "B", untap, [creature.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        result = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(self.current(game, creature).tapped)
         self.priority(game, "B")

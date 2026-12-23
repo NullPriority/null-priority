@@ -11,8 +11,6 @@ from unittest.mock import patch
 from common import ROOT
 from damage_replacement_support import DamageReplacementPipelineBase
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.damage import resolve_damage_batch, source_snapshot
 from quorune.damage_modifier_state import (
     DamageModifierDuration,
@@ -37,8 +35,9 @@ from quorune.record import (
     replay_record,
 )
 from quorune.semantics import SemanticProgram
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
+from native_database_fixture import finish_bound_native_database
 
 
 class PreventionTriggerStackTests(DamageReplacementPipelineBase):
@@ -633,11 +632,7 @@ class PreventionTriggerStackTests(DamageReplacementPipelineBase):
         self.assertEqual([], engine.state.stack)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "prevention-trigger-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prevention-trigger-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -672,11 +667,7 @@ class StaticSelfPreventionTriggerTests(InheritedNativeFixture, unittest.TestCase
             fixtures / "intrinsic-noncombat-prevention-life-gain-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Static prevention", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Static prevention")
 
     def submit(self, game, seat, action, **params):
         result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": action, **params})

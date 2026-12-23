@@ -1,4 +1,5 @@
 """Card types, timing, battlefield entry and Siege state actions."""
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_temporary_cast_timing as timing
@@ -51,8 +52,7 @@ class OrdinaryCardTypes(unittest.TestCase):
         self.assertIsNone(w.offer(game, "A", dryad, "cast"))
         self.refused(game, "A", dryad)
         offered = w.offer(game, "A", dryad, "play_land")
-        result = game.act("pilot:A", {"action_id": offered["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"]})
         self.assertFalse(game.state.stack)
         self.assertEqual("battlefield", game.state.cards[dryad.object_id].zone)
         self.assertEqual(0, game.state.players["A"].land_plays_remaining)
@@ -221,9 +221,8 @@ class EntryAndRepair(unittest.TestCase):
         tokens = [cap for cap in engine.state.capabilities.values()
                   if cap.decision_id == decision.decision_id and not cap.consumed]
         self.assertEqual({"pilot:A"}, {cap.principal for cap in tokens})
-        result = engine.try_submit(token=tokens[0].token, principal="pilot:A",
+        result = scenario.accepted_action(self, engine.try_submit, token=tokens[0].token, principal="pilot:A",
                                    action="choose", payload={"protector": "D"})
-        self.assertTrue(result.ok, result.summary)
         siege = w.card(engine, ref)
         self.assertEqual("D", siege.battle_protector)
         engine.permissions.invalidate_current()

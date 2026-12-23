@@ -16,9 +16,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import StackItem
 from quorune.next_spell_cost_model import ResolvedNextSpellCostReduction
 from quorune.oracle_ir import compile_oracle_card
@@ -32,7 +30,6 @@ from quorune.rules.battlefield_phase_hold import (
     activated_battlefield_phase_hold_runtime_dependencies,
     admitted_phase_hold_source,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.commit import _StackPayment
 from quorune.rules.casting.model import CastProposalError
 from quorune.rules.phase_occurrence_model import PHASE_IN_EVENT

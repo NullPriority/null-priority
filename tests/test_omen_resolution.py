@@ -90,7 +90,7 @@ class OmenContractTests(unittest.TestCase):
 class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase):
     name = "Twinmaw Stormbrood // Charring Bite"
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='omen-resolution.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -101,8 +101,6 @@ class OmenRuntimeTests(actions.OptionalResultFollowupFixture, unittest.TestCase)
             'mill-committed-adventure-cards.json',
         ),
         deck_name='Omen resolution',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def prepare(self, session, **kwargs):

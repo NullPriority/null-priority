@@ -33,7 +33,6 @@ from ..semantic_runtime.tokens_counters_17_runtime import (
     DeclarationInStoneResolveIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

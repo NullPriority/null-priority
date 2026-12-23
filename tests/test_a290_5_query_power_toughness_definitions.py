@@ -11,6 +11,7 @@ from tests.test_query_power_toughness_definitions import (
     load_assets,
     unittest,
 )
+from native_database_fixture import native_database_teardown
 
 
 class QueryPowerToughnessDefinitionRuntimeTests(unittest.TestCase):
@@ -18,9 +19,7 @@ class QueryPowerToughnessDefinitionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_base_power_tracks_definition_and_setting_before_modifiers(self):
         from quorune.object_query import exact_numeric_characteristic

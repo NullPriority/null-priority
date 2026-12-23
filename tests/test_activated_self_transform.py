@@ -22,6 +22,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class TransformTimestampVersionTests(unittest.TestCase):
@@ -211,10 +212,8 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'activated-transform.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activated-self-transform-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Activated transform',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Activated transform')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     def add(self,engine,name,**kwargs):
         card=witnesses.BoundEffectProgramRuntimeTests.add(self,engine,name,**kwargs)
@@ -471,7 +470,7 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
 
 
 class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='triggered-transform.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -479,8 +478,6 @@ class TriggeredTransformRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             'ability-label-composition-cards.json',
         ),
         deck_name='Triggered Transform',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def set_front_face(self, card):

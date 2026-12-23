@@ -4,21 +4,15 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_self_exile import SELF_SHUFFLE
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 
 
@@ -49,7 +43,7 @@ class TerminalSpellShuffleCompilerTests(unittest.TestCase):
 
 
 class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='terminal-spell-shuffle.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -59,8 +53,6 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
             'terminal-spell-shuffle-cards.json',
         ),
         deck_name='Terminal shuffle',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def prepare(self, session, **kwargs):
@@ -108,8 +100,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         copied = session.state.stack[-1]
         self.assertEqual("spell_copy", copied.kind)
         self.assertEqual("B", session.state.cards[copied.card_object_id].owner)
@@ -146,8 +137,7 @@ class TerminalSpellShuffleRuntimeTests(actions.InheritedNativeFixture, unittest.
             self.assertNotIn(miracle.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
         self.assertIn(miracle.ref, json.dumps(session.packet("pilot:B", full=True)))
         session = self.replay(session, load=True)
-        result = session.act("pilot:B", {"action_id": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "decline"})
         self.settle(session)
         self.assertEqual(hand + 2, len(session.state.players["B"].zones["hand"]))
         self.assertEqual({**counts, "A": counts["A"] + 1}, self.counts(session))

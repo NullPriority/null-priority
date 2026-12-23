@@ -5,12 +5,10 @@ import tempfile
 import unittest
 from pathlib import Path
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TypeRestrictedUntapTests(unittest.TestCase):
@@ -32,16 +30,9 @@ class TypeRestrictedUntapTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "untap-selection-limit-cards.json", "type-restricted-untaps.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Untap limits", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Untap limits")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def enter(self, session, active="A"):
         engine = session.engine
@@ -95,8 +86,7 @@ class TypeRestrictedUntapTests(unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer = next((row for row in actions if row["id"].startswith("activate:" + source.ref + ":")), None)
         self.assertIsNotNone(offer, [row["id"] for row in actions])
-        result = game.act("pilot:A", {"action_id": offer["id"], "mana_choice": "R"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "mana_choice": "R"})
         self.assertEqual([10]*4, [p.life for p in game.state.players.values()])
         self.assertTrue(source.tapped)
         self.assertEqual(1, game.state.players["A"].mana_pool["R"])

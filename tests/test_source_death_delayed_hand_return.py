@@ -85,8 +85,7 @@ class SourceDeathDelayedHandReturnTests(InheritedNativeFixture, unittest.TestCas
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Unexpected step decision {pending.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("The required step did not begin")
 
     def _activate(self, game, source, target):

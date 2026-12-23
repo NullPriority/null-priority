@@ -9,6 +9,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 class InheritedNativeFixture:
     register_fixture_cards_on_add=True
@@ -50,8 +51,7 @@ class InheritedNativeFixture:
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Inherited compositions',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_requires_capability(self, oracle_id, capability):
         """Check exact compilation, then remove just the named capability and recompile."""

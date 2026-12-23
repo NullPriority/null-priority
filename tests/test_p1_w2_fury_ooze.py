@@ -44,6 +44,7 @@ from quorune.semantic_choices.model import (
 )
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -77,9 +78,7 @@ class P1W2FuryOozeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 59),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _place_card(
         self,

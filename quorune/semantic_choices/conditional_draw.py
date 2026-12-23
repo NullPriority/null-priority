@@ -10,7 +10,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import DrawCardsIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,

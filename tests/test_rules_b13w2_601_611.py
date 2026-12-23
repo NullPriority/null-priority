@@ -2,8 +2,6 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -80,6 +78,7 @@ from quorune.semantic_runtime.battlefield_blitz import (
     GRANTED_BLITZ_FIELD,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from common import assert_saved_fixture_replay
 
 
 ALL_IN_GAME_ZONES = (
@@ -229,11 +228,7 @@ class RulesB13w2Cr601To611Tests(unittest.TestCase):
             passed = session.act(actor, {"action_id": "pass"})
             self.assertTrue(passed.ok, passed.summary)
         self.assertEqual("battlefield", engine.state.cards[ring.object_id].zone)
-        with tempfile.TemporaryDirectory() as tmp:
-            rec_dir = Path(tmp) / "b13w2-601-2"
-            session.save(rec_dir)
-            replay = replay_record(rec_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "b13w2-601-2")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_b13w2_602_2_activation_authority_owner_without_controller_and_rollback(self):
@@ -287,11 +282,7 @@ class RulesB13w2Cr601To611Tests(unittest.TestCase):
         # Hidden info + replay check.
         for viewer in ("A", "B", "D"):
             self.assertNotIn(secret_c.ref, json.dumps(session.packet(f"pilot:{viewer}", full=True)))
-        with tempfile.TemporaryDirectory() as tmp:
-            rec_dir = Path(tmp) / "b13w2-602-2"
-            session.save(rec_dir)
-            replay = replay_record(rec_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "b13w2-602-2")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_b13w2_602_2b_activation_shares_price_pipeline_and_fails_closed(self):

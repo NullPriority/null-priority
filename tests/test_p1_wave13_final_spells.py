@@ -46,6 +46,7 @@ from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
 from quorune.semantic_choices.murmurs_from_beyond import MurmursFromBeyondChoiceHandler
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -139,9 +140,7 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 59),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_card(self, engine, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)
@@ -211,9 +210,8 @@ class Wave13FinalSpellsTests(InheritedNativeFixture, unittest.TestCase):
     def cast_common_bond(self, game, card, refs):
         self.priority(game, "A")
         offer = self.action(game, "A", card)
-        result = game.act("pilot:A", {"action_id": offer["id"], "targets": refs,
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "targets": refs,
                                       "pay": "manual", "payment": {"C": 1, "G": 1, "W": 1}})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(2, game.state.players["A"].mana_pool["R"])
 
     def test_e2e_chefs_kiss_steals_copies_and_retargets_excluding_self(self):
@@ -437,8 +435,7 @@ class OwnerDiscoverTests(ActivatedOracleFixture, unittest.TestCase):
                 for principal in ("pilot:A", "pilot:C"):
                     self.assertFalse(game.act(principal, response).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:B", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", response)
                 self.assertIsNone(self.resolve(game))
                 current = game.state.cards[body.object_id]
                 self.assertEqual("hand" if choice == "decline" else "battlefield", current.zone)

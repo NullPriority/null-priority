@@ -36,7 +36,7 @@ WIN_REPLACED = "card.draw.replaced.win_game"
 
 
 class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='empty-library-win-draw.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -48,8 +48,6 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
             'empty-library-win-draw-cards.json',
         ),
         deck_name='Empty-library draw win',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def source(self, game, *, seat="A", ref=None):
@@ -262,8 +260,7 @@ class EmptyLibraryWinDrawTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_jace_exact_loyalty_result_rejects_reordered_and_changed_instructions(self):
         card = self.db.lookup(JACE, fuzzy=False)

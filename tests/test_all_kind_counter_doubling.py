@@ -20,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_counter_doubling import permanent
 import test_quantified_counter_targets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Deepglow Skate','Vorel of the Hull Clade','Gilder Bairn','Zimone, Paradox Sculptor','Arcade Cabinet','The Thing')
 
@@ -43,11 +44,9 @@ class AllKindCounterTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'all-kind.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/all-kind-counter-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('All kind counters',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='All kind counters')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_all_kind_snapshot_freezes_every_positive_kind_and_rejects_malformed_maps(self):
         rows=(permanent(1,{'+1/+1':2,'charge':7,'flying':1,'stun':0}),permanent(2,{'charge':3}),permanent(3,{}))
@@ -328,17 +327,9 @@ class CounterInstructionOrderTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "all-kind-counter-cards.json", "counter-instruction-order-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Counter instruction order", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Counter instruction order")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_pir_source_requires_a_singleton_team_profile_and_exact_order_scope(self):
         from quorune.compiler.counter_replacement_templates import static_counter_quantity_replacement_handler
@@ -384,8 +375,7 @@ class CounterInstructionOrderTests(unittest.TestCase):
         chosen, = (row["id"] for row in context["options"] if row["source"] == effect_source.ref)
         command = {"action_id": "choose", "replacement": chosen}
         self.reject(game, command, "pilot:B")
-        outcome = game.act("pilot:" + actor, command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def skate_placement(self, game, *targets):
         skate = self.add(game.engine, "Deepglow Skate", seat="B", zone="hand", ref="pir-skate")

@@ -11,8 +11,7 @@ from ..rules.shared_type_library_play_model import (
     ResolvingSharedTypeLibraryPlayIntent, revealed_shared_type_card, unissued_shared_type_play,
 )
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

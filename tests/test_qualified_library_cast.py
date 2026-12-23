@@ -21,6 +21,7 @@ from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.qualified_library_cast import QualifiedLibraryCastSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _SPENT_COLORS_SEARCH = (
@@ -105,9 +106,7 @@ class QualifiedLibraryCastTests(InheritedNativeFixture, unittest.TestCase):
                                   [DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30)],
                                   ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_exact_sunforger_cost_is_fully_admitted_by_deck_preflight(self):
         from quorune.preflight import semantic_preflight

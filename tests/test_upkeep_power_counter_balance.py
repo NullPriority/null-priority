@@ -8,12 +8,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.upkeep_power_counter_balance import CAPABILITY, upkeep_power_counter_effect
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Lily Bowen, Raging Grandma"
@@ -30,11 +28,7 @@ class UpkeepPowerCounterBalanceTests(InheritedNativeFixture, unittest.TestCase):
             "battlefield-target-reduction-cards", "life-gain-counted-result-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Upkeep counter balance", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Upkeep counter balance")
 
     def scene(self, seed, count):
         game = self.session(seed)

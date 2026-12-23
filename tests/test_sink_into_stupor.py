@@ -2,21 +2,15 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_spell_or_permanent_return import CAPABILITY, FIELD, target_schema
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Sink into Stupor // Soporific Springs"
@@ -31,8 +25,7 @@ class OpponentSpellOrPermanentReturnTests(InheritedNativeFixture, unittest.TestC
     )
 
     def accepted(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)

@@ -16,17 +16,16 @@ from common import ROOT
 import test_job_select as actions
 import test_ring_native_actions as traversal
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.generated_program_identity import generated_ability_id
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ChampionCompilerTests(unittest.TestCase):
@@ -108,13 +107,9 @@ class ChampionNativeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'champion.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                ROOT/'tests/fixtures/champion-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Champion originals',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Champion originals', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,name):
         record=self.db.lookup(name)

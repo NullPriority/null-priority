@@ -40,6 +40,7 @@ from quorune.rules.p2_deathtouch_saboteur import (
     resolve_shadow_throw_trigger,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 DB_PATH = resolve_pinned_card_db()
 REGISTRY_PATH = (
@@ -93,10 +94,7 @@ class P2WireDeathtouchSaboteurTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.records = {name: cls.db.lookup(name) for name in FAMILY_ORACLE_IDS}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def test_p2_wire_deathtouch_saboteur_handlers_auto_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)

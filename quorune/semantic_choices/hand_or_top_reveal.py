@@ -5,8 +5,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.hand_or_top_reveal import RevealSelectedHandCardIntent, exact_reveal_effect
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent, RevealLibraryCardsIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

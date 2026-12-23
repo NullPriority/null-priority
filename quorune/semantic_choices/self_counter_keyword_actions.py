@@ -18,7 +18,6 @@ from ..semantic_runtime import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,

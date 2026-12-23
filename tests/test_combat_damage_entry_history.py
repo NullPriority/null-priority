@@ -14,12 +14,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler import public_trigger_conditions
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_damage_entry_history import (
     COMBAT_DAMAGE_ENTRY_CONTEXT, COMBAT_DAMAGE_ENTRY_COVERAGE, is_combat_damage_entry_condition,
 )
@@ -132,8 +129,7 @@ class CombatDamageEntryHistoryTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Expected a combat decision, got {decision.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("Expected the actual qualifying damage trigger")
 
     def test_actual_samut_distinguishes_the_entering_dealer_from_itself_and_the_old_attacker(self):

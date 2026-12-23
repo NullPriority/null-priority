@@ -26,13 +26,11 @@ from ..semantic_runtime.draw_library_elven_erestor_runtime import (
 )
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.draw_library_plea_sail_runtime import (
     PLEA_FOR_POWER_CAPABILITY,
@@ -62,13 +60,7 @@ from ..semantic_runtime.draw_library_plea_sail_runtime import (
     tally_sail_votes,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

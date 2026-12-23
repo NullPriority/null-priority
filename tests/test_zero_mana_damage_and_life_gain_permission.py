@@ -119,8 +119,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
                 self.assertFalse(binding["strict"], binding)
 
     def _accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def _activate(self, game, seat, card, targets=()):
         self.priority(game, seat)
@@ -150,8 +149,7 @@ class ZeroManaDamageAndLifeGainPermissionTests(InheritedNativeFixture, unittest.
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail(f"Unexpected actual decision during turn advance: {pending.kind}")
-            result = game.act(game.pending_principals()[0], command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, game.pending_principals()[0], command)
         self.fail("Native turn advance did not reach the requested boundary")
 
     def test_actual_zero_paid_cast_damage_survives_source_and_original_spell_departure(self):

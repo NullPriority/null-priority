@@ -15,7 +15,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
 from quorune.compiler.temporary_target_interactions import linked_creature_subtype_stats_template
 from quorune.object_predicate import ObjectQuerySpec
@@ -27,6 +26,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as attachment_controls
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 class ConditionalTargetCharacteristicCompilerTests(unittest.TestCase):
@@ -168,18 +168,13 @@ class ConditionalTargetCharacteristicRuntimeTests(unittest.TestCase):
     advance = attachment_controls.AttachmentFollowupRuntimeTests.advance
     until = attachment_controls.AttachmentFollowupRuntimeTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='conditional-traits.sqlite3',
         sources=('bound-effect-program-cards.json', 'conditional-target-characteristic-cards.json'),
         deck_name='Conditional target witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def setup_spell(self, seed, name, recipient, *, controls=(), responses=()):
         session = self.session(seed)

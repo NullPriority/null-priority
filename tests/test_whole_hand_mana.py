@@ -10,17 +10,15 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
 from quorune.replacement.replay import ReplacementContinuation
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.whole_zone_cost_frame import WHOLE_ZONE_COST_FRAME_FIELD
 from quorune.rules.whole_hand_mana import CAPABILITY, HANDLER_ID
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 NAME = "Lion's Eye Diamond"
@@ -34,14 +32,10 @@ class WholeHandManaTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/whole-hand-mana-cards.json"], path)
         native_fixture.finish_native_database(cls, path, deck_name='Whole-hand mana test')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def accepted(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)

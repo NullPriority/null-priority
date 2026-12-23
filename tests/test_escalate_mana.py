@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -36,7 +36,7 @@ PROTECTION = {"hexproof", "indestructible"}
 
 
 class EscalateManaTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="escalate-mana.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -46,8 +46,6 @@ class EscalateManaTests(InheritedNativeFixture, unittest.TestCase):
             "escalate-mana-cards.json",
         ),
         deck_name="Escalate mana",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def scene(self, seed, *, mana, b_mana=None, shared_creature=False):

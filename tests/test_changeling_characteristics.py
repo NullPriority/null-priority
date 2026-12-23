@@ -41,6 +41,8 @@ from quorune.semantic_runtime.ability_fragments import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import _card_payload, build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 CAPABILITY_ID = "continuous.characteristics.changeling"
@@ -122,10 +124,7 @@ class ChangelingCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Universal Automaton")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_changeling_compiles_to_all_zone_characteristic_definition(self):
         ir = compile_oracle_card(
@@ -262,10 +261,7 @@ class ChangelingRuntimeTests(unittest.TestCase):
         cls.record = cls.db.lookup("Universal Automaton")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -571,11 +567,7 @@ class ChangelingRuntimeTests(unittest.TestCase):
             },
         )
         self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "changeling-characteristics"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "changeling-characteristics")
 
 
 class FixedCreatureSubtypeDefinitionTests(unittest.TestCase):

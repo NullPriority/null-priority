@@ -73,8 +73,7 @@ class EnergyEntryGames(InheritedNativeFixture, unittest.TestCase):
             response = {"action_id": "choose", "choice": choice}
             if choice == "cast":
                 response["cast"] = {"cost_option": option["id"]}
-            result = game.act("pilot:A", response)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", response)
             self.assertEqual("exile" if choice == "decline" else "stack", game.state.cards[other].zone)
             self.assertEqual(2 if choice == "decline" else 0, game.state.players["A"].energy)
             if choice == "cast":

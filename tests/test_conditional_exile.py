@@ -13,6 +13,7 @@ from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.linked_exile_return_model import ExiledObjectIdentity
 from quorune.compiler.conditional_exile_templates import conditional_source_exile_template
 from quorune.model import CardInstance
+from native_database_fixture import native_database_teardown
 
 
 def exiled_card(object_id='held', ref='HELD', owner='B'):
@@ -825,8 +826,7 @@ class ConditionalExileOriginalActionTests(unittest.TestCase):
         cls.deck=DeckDefinition('Generic original conditional deck',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from quorune.semantics import SemanticRegistry

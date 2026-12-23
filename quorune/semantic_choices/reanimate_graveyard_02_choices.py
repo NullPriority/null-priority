@@ -81,6 +81,7 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     legal_graveyard_creatures,
     legal_noncreature_art_or_ench,
 )
+from .model import require_choice_version
 
 
 # === p2_b3_35_choices ===
@@ -538,10 +539,8 @@ class PyromancersGogglesManaChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_21_version for Pyromancer's Goggles"
-            )
+        require_choice_version(effect, 'p2_b4_21_version',
+                               "Unsupported p2_b4_21_version for Pyromancer's Goggles")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -603,10 +602,8 @@ class PyromancersGogglesCopyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger"
-            )
+        require_choice_version(effect, 'p2_b4_21_version',
+                               "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         spell_ref = str(effect.get("spell_ref") or "")
@@ -650,10 +647,8 @@ class PyromancersGogglesCopyChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger"
-            )
+        require_choice_version(effect, 'p2_b4_21_version',
+                               "Unsupported p2_b4_21_version for Pyromancer's Goggles copy trigger")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         spell_ref = str(effect.get("spell_ref") or "")
@@ -752,10 +747,8 @@ class ReconstructHistoryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_21_version for Reconstruct History"
-            )
+        require_choice_version(effect, 'p2_b4_21_version',
+                               'Unsupported p2_b4_21_version for Reconstruct History')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -815,10 +808,8 @@ class ReconstructHistoryChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_21_version for Reconstruct History"
-            )
+        require_choice_version(effect, 'p2_b4_21_version',
+                               'Unsupported p2_b4_21_version for Reconstruct History')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
 

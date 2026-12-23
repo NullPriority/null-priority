@@ -40,7 +40,6 @@ from ..semantic_runtime.damage_removal_insatiable_killing_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -49,6 +48,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -92,8 +93,7 @@ class InsatiableAppetiteTargetChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
             return automatic_preparation(
@@ -107,13 +107,8 @@ class InsatiableAppetiteTargetChoiceHandler:
                 legal_refs=creatures,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": INSATIABLE_APPETITE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                INSATIABLE_APPETITE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -125,8 +120,7 @@ class InsatiableAppetiteTargetChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_creature_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -157,8 +151,7 @@ class InsatiableAppetiteFoodChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_creature_ref") or "")
         target = _card_by_object_id_or_ref(host_or_query, target_ref)
         if not _is_legal_battlefield_creature(host_or_query, target):
@@ -194,8 +187,7 @@ class InsatiableAppetiteFoodChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_creature_ref") or "")
         raw_choice = _extract_single_ref(response, "food_ref")
         turn_seq = _current_turn_sequence(host_or_query)
@@ -238,8 +230,7 @@ class KillingGlareChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = extract_x_value(item, effect)
         targets = legal_killing_glare_targets(host_or_query, x_value)
         if not targets:
@@ -273,8 +264,7 @@ class KillingGlareChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = extract_x_value(item, effect)
         target_ref = _extract_single_ref(response, "target_creature_ref")
         legal = set(legal_killing_glare_targets(host_or_query, x_value))

@@ -1,17 +1,11 @@
 """Controller upkeep checks the current equipped creature's color at resolution."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -124,11 +118,10 @@ class EquippedColorUpkeepCounterTests(InheritedNativeFixture, unittest.TestCase)
         self.equip(game, ring, first)
         self.wait_for_upkeep(game, [ring])
         self.priority(game, "B")
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": f"cast:{theft.ref}", "pay": "auto",
             "targets": {"target_0": [ring.ref], "target_1": [last.ref]},
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         self.assertEqual(last.object_id, game.state.cards[ring.object_id].attached_to)
         self.cast_for(game, "B", removal, [ring.ref])

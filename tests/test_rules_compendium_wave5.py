@@ -8,6 +8,7 @@ from common import load_assets, make_session
 from quorune.record import replay_record
 from scripts.nightly_rules import applicability, read
 from scripts.update_rules_derived import profile_applicability
+from native_database_fixture import native_database_teardown
 
 
 class RulesCompendiumWave5Tests(unittest.TestCase):
@@ -15,9 +16,7 @@ class RulesCompendiumWave5Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_wave5_cr103_1c_power_play_outside_exclusion_is_signed_and_clean(self):
         root = Path(__file__).resolve().parents[1]

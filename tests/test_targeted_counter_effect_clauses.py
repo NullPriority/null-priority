@@ -31,6 +31,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -344,10 +345,7 @@ class StackControllerPaymentActionTests(unittest.TestCase):
             DeckEntry("Generic Payment Island", 15),
         ], ["Generic Payment Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         from copy import deepcopy
@@ -1350,10 +1348,7 @@ class TargetedCounterCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Counterspell")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         return compile_oracle_card(
@@ -1647,10 +1642,7 @@ class FixedManaValueCounterRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Fixed stack mana value", [DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session

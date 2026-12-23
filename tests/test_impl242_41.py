@@ -32,9 +32,8 @@ class WardRetryTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 with patch.object(waterbend_payments, 'dispatch_waterbend_occurrence',
                                   side_effect=interrupt) as dispatched:
-                    rejected = game.act('pilot:A', {'action_id': 'choose', 'pay': True,
+                    rejected = scenario.rejected_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'pay': True,
                                                     'waterbend_cards': [dual.ref]})
-                    self.assertFalse(rejected.ok, rejected.summary)
                     dispatched.assert_called_once()
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertFalse(game.state.cards[dual.object_id].tapped)

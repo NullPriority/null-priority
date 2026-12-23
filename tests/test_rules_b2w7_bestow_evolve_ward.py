@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """B2-w7 live conformance tests for CR 702.103a (Bestow), 702.100d (Evolve), and 702.21b (Ward)."""
 
 from dataclasses import replace
@@ -30,6 +31,8 @@ from quorune.oracle_ir import compile_oracle_card, generated_programs, register_
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _bestow_db(directory: str) -> CardDatabase:
@@ -65,10 +68,7 @@ class B2W7VariableBestowTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *records):
         session = make_session(
@@ -299,7 +299,7 @@ class B2W7VariableBestowTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -308,12 +308,7 @@ class B2W7VariableBestowTests(unittest.TestCase):
                 "reason": "Verify attached variable Bestow state replay.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as tmp:
-            record_dir = Path(tmp) / "variable-bestow-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "variable-bestow-replay")
 
 
 class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
@@ -324,10 +319,7 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int):
         session = make_session(
@@ -471,8 +463,7 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
         for expected_count, trigger_ref in enumerate(triggers, start=1):
             self.assertEqual(trigger_ref, engine.state.stack[-1].ref)
             for seat in engine.seats:
-                result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
             self.assertEqual(
                 expected_count,
                 engine.state.cards[source.object_id].counters["+1/+1"],
@@ -498,11 +489,7 @@ class B2W7RepeatedEvolveReplayTests(unittest.TestCase):
             observed,
         )
 
-        with tempfile.TemporaryDirectory() as tmp:
-            record_dir = Path(tmp) / "b2w7-double-evolve-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "b2w7-double-evolve-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_b2w7_702_100d_repeated_evolve_second_trigger_equalizes_without_second_event(self) -> None:
@@ -583,9 +570,7 @@ class B2W7MultipleWardInstancesTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         session = make_session(

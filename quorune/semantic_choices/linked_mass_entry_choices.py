@@ -11,8 +11,7 @@ from ..rules.laezels_acrobatics import (
     effect_spec, return_effect_spec,
 )
 from .model import (
-    OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    OrderingChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import requested_preparation
 

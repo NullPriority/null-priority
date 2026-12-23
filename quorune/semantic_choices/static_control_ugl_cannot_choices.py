@@ -34,7 +34,6 @@ from ..semantic_runtime.static_control_05_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -43,6 +42,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -82,8 +82,7 @@ class UglukDiesChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         dying_ref = str(effect.get("dying_ref") or "")
         dying_tl = str(effect.get("dying_type_line") or "")
         if not dying_tl and dying_ref:
@@ -120,8 +119,7 @@ class UglukDiesChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         dying_ref = str(effect.get("dying_ref") or "")
         dying_controller = str(effect.get("dying_controller") or "")
         dying_tl = str(effect.get("dying_type_line") or "")
@@ -158,8 +156,7 @@ class YouCannotPassChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _current_turn_sequence(host_or_query)
         legal_refs = legal_you_cannot_pass_targets(host_or_query, turn_seq)
         if not legal_refs:
@@ -193,8 +190,7 @@ class YouCannotPassChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _current_turn_sequence(host_or_query)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_you_cannot_pass_targets(host_or_query, turn_seq))

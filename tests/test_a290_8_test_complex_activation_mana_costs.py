@@ -11,6 +11,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.activation.commit import commit_activation
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import build_activation_proposal
+from common import assert_saved_fixture_replay
 
 
 class ComplexActivationManaRuntimeTests(unittest.TestCase):
@@ -104,11 +105,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         for seat in engine.seats:
             self.assertEqual(len(engine.state.players[seat].zones["hand"]), before[seat] + (seat == "A"))
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "stun-untap-cost"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "stun-untap-cost")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_stale_untap_cost_does_not_spend_or_remove_stun(self):

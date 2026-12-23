@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -21,8 +22,7 @@ class PublicMasks(unittest.TestCase):
         game.commands.clear()
         game.decisions.clear()
         command = {"action_id": "cast-" + method + ":" + card.ref}
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         return game, card
 
     def test_cast_entry_and_payment(self):
@@ -55,8 +55,7 @@ class PublicMasks(unittest.TestCase):
             before = fixtures.authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:B", dict(command, x=4)).ok)
             self.assertEqual(before, fixtures.authoritative_state_hash(game.state))
-            result = game.act("pilot:B", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:B", command)
             loaded = self.replay(game, load=True)
             row = StateProjector(self.db, loaded.state)._obj(loaded.state.cards[card.object_id], "pilot:D")
             self.assertNotIn("fd_base", row)

@@ -5,6 +5,7 @@ Every test method uses a globally unique `test_b1w13_*` name.
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -33,6 +34,7 @@ from quorune.zone_trigger_events import (
 from quorune.zone_trigger_processing import _committed_entry_context
 from quorune.zone_transition_model import DepartureTriggerSnapshot, ZoneDepartureSnapshot
 from tests.test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown
 
 
 class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
@@ -41,9 +43,7 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -545,19 +545,17 @@ class B1w13LookbackAndTriggerHookTests(unittest.TestCase):
             row["id"] for row in actions
             if row["id"].startswith(f"activate:{otawara.ref}:")
         )
-        act_res = session.act(
+        act_res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": otawara_action, "targets": [perm.ref], "pay": "auto"},
         )
-        self.assertTrue(act_res.ok, act_res.summary)
         for _ in range(10):
             if engine.state.cards[perm.object_id].zone == "hand":
                 break
             actor = engine.state.priority_player
             if actor is None:
                 break
-            res = session.act(f"pilot:{actor}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, f"pilot:{actor}", {"action_id": "pass"})
 
         self.assertEqual("hand", engine.state.cards[perm.object_id].zone)
         observed = [

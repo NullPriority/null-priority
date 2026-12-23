@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
@@ -34,6 +35,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.attachments import attach_objects
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class UmbraArmorRepresentationTests(unittest.TestCase):
@@ -225,14 +227,9 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "umbra.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", ROOT / "tests/fixtures/umbra-armor-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Umbra representation", [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Umbra representation")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = witnesses.BoundEffectProgramRuntimeTests.session
     add = witnesses.BoundEffectProgramRuntimeTests.add
@@ -300,8 +297,7 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         wrong = resumed.act("pilot:B", {"action": "choose", "replacement": chosen})
         self.assertFalse(wrong.ok)
         self.assertEqual(before, authoritative_state_hash(resumed.state))
-        result = resumed.act("pilot:A", {"action": "choose", "replacement": chosen})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, resumed.act, "pilot:A", {"action": "choose", "replacement": chosen})
         self.resolve(resumed)
         self.assertEqual("battlefield", resumed.state.cards[body.object_id].zone)
         self.assertEqual("graveyard", resumed.state.cards[second.object_id].zone)
@@ -325,8 +321,7 @@ class UmbraArmorRepresentationReplayTests(unittest.TestCase):
         resumed = self.replay(session, load=True)
         packet = resumed.packet("pilot:A", full=True)["decision"]
         chosen = next(option["id"] for option in packet["ctx"]["options"] if option["source"] == first.object_id)
-        result = resumed.act("pilot:A", {"action": "choose", "replacement": chosen})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, resumed.act, "pilot:A", {"action": "choose", "replacement": chosen})
         self.assertEqual("battlefield", resumed.state.cards[body.object_id].zone)
         self.assertEqual(0, resumed.state.cards[body.object_id].marked_damage)
         self.assertEqual("graveyard", resumed.state.cards[first.object_id].zone)

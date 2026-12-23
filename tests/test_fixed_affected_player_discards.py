@@ -38,6 +38,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -465,10 +466,7 @@ class FixedAffectedPlayerDiscardRuntimeTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -802,10 +800,7 @@ class FixedAffectedPlayerHandExileRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_whole_admission(self, session, card):
         from quorune.card_programs import bind_card_program_runtime
@@ -972,10 +967,7 @@ class ContextDiscardRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 99),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session

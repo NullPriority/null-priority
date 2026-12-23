@@ -18,6 +18,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.loot_transform_graveyard import LOOT_TRANSFORM_CAPABILITY
 from quorune.rules.loyalty_graveyard_cast import LOYALTY_GRAVEYARD_CAST_CAPABILITY, current_loyalty_graveyard_cast_permission
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Jace, Vryn's Prodigy // Jace, Telepath Unbound"
@@ -34,11 +35,7 @@ class LootTransformGraveyardRiderTests(InheritedNativeFixture, unittest.TestCase
             "attached-cast-restriction-cards", "activation-restriction-material-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Loot transformation and graveyard rider", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Loot transformation and graveyard rider")
 
     def scene(self, seed, count, owner="A"):
         game = self.session(seed)

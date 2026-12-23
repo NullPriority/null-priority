@@ -1,4 +1,5 @@
 """Known fixed mana leaves retain normal ordered/optional/chapter timing."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from pathlib import Path
@@ -223,8 +224,7 @@ class SavageVentmawNativeTests(fixtures.ManaCompositionFixture, unittest.TestCas
         self.assertEqual((0, 0), self.pool(game, "B"))
         self.assertEqual([("end_of_turn", (("R", 3), ("G", 3)))], self.mana_lots(game))
         command = {"action_id": self.action_for(game, mountain), "pay": "auto"}
-        minted = game.act("pilot:A", command)
-        self.assertTrue(minted.ok, minted.summary)
+        minted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual((4, 3), self.pool(game))
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.blockers")
         self.assertEqual((3, 3), self.pool(game))
@@ -294,8 +294,7 @@ class SavageVentmawNativeTests(fixtures.ManaCompositionFixture, unittest.TestCas
         self.resolve_top(game)
         self.assertEqual("outside", game.state.cards[source.object_id].zone)
         command = {"action_id": self.action_for(game, resonator), "targets": [original.ref], "pay": "auto"}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.resolve_top(game)
         self.assertEqual(2, self.trigger_count(game, source))
         game = self.replay(game, load=True)

@@ -39,8 +39,7 @@ class ConniveBoundaryTests(unittest.TestCase):
     def activate(self, game, source, mana):
         action = self.ready(game, source, {"C": mana})
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
     def test_three_new_lands_are_available_together_before_any_discard(self):
         game = self.session(2681401)

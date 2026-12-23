@@ -32,7 +32,6 @@ from ..semantic_runtime.modal_spells_brimaz_dromoka_runtime import (
     is_enchantment_permanent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -77,13 +76,7 @@ from ..semantic_runtime.modal_spells_manhole_mikey_runtime import (
     legal_in_game_players,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

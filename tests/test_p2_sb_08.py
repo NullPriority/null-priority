@@ -19,6 +19,8 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import copy
 from dataclasses import replace
 import json
@@ -158,19 +160,7 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
 
     engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
     return session, trusted_reg
 
 

@@ -55,7 +55,6 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

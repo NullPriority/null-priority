@@ -17,8 +17,11 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import copy
 from dataclasses import replace
+from importlib.machinery import EXTENSION_SUFFIXES
 import json
 from pathlib import Path
 import unittest
@@ -139,14 +142,7 @@ def _build_session(
 
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player=seats[0], config=config, semantics=sem)
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
+    p2_session.trust_program_keys(engine, target_keys)
     session = CommanderSession._from_opening(db, decks, engine)
     for _ in range(20):
         dec = session.state.pending_decision
@@ -298,7 +294,7 @@ class P2Sb20CompilerBindingTests(unittest.TestCase):
     def test_native_rules_extension_and_handlers_registered(self) -> None:
         self.assertIs(native_rules.native, _quorune_rules_native)
         native_file = str(_quorune_rules_native.__file__)
-        self.assertTrue(native_file.endswith(".pyd"), native_file)
+        self.assertTrue(native_file.endswith(tuple(EXTENSION_SUFFIXES)), native_file)
         self.assertIn("_quorune_rules_native", Path(native_file).name)
         cont_ids = {h["handler_id"] for h in default_continuous_effect_component_registry().inventory()}
         self.assertIn(KNOWLEDGE_IS_POWER_HANDLER_ID, cont_ids)

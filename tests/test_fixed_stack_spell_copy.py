@@ -18,7 +18,6 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.validation import program_source_is_current
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.stack_spell_copy_model import FixedStackSpellCopySpec, STACK_SPELL_COPY_CAPABILITY
@@ -26,6 +25,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-stack-spell-copy-cards.json'
@@ -145,15 +145,9 @@ class FixedStackSpellCopyRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/storm-cards.json",
             FIXTURE,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Stack copy witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Stack copy witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = 'trusted_only'

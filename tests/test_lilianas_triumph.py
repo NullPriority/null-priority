@@ -3,19 +3,13 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Liliana's Triumph"
@@ -23,24 +17,18 @@ COMMANDER = "Generic Bound Commander"
 
 
 class LilianasTriumphTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='lilianas-triumph.sqlite3',
         sources=('bound-effect-program-cards.json', 'lilianas-triumph-cards.json'),
         deck_name="Liliana's Triumph",
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _pick(self, game, seat, card):
         self.assertEqual([seat], game.state.pending_decision.actors)
         command = {"action_id": "choose", "cards": [card.ref]}
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def test_ordinary_sacrifice_precedes_only_controlled_liliana_private_discards(self):
         for ours in (False, True):

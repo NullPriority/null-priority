@@ -155,7 +155,7 @@ class OwnerLibraryPositionChoiceTests(InheritedNativeFixture, unittest.TestCase)
 
 
 class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='underdark-rift.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -164,8 +164,6 @@ class UnderdarkRiftNativeTests(InheritedNativeFixture, unittest.TestCase):
             'owner-library-position-cards.json',
         ),
         deck_name='Underdark Rift',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         cleanup_temporary=True,
         cleanup_database=True,
     )

@@ -34,6 +34,8 @@ from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from quorune.turn_history import roll_turn_history
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -59,10 +61,7 @@ class CounterTargetPredicateCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, registry=None):
         return compile_oracle_card(
@@ -398,10 +397,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -823,11 +819,7 @@ class CounterTargetPredicateRuntimeTests(unittest.TestCase):
         self.assertNotIn("+1/+1", missing_counter.counters)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-target-predicate-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-target-predicate-replay")
         self.assertEqual(5, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

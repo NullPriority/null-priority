@@ -10,11 +10,8 @@ from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.impulse_access import current_temporary_play_permission
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.impulse_access_capability_shapes import SHUFFLED_TOP_FREE_SPELL_CAPABILITY, fixed_impulse_access_node_capabilities
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database

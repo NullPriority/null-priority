@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
@@ -46,6 +44,8 @@ from quorune.semantic_runtime.static_cast_rules import (
     default_static_cast_rule_registry,
 )
 from quorune.semantic_runtime.untap_steps import current_untap_step_plan
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -231,9 +231,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -759,11 +757,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             engine.state.cards[creature_aura_id].attached_to,
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "qualified-aura-timing-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "qualified-aura-timing-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         unrestricted = self.session(116_323_015)
@@ -1065,11 +1059,7 @@ class StaticActionRuleRuntimeTests(unittest.TestCase):
             "pilot:B",
             {"action_id": action["id"], "pay": "auto"},
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "static-action-rule-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "static-action-rule-replay")
 
 
 if __name__ == "__main__":

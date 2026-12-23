@@ -23,7 +23,6 @@ from ..semantic_runtime.upkeep_life_threshold_loss_and_etb_creature_fight import
     legal_opponent_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

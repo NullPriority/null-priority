@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 DISCARD_CARDS = ("Dreamstealer", "Needle Specter")
@@ -47,11 +48,7 @@ class Batch10Wave10DiscardTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_b10w10_dreamstealer_and_needle_specter_compile_exact_and_bind_strictly(self):
         for name in DISCARD_CARDS:

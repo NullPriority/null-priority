@@ -34,6 +34,7 @@ from quorune.semantic_runtime.continuous_components import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.trigger_participation import WardSpec
+from native_database_fixture import native_database_teardown
 
 
 def anthem_descriptor() -> dict:
@@ -103,9 +104,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -488,11 +487,7 @@ class ContinuousEffectComponentTests(unittest.TestCase):
         )
         self.assertEqual(2, engine._numeric_stat(thopter.object_id, "power"))
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "continuous-anthem-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "continuous-anthem-record")
         self.assertEqual(2, replay["commands"])
 
     def test_complete_legacy_registry_uses_continuous_component(self):
@@ -694,6 +689,7 @@ class SharedLayerRecipientTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class NonownerCreatureModifierNativeTests(InheritedNativeFixture, unittest.TestCase):

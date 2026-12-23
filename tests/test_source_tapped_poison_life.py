@@ -3,8 +3,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -12,8 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.life_state import LifeChange
 from quorune.oracle_ir import compile_oracle_card
 from quorune.per_player_query_life_model import (
@@ -21,10 +17,8 @@ from quorune.per_player_query_life_model import (
     PerPlayerQueryLifeLossSpec,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.per_player_query_life import POISON_THRESHOLD_CAPABILITY
 from quorune.semantic_runtime.per_player_query_life import resolve_per_player_query_life
-from scripts.build_test_database import build_fixture_database
 
 
 FIXTURES = ROOT / "tests" / "fixtures"
@@ -33,7 +27,7 @@ PROFILE = "commander_review"
 
 
 class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-tapped-poison.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -41,8 +35,6 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
             'source-tapped-poison-life-cards.json',
         ),
         deck_name='Current opponent poison thresholds',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def compiled_source(self):
@@ -132,8 +124,7 @@ class SourceTappedPoisonLifeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        activated = game.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", command)
 
         self.assertTrue(game.state.cards[atlas.object_id].tapped)
         self.assertEqual(1, game.state.players["A"].mana_pool["G"])

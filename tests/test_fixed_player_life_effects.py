@@ -29,6 +29,8 @@ from quorune.rules.fixed_controller_effect_shapes import (
     fixed_life_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -347,10 +349,7 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -496,11 +495,7 @@ class FixedPlayerLifeRuntimeTests(unittest.TestCase):
         self.assertEqual(44, engine.state.players["B"].life)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-player-life-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-player-life-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_each_opponent_drain_is_one_four_player_life_batch(self):
@@ -560,10 +555,7 @@ class EachPlayerLifeRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session

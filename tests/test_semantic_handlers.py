@@ -4,7 +4,6 @@ import scenario_protocol_fixture as scenario
 from dataclasses import FrozenInstanceError
 from hashlib import sha256
 import json
-import tempfile
 from pathlib import Path
 import unittest
 from types import SimpleNamespace
@@ -49,6 +48,8 @@ from quorune.semantic_runtime.tap_state_handlers import (
     UntapPermanentHandler,
 )
 from quorune.semantics import SemanticProgram, _is_supported_effect_operation
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class SemanticHandlerInventoryTests(unittest.TestCase):
@@ -160,9 +161,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 3):
         session = make_session(
@@ -697,11 +696,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
         )
         self.assertEqual(0, private_draw.importance)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-draw-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-draw-record")
         self.assertEqual(2, replay["commands"])
 
     def test_stack_draw_node_validation_rolls_back_before_resolution(self):
@@ -830,11 +825,7 @@ class TypedSemanticHandlerTests(unittest.TestCase):
         self.assertFalse(first_card.tapped)
         self.assertFalse(second_card.tapped)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-tap-state-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-tap-state-record")
         self.assertEqual(2, replay["commands"])
 
     def test_stack_draw_each_routes_through_handler_in_apnap_order(self):

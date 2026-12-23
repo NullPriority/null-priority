@@ -1,20 +1,14 @@
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.equipped_death_reveal import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class EquippedDeathLibraryRevealTests(InheritedNativeFixture, unittest.TestCase):
@@ -83,8 +77,7 @@ class EquippedDeathLibraryRevealTests(InheritedNativeFixture, unittest.TestCase)
                 self.assertFalse(game.act("pilot:B", choice).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", choice)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 first, match, later = (game.state.cards[card.object_id] for card in cards)
                 self.assertEqual("hand" if accept else "library", match.zone)
                 result_library = game.state.players["A"].zones["library"]

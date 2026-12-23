@@ -9,6 +9,7 @@ from quorune.defined_token_faces import (
     DEFINED_TOKEN_FACES_FIELD, DEFINED_TOKEN_ACTIVE_FACE_FIELD, DEFINED_TOKEN_TRANSFORM_KEY,
     DefinedTokenFace, DefinedTransformingToken, INCUBATOR_TRANSFORM_PROFILE, incubator_definition,
 )
+from native_database_fixture import native_database_teardown
 
 
 class DefinedTokenFaceTests(unittest.TestCase):
@@ -535,9 +536,7 @@ class DefinedTokenNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Defined tokens',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests

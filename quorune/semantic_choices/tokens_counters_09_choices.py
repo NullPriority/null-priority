@@ -44,11 +44,6 @@ from ..semantic_runtime.tokens_counters_denry_exotic_runtime import (
 from .model import (
     AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_13_runtime import (
@@ -98,6 +93,7 @@ from ..semantic_runtime.tokens_counters_unseal_elrond_runtime import (
     legal_battlefield_creatures,
     legal_graveyard_creature_cards,
 )
+from .model import choice_source_binding
 
 
 # === p2_b1_15_choices ===
@@ -1046,12 +1042,7 @@ class UnsealTheNecropolisChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         mill_count = _nonneg_int(effect.get("mill_count"), UNSEAL_MILL_COUNT)
         return prepare_choice_request(effect,
             prompt=f"{UNSEAL_THE_NECROPOLIS_NAME}: Each player mills {mill_count} cards.",
@@ -1078,12 +1069,7 @@ class UnsealTheNecropolisChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         mill_count = _nonneg_int(effect.get("mill_count"), UNSEAL_MILL_COUNT)
         intent = UnsealTheNecropolisMillIntent(
             source_ref=source_ref,
@@ -1120,12 +1106,7 @@ class UnsealTheNecropolisReturnChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_graveyard_creature_cards(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -1165,12 +1146,7 @@ class UnsealTheNecropolisReturnChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = set(legal_graveyard_creature_cards(host_or_query, controller))
         selected = _extract_multi_refs(response, "return_refs")
         if len(selected) > UNSEAL_MAX_RETURN:
@@ -1210,12 +1186,7 @@ class ElrondScryCountersChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         scry_count = _extract_scry_count(effect, item)
         if scry_count <= 0:
             return automatic_preparation(
@@ -1264,12 +1235,7 @@ class ElrondScryCountersChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         scry_count = _extract_scry_count(effect, item)
         legal_refs = set(legal_battlefield_creatures(host_or_query))
         selected = _extract_multi_refs(response, "target_refs")
@@ -1311,12 +1277,7 @@ class ElrondTargetDrawChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         targeting_controller = str(effect.get("targeting_controller") or "")
 
@@ -1364,12 +1325,7 @@ class ElrondTargetDrawChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         targeting_controller = str(effect.get("targeting_controller") or "")
         draw = _extract_yes_no(response, "draw")

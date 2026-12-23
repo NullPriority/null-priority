@@ -1,21 +1,16 @@
 """The printed Null Elemental Blast modes use two distinct current target domains."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.node_capability_shapes import fixed_stack_counter_target_schema_is_closed
-from scripts.build_test_database import build_fixture_database
 
 
 CARD_NAME = "Null Elemental Blast"
@@ -24,7 +19,7 @@ DESTROY_MODE = "mode_2"
 
 
 class NullElementalBlastTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="null-elemental-blast.sqlite3",
         sources=(
             "battlefield-spell-payment-grant-cards.json",
@@ -36,8 +31,6 @@ class NullElementalBlastTests(InheritedNativeFixture, unittest.TestCase):
             "null-elemental-blast-cards.json",
         ),
         deck_name="Null Elemental Blast",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_exact_two_modes_and_closed_counter_schema(self):
@@ -109,8 +102,7 @@ class NullElementalBlastTests(InheritedNativeFixture, unittest.TestCase):
 
     def _cast_mode(self, game, source, mode, target):
         self.assertIn(target, self._targets(self._offer(game, source), mode))
-        result = game.act("pilot:A", self._command(source, mode, target))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", self._command(source, mode, target))
         item = game.state.stack[-1]
         self.assertEqual([mode], item.modes)
         self.assertEqual([target], item.targets)

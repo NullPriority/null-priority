@@ -12,8 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.object_predicate import PermanentStatePredicateSpec,ObjectQuerySpec,ObjectQueryError
 from quorune.object_query import ObjectQueryResult,object_matches_query
 from quorune.record import authoritative_state_hash
@@ -23,6 +21,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicAnyCounterModelTests(unittest.TestCase):
@@ -147,12 +146,9 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'any-counters.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-any-counter-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Any counters',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Any counters', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def private_replay(self,session,private):
         for seat in 'ABD':self.assertNotIn(private.ref,json.dumps(session.packet('pilot:'+seat,full=True)))
@@ -358,8 +354,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         self.assertTrue(self.binding(session,source)['strict_capability_ready'])
         action=next(r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
             if str(r['id']).startswith('activate:'+source.ref+':'))
-        result=session.act('pilot:A',{'action_id':action['id'],'targets':[body.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'targets':[body.ref]})
         self.cast(session,'A',removal,[body.ref]);session=self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('battlefield',session.state.cards[body.object_id].zone)
@@ -444,8 +439,7 @@ class PublicAnyCounterRuntimeTests(unittest.TestCase):
         self.assertFalse(flying(late))
         self.until(session,lambda s:s.state.active_player=='A' and s.state.pending_decision is not None
             and s.state.pending_decision.kind=='combat.attackers')
-        result=session.act('pilot:A',{'action_id':'attack','attackers':{}})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'attack','attackers':{}})
         self.until(session,lambda s:s.state.active_player=='B' and s.state.phase=='precombat_main')
         self.assertFalse(flying(body));self.assertFalse(flying(late))
         self.private_replay(session,private)

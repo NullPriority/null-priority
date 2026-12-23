@@ -16,8 +16,7 @@ from ..scalar_effect_amount_model import PaidSacrificeManaValueSnapshot
 from ..semantic_runtime.intents import PayManaCostIntent, ZoneMoveIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

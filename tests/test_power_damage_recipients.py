@@ -22,6 +22,7 @@ from quorune.rules.creature_power_damage_capability_shapes import fixed_creature
 from quorune.rules.prepared_creature_power_damage_shapes import prepared_creature_power_damage_capabilities
 from quorune.creature_power_damage_model import CREATURE_POWER_DAMAGE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PowerDamageRecipientCompilerTests(unittest.TestCase):
@@ -297,10 +298,7 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
             (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
         database = folder / "untap-tap-damage-grant.sqlite3"
         build_fixture_database([folder / name for name in fixtures], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary tap damage", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                                           DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Temporary tap damage", land_count=32)
 
     def scene(self, seed, *, stunned=False):
         game = self.session(seed)
@@ -322,8 +320,7 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "B")
         offers = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = (row for row in offers if row["id"].startswith(f"activate:{source.ref}:"))
-        result = game.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[source.object_id].tapped)
 
     def granted(self, game, source):
@@ -343,8 +340,7 @@ class UntapTapDamageGrantTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(("recipient", 0, 1), (group["id"], group["min"], group["max"]))
         self.assertTrue(set(refs) <= set(group["legal_refs"]))
         selections = [{"group": "recipient", "ref": ref} for ref in refs]
-        result = game.act("pilot:B", {"action_id": "choose", "targets": selections})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": selections})
 
     def test_untap_and_keyword_order_keep_the_closed_optional_granted_child(self):
         from quorune.rules.untap_tap_damage_grant import (

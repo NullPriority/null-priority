@@ -22,7 +22,6 @@ from ..semantic_runtime.damage_removal_04_runtime import (
     HarshMercyDestroyIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -68,6 +67,7 @@ from ..semantic_runtime.damage_removal_05_runtime import (
     legal_hand_card_refs,
 )
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields
+from .model import legal_refs_choice_context
 
 
 # === p2_b3_09_choices ===
@@ -800,13 +800,8 @@ class VisionOfLoveSacrificeArtifactChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": VISION_OF_LOVE_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                VISION_OF_LOVE_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

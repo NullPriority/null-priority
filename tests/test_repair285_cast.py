@@ -40,8 +40,7 @@ class CastPaymentTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:A", dict(command)).ok)
                 hook.assert_called_once()
                 self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", dict(command))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", dict(command))
         self.replay(game, load=True)
 
     def test_prior_payment(self):

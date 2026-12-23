@@ -10,13 +10,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_mutate_cast_native as mutate_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import EVENT_HAND_RETURN_CAPABILITY, event_hand_return_effect
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -32,11 +29,7 @@ class GrantedDepartureHandReturnTests(InheritedNativeFixture, unittest.TestCase)
             "activation-public-state-cards", "fixed-public-zone-move-cards", "mutate-casting-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Departure hand return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Departure hand return")
 
     def returned_grant(self, game, card):
         children = [item for item in game.state.stack

@@ -6,8 +6,6 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -24,6 +22,7 @@ from quorune.live_battlefield_quantities import current_live_battlefield_count
 from quorune.object_predicate import ObjectQuerySpec,PermanentStatePredicateSpec
 from quorune.characteristic_fragments import characteristic_quantity_capabilities
 from quorune.model import CardInstance
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/attacking-player-quantity-cards.json'
 
@@ -128,10 +127,8 @@ class AttackingPlayerQuantityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'attacking-player.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Direct player attack counts',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Direct player attack counts')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def test_full_original_and_old_all_attackers_control_bind_normally_while_selected_exception_stays_unready(self):
         s=self.start(791000)
         for name in ('Arachnogenesis','Blessed Reversal','Galadhrim Ambush','Jace Beleren','Giant Spider'):

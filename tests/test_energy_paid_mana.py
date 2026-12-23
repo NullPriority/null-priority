@@ -1,25 +1,19 @@
 """Explicit resource costs and fixed mana outputs under CR 605.1a and 605.3b."""
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_mana_abilities import (
     FixedActivatedManaAbilitySpec, FixedManaAbilityError, compile_fixed_activated_mana_ability,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="energy-mana.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -27,8 +21,6 @@ class EnergyPaidManaTests(InheritedNativeFixture, unittest.TestCase):
             "energy-paid-mana-cards.json",
         ),
         deck_name="Energy mana",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_one_energy_only_and_canonical_codec(self):

@@ -19,6 +19,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.chosen_type_library_entry import CHOSEN_TYPE_LIBRARY_ENTRY_CAPABILITY
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -47,10 +48,7 @@ class ChosenTypeLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
         ], database)
         cls.use_database(database, "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activate(self, session, source):
         scenario.prepare_checkpoint(self, session, source, mana={"C": 2, "U": 2})

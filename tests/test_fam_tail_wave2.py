@@ -16,6 +16,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
@@ -33,10 +34,7 @@ class FamTailWave2Tests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

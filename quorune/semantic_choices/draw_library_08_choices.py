@@ -16,7 +16,6 @@ from ..semantic_runtime.draw_library_01_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -36,13 +35,8 @@ from ..semantic_runtime.draw_library_reverse_river_runtime import (
     ReverseThePolarityIntent,
 )
 from .model import (
-    AutoContinue,
     CastOrDeclineChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.draw_library_03_runtime import (
     NYSSA_CHOOSE_TARGETS_HANDLER_ID,
@@ -55,12 +49,7 @@ from ..semantic_runtime.draw_library_03_runtime import (
     NyssaSacrificeArtifactsIntent,
 )
 from .model import (
-    AutoContinue,
     ReferenceSetChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.draw_library_05_runtime import (
     MidnightCrusaderShuttleIntent,
@@ -72,7 +61,6 @@ from ..semantic_runtime.draw_library_05_runtime import (
     SHUTTLE_NAME,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -878,8 +866,7 @@ class EmergentSequenceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_basic_land_library_refs(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -899,13 +886,8 @@ class EmergentSequenceChoiceHandler:
                 minimum=0,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": EMERGENT_SEQUENCE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                EMERGENT_SEQUENCE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -917,8 +899,7 @@ class EmergentSequenceChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected_ref = _extract_optional_single_ref(response, "selected_ref")
         if selected_ref is not None and selected_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -953,8 +934,7 @@ class ExponentialGrowthChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _resolve_x_value(item, effect)
         legal_refs = _legal_creature_battlefield_refs(host_or_query)
         if not legal_refs:
@@ -992,8 +972,7 @@ class ExponentialGrowthChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _resolve_x_value(item, effect)
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
@@ -1018,6 +997,8 @@ P2_B7_10_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_12_choices ===
 from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 class GravenLoreChoiceHandler:
@@ -1034,8 +1015,7 @@ class GravenLoreChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         scry_count = _resolve_snow_mana_spent(effect, item)
         legal_refs = _top_library_refs(host_or_query, controller, scry_count)
         if not legal_refs:
@@ -1086,8 +1066,7 @@ class GravenLoreChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         scry_count = _resolve_snow_mana_spent(effect, item)
         if request is None:
             return intent_completion(
@@ -1137,8 +1116,7 @@ class KarfellHarbingerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1162,8 +1140,7 @@ class KarfellHarbingerChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")

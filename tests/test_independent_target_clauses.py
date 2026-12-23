@@ -324,8 +324,7 @@ class IndependentTargetClauseNativeTests(InheritedNativeFixture,unittest.TestCas
                     command = {'action_id': 'choose', 'choice': 'Lifelink'}
                     self.reject(session, 'B', command)
                     session = self.replay(session, load=True)
-                    result = session.act('pilot:A', command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     self.assertIsNone(self.resolve(session))
                 current = session.state.cards[creature.object_id]
                 self.assertEqual(not creature_leaves, 'lifelink' in session.engine._combat_keywords(current))

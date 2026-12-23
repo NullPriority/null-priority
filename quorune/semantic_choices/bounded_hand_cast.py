@@ -8,8 +8,7 @@ from ..discover_model import discover_options_fingerprint
 from ..replacement.immutable import FrozenMap
 from ..rules.hand_inspection import InspectHandIntent
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

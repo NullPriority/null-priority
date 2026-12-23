@@ -1,28 +1,20 @@
 """A cast trigger consumes the committed spell value, even after it leaves the stack."""
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class CastManaValueSourceGrowthTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="cast-mana-value-source-growth.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "cast-mana-value-source-growth-cards.json",
         ),
         deck_name="Cast mana value",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_cicada_uses_announced_mana_value_and_grants_trample_for_zero(self):

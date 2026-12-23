@@ -13,11 +13,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.modal_selection import OPTIONAL_CAST_TRIGGER_MODAL_CAPABILITY
 from quorune.rules.opponent_spell_or_permanent_return import OPPOSING_SPELL_CAPABILITY, OPPOSING_SPELL_FIELD
 from scripts.build_test_database import build_fixture_database

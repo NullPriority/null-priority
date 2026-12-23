@@ -8,8 +8,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules.void_counter_play import CHOICE_FIELD, grant_effect, is_choice_effect
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

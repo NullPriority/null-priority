@@ -2,8 +2,6 @@ import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from copy import deepcopy
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -131,13 +129,9 @@ class LegendStateBasedChoiceModelTests(unittest.TestCase):
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 
 
 class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -154,10 +148,7 @@ class LegendStateBasedChoiceNativeTests(InheritedNativeFixture, unittest.TestCas
         land_count=14,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, seed, *, legacy=False, zero_toughness=False, destination_replacements=False, composed=False):
         s = self.session(seed)

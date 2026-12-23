@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from common import keep_all, load_assets, make_session
 from quorune.engine import TURN_STEPS
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 class EndStepRuleTests(unittest.TestCase):
@@ -17,9 +19,7 @@ class EndStepRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -116,14 +116,13 @@ class EndStepRuleTests(unittest.TestCase):
         engine.pump()
         session.initial_checkpoint = checkpoint_envelope(engine.state)
         for seat in ("A", "B"):
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "a": "pass",
                     "reason": "Pass the ordinary end-step priority window.",
                 },
             )
-            self.assertTrue(result.ok, result.summary)
 
         self.assertEqual("B", engine.state.active_player)
         with tempfile.TemporaryDirectory() as temporary:
@@ -180,7 +179,7 @@ class EndStepRuleTests(unittest.TestCase):
             item["label"]: item["id"]
             for item in packet["decision"]["ctx"]["triggers"]
         }
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
@@ -190,7 +189,6 @@ class EndStepRuleTests(unittest.TestCase):
                 ],
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             {
                 "CR 513 permanent end-step trigger",

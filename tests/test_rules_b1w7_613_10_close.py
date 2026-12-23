@@ -11,10 +11,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_capability_shapes import CONTROLLER_DAMAGE_LIFE_FLOOR_HANDLER
 from quorune.rules.match_outcome_restrictions import (
     MatchOutcomeRestrictions,
@@ -25,6 +22,7 @@ from quorune.semantic_runtime.damage_results import collect_damage_result_replac
 from quorune.semantic_runtime.player_target_protection import evaluate_player_continuous_effects
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def _minimal_host(
@@ -182,18 +180,9 @@ class Cr613_10DelegationReplayTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "cr613_10_b1w7.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "CR 613.10 B1-w7 fixture",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, database, deck_name="CR 613.10 B1-w7 fixture")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_delegated_match_outcome_and_damage_results_replay_identically(self):
         game = self.session(613107)

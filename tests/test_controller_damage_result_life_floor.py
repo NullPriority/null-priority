@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -12,17 +10,13 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement import ReplaceableEvent
 from quorune.replacement.applicability import condition_matches
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.damage_results import (
     DamageResultReplacementSourceContext, default_damage_result_replacement_registry,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -165,8 +159,7 @@ class ControllerDamageResultLifeFloorTests(InheritedNativeFixture, unittest.Test
                     there = {"action_id": "turn-face-up:" + source.ref, "pay": "auto"}
                     self.assertFalse(branch.act("pilot:B", there).ok)
                     self.assertEqual(before, authoritative_state_hash(branch.state))
-                    up = branch.act("pilot:A", there)
-                    self.assertTrue(up.ok, up.summary)
+                    up = scenario.accepted_action(self, branch.act, "pilot:A", there)
                     self.assertFalse(branch.state.cards[source.object_id].face_down)
                 self.resolve_top(branch)
                 self.assertEqual(reveal, branch.state.players["A"].in_game)

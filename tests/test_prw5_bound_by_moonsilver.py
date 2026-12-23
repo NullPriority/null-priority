@@ -19,6 +19,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.permanent_transform import transform_permanent
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 PROFILE = "commander_review"
@@ -202,9 +203,7 @@ class PaidAuraMoveTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Aura", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
                                           DeckEntry("Plains", 99)], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_aura_controller_sacrifices_another_permanent_and_moves_only_once(self):
         from quorune.record import authoritative_state_hash
@@ -233,8 +232,7 @@ class PaidAuraMoveTests(InheritedNativeFixture, unittest.TestCase):
         reject("B", command)
         reject("A", dict(command, cost_cards=[aura.ref]))
         reject("A", dict(command, cost_cards=[first.ref]))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
         self.assertEqual(first.object_id, game.state.cards[aura.object_id].attached_to)
         game = self.replay(game, load=True)

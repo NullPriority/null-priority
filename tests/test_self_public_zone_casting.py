@@ -26,6 +26,7 @@ from quorune.compiler.casting_activation_metadata_templates import static_self_z
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfPublicZoneCompilerTests(unittest.TestCase):
@@ -102,13 +103,9 @@ class SelfPublicZoneRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name).resolve() / 'public-zone-casting.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/self-public-zone-cards.json', ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public-zone permission witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public-zone permission witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, session, *, actor='A', active='A', mana=None):
         engine = session.engine

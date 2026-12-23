@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.balor import MODE_2_CAPABILITY, MODE_2_HANDLER_ID, MODE_2_OPERATION
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

@@ -11,16 +11,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.public_zone_conditions import public_zone_condition
 from quorune.public_zone_condition_model import public_zone_fact_value, public_zone_condition_capabilities, PUBLIC_ZONE_CONDITION_CAPABILITY as CAPABILITY
 from quorune.continuous_conditions import FixedPublicStateConditionSpec
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicZoneConditionModelTests(unittest.TestCase):
@@ -110,15 +108,9 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'public-zone-conditions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-zone-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public zone conditions', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 40)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public zone conditions', land_count=40)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def hand_size(self, s, seat, count):
         player = s.state.players[seat]
@@ -206,16 +198,14 @@ class PublicZoneConditionRuntimeTests(unittest.TestCase):
                 break
             self.assertIsNotNone(decision)
             self.assertEqual('priority', decision.kind)
-            result = s.act(s.pending_principals()[0], {'action_id': 'pass'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, s.pending_principals()[0], {'action_id': 'pass'})
         self.assertEqual('choice.apnap', s.state.pending_decision.kind)
         selected = s.state.cards[s.state.players['B'].zones['hand'][0]].ref
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:D', {'action_id': 'choose', 'cards': [selected]}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         s = self.replay(s, load=True)
-        result = s.act('pilot:B', {'action_id': 'choose', 'cards': [selected]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:B', {'action_id': 'choose', 'cards': [selected]})
         self.assertIsNone(self.resolve(s))
         self.assertEqual((5, 5), self.stats(s, source))
         self.advance(s, lambda current: current.state.phase == 'postcombat_main')

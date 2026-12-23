@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,10 +13,8 @@ import test_fixed_reveal_additional_costs as reveal
 from test_granted_skulk import record
 
 from quorune.rules.amplify import AMPLIFY_CAPABILITY, AMPLIFY_HANDLER, amplify_hand_reveals, AmplifyHandCard, AmplifySpec
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.amplify import AmplifyEntryOperation
 from quorune.replacement.model import (
@@ -31,7 +27,7 @@ from quorune.replacement.ordering import (
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 ORIGINALS = (
@@ -181,18 +177,13 @@ class AmplifyRuntimeTests(unittest.TestCase):
     replay = reveal.FixedRevealCostRuntimeTests.replay
     reject = reveal.FixedRevealCostRuntimeTests.reject
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='amplify.sqlite3',
         sources=('bound-effect-program-cards.json', 'amplify-cards.json'),
         deck_name='Amplify witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast_for_entry(self, session, card, mana):
         self.fund(session, mana)

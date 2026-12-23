@@ -11,11 +11,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -40,10 +38,7 @@ class AnnouncedPermanentMulticopyWitnesses(InheritedNativeFixture, unittest.Test
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "multicopy.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mirrorworks Witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Mirrorworks Witness")
 
     def _scene(self, seed):
         game = self.session(seed)

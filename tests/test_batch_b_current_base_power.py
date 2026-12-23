@@ -10,12 +10,10 @@ from _quorune_rules_native import CurrentBasePowerCounters
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -43,10 +41,7 @@ class ControllerCurrentBasePowerWitnesses(InheritedNativeFixture, unittest.TestC
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "current-base-power.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Power comparison", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Power comparison")
 
     def test_each_controlled_creature_uses_its_own_current_power_and_replays(self):
         game = self.session(903113)

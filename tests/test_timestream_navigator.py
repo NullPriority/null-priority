@@ -5,33 +5,26 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.activated_ability_descriptor import SOURCE_LIBRARY_BOTTOM_CAPABILITY
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation_zone_change_costs import activation_zone_change_cost_reference
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 NAME = "Timestream Navigator"
 
 
 class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='navigator.sqlite3',
         sources=('bound-effect-program-cards.json', 'timestream-navigator-cards.json'),
         deck_name='Navigator witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_navigator_exact_cost_shape_and_authority_fail_closed(self):
@@ -151,15 +144,13 @@ class TimestreamNavigatorTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class SelectedCreatureUntapNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="halo-fountain.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "halo-fountain-cards.json",
         ),
         deck_name="Halo Fountain costs",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def prepare_payment(self, seed, *, count, white, mana_creature=True):

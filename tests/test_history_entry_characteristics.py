@@ -12,6 +12,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import ORACLE_COMPILER_VERSION
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 def _diagnostic_head(root):
     # An exported source tree has no revision of its own. Never report an
@@ -71,10 +72,7 @@ class HistoryEntryCharacteristicReproduction(unittest.TestCase):
             DeckEntry("Generic Blink Plains", 15),
         ], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _check_post_event_entry_characteristics(self, *, ordinary_zone_entry=False, owner_only=False):
         session = self.session(48020001)

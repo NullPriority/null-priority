@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.fixed_public_multi_event_bindings import fixed_public_multi_event_binding_spec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='trigger.subscription.fixed_multi_event'
 TEXT='At the beginning of your upkeep and whenever you cast a green spell, put a charge counter on this artifact.'
@@ -118,8 +119,7 @@ class ScheduledPairNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Scheduled pairs',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def step(self,session,seat,phase,step):
         from quorune.engine import TURN_STEPS

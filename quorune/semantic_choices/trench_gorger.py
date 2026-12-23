@@ -15,7 +15,6 @@ from ..semantic_runtime.trench_gorger import (
     legal_library_land_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

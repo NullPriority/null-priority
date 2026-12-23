@@ -34,6 +34,7 @@ from quorune.rules.casting_additional_costs import CostXBinding, valid_announced
 from quorune.rules.cross_zone_characteristics import project_live_stats
 from quorune.rules.stack_controller_payment_cost import referenced_cost_x
 from quorune.rules.symbol_mana_value import mana_value_of_cost
+from native_database_fixture import native_database_teardown
 
 
 class _MinimalManaHost:
@@ -56,9 +57,7 @@ class RulesRc2Matrix4Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _new_session(self, seed: int = 20261219):
         return make_session(self.db, self.mishra, self.zimone, seed=seed)

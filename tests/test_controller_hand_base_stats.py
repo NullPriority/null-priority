@@ -3,35 +3,28 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules import controller_hand_base_stats
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class ControllerHandBaseStatsTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="controller-hand-base-stats.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "controller-hand-base-stats-cards.json",
         ),
         deck_name="Hand count base stats",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_jolrael_sets_only_current_creatures_to_hand_size_after_a_real_response(self):

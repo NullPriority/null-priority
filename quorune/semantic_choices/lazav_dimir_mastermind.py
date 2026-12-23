@@ -11,7 +11,6 @@ from ..rules.lazav_dimir_mastermind import (
     COPY_OPERATION,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

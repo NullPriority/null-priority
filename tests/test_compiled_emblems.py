@@ -921,7 +921,7 @@ PROFILE = "commander_review"
 
 
 class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='tezzeret-artifact-result.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -931,8 +931,6 @@ class TezzeretArtifactResultTests(InheritedNativeFixture, unittest.TestCase):
             'activation-result-views-cards.json',
         ),
         deck_name='Artifact loyalty and emblem',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def assert_command(self, game, seat, command):
@@ -1207,10 +1205,7 @@ class CommandStormEmblemNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "command-storm.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original command Storm", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Original command Storm")
 
     def _activate_ral(self, game, ral, ability_id):
         self.priority(game, "A")

@@ -14,8 +14,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discard_result_model import (
     DISCARD_RESULT_CAPABILITY,
     EVENT_PLAYER_DISCARD_RESULT_CAPABILITY as CAPABILITY,
@@ -24,7 +22,6 @@ from quorune.discard_result_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_arrival_order import GRAVEYARD_ARRIVAL_ORDER_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card

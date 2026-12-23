@@ -12,11 +12,8 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_designation_templates import entry_designation_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.zone_replacements import default_zone_change_replacement_registry
@@ -25,6 +22,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_chosen_color_mana as mana_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'zone.entry.color_designation_composition'
@@ -141,15 +139,9 @@ class EntryColorCompositionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/chosen-color-mana-cards.json',
             ROOT / 'tests/fixtures/entry-color-composition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Entry color witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Entry color witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def play(self, session, source):
         offered = session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']

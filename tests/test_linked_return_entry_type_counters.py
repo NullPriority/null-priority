@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,8 +10,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_exile_return_model import (
     LINKED_TYPE_ENTRY_COUNTERS_CAPABILITY,
     LINKED_TYPE_ENTRY_COUNTERS_VERSION,
@@ -22,8 +18,6 @@ from quorune.linked_exile_return_model import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -126,8 +120,7 @@ class LinkedReturnEntryTypeCounterTests(InheritedNativeFixture, unittest.TestCas
                 before = authoritative_state_hash(resumed.state)
                 self.assertFalse(resumed.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(resumed.state))
-                chosen = resumed.act("pilot:A", command)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, resumed.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(resumed))
                 self.assertEqual(1, self.current(resumed, creature).counters.get("+1/+1", 0))
                 self.assertEqual(4, self.current(resumed, walker).counters.get("loyalty", 0))

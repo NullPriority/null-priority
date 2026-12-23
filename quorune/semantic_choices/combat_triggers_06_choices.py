@@ -46,12 +46,7 @@ from ..semantic_runtime.combat_triggers_berserker_chaos_runtime import (
     legal_battlefield_creatures,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_06_runtime import (
     EARTH_RUMBLE_AMOUNT,
@@ -107,6 +102,7 @@ from ..semantic_runtime.combat_triggers_ent_gollum_runtime import (
     legal_opponent_creatures,
     top_two_library_refs,
 )
+from .model import capability_choice_context
 
 
 # === p2_b2_27_choices ===
@@ -1007,13 +1003,8 @@ class EntsFuryChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(1, len(own_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ENTS_FURY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ENTS_FURY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1249,13 +1240,8 @@ class GollumChooseKindChoiceHandler:
                 field_name="chosen_kind",
                 legal_values=("land", "nonland"),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": GOLLUM_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                GOLLUM_NAME, self.capability, controller, source_ref,
             ),
         )
 

@@ -10,6 +10,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class LibrarySearchDispatchNativeTests(InheritedNativeFixture,unittest.TestCase):
@@ -627,11 +628,7 @@ class OpponentLandSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "library-search-rules-cards.json", "bargain-cards.json",
             "entry-x-result-cards.json", "external-entry-tapped-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Coordinated land searches", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 22),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Coordinated land searches", land_count=22)
 
     def prepare_discovery(self, seed, *, objects=(), legacy=False):
         game = self.session(seed)
@@ -930,11 +927,7 @@ class ArchivistSearchNativeTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "library-search-rules-cards.json",
             "life-gain-prohibition-cards.json", "archivist-of-oghma-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Archivist search observations", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 22),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Archivist search observations", land_count=22)
 
     prepare_discovery = OpponentLandSearchNativeTests.prepare_discovery
     choose = OpponentLandSearchNativeTests.choose

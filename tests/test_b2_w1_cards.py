@@ -38,6 +38,7 @@ from quorune.rules.casting.proposal import build_cast_offer
 from quorune.session import CommanderSession
 from quorune.turn_priority_owner import inspection_telemetry_scope
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -265,10 +266,7 @@ class Batch2Wave1CardTests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _new_session(self, seed: int = 1) -> CommanderSession:
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=4)

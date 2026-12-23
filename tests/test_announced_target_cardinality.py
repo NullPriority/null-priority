@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
@@ -39,15 +40,9 @@ class AnnouncedTargetCardinalityRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/announced-target-cardinality-cards.json',
             ROOT/'tests/fixtures/targeted-spell-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Announced target witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Announced target witnesses')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_original_gridlock_uses_one_announced_x_for_cost_and_distinct_targets(self):
         session = self.session(729201)

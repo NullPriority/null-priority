@@ -35,6 +35,7 @@ from quorune.saddle import (
 from quorune.semantic_runtime.activated_abilities import ActivatedAbilityCatalogHandler
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 ATTACK = "Whenever this creature attacks while saddled, it gets +1/+2 and gains flying until end of turn."
@@ -188,15 +189,9 @@ class SaddleNativeTests(unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/crew-power-bonus-cards.json",
             ROOT / "tests/fixtures/ordinary-saddle-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Saddle", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Saddle")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offers(self, session, source):
         return [row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

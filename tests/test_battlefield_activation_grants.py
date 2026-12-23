@@ -57,8 +57,7 @@ class BattlefieldActivationGrantTests(InheritedNativeFixture, unittest.TestCase)
         return [row for row in rows if row['id'].startswith(prefix)]
 
     def accept(self, game, seat, action, **kwargs):
-        result = game.act(f'pilot:{seat}', {'action_id':action,'pay':'auto',**kwargs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f'pilot:{seat}', {'action_id':action,'pay':'auto',**kwargs})
 
     def test_exact_source_contract_and_malformed_handler_fail_closed(self):
         source = self.db.lookup(SOURCE, fuzzy=False)

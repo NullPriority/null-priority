@@ -28,6 +28,7 @@ from quorune.target_cardinality import (
     bind_announced_target_schema,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Erebos's Intervention"
@@ -59,10 +60,7 @@ class ErebosInterventionTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_scaled_target_cardinality_v4_and_historical_shapes(self):
         v1 = AnnouncedTargetCardinality(selection="up_to", parameter="x", schema_version=1)

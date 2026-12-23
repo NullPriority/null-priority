@@ -7,13 +7,11 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ReorderLibraryTopIntent, RevealLibraryCardsIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     OrderingChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

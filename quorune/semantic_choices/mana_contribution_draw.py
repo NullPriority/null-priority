@@ -20,7 +20,6 @@ from ..turn_priority_model import apnap_participants
 from ..util import stable_json
 from .model import (
     ScalarChoice,
-    SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
     SemanticChoiceRequest,

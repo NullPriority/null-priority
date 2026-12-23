@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_exile_return_shapes import linked_exile_return_node_capabilities
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 TERMINAL = 'Exile this Saga, then return it to the battlefield transformed under your control.'
 SAGA = "Tales of Master Seshiro // Seshiro's Living Legacy"
@@ -51,10 +52,7 @@ class TransformingSagaFixture:
         cls.deck = DeckDefinition('Transforming Saga', [DeckEntry('Sliver Hivelord', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
 
 class TransformingSagaModelTests(unittest.TestCase):

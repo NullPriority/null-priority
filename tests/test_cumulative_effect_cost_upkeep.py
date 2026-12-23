@@ -3,6 +3,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import unittest
 from quorune.cumulative_effect_cost_upkeep import UpkeepEffectCostSpec,compile_effect_cost_upkeep
+from native_database_fixture import native_database_teardown
 
 class CumulativeEffectCostModelTests(unittest.TestCase):
     def test_both_original_costs_roundtrip_with_explicit_new_wrapper(self):
@@ -269,8 +270,7 @@ class CumulativeEffectCostCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'upkeep-effects-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/cumulative-effect-cost-upkeep-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_both_full_originals_close_normally_and_cost_data_preserves_concrete_authority(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs

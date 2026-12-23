@@ -41,6 +41,7 @@ from quorune.rules.effect_discard_library_top import (
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -110,9 +111,7 @@ class ReplacementFamilyWave4P1Tests(unittest.TestCase):
         )
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         return make_rules_fixture_session(

@@ -1,9 +1,8 @@
 """A complete landfall trigger with an ordered mana and second-resolution reveal."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
@@ -14,15 +13,11 @@ from quorune.ability_resolution_ordinal import (
     ABILITY_RESOLVED_HISTORY, SECOND_LAND_ENTRY_REVEAL_CAPABILITY, validate_second_ability_reveal,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap, thaw_value
 from quorune.resolution_mana_model import ResolutionManaChoiceSpec
 from quorune.rules.ability_resolution_ordinal_shapes import second_ability_reveal_runtime_dependencies
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -51,8 +46,7 @@ class SecondLandfallRevealUntilSubtypeMatchTests(InheritedNativeFixture, unittes
         self.checkpoint(game)
 
     def act_ok(self, game, seat, request):
-        result = game.act("pilot:" + seat, request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, request)
 
     def play_land(self, game, land, seat="A"):
         self.priority(game, seat)
@@ -117,8 +111,7 @@ class SecondLandfallRevealUntilSubtypeMatchTests(InheritedNativeFixture, unittes
                     self.assertNotIn(suffix.ref, json.dumps(prospective))
                 game = self.replay(game, load=True)
                 before = authoritative_state_hash(game.state)
-                denied = game.act("pilot:B", {"action_id": "choose", "choice": "G"})
-                self.assertFalse(denied.ok, denied.summary)
+                denied = scenario.rejected_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "G"})
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.choose_color(game, "G")
 

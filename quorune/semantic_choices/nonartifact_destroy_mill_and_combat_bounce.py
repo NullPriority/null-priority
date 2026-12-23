@@ -21,7 +21,6 @@ from ..semantic_runtime.nonartifact_destroy_mill_and_combat_bounce import (
     legal_nonartifact_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -32,6 +31,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -73,10 +73,7 @@ class GrislySpectacleChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_nonartifact_creature_refs(host_or_query)
 
         has_explicit, explicit_target = self._extract_explicit_target(effect)
@@ -210,10 +207,7 @@ class LeylinePhantomChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="leyline_phantom_combat_damage_bounce",
             intent=self._build_intent(controller, source_ref, effect),

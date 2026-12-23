@@ -31,6 +31,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def state_host():
@@ -246,8 +247,7 @@ class ActivationPublicStateNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Activation predicates',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offered(self,session,source,ability_id):
         return next((r for r in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if r['id']=='activate:'+source.ref+':'+ability_id),None)

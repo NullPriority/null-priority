@@ -16,12 +16,9 @@ from ..rules.upkeep_fade_counter_tap import (
 )
 from ..semantic_runtime.intents import RecordChoiceIntent, SetPermanentsTappedIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

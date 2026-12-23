@@ -11,12 +11,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.loyalty_permission_history import planeswalker_loyalty_paid_this_turn, remaining_additional_loyalty_uses
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.loyalty_permission_programs import (
     ADDITIONAL_USE_CAPABILITY, LOYALTY_ABSENCE_CAPABILITY, additional_loyalty_effect,
 )

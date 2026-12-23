@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -11,13 +9,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import SAME_TURN_GRAVEYARD_RETURN_VERSION
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -82,11 +76,10 @@ class SameTurnGraveyardReturnSetTests(InheritedNativeFixture, unittest.TestCase)
         self.resolve_top(game)
         self.priority(game, "A")
         offer = self.action(game, "A", discard)
-        cast = game.act("pilot:A", {
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "discard_cards": [self.current(game, stale).ref],
             "pay": "auto", "reserve": {"C": 3, "W": 1},
         })
-        self.assertTrue(cast.ok, cast.summary)
         self.resolve_top(game)
         self.assertNotEqual(original, self.current(game, stale).logical_object_id)
         self.assertEqual("graveyard", self.current(game, stale).zone)

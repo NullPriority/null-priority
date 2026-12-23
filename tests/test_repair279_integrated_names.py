@@ -1,4 +1,5 @@
 """Exercise the two reviewed scope producers through actual decisions."""
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from unittest.mock import patch
@@ -65,8 +66,7 @@ class IntegratedNames(unittest.TestCase):
         land.prepare(game, mana={})
         land.assert_closed(game, source)
         land.checkpoint(game)
-        played = game.act("pilot:A", {"action_id": f"play-land:{source.ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{source.ref}"})
         self.assertEqual("semantic.choice", land.resolve(game).kind)
         game = land.replay(game, load=True)
         command = {"action_id": "choose", "card_name": "hanweir battlements"}
@@ -74,8 +74,7 @@ class IntegratedNames(unittest.TestCase):
         land.reject_unchanged(game, "B", command)
         land.reject_unchanged(game, "A", dict(command, card_name=name))
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(land.resolve(game))
         restored = land.replay(game, load=True)
         fact = restored.state.cards[source.object_id].annotations[DESIGNATION_FIELD]

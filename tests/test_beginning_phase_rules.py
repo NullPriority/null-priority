@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -10,6 +11,7 @@ from quorune.engine import TURN_STEPS
 from quorune.model import GameConfig
 from quorune.record import replay_record
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 class BeginningPhaseRuleTests(unittest.TestCase):
@@ -17,9 +19,7 @@ class BeginningPhaseRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_contract_traces_every_cr_501_rule(self):
         root = Path(__file__).resolve().parents[1]
@@ -60,8 +60,7 @@ class BeginningPhaseRuleTests(unittest.TestCase):
         self.assertEqual((1, "A", "upkeep"), (state.turn_sequence, state.active_player, state.step))
         before = state.event_sequence
         for seat in ("A", "B"):
-            result = session.act(f"pilot:{seat}", {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"a": "pass"})
         self.assertEqual(("precombat_main", "main"), (state.phase, state.step))
         self.assertEqual(
             ["untap", "upkeep", "main"],
@@ -102,7 +101,7 @@ class BeginningPhaseRuleTests(unittest.TestCase):
         for expected_step in ("upkeep", "draw"):
             self.assertEqual(expected_step, engine.state.step)
             for seat in ("A", "B"):
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     f"pilot:{seat}",
                     {
                         "a": "pass",
@@ -111,7 +110,6 @@ class BeginningPhaseRuleTests(unittest.TestCase):
                         ),
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
 
         self.assertEqual(
             ("precombat_main", "main"),

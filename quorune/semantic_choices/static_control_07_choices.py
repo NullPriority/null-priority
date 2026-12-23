@@ -19,7 +19,6 @@ from ..semantic_runtime.static_control_11_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -64,13 +63,7 @@ from ..semantic_runtime.static_control_falkenrath_flood_runtime import (
     permanent_card_refs_in_hand,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.static_control_helicarrier_mister_runtime import (

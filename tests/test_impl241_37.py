@@ -42,9 +42,8 @@ class CrewPaymentTests(unittest.TestCase):
         return offer["id"]
 
     def activate(self, session, source, *payers):
-        result = session.act("pilot:A", {"action_id": self.action(session, source),
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": self.action(session, source),
                                          "cost_cards": [payer.ref for payer in payers]})
-        self.assertTrue(result.ok, result.summary)
         item = session.state.stack[-1]
         receipt = CrewPaymentReceipt.from_activation(item)
         self.assertEqual((item.ref, source.logical_object_id),

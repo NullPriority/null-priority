@@ -36,6 +36,7 @@ from quorune.rules.attacking_card_entry import (
 )
 from quorune.rules.graveyard_arrival_order import GraveyardArrivalChoiceRequired
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 class Core3Rules404And508Tests(unittest.TestCase):
@@ -221,11 +222,7 @@ class Core3Rules404And508Tests(unittest.TestCase):
         timestamps = {card.zone_timestamp for card in (c1, c2, a1, a2, d1)}
         self.assertEqual(1, len(timestamps))
 
-        with tempfile.TemporaryDirectory() as tmp:
-            record_dir = Path(tmp) / "cr4043-apnap"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "cr4043-apnap")
         self.assertEqual(2, replay["commands"])
 
     def test_404_3_single_card_token_and_replacement_redirect_skip_prompt(self):

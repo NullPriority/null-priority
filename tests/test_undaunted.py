@@ -23,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as actions
 import test_fixed_self_cost_surfaces as costs
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class UndauntedCompilerTests(unittest.TestCase):
@@ -123,15 +124,9 @@ class UndauntedRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'undaunted.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/undaunted-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Undaunted witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Undaunted witness', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered(self, session, card, actor='A'):
         return next((row for row in session.packet('pilot:' + actor, full=True)['decision']['ctx']['legal']['actions']

@@ -1,27 +1,22 @@
 from __future__ import annotations
 
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.amass import (
     FixedAmassSpec,
     amassed_army_result_binding,
     bind_amassed_army_follow_up,
 )
-from quorune.carddb import CardDatabase
 from quorune.compiler.amass_templates import (
     AMASSED_ARMY_RESULT_REF,
     AmassedArmyResultBinding,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_query import ObjectQueryResult
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.amass import (
     AMASS_COMPLETED,
     AmassCompletion,
@@ -35,7 +30,6 @@ from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.self_counter_keyword_actions import (
     FixedSelfCounterKeywordActionHandler,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 def _object_row(*, counters: dict[str, int] | None = None) -> ObjectQueryResult:
@@ -109,18 +103,13 @@ class RulesB14W5AdaptZeroTests(unittest.TestCase):
 class RulesB14W5AmassBindingTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b14w5_rules.sqlite3",
         sources=("bound-effect-program-cards.json",),
         deck_name="Rules B14-w5",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b14w5_701_47c_amassed_army_binding_wired_to_completion_and_commit(self):
         game = self.session(7014703)

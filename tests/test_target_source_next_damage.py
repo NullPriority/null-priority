@@ -248,8 +248,7 @@ class TargetSourceNextDamageTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:D", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:D", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(40, game.state.players["D"].life)
         for seat, life in (("A", 40), ("C", 39)):

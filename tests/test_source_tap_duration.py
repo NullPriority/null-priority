@@ -3,21 +3,15 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import _reviewed_effect_template
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.untap_steps import current_untap_step_plan
 from quorune.source_tap_effect import (
     SOURCE_TAP_EFFECT_CAPABILITY, SOURCE_TAP_EFFECT_FIELD, SOURCE_TAP_UNTAP_CAPABILITY,
@@ -27,7 +21,6 @@ from quorune.source_continuity import SourceContinuitySnapshot
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.declaration_rule_effects import continuous_journal_effect_from_dict
 from quorune.source_untap_rule_model import ResolvedSourceUntapRestraint
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceTapCompilerTests(unittest.TestCase):
@@ -111,12 +104,10 @@ class SourceTapCompilerTests(unittest.TestCase):
 class SourceTapNativeTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-tap-duration.sqlite3',
         sources=('bound-effect-program-cards.json', 'source-tap-duration-cards.json'),
         deck_name='Tapped source witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def activation(self, session, seat, card):

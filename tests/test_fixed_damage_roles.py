@@ -19,6 +19,7 @@ from quorune.compiler.fixed_damage_roles import fixed_damage_role_template
 from quorune.rules.fixed_damage_roles import fixed_damage_role_node_capabilities
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 NAMES=('Arc Trail','Boulder Dash','Lunge','Hungry Flames','Punish the Enemy','Shower of Sparks','Cone of Flame',
     'Cunning Strike','Explosive Welcome','Trick Shot','Conduct Electricity','Drakuseth, Maw of Flames',
@@ -98,8 +99,7 @@ class FixedDamageRoleNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Fixed damage roles',[DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,name,before=None,*,zone='hand'):
         s=self.session(2021037+len(name));source=self.add(s.engine,name,zone=zone)

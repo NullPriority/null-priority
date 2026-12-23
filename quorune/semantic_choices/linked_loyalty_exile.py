@@ -6,8 +6,7 @@ from ..rules.linked_loyalty_exile_model import (
 )
 from ..replacement.immutable import FrozenMap
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

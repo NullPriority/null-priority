@@ -33,7 +33,6 @@ from ..semantic_runtime.combat_triggers_19_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -44,6 +43,8 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
@@ -61,8 +62,7 @@ class SokenzanSmelterChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if not can_pay_generic_mana(host_or_query, controller, 1):
             return automatic_preparation(
                 reason="insufficient_mana",
@@ -100,8 +100,7 @@ class SokenzanSmelterChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         refs = _extract_multi_refs(response, "artifact_ref")
         if not refs:
             return intent_completion(
@@ -137,8 +136,7 @@ class BlessedDefianceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_controlled_creatures(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -152,13 +150,8 @@ class BlessedDefianceChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BLESSED_DEFIANCE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BLESSED_DEFIANCE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -170,8 +163,7 @@ class BlessedDefianceChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         refs = _extract_multi_refs(response, "target_ref")
         if len(refs) != 1 or refs[0] not in request.choice.legal_refs:
             raise SemanticChoiceError(f"Illegal creature target for {BLESSED_DEFIANCE_NAME}: {refs!r}")

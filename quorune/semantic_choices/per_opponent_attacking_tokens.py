@@ -6,8 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.per_opponent_attacking_tokens import per_opponent_token_inputs
 from ..semantic_runtime.intents import CreateTokenIntent
 from .model import (
-    AutoContinue, DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

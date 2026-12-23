@@ -1,29 +1,21 @@
 """Role definition children remain attached to the selected self-entry mode."""
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class EntryRoleChoiceModesTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="entry-role-choice-modes.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "entry-role-choice-mode-cards.json",
         ),
         deck_name="Role choice on entry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_charming_scoundrel_chooses_modes_and_targets_before_resolving(self):

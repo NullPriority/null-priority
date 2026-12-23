@@ -44,6 +44,8 @@ from quorune.rules.capabilities import (
 from quorune.semantic_runtime.mana_abilities import (
     fixed_mana_specs_from_descriptors,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def record(oracle_text: str, *, name: str = "Typed Mana Relic") -> CardRecord:
@@ -1001,8 +1003,7 @@ class FixedManaResultRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-mana-result-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mana result',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
     add=_Witnesses.add
@@ -1147,10 +1148,7 @@ class FixedTriggeredManaRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Fixed mana triggers', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def actions(self, session):
         return session.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
@@ -1616,9 +1614,7 @@ class FixedManaRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1931,11 +1927,7 @@ class FixedManaRuntimeTests(unittest.TestCase):
             {"a": "activate", "source": ring.ref, "ability": ability.ability_id},
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-mana-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-mana-replay")
 
     def test_compiled_alternative_output_is_advertised_accepted_and_replayed(self):
         session = self.session(60530)
@@ -1976,11 +1968,7 @@ class FixedManaRuntimeTests(unittest.TestCase):
         self.assertEqual(1, session.state.players[source.controller].mana_pool["R"])
         self.assertEqual(0, session.state.players[source.controller].mana_pool["B"])
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-mana-choice-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-mana-choice-replay")
 
     def test_restricted_fixed_mana_filters_payment_and_rolls_back(self):
         session = self.session(60531)

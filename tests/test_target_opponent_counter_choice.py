@@ -66,8 +66,7 @@ class TargetOpponentCounterChoiceTests(InheritedNativeFixture, unittest.TestCase
         self.cast(game, "A", source)
         pending = self.resolve(game)
         self.assertEqual(("semantic.target", ["A"]), (pending.kind, pending.actors))
-        selected = game.act("pilot:A", {"action_id": "choose", "targets": ["B"]})
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["B"]})
         trigger, = game.state.stack
         self.assertEqual(["B"], trigger.targets)
         return game, source, ordinary, veiled, foreign, hidden
@@ -88,8 +87,7 @@ class TargetOpponentCounterChoiceTests(InheritedNativeFixture, unittest.TestCase
             self.assertFalse(game.act("pilot:B", {**valid, "objects": malformed}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        counters = game.act("pilot:B", valid)
-        self.assertTrue(counters.ok, counters.summary)
+        counters = scenario.accepted_action(self, game.act, "pilot:B", valid)
         self.assertIsNone(self.resolve(game))
         selected = game.state.cards[veiled.object_id]
         self.assertEqual(1, selected.counters["deathtouch"])

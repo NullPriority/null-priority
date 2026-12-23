@@ -9,8 +9,7 @@ from ..rules.reanimation_counter_allocation import (
 )
 from ..semantic_runtime.intents import PlaceCountersOnTargetsIntent
 from .model import (
-    AutoContinue, DistributionChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DistributionChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

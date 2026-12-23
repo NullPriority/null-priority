@@ -25,6 +25,7 @@ from quorune.opponent_library_exile_model import FREE_ONE_TURN_PLAY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(default_registry):
@@ -83,10 +84,7 @@ class FamTailP1FireLordOzaiFreeOneTests(InheritedNativeFixture, unittest.TestCas
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @contextmanager
     def _using_extended(self):

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -9,8 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.object_query import exact_numeric_characteristic
@@ -22,6 +21,7 @@ from quorune.continuous_effect_model import Layer
 from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 TEXT = ('Threshold — As long as there are seven or more cards in your graveyard, '
@@ -98,15 +98,9 @@ class ConditionalColorGrantRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'conditional-color-grants.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/conditional-color-grant-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional color grants', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional color grants')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def graveyard(self, session, count, actor='A', prefix='threshold'):
         return [self.add(session.engine, 'Generic Bound Plains', seat=actor, zone='graveyard',
@@ -179,8 +173,7 @@ class ConditionalColorGrantRuntimeTests(unittest.TestCase):
         session = self.replay(session,load=True)
         before_hand = set(session.state.players['B'].zones['hand'])
         self.reject(session,'cast:'+spell.ref,'D',targets=[cards[0].ref],pay='auto')
-        result = session.act('pilot:A',{'action_id':'pass'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'pass'})
         result = session.act('pilot:B',{'action_id':'cast:'+spell.ref,'targets':[cards[0].ref],'pay':'auto'})
         self.assertTrue(result.ok,result.summary)
         self.assertIsNone(self.resolve(session))
@@ -254,8 +247,7 @@ class ConditionalColorGrantRuntimeTests(unittest.TestCase):
         self.assertIsNotNone(decision)
         self.assertEqual(['A'],decision.actors)
         self.reject(session,'choose','C',cards=[other.ref])
-        result=session.act('pilot:A',{'action_id':'choose','cards':[other.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','cards':[other.ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard',session.state.cards[other.object_id].zone)
         self.assertEqual('battlefield',session.state.cards[source.object_id].zone)

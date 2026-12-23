@@ -28,6 +28,7 @@ from quorune.ring_state import current_ring_state, prepare_ring_temptation, comm
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class RingCompilerAdmissionTests(unittest.TestCase):
@@ -126,19 +127,14 @@ class RingNativeActionTests(unittest.TestCase):
     resolve = actions.JobSelectRuntimeTests.resolve
     replay = actions.JobSelectRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='ring.sqlite3',
         sources=('bound-effect-program-cards.json', 'ring-original-cards.json'),
         deck_name='Ring originals',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=24,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_original_closed(self, name):
         card = self.db.lookup(name)

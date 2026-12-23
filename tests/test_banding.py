@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = 'combat.banding'
@@ -78,18 +79,13 @@ class BandingRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name)/'banding.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json', ROOT/'tests/fixtures/banding-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ordinary bands', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ordinary bands')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self, s, command, seat='A'):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def attack(self, s, attacks, bands=None):
@@ -525,10 +521,7 @@ class LegendaryBandGrantTests(unittest.TestCase):
             DeckEntry("Synthetic Tidal Guardian", 1, "commander"), DeckEntry("Synthetic Tidal Country", 30),
         ], ["Synthetic Tidal Guardian"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_fixed_legendary_banding_grant_and_keyword_loss_are_exact(self):
         from quorune.banding_model import LEGENDARY_BANDING_CAPABILITY, LEGENDARY_BANDING_KEYWORD

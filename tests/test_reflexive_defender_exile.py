@@ -7,13 +7,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.reflexive_defender_exile import CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 SOURCE = "Auron, Venerated Guardian"
@@ -26,11 +24,7 @@ class ReflexiveDefenderExileTests(InheritedNativeFixture, unittest.TestCase):
         db = Path(cls.temporary.name) / "reflexive-defender.sqlite3"
         fixtures = ("bound-effect-program-cards", "reflexive-defender-relative-exile-cards", "activation-public-state-cards")
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Defender-relative exile", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Defender-relative exile")
 
     def setup_attack(self, seed):
         game = self.session(seed)
@@ -63,11 +57,9 @@ class ReflexiveDefenderExileTests(InheritedNativeFixture, unittest.TestCase):
     def choose(self, game, target, rejected):
         before = authoritative_state_hash(game.state)
         for card in rejected:
-            result = game.act("pilot:A", {"action_id":"choose","targets":[card.ref]})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", {"action_id":"choose","targets":[card.ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id":"choose","targets":[target.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose","targets":[target.ref]})
 
     def test_actual_reflexive_locks_defender_at_announcement_exiles_and_returns_after_source_departure(self):
         game, source, target, equal, foreign, bounce, _ = self.setup_attack(603129)

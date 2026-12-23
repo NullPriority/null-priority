@@ -27,6 +27,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 EXILE = "Vault Passage"
@@ -396,16 +397,9 @@ class AnnouncedManaValueTargetTests(unittest.TestCase):
                                 FIXTURES / "announced-graveyard-copy-cards.json",
                                 FIXTURES / "fixed-public-state-characteristics-cards.json",
                                 FIXTURES / "damage-linked-graveyard-outcome-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced target witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Announced target witness")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_offer(self, session, spell, mana):
         scenario.prepare_checkpoint(self, session, mana=mana)

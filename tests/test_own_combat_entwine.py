@@ -11,8 +11,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import EXTRA_COMBAT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -105,8 +103,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def has_double_strike(self, game, card):
@@ -129,8 +126,7 @@ class OwnCombatEntwineTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "A", {**cast, "cost_option": cheap})
         self.reject(game, "A", {**cast, "pay": "manual", "payment": {"W": 3, "R": 2}})
         self.reject(game, "C", cast)
-        result = game.act("pilot:A", cast)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", cast)
         self.assertEqual(["mode_1", "mode_2"], game.state.stack[-1].modes)
         self.assertTrue(all(game.state.cards[card.object_id].tapped for card in (attacker, ally, opponent, rock)))
         game = self.replay(game, load=True)

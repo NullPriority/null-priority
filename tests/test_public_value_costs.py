@@ -19,8 +19,6 @@ from test_qualified_zone_event_queries import query_record
 from quorune.activation_cost_modifiers import (FixedActivationCostModifierSpec,
     ABILITY_LOCAL_MANA_REDUCTION_CAPABILITY, PUBLIC_QUANTITY_ACTIVATION_COST_CAPABILITY, activation_cost_prices)
 from quorune.activated_ability_descriptor import ABILITY_LOCAL_MANA_REDUCTION_FIELD
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -32,6 +30,7 @@ from quorune.target_cost_subject import TargetCostSubjectSpec
 from quorune.semantic_runtime.activation_costs import (FixedActivationCostModifierHandler,
     TargetedActivationCostModifierHandler, PublicQuantityActivationCostModifierHandler)
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicValueCostModelTests(unittest.TestCase):
@@ -243,12 +242,9 @@ class PublicValueCostNativeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'public-values.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/public-value-cost-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public value costs', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 24)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public value costs', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def requirements(self, session, card):
         return next(row['requirements'] for row in self.action(session, 'A', card)['cost_options'] if row['id'] == 'normal')

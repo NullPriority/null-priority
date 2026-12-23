@@ -3,21 +3,17 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
 from dataclasses import replace
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import type_parts
 from quorune.compiler.public_characteristic_aggregates import public_characteristic_aggregate
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_characteristic_aggregate_model import (
@@ -27,7 +23,6 @@ from quorune.public_characteristic_aggregate_model import (
 from quorune.public_characteristic_aggregates import current_public_characteristic_aggregate
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_fixed_copy_type_exceptions as copy_controls
 
@@ -87,7 +82,7 @@ class DistinctPublicCharacteristicCountTests(unittest.TestCase):
 class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unittest.TestCase):
     choose_copy = copy_controls.FixedCopyTypeExceptionRuntimeTests.choose_copy
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="distinct-public-values.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -98,8 +93,6 @@ class DistinctPublicCharacteristicCountActionTests(InheritedNativeFixture, unitt
             "static-characteristic-setting-cards.json",
         ),
         deck_name="Distinct public values",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=20,
     )
 

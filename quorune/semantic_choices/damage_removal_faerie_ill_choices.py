@@ -37,7 +37,6 @@ from ..semantic_runtime.damage_removal_faerie_ill_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -46,6 +45,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -91,21 +92,15 @@ class FaerieSlumberPartyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=f"{FAERIE_SLUMBER_PARTY_NAME}: Resolve return all creatures and create Faerie tokens.",
             choice=ScalarChoice(
                 field_name="action",
                 legal_values=("resolve",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": FAERIE_SLUMBER_PARTY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                FAERIE_SLUMBER_PARTY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -117,8 +112,7 @@ class FaerieSlumberPartyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _current_turn_sequence(host_or_query)
         return intent_completion(
             intent=FaerieSlumberPartyIntent(
@@ -150,21 +144,15 @@ class IllTimedExplosionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=f"{ILL_TIMED_EXPLOSION_NAME}: Draw two cards.",
             choice=ScalarChoice(
                 field_name="action",
                 legal_values=("resolve",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ILL_TIMED_EXPLOSION_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ILL_TIMED_EXPLOSION_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -176,8 +164,7 @@ class IllTimedExplosionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         next_effect = FrozenMap(
             {
                 "op": ILL_TIMED_EXPLOSION_DISCARD_OP,
@@ -216,8 +203,7 @@ class IllTimedExplosionDiscardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         hand_refs = legal_hand_cards(host_or_query, controller)
         if len(hand_refs) < 2:
             return automatic_preparation(
@@ -254,8 +240,7 @@ class IllTimedExplosionDiscardChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected = _extract_multi_refs(response, "discard_refs")
         if not selected:
             return intent_completion(

@@ -132,8 +132,7 @@ class SpellCasterSacrificePaymentTests(InheritedNativeFixture, unittest.TestCase
         return game.packet("pilot:" + actor, full=True)["decision"]["ctx"]
 
     def _accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _reject_unchanged(self, game, actor, command):
         before = authoritative_state_hash(game.state)

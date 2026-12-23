@@ -27,6 +27,7 @@ from quorune.rules import sycorax_commander as sycorax_rules
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -48,11 +49,7 @@ class P1_2SliceTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
         self_pinned = self.pinned_db

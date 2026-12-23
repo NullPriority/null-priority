@@ -3,22 +3,16 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_self_return import (
     GRAVEYARD_SELF_RETURN_CAPABILITY, GRAVEYARD_SELF_RETURN_VERSION,
     graveyard_opponent_life_gain_condition, graveyard_self_return_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -71,8 +65,7 @@ class OpponentLifeGainPaidGraveyardReturnTests(InheritedNativeFixture, unittest.
         self.assertEqual(before, authoritative_state_hash(game.state))
         if reload:
             game = self.replay(game, load=True)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
         return game
 
     def test_actual_damage_spell_must_reach_graveyard_before_the_gain(self):

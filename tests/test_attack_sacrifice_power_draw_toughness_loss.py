@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -12,12 +10,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -119,8 +113,7 @@ class AttackSacrificePowerDrawToughnessLossTests(InheritedNativeFixture, unittes
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         last_event = game.state.event_sequence
-        submitted = game.act("pilot:A", {"action_id": "choose", "cards": [spider.ref]})
-        self.assertTrue(submitted.ok, submitted.summary)
+        submitted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [spider.ref]})
         self.assertIsNone(self.resolve(game))
         drawn = set(game.state.players["A"].zones["hand"]) - old_hand
         self.assertEqual(5, len(drawn))

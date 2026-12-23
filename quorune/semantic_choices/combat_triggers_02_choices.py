@@ -68,13 +68,7 @@ from ..semantic_runtime.combat_triggers_07_runtime import (
     legal_players_for_predict,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -832,6 +826,7 @@ P2_B3_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b4_37_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .model import legal_refs_choice_context
 
 
 def _extract_chosen_name(response: Any) -> str:
@@ -1140,13 +1135,8 @@ class ArahboEminenceChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ARAHBO_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                ARAHBO_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

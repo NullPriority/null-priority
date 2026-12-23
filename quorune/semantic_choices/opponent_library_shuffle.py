@@ -13,8 +13,7 @@ from ..rules.opponent_library_shuffle import (
 from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.library_selection_intent import LibrarySelectionIntent
 from .model import (
-    AutoContinue, LibraryPartitionChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    LibraryPartitionChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

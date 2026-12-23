@@ -30,6 +30,7 @@ from quorune.rules.liliana_heretical_healer import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 LILIANA_NAME = "Liliana, Heretical Healer // Liliana, Defiant Necromancer"
@@ -107,10 +108,7 @@ class FamP1LilianaHereticalHealerTests(InheritedNativeFixture, unittest.TestCase
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
         game = self.session(seed)

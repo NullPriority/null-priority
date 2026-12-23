@@ -26,7 +26,6 @@ from .model import (
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

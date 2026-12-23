@@ -33,7 +33,6 @@ from ..semantic_runtime.static_control_prismatic_rayami_runtime import (
     legal_flashback_white_creatures,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -59,7 +58,6 @@ from ..semantic_runtime.static_control_15_runtime import (
     resolve_spell_mana_value,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -67,6 +65,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b4_33_choices ===
@@ -134,10 +134,8 @@ class PrismaticStrandsPreventChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Prismatic Strands (prevent)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Prismatic Strands (prevent)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -199,10 +197,8 @@ class PrismaticStrandsPreventChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Prismatic Strands (prevent)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Prismatic Strands (prevent)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -256,10 +252,8 @@ class PrismaticStrandsFlashbackChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Prismatic Strands (flashback)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Prismatic Strands (flashback)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         preset_creature = str(effect.get("creature_ref") or "")
@@ -325,10 +319,8 @@ class PrismaticStrandsFlashbackChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Prismatic Strands (flashback)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Prismatic Strands (flashback)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         selected = _extract_single_ref(response, "creature_ref")
@@ -381,10 +373,8 @@ class RayamiDeathReplacementChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Rayami (death replacement)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Rayami (death replacement)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         dying_card_ref = str(effect.get("dying_card_ref") or "")
@@ -412,10 +402,8 @@ class RayamiDeathReplacementChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Rayami (death replacement)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Rayami (death replacement)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         dying_card_ref = str(effect.get("dying_card_ref") or "")
@@ -461,10 +449,8 @@ class RayamiKeywordShareChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Rayami (keyword share)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Rayami (keyword share)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         return automatic_preparation(
@@ -489,10 +475,8 @@ class RayamiKeywordShareChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_33_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_33_version for Rayami (keyword share)"
-            )
+        require_choice_version(effect, 'p2_b4_33_version',
+                               'Unsupported p2_b4_33_version for Rayami (keyword share)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         return intent_completion(
@@ -581,8 +565,7 @@ class PrismariApprenticeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_card = _find_card_for_item(host_or_query, source_ref, item)
         if source_card is not None and getattr(source_card, "ref", None):
             source_ref = str(source_card.ref)
@@ -640,8 +623,7 @@ class ResoluteStrikeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_target_ref(effect, item)
         target_card = _card_by_ref(host_or_query, target_ref) if target_ref else None
 
@@ -720,8 +702,7 @@ class ResoluteStrikeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_target_ref(effect, item)
         equipment_ref = _extract_optional_ref(response, "equipment_ref")
         if equipment_ref is not None and equipment_ref not in request.choice.legal_refs:

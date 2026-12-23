@@ -1,5 +1,6 @@
 """Adversarial boundaries for the November 2026 keyword inventory."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from types import SimpleNamespace
 import unittest
@@ -980,8 +981,7 @@ class OfferingBoundaryTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual([game.state.cards[c.object_id].zone for c in (first, second, foreign)], ["battlefield"] * 3)
         game = witness.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(game.state.cards[source.object_id].zone, "stack")
         self.assertEqual(game.state.cards[second.object_id].zone, "graveyard")
         self.assertEqual(sum(game.state.players["A"].mana_pool.values()), 3)
@@ -1090,8 +1090,7 @@ class KeywordTransactionBoundaryTests(unittest.TestCase):
             self.assertTrue(card.face_down)
             self.assertFalse(card.counters.get("+1/+1", 0))
         card.annotations[MORPH_METHOD_ANNOTATION] = marker
-        accepted = session.act("pilot:B", {"action_id": offer["id"]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": offer["id"]})
         self.assertFalse(card.face_down)
         self.assertEqual(card.counters.get("+1/+1"), 1)
         with tempfile.TemporaryDirectory() as temporary:

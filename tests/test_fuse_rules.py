@@ -22,6 +22,7 @@ from quorune.rules.fuse_model import FuseHalf, FuseSpec, FUSE_ANNOTATION
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Alive // Well', 'Double Jump // Flying Kick', 'Down // Dirty', 'Far // Away',
     'Profit // Loss', 'Protect // Serve', 'Toil // Trouble', 'Turn // Burn', 'Wear // Tear')
@@ -47,15 +48,9 @@ class FuseTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'fuse.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fuse-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Ordered Fuse', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ordered Fuse')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_originals_have_normal_admission(self):
         for index, name in enumerate(NAMES):

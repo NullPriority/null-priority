@@ -1,18 +1,13 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.scalar_effect_amounts import scalar_effect_amount_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import _effect_template
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 class PublicCountResultCompilerTests(unittest.TestCase):
@@ -91,18 +86,13 @@ class PublicCountResultRuntimeTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     advance = native.CompiledReviewedTriggerConsumerTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='public-count-results.sqlite3',
         sources=('bound-effect-program-cards.json', 'public-count-result-cards.json'),
         deck_name='Public count witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_retained_optional_counts_keep_complete_normal_bindings(self):
         session = self.session(967_030)
@@ -168,13 +158,11 @@ class PublicCountResultRuntimeTests(unittest.TestCase):
         self.advance(session, lambda s: getattr(s.state.pending_decision, "kind", None) == "combat.attackers")
         command = {"action_id": "attack", "atk": {source.ref: "B"}}
         self.reject(session, command, seat="D")
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.priority(session, "B")
         for land in lands:
             row = next(row for row in self.actions(session, "B") if row["id"].startswith("activate:" + land.ref + ":"))
-            result = session.act("pilot:B", {"action_id": row["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": row["id"], "pay": "auto"})
         self.cast(session, removal, [removed.ref], seat="B")
         self.settle(session)
         self.assertEqual([40, 39, 39, 39], [session.state.players[seat].life for seat in "ABCD"])

@@ -1,40 +1,29 @@
 """CR 101.1/611.3/704.5j: current exemption lifetime, normal original admission."""
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_fixed_copy_type_exceptions
 
 
 class LegendRuleExemptionNativeTests(InheritedNativeFixture, unittest.TestCase):
     choose_copy = test_fixed_copy_type_exceptions.FixedCopyTypeExceptionRuntimeTests.choose_copy
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="legend-exemptions.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "legend-rule-exemption-cards.json",
         ),
         deck_name="Legend exemption originals",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=20,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_gallery_cast_copy_and_removal_reopens_current_legend_choice(self):
         s = self.session(704500701)

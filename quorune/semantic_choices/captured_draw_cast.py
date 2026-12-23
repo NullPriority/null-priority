@@ -17,8 +17,7 @@ from ..drawing.captured_hand import (
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import DrawCardsIntent
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

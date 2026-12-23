@@ -1,5 +1,6 @@
 """Additional rule probes against existing native fixtures."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from quorune.declaration_requirement_runtime import typed_attacker_requirements
@@ -29,8 +30,7 @@ class KeywordBoundaries(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": stage["id"], "pay": "auto"})
         self.assertFalse(denied.ok)
         self.assertEqual(("hand", 3), (card.zone, engine.state.players["A"].mana_pool["C"]))
-        accepted = session.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         current = engine.state.cards[card.object_id]
         self.assertEqual(("exile", True), (current.zone, current.face_down))
         self.assertEqual(1, engine.state.players["A"].mana_pool["C"])
@@ -51,10 +51,9 @@ class KeywordBoundaries(unittest.TestCase):
         self.assertIn(second_id, {
             row["id"] for row in engine._priority_action_hints("A")["actions"]
         })
-        activation = session.act(
+        activation = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": f"activate:{source.ref}:ab1", "pay": "auto"}
         )
-        self.assertTrue(activation.ok, activation.summary)
         self.assertEqual("exile", engine.state.cards[source.object_id].zone)
         self.assertEqual(3, sum(engine.state.players["A"].mana_pool.values()))
         self.assertTrue(engine.state.stack)

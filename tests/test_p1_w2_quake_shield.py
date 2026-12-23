@@ -38,6 +38,7 @@ from quorune.rules.quakebringer import (
     should_trigger_quakebringer,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 def _registry_without(*cap_ids: str) -> CapabilityRegistry:
@@ -102,9 +103,7 @@ class P1TenQuakeShieldTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _place_card(self, engine, name: str, *, seat: str, zone: str, ref: str, is_token: bool = False) -> CardInstance:
         row = self.pinned_db.lookup(name, fuzzy=False)

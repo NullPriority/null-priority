@@ -45,6 +45,7 @@ from scripts.build_test_database import build_fixture_database
 from scripts.work_selection_cohort_measurements import _bound_effect_program_measurement
 from scripts import work_selection_cohort_measurements as cohort_measurements
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE = ROOT / "tests/fixtures/bound-effect-program-cards.json"
@@ -541,19 +542,14 @@ class BoundEffectProgramRuntimeTests(unittest.TestCase):
         self.assertNotIn('does_not_untap_next', target.annotations)
         self.replay(session, load=True)
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='bound-effects.sqlite3',
         sources=('bound-effect-program-cards.json', 'prevention-composition-cards.json', 'damage-result-cards.json'),
         deck_name='Generic Bound Deck',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=99,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {s:deepcopy(self.deck) for s in "ABCD"},
@@ -784,18 +780,13 @@ class BoundTargetControllerRuntimeTests(unittest.TestCase):
     resolve = BoundEffectProgramRuntimeTests.resolve
     replay = BoundEffectProgramRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='target-controller-damage.sqlite3',
         sources=('bound-effect-program-cards.json', 'target-controller-damage-cards.json'),
         deck_name='Target controller witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _act(self, session, seat, command):
         result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)

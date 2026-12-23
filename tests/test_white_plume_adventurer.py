@@ -59,8 +59,7 @@ class WhitePlumeAdventurerTests(InheritedNativeFixture, unittest.TestCase):
         for land in lands:
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             mana, = (row for row in actions if row.get("mana_ability") and land.ref in row["id"])
-            result = game.act("pilot:A", {"action_id": mana["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"], "pay": "auto"})
         self.cast_for(game, "A", source)
         self.resolve_top(game)
         trigger, = tuple(game.state.stack)

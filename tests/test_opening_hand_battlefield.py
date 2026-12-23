@@ -30,6 +30,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import native_database_teardown
 
 
 TEXT='If this card is in your opening hand, you may begin the game with it on the battlefield.'
@@ -107,8 +108,7 @@ class OpeningHandBattlefieldRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/opening-hand-battlefield-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def session(self,seed=103610,names_by_seat=None,first='A'):
         names_by_seat={'A':['Leyline of Sanctity']} if names_by_seat is None else names_by_seat

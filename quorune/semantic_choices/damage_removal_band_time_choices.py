@@ -40,7 +40,6 @@ from ..semantic_runtime.damage_removal_band_time_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -51,6 +50,8 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -93,8 +94,7 @@ class BandTogetherChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
             return automatic_preparation(
@@ -108,13 +108,8 @@ class BandTogetherChoiceHandler:
                 legal_refs=creatures,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BAND_TOGETHER_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BAND_TOGETHER_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -126,8 +121,7 @@ class BandTogetherChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_creature_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -158,8 +152,7 @@ class BandTogetherAttackersChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_creature_ref") or "")
         own_refs = legal_own_creatures(host_or_query, controller, exclude_ref=target_ref)
         if not own_refs:
@@ -196,8 +189,7 @@ class BandTogetherAttackersChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_creature_ref") or "")
         selected = _extract_multi_refs(response, "attacker_refs")
         if len(selected) > 2:
@@ -240,8 +232,7 @@ class TimeToFeedChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         own_refs = legal_own_creatures(host_or_query, controller)
         if not opp_refs or not own_refs:
@@ -257,13 +248,8 @@ class TimeToFeedChoiceHandler:
                 zones=("battlefield",),
                 controller_relation="opponent",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TIME_TO_FEED_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TIME_TO_FEED_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -275,8 +261,7 @@ class TimeToFeedChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opp_ref = _extract_single_ref(response, "opponent_creature_ref")
         legal = set(legal_opponent_creatures(host_or_query, controller))
         if opp_ref not in legal:
@@ -309,8 +294,7 @@ class TimeToFeedFighterChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opp_ref = str(effect.get("opponent_creature_ref") or "")
         own_refs = legal_own_creatures(host_or_query, controller)
         if not own_refs:
@@ -345,8 +329,7 @@ class TimeToFeedFighterChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opp_ref = str(effect.get("opponent_creature_ref") or "")
         own_ref = _extract_single_ref(response, "own_creature_ref")
         legal = set(legal_own_creatures(host_or_query, controller))

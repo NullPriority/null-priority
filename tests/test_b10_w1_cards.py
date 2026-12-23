@@ -38,6 +38,7 @@ from quorune.semantic_runtime.executor import _destroy_permanent_with_result
 from quorune.semantic_runtime.intents import DestroyPermanentIntent
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE1_CARDS = (
@@ -65,11 +66,7 @@ class Batch10Wave1Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _assert_exact_closed_bound(self, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)

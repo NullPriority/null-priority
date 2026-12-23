@@ -5,7 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 from pathlib import Path
-import tempfile
 import unittest
 import uuid
 from unittest.mock import patch
@@ -33,6 +32,7 @@ from quorune.rules.surveil_capability_shapes import (
 )
 from quorune.semantic_runtime import SurveilLibraryIntent
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from common import assert_saved_fixture_replay
 
 
 SURVEIL_CAPABILITY = "library.surveil.fixed_controller"
@@ -424,11 +424,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                     if seat != "A":
                         for ref in top:
                             self.assertNotIn(ref, view)
-                with tempfile.TemporaryDirectory() as temporary:
-                    record = Path(temporary) / "modified-surveil"
-                    session.save(record)
-                    replay = replay_record(record, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "modified-surveil")
                 self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_modified_surveil_rejects_unseen_duplicate_and_stale(self):
@@ -660,11 +656,7 @@ class FixedSurveilRuntimeTests(unittest.TestCase):
                 self.assertNotIn(top[0], serialized)
             self.assertTrue(all(ref in serialized for ref in graveyard))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "surveil"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "surveil")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_surveil_short_and_empty_library_emit_exact_events(self):

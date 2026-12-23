@@ -41,6 +41,7 @@ class ConditionalCopyModelTests(unittest.TestCase):
 
 
 import test_entry_copy_values as values
+from native_database_fixture import native_database_teardown
 
 
 class ConditionalCopyCompilerBoundaryTests(unittest.TestCase):
@@ -96,8 +97,7 @@ class ConditionalCopyRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'conditional-copy.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/conditional-copy-value-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Conditional copy',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_ordinary_vizier_copies_without_inventing_embalm_values(self):
         s=self.session(707250);e=s.engine

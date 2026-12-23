@@ -3,32 +3,24 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class RandomThenChosenDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="discard.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "random-then-chosen-discard-cards.json",
         ),
         deck_name="Sequential discard",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_mixed_discard_preserves_order_and_rejects_unrelated_siblings(self):

@@ -1,18 +1,12 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
 
 
 class DiscardSubtypeTreasureTests(InheritedNativeFixture, unittest.TestCase):
@@ -58,8 +52,7 @@ class DiscardSubtypeTreasureTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", choice).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                chosen = game.act("pilot:A", choice)
-                self.assertTrue(chosen.ok, chosen.summary)
+                chosen = scenario.accepted_action(self, game.act, "pilot:A", choice)
                 self.assertEqual("graveyard", game.state.cards[card.object_id].zone)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))

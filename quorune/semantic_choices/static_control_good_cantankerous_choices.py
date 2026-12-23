@@ -37,7 +37,6 @@ from ..semantic_runtime.static_control_good_cantankerous_runtime import (
     legal_creatures_for_a_good_day_to_die,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -48,6 +47,7 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_target_first as _extract_optional_ref
+from .model import legal_refs_choice_context
 
 
 # ---------------------------------------------------------------------------
@@ -155,13 +155,8 @@ class AGoodDayToDieChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": A_GOOD_DAY_TO_DIE_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                A_GOOD_DAY_TO_DIE_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -405,13 +400,8 @@ class CantankerousCaptainChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": CANTANKEROUS_CAPTAIN_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                CANTANKEROUS_CAPTAIN_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

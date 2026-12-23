@@ -6,23 +6,18 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT, EventDamageSourceInformation
 from quorune.oracle_ir import compile_oracle_card
 from quorune.received_damage_model import RECEIVED_DAMAGE_WATCH_FIELD, ReceivedDamageWatch
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.received_damage_watch import WATCHED_DAMAGE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Arcbond"
@@ -30,15 +25,13 @@ PROFILE = "commander_review"
 
 
 class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="watched-damage.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "received-damage-watch-cards.json",
         ),
         deck_name="Repeated received damage",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _record(self, game, name):
@@ -99,9 +92,8 @@ class ReceivedDamageWatchTests(InheritedNativeFixture, unittest.TestCase):
             if game.state.turn_sequence == turn:
                 principal = game.pending_principals()[0]
                 decision = game.packet(principal, full=True)["decision"]["ctx"]
-                result = game.act(principal, {"action_id": "discard",
+                result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard",
                                   "cards": [row["id"] for row in decision["hand"][:decision["count"]]]})
-                self.assertTrue(result.ok, result.summary)
 
     def test_watch_keeps_spell_controller_across_control_change_and_two_receipts(self):
         game = self.session(61127031)

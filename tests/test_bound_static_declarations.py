@@ -21,6 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.bound_static_declarations import current_bound_declaration_rules
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 HERALD="Creatures you control with +1/+1 counters on them can't be blocked."
 MIXED='All creatures have double strike and attack each combat if able.'
@@ -133,8 +134,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,seed,*,counter=True):
         session=self.session(seed);giver=self.add(session.engine,'Herald of Secret Streams',seat='B');giver.acquired_control_turn_count=-1
@@ -177,8 +177,7 @@ class BoundStaticDeclarationNativeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:A", {**command, "targets": [excluded.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {**command, "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "targets": [target.ref]})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(target.object_id, session.state.cards[source.object_id].attached_to)
 

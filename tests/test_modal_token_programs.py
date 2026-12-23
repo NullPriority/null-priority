@@ -21,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown
 
 
 CAPABILITY = 'token.creation.typed_ability_definition'
@@ -44,10 +45,7 @@ class ModalTokenProgramCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         setup_database(cls)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_modal_token_branches_retain_generated_children_and_distinct_program_keys(self):
         texts = [
@@ -138,10 +136,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Modal token witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self, session, actor, response):
         before = authoritative_state_hash(session.state)
@@ -254,8 +249,7 @@ class ModalTokenProgramRuntimeTests(unittest.TestCase):
                 command = {"action_id": action["id"], "cost_option": option["id"], "modes": modes, "targets": targets, "pay": "auto"}
                 self.reject(session, "B", command)
                 self.reject(session, "A", {**command, "targets": [targets[0], {**targets[1], "ref": land.ref}]})
-                cast = session.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, session.act, "pilot:A", command)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))
                 original = session.state.cards[first.object_id]

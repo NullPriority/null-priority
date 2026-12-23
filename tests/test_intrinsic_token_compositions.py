@@ -10,15 +10,14 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
 from quorune.compiler.token_templates import fixed_token_creation_effect_template
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
 from quorune.rules.token_prowess_requirements import token_triggered_keyword_definition_dependencies
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class IntrinsicTokenCompilerTests(unittest.TestCase):
@@ -73,9 +72,7 @@ class IntrinsicTokenNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'intrinsic-tokens.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/intrinsic-token-composition-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Intrinsic tokens',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Intrinsic tokens')
 
     def training_witness(self,seed,*,with_buddy):
         session=self.session(seed);source=self.add(session.engine,'Torens, Fist of the Angels')

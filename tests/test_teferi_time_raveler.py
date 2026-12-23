@@ -3,25 +3,19 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import json
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import test_qualified_public_history as turn_helpers
 import test_source_attack_alone as native_helpers
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.static_cast_rule_templates import static_cast_rule_handler
 from quorune.continuous_effect_state import expire_next_turn_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_rule_effects import continuous_journal_effect_from_dict
 from quorune.engine import CommanderEngine
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.temporary_cast_timing import (
     NEXT_TURN_SORCERY_TIMING_CAPABILITY,
     TemporaryCastTimingScope,
@@ -31,7 +25,7 @@ from quorune.rules.temporary_cast_timing import (
 )
 from quorune.semantic_runtime import static_cast_rules
 from quorune.temporary_cast_rule_model import ResolvedNextTurnSorceryTiming
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 TEFERI = "Teferi, Time Raveler"
@@ -132,10 +126,7 @@ class TeferiTimeRavelerNativeTests(unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def planeswalker(self, session, seat="A"):
         source = self.add(session.engine, TEFERI, seat=seat, ref=f"teferi-{seat.lower()}")
@@ -152,8 +143,7 @@ class TeferiTimeRavelerNativeTests(unittest.TestCase):
         return next((row for row in self.rows(session, seat) if row["id"] == f"cast:{ref}"), None)
 
     def submit(self, session, seat, command):
-        result = session.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def activate_loyalty(self, session, seat, source, delta, targets=()):
         current = session.state.cards[source.object_id]

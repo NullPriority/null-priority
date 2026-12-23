@@ -36,7 +36,6 @@ from ..semantic_runtime.damage_removal_01_runtime import (
     HuntedByTheFamilyTransformIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -65,6 +64,7 @@ from ..semantic_runtime.damage_removal_03_runtime import (
     legal_opponents,
     legal_spells_on_stack,
 )
+from .model import legal_refs_choice_context
 
 
 # === p2_b2_13_choices ===
@@ -931,13 +931,8 @@ class ScatteringStrokeChoiceHandler:
                 legal_refs=legal,
                 zones=("stack",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SCATTERING_STROKE_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                SCATTERING_STROKE_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1263,13 +1258,8 @@ class VengefulRebirthChoiceHandler:
                 legal_refs=legal_gy,
                 zones=("graveyard",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": VENGEFUL_REBIRTH_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal_gy,
-                }
+            public_context=legal_refs_choice_context(
+                VENGEFUL_REBIRTH_NAME, source_ref, actor, legal_gy,
             ),
         )
         return SemanticChoicePreparation(

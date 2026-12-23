@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -13,16 +11,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_fixed_one_counter_movement as movement_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.declaration_rule_effects import ResolutionDeclarationRuleEffect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_counter_movement_model import CHOSEN_OPPONENT_COUNTER_MOVEMENT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.block_prohibitions import block_prohibition_verdict
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.counter_placement_blocking import COUNTER_PLACEMENT_BLOCKING_CAPABILITY
 from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -113,8 +107,7 @@ class RikkuCounterGuardianTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(game, "B", selecting)
         self.reject(game, "A", {**selecting, "counter_kind": "flying"})
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", selecting)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", selecting)
         self.assertEqual(({"charge": 1, "quest": 1}, {"charge": 1}),
                          (self.live(game, donor).counters, self.live(game, recipient).counters))
         self.assertEqual(1, self.trigger_count(game, source))
@@ -173,8 +166,7 @@ class RikkuCounterGuardianTests(InheritedNativeFixture, unittest.TestCase):
             self.live(game, protected), self.live(game, opposing_blocker))[0])
         self.until(game, lambda session: session.state.pending_decision.kind == "combat.attackers")
         attackers = {"action_id": "attack", "attackers": {protected.ref: "C", ordinary.ref: "C"}}
-        result = game.act("pilot:B", attackers)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", attackers)
         self.until(game, lambda session: session.state.pending_decision.kind == "combat.blockers")
         game = self.replay(game, load=True)
         self.reject(game, "C", {"action_id": "block", "blocks": {opposing_blocker.ref: protected.ref}})

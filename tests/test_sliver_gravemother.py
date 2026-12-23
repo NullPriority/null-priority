@@ -47,6 +47,7 @@ from quorune.semantic_runtime.graveyard_encore_grants import (
     GraveyardEncoreGrantHandler,
     card_graveyard_encore_mana_value,
 )
+from native_database_fixture import native_database_teardown
 
 
 FRAGMENT_PATH = ROOT / "tests" / "fixtures" / "cap-fragments" / "sliver_gravemother.json"
@@ -108,9 +109,7 @@ class SliverGravemotherTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self) -> None:
         # Ensure load_default_capability_registry returns the fragment-extended registry
@@ -200,8 +199,7 @@ class SliverGravemotherTests(InheritedNativeFixture, unittest.TestCase):
                 }
             else:
                 self.fail(f"Unexpected decision while advancing to end step: {decision.kind}")
-            result = game.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, command)
         self.fail("Did not reach Encore delayed sacrifice trigger")
 
     def test_compile_sliver_gravemother_exact_with_fragment_capability(self):
@@ -289,8 +287,7 @@ class SliverGravemotherTests(InheritedNativeFixture, unittest.TestCase):
             {dog1.ref, dog2.ref},
             set(game.state.pending_decision.payload_by_actor["A"]["keep_one"]),
         )
-        res = game.act("pilot:A", {"action_id": "choose", "card": dog1.ref})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": dog1.ref})
         self.assertEqual("battlefield", game.state.cards[dog1.object_id].zone)
         self.assertEqual("graveyard", game.state.cards[dog2.object_id].zone)
 

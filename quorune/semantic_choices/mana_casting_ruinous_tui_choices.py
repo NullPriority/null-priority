@@ -48,7 +48,6 @@ from ..semantic_runtime.mana_casting_07_runtime import (
     legal_waterbend_tap_candidates,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -56,6 +55,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_mode_and_payment(
@@ -113,8 +113,7 @@ class RuinousWaterbendingAdditionalCostChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         generic_cost = int(effect.get("generic_cost", RUINOUS_WATERBENDING_WATERBEND_GENERIC))
         candidates = legal_waterbend_tap_candidates(host_or_query, controller)
         request = SemanticChoiceRequest(
@@ -152,8 +151,7 @@ class RuinousWaterbendingAdditionalCostChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         generic_cost = int(effect.get("generic_cost", RUINOUS_WATERBENDING_WATERBEND_GENERIC))
         turn_sequence = int(
             effect.get("turn_sequence")
@@ -200,8 +198,7 @@ class RuinousWaterbendingChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         power_delta = int(effect.get("power_delta", RUINOUS_WATERBENDING_POWER_DELTA))
         toughness_delta = int(effect.get("toughness_delta", RUINOUS_WATERBENDING_TOUGHNESS_DELTA))
         life_gain = int(effect.get("life_gain", RUINOUS_WATERBENDING_LIFE_GAIN))
@@ -250,8 +247,7 @@ class TuiAndLaTappedChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         draw_count = int(effect.get("draw_count", TUI_AND_LA_DRAW_COUNT))
         turn_sequence = int(
             effect.get("turn_sequence")
@@ -294,8 +290,7 @@ class TuiAndLaUntappedChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         counter_count = int(effect.get("counter_count", TUI_AND_LA_COUNTER_COUNT))
         turn_sequence = int(
             effect.get("turn_sequence")

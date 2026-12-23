@@ -28,6 +28,7 @@ from quorune.semantic_choices.master_warcraft import (
     build_attack_override_offer,
     resolve_master_warcraft,
 )
+from native_database_fixture import native_database_teardown
 
 
 class B6w8EngineHooksTests(unittest.TestCase):
@@ -37,9 +38,7 @@ class B6w8EngineHooksTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 4, combat: bool = False):
         session = make_session(

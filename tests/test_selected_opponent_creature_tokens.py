@@ -2,22 +2,16 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.selected_opponent_creature_tokens import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Call the Coppercoats"
@@ -25,15 +19,13 @@ PROFILE = "commander_review"
 
 
 class SelectedOpponentCreatureTokenTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="opponent-creatures.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "selected-opponent-creature-token-cards.json",
         ),
         deck_name="Selected opponent creature tokens",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def ready(self, game, spell, **mana):
@@ -46,8 +38,7 @@ class SelectedOpponentCreatureTokenTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def accept(self, game, actor, command):
-        accepted = game.act(f"pilot:{actor}", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
 
     def tokens(self, game, seat, *, name="Human Soldier", power=1, color="W"):
         tokens = [card for card in game.state.cards.values()

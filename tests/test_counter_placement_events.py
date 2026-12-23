@@ -19,6 +19,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CounterPlacementEventCompilerTests(unittest.TestCase):
@@ -80,10 +81,8 @@ class CounterPlacementEventRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-replacement-cards.json',ROOT/'tests/fixtures/counter-doubling-cards.json',
             ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Counter occurrence witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Counter occurrence witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -654,11 +653,7 @@ class RecipientCounterDamageNativeTests(InheritedNativeFixture, unittest.TestCas
             "target-player-sequence-cards.json", "event-spell-copy-cards.json", "damage-result-cards.json",
             "revealed-top-card-mana-value-cards.json", "counter-prohibition-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Recipient counter damage", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Recipient counter damage")
 
     order_triggers = CounterPlacementEventRuntimeTests.order_triggers
 

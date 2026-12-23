@@ -1,5 +1,6 @@
 """First public ballot and continuation boundary for Sail into the West."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -48,14 +49,12 @@ class SailVoteTests(PublicLibraryPileFixture, unittest.TestCase):
         self.prepare(game, actor="A", active="A", mana={"C": 2, "G": 1, "U": 1})
         action = self.action(game, "A", spell)
         self.checkpoint(game)
-        accepted = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(game)
         self.assertEqual("arbiter.resolve", game.state.pending_decision.kind)
-        resolution = game.act("arbiter", {"action_id": "resolve", "effects": [
+        resolution = scenario.accepted_action(self, game.act, "arbiter", {"action_id": "resolve", "effects": [
             {"op": "p2_b3_16_sail_into_the_west_vote", "p2_b3_16_version": 1, "controller": "$controller"},
         ]})
-        self.assertTrue(resolution.ok, resolution.summary)
         service = GameService(game)
         self.answer(service, "A", vote=vote)
         # A fresh decision currently restarts voting before B gets a ballot.
@@ -78,8 +77,7 @@ class SailVoteTests(PublicLibraryPileFixture, unittest.TestCase):
             "action_id": action["id"], "capability": decision["cap"],
             "expected_view_revision": packet["view_revision"], "choices": choices,
         })
-        receipt = service.command(command, principal=principal)
-        self.assertTrue(receipt.ok, receipt.summary)
+        receipt = scenario.accepted_action(self, service.command, command, principal=principal)
 
     def test_return_first_ballot(self):
         self.exercise("return")

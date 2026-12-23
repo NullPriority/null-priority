@@ -24,7 +24,6 @@ from ..semantic_runtime.combat_triggers_13_runtime import (
     legal_opponents,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -47,7 +46,6 @@ from ..semantic_runtime.combat_triggers_hexgold_chandra_runtime import (
     legal_battlefield_creatures,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -55,6 +53,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import require_choice_version
 
 
 # === p2_b4_28_choices ===
@@ -119,10 +118,8 @@ class EverAfterChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_28_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_28_version for Ever After"
-            )
+        require_choice_version(effect, 'p2_b4_28_version',
+                               'Unsupported p2_b4_28_version for Ever After')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -211,10 +208,8 @@ class EverAfterChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_28_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_28_version for Ever After"
-            )
+        require_choice_version(effect, 'p2_b4_28_version',
+                               'Unsupported p2_b4_28_version for Ever After')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -285,10 +280,8 @@ class NascentMetamorphChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_28_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_28_version for Nascent Metamorph"
-            )
+        require_choice_version(effect, 'p2_b4_28_version',
+                               'Unsupported p2_b4_28_version for Nascent Metamorph')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -371,10 +364,8 @@ class NascentMetamorphChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_28_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_28_version for Nascent Metamorph"
-            )
+        require_choice_version(effect, 'p2_b4_28_version',
+                               'Unsupported p2_b4_28_version for Nascent Metamorph')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)

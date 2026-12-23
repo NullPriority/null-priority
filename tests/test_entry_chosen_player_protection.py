@@ -2,23 +2,17 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.ability_fragments import (
     CURRENT_ABILITY_FRAGMENT_COVERAGE, ProtectionQualityKind, ProtectionSpec, ability_fragment_from_dict,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -32,10 +26,7 @@ class EntryChosenPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase
         deck_name="Protection from the chosen player",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def programs(self):
         original = self.db.lookup(ORIGINAL, fuzzy=False)

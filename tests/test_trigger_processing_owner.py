@@ -63,6 +63,8 @@ from quorune.trigger_processing import collect_ward_occurrences
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class StaticTriggerParticipationTests(unittest.TestCase):
@@ -171,9 +173,7 @@ class TriggerParticipationCompilerTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_artifact_creature_enter_multiplier_compiles_with_precise_span(self):
         result = static_trigger_multiplier_handler(
@@ -340,9 +340,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -743,11 +741,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
             {"action_id": "order", "triggers": trigger_refs},
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "trigger-multiplier-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "trigger-multiplier-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_ward_open_costs_remain_residual_and_removed_ability_does_not_trigger(self):
@@ -890,11 +884,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         paid = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertEqual(0, engine.state.players["B"].mana_pool["C"])
         self.assertIn(targeted, engine.state.stack)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "affordable-ward"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "affordable-ward")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_ward_occurrence_replays_exactly(self):
@@ -929,11 +919,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         self.assertNotIn(targeted, engine.state.stack)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "ward-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ward-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_fixed_life_and_discard_ward_payments_use_typed_intents(self):
@@ -1050,11 +1036,7 @@ class TriggerProcessingOwnerIntegrationTests(unittest.TestCase):
         self.assertIn(targeted, engine.state.stack)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "discard-ward-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "discard-ward-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_discard_ward_rejects_a_stale_card_incarnation(self):

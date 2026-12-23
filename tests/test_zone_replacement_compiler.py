@@ -11,6 +11,7 @@ from quorune.compiler.zone_templates import (
     static_zone_destination_replacement_handler,
 )
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 ORACLE_TEXT = (
@@ -38,9 +39,7 @@ class ZoneReplacementCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_family_lowers_to_capability_closed_card_program(self):
         compiled = static_zone_destination_replacement_handler(ORACLE_TEXT)

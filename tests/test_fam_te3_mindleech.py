@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -46,11 +47,7 @@ class FamTriggerEffectWave3MindleechTests(InheritedNativeFixture, unittest.TestC
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_fam_te3_mindleech_and_oni_compile_exact_and_bind_strictly(self):
         for name in ("Mindleech Mass", "Silent-Blade Oni"):

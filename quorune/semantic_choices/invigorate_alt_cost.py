@@ -19,7 +19,6 @@ from ..semantic_runtime.invigorate_alt_cost import (
     legal_invigorate_creature_targets,
 )
 from .model import (
-    AutoContinue,
     FrozenMap,
     ScalarChoice,
     SemanticChoiceCompletion,

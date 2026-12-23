@@ -42,6 +42,8 @@ from quorune.rules.capabilities import (
     read_capability_registry_document,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _bestow_db(directory: str) -> CardDatabase:
@@ -218,11 +220,7 @@ class B3W3BestowCopyAndPhasingTests(unittest.TestCase):
             },
         )
         self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "bestow-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "bestow-replay")
 
     def test_702_103c_bestow_copy_fields_reject_tampered_context_and_copy_resolves_independently(self) -> None:
         session = self._session(70210391)
@@ -327,10 +325,7 @@ class B3W3EvolveEventTests(unittest.TestCase):
         cls.decks = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_702_100b_creature_evolved_event_emits_only_for_placed_evolve_counter(self) -> None:
         session = make_session(
@@ -417,10 +412,7 @@ class B3W3LeftoverPinTests(unittest.TestCase):
         cls.db = _modular_db(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_702_44c_modular_sunburst_capability_still_unregistered_and_untrusted(self) -> None:
         # Promoted to trusted in shard-01.json; keep fail-closed check against stripped/demoted registry.

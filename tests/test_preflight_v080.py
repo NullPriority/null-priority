@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, register_current_fixture_programs
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune import CommanderSession, GameConfig, oracle_ir as oracle_ir_owner, preflight as preflight_owner
 from quorune.card_programs import CardProgram
 from quorune.card_programs.adapters import with_checked_source_residuals
@@ -39,9 +39,7 @@ class SemanticPreflightV2Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_deck_admission_requires_each_printed_trigger(self):
         caged_sun_id = "09b895ff-e729-48d1-bfc1-ea5fd7adda6a"
@@ -968,7 +966,7 @@ class NormalizedZoneEventTests(unittest.TestCase):
             item["label"]: item["id"]
             for item in packet["decision"]["ctx"]["triggers"]
         }
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "order",
@@ -983,7 +981,6 @@ class NormalizedZoneEventTests(unittest.TestCase):
                 ),
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             ["A trigger two", "A trigger one", "B trigger"],
             [item.label for item in engine.state.stack],
@@ -1246,15 +1243,13 @@ class NormalizedZoneEventTests(unittest.TestCase):
 
 
 class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="balamb-transform-preflight.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "balamb-garden-transform-preflight-cards.json",
         ),
         deck_name="Face activation",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_front_transform_and_back_crew_keep_distinct_current_programs(self):
@@ -1282,8 +1277,7 @@ class FaceActivationPreflightTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, balamb, mana={"C": 4, "G": 1, "U": 1})
         self.priority(game, "A")
         action = f"activate:{balamb.ref}:ab3"
-        outcome = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         stack_item = game.state.stack[-1]
         self.assertEqual(
             f"{balamb.oracle_id}:ability:ab3:face:Balamb Garden, SeeD Academy",

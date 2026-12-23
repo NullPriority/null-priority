@@ -64,8 +64,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
         return {row["id"] for row in self.actions(game, seat)}
 
     def command(self, game, seat, response):
-        result = game.act("pilot:" + seat, response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
         return result
 
     def tap(self, game, card, seat="A"):
@@ -101,8 +100,7 @@ class OpposingExileIncarnationNativeTests(InheritedNativeFixture, unittest.TestC
             principal = game.pending_principals()[0]
             context = game.packet(principal, full=True)["decision"]["ctx"]
             cards = [row["id"] for row in context["hand"][:context["count"]]]
-            result = game.act(principal, {"action_id": "discard", "cards": cards})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
         self.fail("The next main phase was not reached")
 
     def test_printed_scopes_and_malformed_play_instruction(self):

@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.card_printing import canonical_printing_name, normalized_printing_name
 from quorune.carddb import CardDatabase
 from quorune.carddb_characteristics import (
@@ -15,7 +13,6 @@ from quorune.carddb_characteristics import (
     different_rules_names,
     same_rules_name,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.destruction import (
     DestructionCause,
     DestructionDisposition,
@@ -30,9 +27,7 @@ from quorune.permanent_transform import (
 from quorune.regeneration import create_regeneration_shield
 from quorune.replacement.immutable import FrozenMap
 from quorune.replacement.ordering import ReplacementChoiceRequired
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.named_controller_draw import FIELD as NAMED_DRAW_FIELD, TEMPLATE as NAMED_DRAW_TEMPLATE, bind as bind_named_draw
-from scripts.build_test_database import build_fixture_database
 
 
 SLICER_FRONT = "Slicer, Hired Muscle"
@@ -43,21 +38,16 @@ SLICER_CARD = SLICER_FRONT + " // " + SLICER_BACK
 class RulesB14W3KeywordAndNameTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b14w3_rules.sqlite3",
         sources=(
             "slicer-hired-muscle-cards.json",
             "bound-effect-program-cards.json",
         ),
         deck_name="Rules B14-w3",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b14w3_701_28f_ordinary_self_conversion_respects_stack_placement_count(self):
         game = self.session(7012803)

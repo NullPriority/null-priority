@@ -19,7 +19,6 @@ from ..stack_target_change_model import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ReferenceSetChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -40,12 +39,7 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
     EleventhHourCh3Intent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
     ScalarChoice,
 )
 from ..semantic_runtime.tokens_counters_veronica_rose_runtime import (
@@ -56,7 +50,6 @@ from ..semantic_runtime.tokens_counters_veronica_rose_runtime import (
     VeronicaAttackLootIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -77,7 +70,6 @@ from ..semantic_runtime.tokens_counters_12_runtime import (
     SierraFoodSacrificePumpIntent,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -97,7 +89,6 @@ from ..semantic_runtime.tokens_counters_01_runtime import (
     PromiseOfBunreiIntent,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
@@ -120,7 +111,6 @@ from ..semantic_runtime.tokens_counters_waterbending_sold_runtime import (
     legal_waterbend_candidates,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -145,6 +135,8 @@ from ..semantic_runtime.tokens_counters_04_runtime import (
     controller_has_ferocious,
     legal_slagwurm_combat_creatures,
 )
+from .model import capability_choice_context
+from .model import require_choice_version
 
 
 # === p2_b1_18_choices ===
@@ -776,10 +768,8 @@ class PriestOfTheBlessedGrafChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_124",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_04_version") != 1:
-            raise SemanticChoiceError(
-                "Priest of the Blessed Graf effect version is invalid"
-            )
+        require_choice_version(effect, 'p2_b4_04_version',
+                               'Priest of the Blessed Graf effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError(
@@ -1244,13 +1234,8 @@ class EngulfingSlagwurmChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SLAGWURM_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SLAGWURM_NAME, self.capability, controller, source_ref,
             ),
         )
 

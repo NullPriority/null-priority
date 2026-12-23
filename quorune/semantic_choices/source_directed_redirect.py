@@ -8,8 +8,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import RetargetStackItemIntent
 from ..rules.source_directed_redirect_model import source_directed_redirect_from_effect
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

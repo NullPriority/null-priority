@@ -19,6 +19,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.controlled_return import SHARED_ENTRY_RETURN_CAPABILITY
 from quorune.rules.entry_type_return import ENTRY_TYPE_RETURN_CONTEXT, EntryTypeReturnObservation
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -48,10 +49,7 @@ class EntrySharedTypeReturnTests(InheritedNativeFixture, unittest.TestCase):
         ], path)
         cls.use_database(path, "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def enter(self, session, entrant):
         self.cast(session, "A", entrant)

@@ -10,8 +10,7 @@ from ..rules.chosen_counter_placement import (
 )
 from ..semantic_runtime.intents import PlaceCountersIntent, PlacePlayerCountersIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

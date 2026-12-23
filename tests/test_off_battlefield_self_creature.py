@@ -30,6 +30,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.semantic_runtime.off_battlefield_creatures import OffBattlefieldSelfCreatureHandler
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 SOURCE = "Cedar, Peak Wanderer"
@@ -71,10 +72,7 @@ class OffBattlefieldSelfCreatureTests(unittest.TestCase):
             [name],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_live_shape(self, session, source, *, creature):
         data = session.engine._effective_card_data(source)

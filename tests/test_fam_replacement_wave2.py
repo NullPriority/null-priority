@@ -34,6 +34,7 @@ from quorune.self_graveyard_exile_model import (
 )
 from quorune.semantic_runtime.self_graveyard_exile import SelfDeathLibraryHandler
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -66,9 +67,7 @@ class ReplacementFamilyWave2Tests(unittest.TestCase):
         cls.caps = load_default_capability_registry()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         return make_rules_fixture_session(

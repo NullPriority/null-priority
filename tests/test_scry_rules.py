@@ -3,8 +3,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 import uuid
 from unittest.mock import patch
@@ -12,10 +10,9 @@ from unittest.mock import patch
 from common import ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.scry_templates import fixed_scry_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import (
@@ -28,7 +25,7 @@ from quorune.rules.node_capability_shapes import fixed_scry_node_capabilities
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.scry import LibraryPartitionRound
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 SCRY_CAPABILITY = "library.scry.fixed_controller"
@@ -135,9 +132,7 @@ class ScryRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -244,11 +239,7 @@ class ScryRuntimeTests(unittest.TestCase):
             for object_id in reversed(library[-2:])
         ])
         self.assertEqual(bottom[0], session.state.cards[library[0]].ref)
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "scry"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "scry")
 
     def test_scry_zero_has_no_event_and_positive_empty_library_completes_event(self):
         zero = self.session(73002)
@@ -554,7 +545,7 @@ class ScryRuntimeTests(unittest.TestCase):
 
 
 class ExplicitControllerScryNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="explicit-controller-scry.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -563,8 +554,6 @@ class ExplicitControllerScryNativeTests(InheritedNativeFixture, unittest.TestCas
             "fixed-scry-controller-cards.json",
         ),
         deck_name="Explicit controller Scry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def complete_private_scry(self, session, *, actor, decision):

@@ -53,6 +53,8 @@ from quorune.station import (
 )
 from quorune.tap_state import set_permanent_tapped
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -191,10 +193,7 @@ class StationCompilerTests(unittest.TestCase):
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record=None, *, capabilities=None):
         return compile_oracle_card(
@@ -372,10 +371,7 @@ class StationRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -754,11 +750,7 @@ class StationRuntimeTests(unittest.TestCase):
         self.assertNotIn("last_known_toughness", json.dumps(public))
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertEqual({"charge": 5}, source.counters)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "station-modifier"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "station-modifier")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_station_rejects_invalid_cost_objects_and_rolls_back(self):
@@ -1140,12 +1132,7 @@ class StationRuntimeTests(unittest.TestCase):
         self.assertGreater(source.counters.get("charge", 0), 2)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "station-counter-replacement"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "station-counter-replacement")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

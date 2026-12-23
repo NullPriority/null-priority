@@ -12,8 +12,6 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.card_programs import bind_card_program_runtime
@@ -27,6 +25,7 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/scoped-basic-type-addition-cards.json'
 CLOSED={'Stormtide Leviathan','Swampbenders','Dryad of the Ilysian Grove',"Nylea's Presence",'Prismatic Omen','Leyline of the Guildpact'}
@@ -75,12 +74,9 @@ class ScopedBasicTypeAdditionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json',
             ROOT/'tests/fixtures/intrinsic-mana-ability-loss-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Basic addition',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Basic addition')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_prismatic_omen_preserves_other_types_and_printed_mana(self):
         session=self.session(30507101);engine=session.engine

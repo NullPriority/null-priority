@@ -70,6 +70,7 @@ from quorune.rules.p2_morph_flip_triggers import (
 )
 from quorune.stack_counter import counter_stack_item
 from quorune.zone_transitions import ZoneTransitionOwner
+from native_database_fixture import native_database_teardown
 
 
 def _combat_session(db, mishra, zimone, seed: int, *, prepared=None):
@@ -199,9 +200,7 @@ class RulesRc4TrainingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_rc4_training_emits_event_only_when_plus_one_counters_placed(self):
         prepared = {}
@@ -342,9 +341,7 @@ class RulesRc4MentorTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _attack_with_mentor(self, seed: int, *, effect: str | None = None, prepared=None):
         session = _combat_session(self.db, self.mishra, self.zimone, seed, prepared=prepared)

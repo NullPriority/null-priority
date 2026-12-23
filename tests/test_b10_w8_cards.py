@@ -22,6 +22,7 @@ from quorune.resolution_characteristic_model import (
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE8_CARDS = ("Defensive Maneuvers", "Witch's Vengeance")
@@ -44,11 +45,7 @@ class Batch10Wave8Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_wave8_cards_compile_exact_and_bind_strictly(self):
         for name in WAVE8_CARDS:

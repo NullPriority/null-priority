@@ -2,15 +2,8 @@
 
 import native_database_fixture as native_fixture
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.counter_placement import CounterPlacementError
 from quorune.engine import CommanderEngine
@@ -22,12 +15,10 @@ from quorune.trigger_processing import begin_pending_trigger_batch
 
 
 class TimeTravelTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='time-travel.sqlite3',
         sources=('bound-effect-program-cards.json', 'suspend-cards.json'),
         deck_name='Time travel',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def scene(self):

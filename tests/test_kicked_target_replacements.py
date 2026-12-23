@@ -9,16 +9,14 @@ import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,_reviewed_effect_template
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.kicked_target_replacement_model import (KICKED_TARGET_REPLACEMENT_CAPABILITY as CAP,
     bound_kicked_replacement_schema,validate_kicked_target_replacement_binding,validate_kicked_target_replacement_instruction)
 from quorune.compiler.kicked_target_replacements import kicked_target_replacement_template
 from scripts.build_test_database import build_fixture_database
 import test_kicked_target_groups as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Tear Asunder',"Bloodchief's Thirst",'Blood Beckoning')
 
@@ -45,11 +43,9 @@ class KickedTargetReplacementTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'kicked-target-replacements.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/kicked-target-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Paid replacement targets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Paid replacement targets')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_two_branch_codecs_keep_complete_domains_and_refuse_conflicting_counts_unknown_or_unbound_results(self):
         text='Exile target artifact or enchantment. If this spell was kicked, exile target nonland permanent instead.'
@@ -288,18 +284,9 @@ class KickedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database(
             [fixtures / "bound-effect-program-cards.json", fixtures / "kicked-creature-phasing-cards.json"], path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Kicked creature phasing",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="Kicked creature phasing")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_exact_phasing_branches_keep_separate_targets_and_derive_their_authority(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -334,8 +321,7 @@ class KickedCreaturePhasingTests(InheritedNativeFixture, unittest.TestCase):
             self.assertNotEqual("exact", compile_oracle_card(card, **options).status)
 
     def checked_action(self, game, seat, **command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def rejected(self, game, seat, **command):
         from quorune.record import authoritative_state_hash

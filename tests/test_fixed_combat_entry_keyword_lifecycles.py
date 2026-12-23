@@ -70,6 +70,8 @@ from quorune.trigger_processing import (
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -124,10 +126,7 @@ class FixedCombatEntryKeywordLifecycleCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fixed_combat_entry_keyword_contract_matrix(self):
         for name, template_id in EXPECTED_TEMPLATES.items():
@@ -661,11 +660,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         return {entry["id"] for entry in decision["ctx"]["legal"]["actions"]}
 
     def _assert_silver_fur_exact_replay(self, session):
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "silver-fur-price-proof"
-            session.save(directory)
-            result = replay_record(directory, self.db, verify=True)
-        self.assertTrue(result["ok"], result)
+        result = assert_saved_fixture_replay(self, session, "silver-fur-price-proof")
         self.assertEqual(authoritative_state_hash(session.state), result["final_state_hash"])
 
     def test_actual_silver_fur_price_current_controller_and_ninjutsu_entry_replay(self):
@@ -1139,11 +1134,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         ]
         self.assertEqual(2, len(commander_copies))
         commander_hash = authoritative_state_hash(commander_engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "encore-commander-replay"
-            commander_session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, commander_session, "encore-commander-replay")
         self.assertEqual(commander_hash, replay["final_state_hash"])
 
         compatibility_session = self.session(260039, players=3)
@@ -1342,11 +1333,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
             all(card.zone == "outside" for card in copies[1:])
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "encore-group-cleanup-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "encore-group-cleanup-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_encore_cleanup_is_one_simultaneous_sacrifice_event(self):
@@ -1961,11 +1948,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         # CR 702.116a-b, 603.7e: one delayed trigger exiles the whole Myriad batch.
         self.assertEqual(1, len(engine.state.delayed_triggers))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "myriad-multiplier-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "myriad-multiplier-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_myriad_expanded_destination_stale_recipient_rolls_back(self):
@@ -2149,11 +2132,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         drawn = session.state.cards[session.state.players["A"].zones["hand"][-1]]
         for seat in "BCD":
             self.assertNotIn(drawn.ref, json.dumps(session.packet(f"pilot:{seat}", full=True)))
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "henzie-granted-blitz"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "henzie-granted-blitz")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_actual_henzie_separates_printed_and_granted_blitz_prices(self):
@@ -2439,11 +2418,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", replay_source.zone)
         self.resolve_stack_with_passes(replay_session)
         expected_hash = authoritative_state_hash(replay_engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-combat-entry-blitz"
-            replay_session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, replay_session, "fixed-combat-entry-blitz")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_blitz_v1_runtime_payloads_preserve_historical_semantics(self):
@@ -2769,11 +2744,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertNotIn(ninja.object_id, session.state.combat.blockers)
         if kind == "battle":
             self.assertEqual(authoritative_state_hash(resumed.state), authoritative_state_hash(session.state))
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "permanent-ninjutsu"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "permanent-ninjutsu")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_ninjutsu_four_player_projection_save_load_and_exact_replay(self):
@@ -2836,11 +2807,7 @@ class FixedCombatEntryKeywordLifecycleRuntimeTests(unittest.TestCase):
         self.assertEqual("C", ninja.attacking)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-combat-entry-ninjutsu"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-combat-entry-ninjutsu")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

@@ -1,17 +1,14 @@
 """Actual shared-type reveal followed by an optional spell or land play."""
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -20,7 +17,6 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.shared_type_library_model import SHARED_TYPE_PLAY_CAPABILITY
 from quorune.semantic_runtime.action_permissions import LAND_PLAY_ACCOUNTING_STAT, LAND_PLAY_ACCOUNTING_VERSION
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 from test_shared_creature_type_quantities import SharedTypeLibraryNativeFixture
 
@@ -57,8 +53,7 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
             self.assertEqual(("replacement.order", ["A"]), (pending.kind, pending.actors))
             rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
             choice, = [row["id"] for row in rows if row["id"].endswith(":treefolk")]
-            accepted = game.act("pilot:A", {"action_id":"choose","replacement":choice})
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose","replacement":choice})
             self.assertIsNone(self.resolve(game))
         self.cast_for(game, "A", source)
         self.assertIsNone(self.resolve(game))
@@ -95,8 +90,7 @@ class KinshipRevealedPlayTests(SharedTypeLibraryNativeFixture, unittest.TestCase
             **command, "cast":{**command["cast"],"card":"another-library-card"},
         }).ok)
         self.assertEqual(old, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_original_reveals_then_casts_the_one_library_spell_without_mana(self):
         game, _, top = self.scene(2072801, "Ironroot Treefolk")

@@ -11,17 +11,16 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.continuous_conditions import FixedPublicStateConditionSpec
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SubtypeUnionConditionTests(unittest.TestCase):
@@ -43,13 +42,9 @@ class SubtypeUnionConditionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'subtype-union-conditions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/subtype-union-condition-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Controlled subtype union conditions',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Controlled subtype union conditions')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered(self,session,source):
         return any(row['id']=='cast:'+source.ref for row in self.actions(session))

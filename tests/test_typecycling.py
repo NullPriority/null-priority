@@ -41,6 +41,8 @@ from quorune.semantic_runtime.cycling_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def typecycling_record(text: str) -> CardRecord:
@@ -260,9 +262,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.record = cls.db.lookup("Ash Barrens")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -425,11 +425,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
             self.assertIn(chosen["name"], opposing)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "typecycling-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typecycling-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_unpayable_typecycling_is_not_offered_and_is_atomic(self):
@@ -618,11 +614,7 @@ class TypecyclingRuntimeTests(unittest.TestCase):
         self.assertEqual("command", commander.zone)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "typecycling-search-replacement-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typecycling-search-replacement-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_typecycling_search_continuation_tampering_is_atomic(self):
@@ -680,10 +672,7 @@ class PairedTypecyclingRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Paired Typecycling',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',10)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session

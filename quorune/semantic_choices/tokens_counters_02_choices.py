@@ -38,7 +38,6 @@ from ..semantic_runtime.tokens_counters_casey_donatello_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -81,6 +80,7 @@ from ..semantic_runtime.tokens_counters_05_runtime import (
 
 # === p2_b5_38_choices ===
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .model import choice_source_binding
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -863,8 +863,7 @@ class MultipleChoiceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _coerce_x_value(item, effect)
         do_scry_draw, do_bounce, do_token = multiple_choice_modes(x_value)
 
@@ -930,8 +929,7 @@ class MultipleChoiceChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         step = str(request.public_context.get("step") or "")
 
         if step == "scry_1":
@@ -999,8 +997,7 @@ class MultipleChoiceBouncePlayerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         also_create_token = bool(effect.get("also_create_token"))
         return _bounce_player_preparation(
             host_or_query,
@@ -1018,8 +1015,7 @@ class MultipleChoiceBouncePlayerChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         also_create_token = bool(effect.get("also_create_token"))
         return _bounce_player_completion(
             host_or_query,
@@ -1046,8 +1042,7 @@ class MultipleChoiceBounceCreatureChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen_player = str(effect.get("chosen_player") or controller)
         also_create_token = bool(effect.get("also_create_token"))
         legal_refs = legal_controlled_battlefield_creatures(host_or_query, chosen_player)
@@ -1101,8 +1096,7 @@ class MultipleChoiceBounceCreatureChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen_player = str(effect.get("chosen_player") or controller)
         also_create_token = bool(effect.get("also_create_token"))
         target_ref = _extract_single_value(response, "target_ref")
@@ -1144,8 +1138,7 @@ class MultipleChoiceTokenChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="multiple_choice_create_token",
             intent=MultipleChoiceTokenIntent(
@@ -1187,8 +1180,7 @@ class NotForgottenChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_graveyard_cards(host_or_query)
         if not legal_refs:
             return automatic_preparation(
@@ -1221,8 +1213,7 @@ class NotForgottenChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_value(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -1262,8 +1253,7 @@ class NotForgottenPositionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         return prepare_choice_request(effect,
             prompt=f"{NOT_FORGOTTEN_NAME}: Put {target_ref} on the top or bottom of its owner's library?",
@@ -1291,8 +1281,7 @@ class NotForgottenPositionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         position = _extract_single_value(response, "position")
         if position not in LEGAL_LIBRARY_POSITIONS:

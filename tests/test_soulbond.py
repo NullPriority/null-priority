@@ -21,6 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SoulbondCompilerTests(unittest.TestCase):
@@ -204,15 +205,9 @@ class SoulbondRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/event-player-subject-cards.json',
             ROOT / 'tests/fixtures/conditional-copy-value-cards.json',
             ROOT / 'tests/fixtures/aggregated-zone-event-triggers.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Soulbond', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Soulbond', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_wingcrafter_has_complete_normal_binding(self):
         card = self.db.lookup('Wingcrafter')

@@ -59,11 +59,9 @@ class TemporarySelfCopyTests(InheritedNativeFixture, unittest.TestCase):
             command.update(pay="manual", payment=payment)
         before = authoritative_state_hash(game.state)
         for candidate in reject:
-            result = game.act("pilot:A", {**command, "targets":[candidate.ref]})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:A", {**command, "targets":[candidate.ref]})
             self.assertEqual(before, authoritative_state_hash(game.state))
-        sent = game.act("pilot:A", command)
-        self.assertTrue(sent.ok, sent.summary)
+        sent = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("activated_ability", game.state.stack[-1].kind)
 
     def test_two_temporary_copies_change_the_same_source_then_expire(self):

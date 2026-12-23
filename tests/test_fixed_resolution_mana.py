@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedResolutionManaCompilerTests(unittest.TestCase):
@@ -100,8 +101,7 @@ class FixedResolutionManaRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'fixed-resolution-mana.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/fixed-resolution-mana-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry();cls.deck=DeckDefinition('Resolution mana',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -310,11 +310,7 @@ class PostcombatLifeLossManaTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards", "fixed-resolution-mana-cards",
             "activation-public-state-cards", "additional-conditional-modifier-cards",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Current-turn loss", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Current-turn loss")
 
     def test_neheb_uses_actual_opponent_life_loss_through_resolution_and_replays(self):
         game = self.session(60311006)
@@ -558,9 +554,7 @@ class NonmanaDeclarationTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_brave_heart_uses_one_declaration_and_only_historic_attackers(self):
         game = self.session(50831001)

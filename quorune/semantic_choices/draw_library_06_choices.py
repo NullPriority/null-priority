@@ -97,6 +97,7 @@ from ..semantic_runtime.draw_library_doomsday_doorman_runtime import (
     legal_creatures_on_battlefield,
     legal_doomsday_pool,
 )
+from .model import require_choice_version
 
 
 # === p2_b4_11_choices ===
@@ -789,10 +790,8 @@ class SpectralSearchlightChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_23_version for Spectral Searchlight"
-            )
+        require_choice_version(effect, 'p2_b4_23_version',
+                               'Unsupported p2_b4_23_version for Spectral Searchlight')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         controller = str(effect.get("_controller") or actor)
         source_ref = str(effect.get("_source_ref") or "")
@@ -867,10 +866,8 @@ class SpectralSearchlightChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_23_version for Spectral Searchlight"
-            )
+        require_choice_version(effect, 'p2_b4_23_version',
+                               'Unsupported p2_b4_23_version for Spectral Searchlight')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         controller = str(effect.get("_controller") or actor)
         source_ref = str(effect.get("_source_ref") or "")
@@ -944,10 +941,8 @@ class WillowduskChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_23_version for Willowdusk, Essence Seer"
-            )
+        require_choice_version(effect, 'p2_b4_23_version',
+                               'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -983,10 +978,8 @@ class WillowduskChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_23_version for Willowdusk, Essence Seer"
-            )
+        require_choice_version(effect, 'p2_b4_23_version',
+                               'Unsupported p2_b4_23_version for Willowdusk, Essence Seer')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         candidates = set(legal_other_battlefield_creatures(context, source_ref))

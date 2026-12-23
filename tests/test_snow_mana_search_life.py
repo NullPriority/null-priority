@@ -1,20 +1,14 @@
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.cast_event_amounts import CAST_LOCKED_AMOUNT_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.snow_mana_search_life import CAPABILITY, MECHANIC, node_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 class SnowManaSearchLifeTests(InheritedNativeFixture, unittest.TestCase):
@@ -73,8 +67,7 @@ class SnowManaSearchLifeTests(InheritedNativeFixture, unittest.TestCase):
         choice = self.resolve(game)
         self.assertEqual(("semantic.search", ["B"]), (choice.kind, choice.actors))
         response = {"action_id": "choose", "search_cards": []}
-        result = game.act("pilot:B", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertEqual(life["B"], game.state.players["B"].life)
 
         choice = self.resolve(game)

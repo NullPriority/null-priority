@@ -9,13 +9,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.loyalty_stun import CAPABILITY as STUN, announced_stun_runtime_dependencies
 from quorune.rules.surveil_nonland_return import CAPABILITY as RECOVERY, recovery_surveil_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CHANDRA = "Chandra, Chill of Compliance"
@@ -48,12 +46,7 @@ class LoyaltySurveilStunTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         db = local / "loyalty-surveil-stun.sqlite3"
         build_fixture_database([support, fixtures / "surveil-recovery-loyalty-stun-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Surveil and stun", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Surveil and stun")
 
     @staticmethod
     def current(game, card):
@@ -66,8 +59,7 @@ class LoyaltySurveilStunTests(InheritedNativeFixture, unittest.TestCase):
         return card
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)

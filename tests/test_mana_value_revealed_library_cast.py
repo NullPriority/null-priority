@@ -13,12 +13,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.revealed_library_cast import (
     CAPABILITY, HAND_CAST_CONDITION, MANA_VALUE_CAST_CONTEXT, mana_value_cast_instruction,
 )

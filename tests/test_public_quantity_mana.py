@@ -32,6 +32,7 @@ from quorune.public_quantity_mana_model import CONTROLLED_CREATURE_THRESHOLD_MAN
 THRESHOLD_MANA_CARD = "Leafkin Druid"
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicQuantityManaCompilerTests(unittest.TestCase):
@@ -281,14 +282,9 @@ class PublicQuantityManaRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/public-quantity-mana-cards.json',
             ROOT/'tests/fixtures/live-tapped-land-mana-test-cards.json',
             ROOT/'tests/fixtures/named-graveyard-mana-test-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mana amount witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Mana amount witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
@@ -1138,12 +1134,7 @@ class ControlledPowerManaRuntimeTests(InheritedNativeFixture, unittest.TestCase)
             fixture_root / "bound-effect-program-cards.json",
             fixture_root / "controlled-creature-power-mana-cards.json",
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Effective power mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Effective power mana")
 
     @staticmethod
     def power_mana_offer(game, source):

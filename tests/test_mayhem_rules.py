@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 import tempfile
@@ -7,18 +8,16 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import compile_fixed_cast_lifecycle,FixedCastLifecycleSpec,FixedCastLifecycleError
 from quorune.compiled_cast_lifecycles import compiled_mayhem_permission
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.errors import GameRuleError
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class MayhemCompilerTests(unittest.TestCase):
@@ -44,10 +43,8 @@ class MayhemRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'mayhem.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/mayhem-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mayhem witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Mayhem witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -60,8 +57,7 @@ class MayhemRuntimeTests(unittest.TestCase):
         other=self.add(engine,'Generic Bound Growth',zone='hand',ref='looting-other')
         looting=self.add(engine,'Faithless Looting',zone='hand')
         action=self.ready(session,looting,mana);self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         decision=self.resolve(session);self.assertIsNotNone(decision)
         accepted=session.act('pilot:A',{'action_id':'choose','cards':[card.ref,other.ref]})
         self.assertTrue(accepted.ok,accepted.summary);self.resolve(session)
@@ -145,8 +141,7 @@ class MayhemRuntimeTests(unittest.TestCase):
         engine.permissions.invalidate_current();engine.state.pending_decision=None;engine._grant_priority('A');engine.pump()
         action=next(a for a in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a['id']=='play-land:'+land.ref)
         self.checkpoint(session)
-        accepted=session.act('pilot:A',{'action_id':action['id']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id']})
         current=engine.state.cards[land.object_id]
         self.assertEqual('battlefield',current.zone);self.assertEqual(0,engine.state.players['A'].land_plays_remaining)
         self.replay(session,load=True)

@@ -49,6 +49,7 @@ from quorune.zone_object_state import (
     reset_card_after_zone_change,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from native_database_fixture import native_database_teardown
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -129,9 +130,7 @@ class RulesB8W9Cr400And407Tests(unittest.TestCase):
             label="normal land",
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self) -> None:
         self.session = make_session(self.db, self.mishra, self.zimone, players=4, seed=400789)

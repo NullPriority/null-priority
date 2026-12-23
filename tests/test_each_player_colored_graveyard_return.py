@@ -2,36 +2,25 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import PublicZoneMoveSetSpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
+from native_database_fixture import native_database_teardown
 
 
 class EachPlayerColoredGraveyardReturnTests(unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='each-player-colored-graveyards.sqlite3',
         sources=('bound-effect-program-cards.json', 'each-player-colored-graveyard-return-cards.json'),
         deck_name='Owner graveyard returns',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session

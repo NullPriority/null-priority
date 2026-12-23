@@ -22,6 +22,7 @@ from quorune.rules.spell_cast_events import SpellCastEvent, SpellCastEventError
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class CastCreatureTargetCompilerTests(unittest.TestCase):
@@ -166,8 +167,7 @@ class CastCreatureTargetActionTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Cast qualifier deck',[DeckEntry('Generic Payment Commander',1,'commander'),DeckEntry('Generic Payment Plains',30)],['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         s=CommanderSession.create(self.db,{seat:deepcopy(self.deck) for seat in 'ABCD'},first_player='A',seed=seed,

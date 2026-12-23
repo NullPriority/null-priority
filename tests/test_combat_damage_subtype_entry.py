@@ -1,30 +1,22 @@
 """The committed combat hit reveals and partitions exactly that prefix."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class CombatDamageSubtypeEntryTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="combat-damage-subtype-entry.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "combat-damage-subtype-entry-cards.json",
         ),
         deck_name="Combat damage subtype entry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_gishath_reveals_dealt_count_and_puts_any_subset_of_dinosaurs_onto_battlefield(self):

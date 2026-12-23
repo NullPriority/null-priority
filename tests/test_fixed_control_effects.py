@@ -41,6 +41,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.untap_step import UntapStepPlan
 from quorune.errors import GameRuleError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FixedControlCompilerTests(unittest.TestCase):
@@ -214,9 +215,7 @@ class FixedControlJournalTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self):
         self.session = make_session(self.db, self.mishra, self.zimone, players=4, seed=61120001)
@@ -314,9 +313,7 @@ class ControlDamageCompositionTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_original_beast_control_and_damage_to_owner_compose_with_stun_and_private_draw(self):
         game = self.session(61120131)

@@ -159,6 +159,7 @@ from quorune.graveyard_exile_model import GRAVEYARD_EXILE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
 import test_zone_replacement_compiler as compiler_controls
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 class GraveyardExileCompilerTests(unittest.TestCase):
     @classmethod
@@ -235,10 +236,8 @@ class GraveyardExileGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'qualified-exile.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Qualified graveyard exile',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Qualified graveyard exile')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
         bound=self.binding(s,card);self.assertTrue(bound['strict_capability_ready'],(card.printed_name,bound['blockers']));self.assertEqual('capability_closed',bound['trust_basis'])
     def test_actual_rip_etb_exiles_all_graveyards_then_modified_sacrifice_pays_without_death_trigger(self):

@@ -60,13 +60,7 @@ from ..semantic_runtime.bounce_exile_genesis_70_runtime import (
     legal_targets_for_light_years,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 
@@ -611,6 +605,7 @@ P2_B3_04_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_04_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .model import legal_refs_choice_context
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
@@ -921,13 +916,8 @@ class GenesisReturnChoiceHandler:
                 legal_refs=legal,
                 zones=("graveyard",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": GENESIS_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                GENESIS_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1101,13 +1091,8 @@ class LightYearsChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": LIGHT_YEARS_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                LIGHT_YEARS_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

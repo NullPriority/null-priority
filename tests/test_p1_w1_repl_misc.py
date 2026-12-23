@@ -5,13 +5,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
 import os
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -25,7 +23,6 @@ from quorune.state_trigger_model import (
     NO_LEGENDARY_VAMPIRE_EXILE_VERSION, PublicStateTriggerSpec, STATE_TRIGGER_CAPABILITY,
     STATE_TRIGGER_EVENT, no_legendary_vampire_condition,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
@@ -41,10 +38,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         deck_name="Olivia",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attack_player(self, game, attacker, defender):
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "combat.attackers")
@@ -117,8 +111,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.attack_player(game, olivia, "B")
         self.target(game, "A", [bear.ref])
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.choice")
-        choice = game.act("pilot:A", {"action_id": "choose", "choice": "C"})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "C"})
         self.assertIsNone(self.resolve(game))
         current_bear = game.state.cards[bear.object_id]
         self.assertEqual("battlefield", current_bear.zone)
@@ -145,8 +138,7 @@ class OliviaCrimsonBrideP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.attack_player(game, olivia, "B")
         self.target(game, "A", [bear.ref])
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.choice")
-        choice = game.act("pilot:A", {"action_id": "choose", "choice": "C"})
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "C"})
         self.assertIsNone(self.resolve(game))
         self.priority(game, "B")
         self.cast_for(game, "B", removal, [olivia.ref])
@@ -167,9 +159,7 @@ class CosmicInterventionP1Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_cosmic_complete_original_and_fail_closed_mutations(self):
         admitted, semantics = register_card(self.db, self.registry, "Cosmic Intervention")

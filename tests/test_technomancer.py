@@ -5,29 +5,22 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.power_sacrifice_model import ENTRY_SACRIFICE_POWER_TREASURE_CAPABILITY, ENTRY_SACRIFICE_POWER_TREASURE_FIELD
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_artifact_sacrifice_return import ARTIFACT_SACRIFICE_X_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class TechnomancerTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='technomancer.sqlite3',
         sources=('bound-effect-program-cards.json', 'technomancer-cards.json'),
         deck_name='Paid power and artifact costs',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_technomancer_requires_both_closed_original_abilities(self):

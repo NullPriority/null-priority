@@ -10,8 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -22,6 +20,7 @@ from quorune.semantic_runtime.defender_declarations import DefenderDeclarationPe
 from quorune.semantic_runtime.conditional_continuous import validate_static_public_state_condition
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class DefenderDeclarationNumericCompilerTests(unittest.TestCase):
@@ -86,12 +85,9 @@ class DefenderDeclarationNumericRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'defender-numeric.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/defender-declaration-numeric-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Numeric Defender',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Numeric Defender', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def attack_window(self,session):
         self.until(session,lambda s:s.state.active_player=='A' and s.state.pending_decision is not None

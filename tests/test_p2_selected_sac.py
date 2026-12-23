@@ -30,6 +30,7 @@ from quorune.rules.p2_selected_sac import (
     should_trigger_turntimber_sower_batch,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -323,10 +324,7 @@ class TestP2SelectedSac(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _make_game(self, seed: int = 51001):
         session = make_session(self.db, self.deck, self.deck, seed=seed, players=2)

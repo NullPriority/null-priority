@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -34,6 +35,7 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
+from native_database_fixture import native_database_teardown
 
 
 def _pending_item(ref: str, controller: str, label: str) -> PendingTriggerItem:
@@ -55,9 +57,7 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_four_player_session(self, seed: int):
         decks = {"A": self.mishra, "B": self.zimone, "C": self.mishra, "D": self.zimone}
@@ -157,7 +157,7 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
             packet = session.packet(f"pilot:{seat}", full=True)
             by_label = {item["label"]: item["id"] for item in packet["decision"]["ctx"]["triggers"]}
             self.assertEqual(set(chosen_labels), set(by_label))
-            denied = session.act(
+            denied = scenario.rejected_action_without_message(self, session.act,
                 f"pilot:{other_seat}",
                 {
                     "action_id": "order",
@@ -165,9 +165,8 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
                     "reason": "Non-owner attempting to order another player's simultaneous objects.",
                 },
             )
-            self.assertFalse(denied.ok)
 
-            res = session.act(
+            res = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "order",
@@ -175,7 +174,6 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
                     "reason": f"Choose {seat}'s bottom-to-top relative stack order under CR 405.3.",
                 },
             )
-            self.assertTrue(res.ok, res.summary)
 
         # Bottom-to-top: active player B lowest, then C, then D, then A on top.
         self.assertEqual(
@@ -232,7 +230,7 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
                 item["label"]: item["id"]
                 for item in session.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["triggers"]
             }
-            res = session.act(
+            res = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "order",
@@ -240,7 +238,6 @@ class Cr405_3SimultaneousStackOrderTests(unittest.TestCase):
                     "reason": "Order simultaneous ordinary and delayed triggers together.",
                 },
             )
-            self.assertTrue(res.ok, res.summary)
 
         self.assertEqual(
             ["C-delayed", "C-ordinary", "A-delayed", "A-ordinary"],

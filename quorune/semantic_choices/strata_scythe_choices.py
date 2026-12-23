@@ -14,12 +14,10 @@ from ..semantic_runtime.strata_scythe_runtime import (
     StrataScytheImprintIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

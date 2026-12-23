@@ -23,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AscendCompilerTests(unittest.TestCase):
@@ -177,12 +178,9 @@ class AscendRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/ascend-city-blessing-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Ascend witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Ascend witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def lands(self,engine,count,seat='A'):
         return [self.add(engine,'Generic Bound Plains',seat=seat,ref=f'ascend-{seat}-land-{i}') for i in range(count)]
@@ -227,8 +225,7 @@ class AscendRuntimeTests(unittest.TestCase):
         self.assert_closed(session,source);self.prepare(session,mana={'C':3});self.checkpoint(session)
         self.cast(session,'A',source);self.resolve(session);self.assertTrue(self.blessed(session))
         action=self.city_activation(session,source);hand=len(session.state.players['A'].zones['hand'])
-        accepted=session.act('pilot:A',{'action_id':action['id'],'pay':'auto'})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':action['id'],'pay':'auto'})
         self.assertEqual(('graveyard',9),(session.state.cards[source.object_id].zone,len(session.state.players['A'].zones['battlefield'])))
         self.assertTrue(self.blessed(session));session=self.replay(session,load=True);self.resolve(session)
         self.assertEqual((43,hand+1),(session.state.players['A'].life,len(session.state.players['A'].zones['hand'])))

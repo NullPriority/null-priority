@@ -22,6 +22,7 @@ from quorune.rules.paid_exile_creature_power import (
     paid_exile_power_damage_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -180,10 +181,7 @@ class P1CorpseExplosionTests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
@@ -377,9 +375,7 @@ class PaidExilePowerNativeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_production_paid_power_and_price_guard(self):
         from dataclasses import replace
@@ -418,8 +414,7 @@ class PaidExilePowerNativeTests(InheritedNativeFixture, unittest.TestCase):
                     before = authoritative_state_hash(game.state)
                     self.assertFalse(game.act("pilot:A", {**command, "exile_cards": cards}).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", {**command, "exile_cards": [cost.ref]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "exile_cards": [cost.ref]})
                 self.assertEqual("exile", game.state.cards[cost.object_id].zone)
                 self.assertEqual(0, game.state.cards[dragon.object_id].marked_damage)
                 game = self.replay(game, load=True)

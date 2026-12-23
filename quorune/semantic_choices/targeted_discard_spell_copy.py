@@ -12,8 +12,7 @@ from ..rules.targeted_return_spell_copy import (
 from .fixed_effect_payment import complete_fixed_payment_cost, prepare_fixed_payment_cost
 from ..rules.targeted_discard_spell_copy import COPY_OFFER_FIELD, accepted_copy_instruction, is_copy_offer
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

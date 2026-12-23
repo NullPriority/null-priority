@@ -11,13 +11,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_copy_templates import _legendary_snow_copy_entry_spec
 from quorune.continuous_effect_model import ContinuousOperation, Layer
 from quorune.continuous_effect_state import (
     ResolutionContinuousComponent, create_resolution_continuous_effect_components, resolution_effect_source,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import EntryCopySpec, LEGENDARY_SNOW_COPY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -27,6 +25,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 from quorune.token_copy_recipes import TokenCopyRecipeSpec
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import finish_bound_native_database
 
 
 class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -57,12 +56,7 @@ class LegendarySnowCopyEntryTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "type-directed-copy-entry-cards.json",
             doubler,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Legendary snow copy entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Legendary snow copy entry")
 
     def _offer(self, game, source):
         self.assert_closed(game, source)

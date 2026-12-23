@@ -1,25 +1,16 @@
 """Current source abilities with public damage and resolution-time choices."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class PublicDamageLinksTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='damage.sqlite3',
         sources=('bound-effect-program-cards.json', 'public-damage-links.json'),
         deck_name='Damage',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_combat_recruit(self):

@@ -1,5 +1,6 @@
 """An actual optional ability counter can suppress its surviving original source."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -126,8 +127,7 @@ class CounteredAbilitySourceLossTests(InheritedNativeFixture, unittest.TestCase)
         self.cast_for(game, "B", untap, [creature.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        chosen = game.act("pilot:B", {"action_id": "choose", "choice": "untap"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "untap"})
         self.assertIsNone(self.resolve(game))
         self.assertFalse(self.current(game, creature).tapped)
         self.assertEqual([], self.activation(game, creature))
@@ -319,8 +319,7 @@ class TypedMixedCounterTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertIn(stack, offered["target_schema"]["legal_refs"])
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(baseline, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(40, game.state.players["B"].life)

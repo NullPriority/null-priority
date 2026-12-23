@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown
 
 
 class SourceSelfOptionalCompilerTests(unittest.TestCase):
@@ -369,12 +370,9 @@ class SourceSelfOptionalRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/source-self-optional-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source optional witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Source optional witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def choose(self,session,actor='A',**response):
         result = scenario_fixture.accepted_action(self, session.act, 'pilot:'+actor,{'action_id':'choose',**response})
@@ -1032,10 +1030,7 @@ class LegendarySourceEquipmentNativeTests(unittest.TestCase):
         deck_name='Legendary Equipment witness',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast_coat(self, session, coat, *, active='A', mana=3):
         self.assert_closed(session, coat)

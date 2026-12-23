@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import copy
@@ -34,6 +35,8 @@ from quorune.target_history import (
     TargetDamageHistorySpec,
 )
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 HISTORY_CAPABILITY = "target.permanent.damage_history_predicate"
@@ -188,9 +191,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 3):
         session = make_session(
@@ -413,11 +414,10 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
             session.commands.clear()
             session.decisions.clear()
             for seat in engine.seats:
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     f"pilot:{seat}",
                     {"action_id": "pass"},
                 )
-                self.assertTrue(result.ok, result.summary)
 
         session, target, item = stage(162_105)
         engine = session.engine
@@ -433,11 +433,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
         )
         self.assertIn(drawn_id, engine.state.players["A"].zones["hand"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-history-draw"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-history-draw")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         opposing_packet = json.dumps(session.packet("pilot:B", full=True))
         self.assertNotIn(drawn.object_id, opposing_packet)
@@ -523,8 +519,7 @@ class FixedDamageHistoryTargetRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         for seat in engine.seats:
-            result = session.act(f"pilot:{seat}", {"action_id": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
 
         group = self.group("target creature that was dealt damage this turn")
         schema = direct_permanent_target_spec(

@@ -34,6 +34,7 @@ from quorune.semantic_runtime.continuous_components import ContinuousEffectSourc
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.shared_type_anthems import SharedTypeAnthemHandler
 from quorune.compiler.shared_type_quantities import shared_type_quantity_handler
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SharedCreatureTypeModelTests(unittest.TestCase):
@@ -203,13 +204,9 @@ class SharedCreatureTypeNativeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'shared-types.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/shared-creature-type-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Shared creature types',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Shared creature types', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,name):
         program=compile_best_available_card_program(self.db,self.db.lookup(name),semantic_registry=SemanticRegistry(),

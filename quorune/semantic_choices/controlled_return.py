@@ -7,12 +7,9 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.controlled_return import CONTROLLED_RETURN_FIELD, ControlledReturn
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

@@ -10,8 +10,7 @@ from ..rules.paid_vehicle_equipment_search import CAPABILITY, OPERATION
 from ..scalar_effect_amount_model import PaidSacrificeManaValueSnapshot
 from .artifact_search_exchange import _locked_move
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

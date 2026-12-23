@@ -19,6 +19,7 @@ from quorune.rules.cast_coin_transform import CAPABILITY, OUTCOME_FIELD
 from quorune.rules.random_selection import flip_fixed_coin
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 RAL = "Ral, Monsoon Mage // Ral, Leyline Prodigy"
@@ -51,11 +52,7 @@ class RalCoinAndEntryTests(InheritedNativeFixture, unittest.TestCase):
             controls.append(path)
         database = folder / "cast-coin-owner-transform.sqlite3"
         build_fixture_database([*controls, fixtures / "cast-optional-coin-transform-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Source coin and transformed entry", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Source coin and transformed entry")
 
     def add_ral(self, game, *, owner="A", controller="A"):
         if owner == controller:

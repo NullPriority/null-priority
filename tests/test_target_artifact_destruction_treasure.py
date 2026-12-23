@@ -3,23 +3,17 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.artifact_destruction_treasure import (
     ARTIFACT_DESTRUCTION_TREASURE_CAPABILITY, ArtifactDestructionTreasure,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -42,8 +36,7 @@ class TargetArtifactDestructionTreasureTests(InheritedNativeFixture, unittest.Te
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def treasure(self, game, expected):
@@ -105,8 +98,7 @@ class TargetArtifactDestructionTreasureTests(InheritedNativeFixture, unittest.Te
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "A", command)
         self.reject(game, "B", {**command, "replacement": "unoffered"})
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

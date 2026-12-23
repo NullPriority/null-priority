@@ -3,20 +3,15 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.equipment_unattach_protection import CAPABILITY, OPERATION
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Akiri, Fearless Voyager"
@@ -24,12 +19,10 @@ FIXTURE = "equipment-unattach-protection-cards.json"
 
 
 class EquipmentUnattachProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='equipment-unattach-protection.sqlite3',
         sources=('bound-effect-program-cards.json', 'equipment-unattach-protection-cards.json'),
         deck_name='Equipped attackers and detachment',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def activate(self, game, source, *, targets=None):

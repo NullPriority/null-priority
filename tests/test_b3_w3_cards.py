@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_discovery import semantic_event_condition_matches
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -41,11 +42,7 @@ class Batch3Wave3Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _assert_card_exact_and_closed(self, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)

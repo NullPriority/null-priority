@@ -26,6 +26,7 @@ from quorune.rules.target_player_stat_untap import ControllerSubtypeStatUntapSpe
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE1_CARDS = ("Zephyr Spirit", "War Flare", "Gleam of Resistance", "Princess Irulan Corrino")
@@ -48,11 +49,7 @@ class Batch14Wave1Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_b14w1_cards_compile_exact_and_bind_strictly(self):
         for name in WAVE1_CARDS:

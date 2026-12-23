@@ -7,8 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.optional_entry_tap_proliferate import CAPABILITY, OPERATION, eligible_entry_tap
 from ..semantic_runtime.intents import SetPermanentTappedIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

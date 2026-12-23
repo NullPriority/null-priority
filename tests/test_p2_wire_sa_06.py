@@ -42,6 +42,7 @@ from quorune.rules.p2_sa_06 import (
 )
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -104,9 +105,7 @@ class P2WireSa06CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_06_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
@@ -247,9 +246,7 @@ class AttackSacrificeSubtypeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_one_declaration_sacrifice_draw_then_subtype_union_or_decline(self):
         from quorune.record import authoritative_state_hash
@@ -460,9 +457,7 @@ class ControlledGoadTests(_KangFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Paired goad", [DeckEntry(leader, 1, "commander"),
                                   DeckEntry("Plains", 30)], [leader])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_paired_goad_lifetime_and_single_counter_for_two_attackers(self):
         from quorune.deck import DeckDefinition, DeckEntry

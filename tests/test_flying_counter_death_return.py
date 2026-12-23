@@ -23,6 +23,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -49,10 +50,7 @@ class FlyingCounterDeathReturnTests(InheritedNativeFixture, unittest.TestCase):
         )], path)
         cls.use_database(path, "Generic Bound Commander", "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def add_source(self, game):
         source = self.add(game.engine, self.source_name)

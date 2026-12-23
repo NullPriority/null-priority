@@ -26,6 +26,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.target_source import stack_targeting_source
 from quorune.targets import target_plan
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 PERMANENT = {"zones": ["battlefield"], "categories": ["permanent"], "count": 1}
@@ -179,10 +180,7 @@ class ComposedSpellStackTests(unittest.TestCase):
             capability_profile="commander_review", promote_exact_effect_programs=True)
         cls.added_program, = semantics.programs_for_oracle(donor.oracle_id)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attach_prepared_text(self, session, target, prohibited):
         """Exercise the stack seam with a server-built composition fixture."""

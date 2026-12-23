@@ -224,8 +224,7 @@ class ColoredRevealNativeTests(InheritedNativeFixture,unittest.TestCase):
         offered = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offered["id"], "targets": [target], "pay": "auto"}
         self.reject(session, "D", command)
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertTrue(session.state.cards[source.object_id].tapped)
 
     def test_activated_reveal_keeps_the_original_controller_and_replays_after_source_departure(self):

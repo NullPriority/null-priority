@@ -24,7 +24,6 @@ from ..semantic_runtime.tokens_counters_02_runtime import (
     XolatoyacFloodLandIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -72,6 +71,7 @@ from ..semantic_runtime.tokens_counters_10_runtime import (
     legal_targets_for_death_mutation,
 )
 from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .model import legal_refs_choice_context
 
 
 # === p2_b2_10_choices ===
@@ -932,13 +932,8 @@ class DeathMutationChoiceHandler:
                 "destroy (it can't be regenerated)."
             ),
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": DEATH_MUTATION_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                DEATH_MUTATION_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

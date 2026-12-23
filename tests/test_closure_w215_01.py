@@ -86,11 +86,10 @@ class TriggerPlacementTests(InheritedNativeFixture, unittest.TestCase):
                 decision = self.resolve(game)
                 if seat == "A":
                     self.assertEqual(("semantic.target", ["A"]), (decision.kind, decision.actors))
-                    result = game.act("pilot:A", {
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {
                         "action_id": "choose", "targets": [creature.ref],
                         "choices": {COUNTER_ALLOCATION_FIELD: {creature.ref: 3}},
                     })
-                    self.assertTrue(result.ok, result.summary)
                     self.settle(game)
                 else:
                     self.assertIsNone(decision)

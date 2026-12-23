@@ -167,8 +167,7 @@ class QualifiedAttackRequirementResolutionTests(InheritedNativeFixture, unittest
         self.assertIsNone(self.resolve(game))
         self.assertEqual("A", game.state.cards[subject.object_id].controller)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
-        accepted = game.act("pilot:A", {"action_id": "attack", "attackers": {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "attack", "attackers": {}})
         self.replay(game, load=True)
 
     def test_actual_curse_applies_current_or_departed_attachment_and_keeps_life_loss_sibling(self):

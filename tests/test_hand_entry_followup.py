@@ -27,6 +27,7 @@ from quorune.rules.hand_entry_followup import (
 )
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 ENTRY = "You may put a creature card from your hand onto the battlefield."
@@ -101,18 +102,13 @@ class HandEntryFollowupNativeTests(unittest.TestCase):
     splice_actions = splice.SpliceRuntimeTests.splice_actions
     add_splice = splice.SpliceRuntimeTests.add_splice
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='hand-entry-followup.sqlite3',
         sources=('bound-effect-program-cards.json', 'hand-entry-followup-cards.json'),
         deck_name='Linked hand entry witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def activate_entry(self, session, source):
         actions_now = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

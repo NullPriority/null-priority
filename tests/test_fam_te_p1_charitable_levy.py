@@ -24,6 +24,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -76,10 +77,7 @@ class FamTriggerEffectP1CharitableLevyTests(InheritedNativeFixture, unittest.Tes
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_charitable_levy_compiles_exact_and_binds_strictly(self):
         record = self.db.lookup("Charitable Levy", fuzzy=False)

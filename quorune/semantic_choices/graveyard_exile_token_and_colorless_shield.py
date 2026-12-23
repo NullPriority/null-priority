@@ -23,7 +23,6 @@ from ..semantic_runtime.graveyard_exile_token_and_colorless_shield import (
     legal_graveyard_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -35,6 +34,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -94,8 +94,7 @@ class CorpseweftChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_graveyard_creature_refs(host_or_query, controller)
 
         if "exiled_refs" in effect:
@@ -195,8 +194,7 @@ class LithomancersFocusChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_battlefield_creature_refs(host_or_query)
 
         if "target_ref" in effect or effect.get("target_explicit"):

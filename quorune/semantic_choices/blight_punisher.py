@@ -12,12 +12,9 @@ from ..rules.rottenmouth_viper import (
     BLIGHT_PUNISHER_STEP_OP,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

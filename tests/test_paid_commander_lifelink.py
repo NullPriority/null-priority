@@ -2,21 +2,16 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.commander_lifelink import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class PaidCommanderLifelinkTests(InheritedNativeFixture, unittest.TestCase):
@@ -114,8 +109,7 @@ class PaidCommanderLifelinkTests(InheritedNativeFixture, unittest.TestCase):
         game = self.session(748045003)
         source = self.add(game.engine, "Witch's Clinic")
         scenario.prepare_checkpoint(self, game, source)
-        result = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
         self.assertEqual(1, game.state.players["A"].mana_pool["C"])
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.replay(game, load=True)

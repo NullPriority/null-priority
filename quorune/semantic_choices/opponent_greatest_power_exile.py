@@ -9,8 +9,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.opponent_greatest_power_exile import GREATEST_POWER_EXILE_FIELD, validate_greatest_power_exile
 from ..semantic_runtime.intents import ExilePermanentIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

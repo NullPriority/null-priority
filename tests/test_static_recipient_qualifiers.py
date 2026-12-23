@@ -22,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 
 class StaticRecipientQualifierModelTests(unittest.TestCase):
@@ -104,8 +105,7 @@ class StaticRecipientQualifierCompilerTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/static-recipient-qualifier-cards.json'],path)
         cls.db=CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_complete_original_static_clauses_keep_source_spans_and_all_siblings(self):
         registry=load_default_capability_registry()

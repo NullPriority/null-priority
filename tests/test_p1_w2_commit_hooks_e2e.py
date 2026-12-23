@@ -59,6 +59,7 @@ from quorune.rules.unbound_flourishing import (
     UNBOUND_NAME,
     apply_unbound_flourishing_double_x,
 )
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -280,9 +281,7 @@ class RegisteredHandCastPrefixTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _cast_into_storm(self, *, second=False, hit="Hill Giant"):
         from quorune.preflight import semantic_preflight

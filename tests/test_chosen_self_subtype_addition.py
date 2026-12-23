@@ -14,9 +14,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.reviewed_overlay import shadowed_reviewed_self_chosen_subtype_keys
-from quorune.carddb import CardDatabase
 from quorune.compiler import entry_designation_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import (
     SELF_CHOSEN_SUBTYPE_CAPABILITY as CAPABILITY,
     SELF_CHOSEN_SUBTYPE_CONTINUOUS_HANDLER_ID as STATIC_HANDLER,
@@ -24,10 +22,10 @@ from quorune.entry_designations import (
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 AUTOMATON = "Adaptive Automaton"
@@ -65,11 +63,7 @@ class ChosenSelfSubtypeAdditionTests(InheritedNativeFixture, unittest.TestCase):
             inputs.append(path)
         path = folder / "chosen-self-subtype-addition.sqlite3"
         build_fixture_database(inputs, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked Self Type", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Linked Self Type")
 
     def test_both_originals_bind_the_exact_prospective_and_live_type_owners(self):
         for name in (AUTOMATON, THRONE):
@@ -140,8 +134,7 @@ class ChosenSelfSubtypeAdditionTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _cast_entry(self, game, source, mana, subtype):
         self.priority(game, "A")

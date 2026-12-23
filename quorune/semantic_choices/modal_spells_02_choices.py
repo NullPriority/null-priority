@@ -29,7 +29,6 @@ from ..semantic_runtime.modal_spells_road_runic_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -152,10 +151,8 @@ class RoadOfReturnChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_34_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_34_version for Road of Return"
-            )
+        require_choice_version(effect, 'p2_b4_34_version',
+                               'Unsupported p2_b4_34_version for Road of Return')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         entwined = bool(effect.get("entwined", False))
@@ -337,10 +334,8 @@ class RoadOfReturnChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_34_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_34_version for Road of Return"
-            )
+        require_choice_version(effect, 'p2_b4_34_version',
+                               'Unsupported p2_b4_34_version for Road of Return')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         entwined = bool(effect.get("entwined", False))
@@ -442,10 +437,8 @@ class RunicRepetitionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_34_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_34_version for Runic Repetition"
-            )
+        require_choice_version(effect, 'p2_b4_34_version',
+                               'Unsupported p2_b4_34_version for Runic Repetition')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         target_ref = str(effect.get("target_ref") or "")
@@ -525,10 +518,8 @@ class RunicRepetitionChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_34_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_34_version for Runic Repetition"
-            )
+        require_choice_version(effect, 'p2_b4_34_version',
+                               'Unsupported p2_b4_34_version for Runic Repetition')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         target_ref = _extract_selected_ref(response, "target_ref")
@@ -565,6 +556,9 @@ def _extract_scalar(response: Any, field_name: str) -> str:
 
 
 from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
+from .model import capability_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 def _extract_gix_modes(response: Any) -> tuple[str, str]:
@@ -616,8 +610,7 @@ class GandalfTheGreyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -656,8 +649,7 @@ class GandalfTheGreyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -744,8 +736,7 @@ class GandalfTapUntapChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(effect.get("source_object_id") or "")
         legal_refs = legal_battlefield_permanents(host_or_query)
         if not legal_refs:
@@ -780,8 +771,7 @@ class GandalfTapUntapChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(effect.get("source_object_id") or "")
         refs = _extract_multi_refs(response, "target_ref")
         if not refs:
@@ -852,8 +842,7 @@ class GandalfTapActionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(effect.get("source_object_id") or "")
         target_ref = str(effect.get("target_ref") or "")
         action = _extract_scalar(response, "action")
@@ -885,8 +874,7 @@ class GandalfCopySpellChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(effect.get("source_object_id") or "")
         legal_refs = legal_controlled_instant_sorcery_stack_refs(
             host_or_query, controller, exclude_ref=source_ref
@@ -922,8 +910,7 @@ class GandalfCopySpellChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(effect.get("source_object_id") or "")
         refs = _extract_multi_refs(response, "target_stack_ref")
         if len(refs) != 1 or refs[0] not in request.choice.legal_refs:
@@ -963,8 +950,7 @@ class GixsCommandChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=f"{GIX_NAME}: Choose two distinct modes.",
             choice=ScalarChoice(
@@ -990,8 +976,7 @@ class GixsCommandChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         state = _resolve_state(host_or_query)
         mode_a, mode_b = _extract_gix_modes(response)
 
@@ -1088,8 +1073,7 @@ class GixCountersLifelinkChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if effect.get("_delegate_destroy_small"):
             return automatic_preparation(
                 reason="destroy_small_mode",
@@ -1109,13 +1093,8 @@ class GixCountersLifelinkChoiceHandler:
                 minimum=0,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": GIX_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                GIX_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1127,8 +1106,7 @@ class GixCountersLifelinkChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if effect.get("_delegate_destroy_small"):
             return intent_completion(
                 intent=GixDestroySmallIntent(
@@ -1168,8 +1146,7 @@ class GixReturnCreaturesChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_graveyard_creature_cards(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -1184,13 +1161,8 @@ class GixReturnCreaturesChoiceHandler:
                 minimum=0,
                 maximum=min(2, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": GIX_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                GIX_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1202,8 +1174,7 @@ class GixReturnCreaturesChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         refs = _extract_multi_refs(response, "card_refs")
         if len(refs) > 2 or len(set(refs)) != len(refs):
             raise SemanticChoiceError(f"Expected up to 2 distinct graveyard creature refs, got {refs!r}")
@@ -1234,8 +1205,7 @@ class GixSacrificeGreatestChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opponent = str(effect.get("opponent") or "")
         tied = tied_greatest_power_creatures(host_or_query, opponent)
         if not tied:
@@ -1269,8 +1239,7 @@ class GixSacrificeGreatestChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opponent = str(effect.get("opponent") or "")
         refs = _extract_multi_refs(response, "chosen_ref")
         if len(refs) != 1 or refs[0] not in request.choice.legal_refs:

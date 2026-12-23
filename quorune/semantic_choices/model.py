@@ -945,6 +945,43 @@ class SemanticChoicePreparation:
             )
 
 
+def require_choice_version(effect: Mapping[str, Any], field: str, message: str) -> None:
+    """Require the established version-one value without changing comparison rules."""
+    if effect.get(field) != 1:
+        raise SemanticChoiceError(message)
+
+
+def choice_source_binding(effect: Mapping[str, Any], item: Any) -> tuple[str, str]:
+    """Read the public controller and source fallbacks in their established order."""
+    controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
+    source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+    return controller, source_ref
+
+
+def capability_choice_context(
+    card_name: Any, capability: Any, controller: Any, source_ref: Any,
+) -> FrozenMap:
+    """Freeze the common public source fields for a capability-backed choice."""
+    return FrozenMap({
+        "card_name": card_name,
+        "capability": capability,
+        "controller": controller,
+        "source_ref": source_ref,
+    })
+
+
+def legal_refs_choice_context(
+    card_name: Any, source_ref: Any, controller: Any, legal_refs: Any,
+) -> FrozenMap:
+    """Freeze the common public source fields that expose legal references."""
+    return FrozenMap({
+        "card_name": card_name,
+        "source_ref": source_ref,
+        "controller": controller,
+        "legal_refs": legal_refs,
+    })
+
+
 def prepare_choice_request(
     effect: Mapping[str, Any],
     *,

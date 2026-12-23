@@ -25,7 +25,6 @@ from ..semantic_runtime.for_the_ancestors import (
     FOR_THE_ANCESTORS_OP,
 )
 from .model import (
-    AutoContinue,
     ReferenceSetChoice,
     ScalarChoice,
     SemanticChoiceCompletion,

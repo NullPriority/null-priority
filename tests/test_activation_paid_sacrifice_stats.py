@@ -12,10 +12,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as recipient_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 
@@ -28,6 +26,7 @@ from quorune.activation_paid_characteristic_model import (
 )
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec, PaidCreatureStatSnapshot
 from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ActivationPaidSacrificeStatModelTests(unittest.TestCase):
@@ -210,15 +209,9 @@ class ActivationPaidSacrificeStatNativeTests(InheritedNativeFixture, unittest.Te
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/activation-paid-sacrifice-stat-cards.json',
             ROOT / 'tests/fixtures/witchs-oven-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Paid activation originals',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Paid activation originals')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, name, *, mana=None):
         s = self.session(602207 + len(name))

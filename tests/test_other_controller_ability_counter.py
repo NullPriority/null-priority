@@ -125,8 +125,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
         command = {"action_id": offered["id"], "targets": list(targets), "pay": "auto"}
         if payment is not None:
             command.update(pay="manual", payment=payment)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def _cycle(self, game, source):
         before = len(game.state.players["A"].draw_history)
@@ -143,8 +142,7 @@ class OtherControllerAbilityCounterTests(InheritedNativeFixture, unittest.TestCa
             wrong = game.act(f"pilot:{seat}", {"action_id": "choose", "targets": [ref]})
             self.assertFalse(wrong.ok)
             self.assertEqual(digest, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [target]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target]})
 
     def _sorcerer(self, game, seat):
         source = self.add(game.engine, SORCERER, seat=seat, ref=f"{seat.lower()}-ability-source")

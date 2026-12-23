@@ -4,8 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -14,8 +12,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
@@ -28,7 +24,6 @@ from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.island_pair_discard_cost import ISLAND_PAIR_DISCARD_CAPABILITY, island_pair_discard_cost
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 
 
 class FoilTests(InheritedNativeFixture, unittest.TestCase):

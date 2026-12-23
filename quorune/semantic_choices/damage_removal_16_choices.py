@@ -27,7 +27,6 @@ from ..semantic_runtime.damage_removal_04_runtime import (
     legal_copy_targets_for_gigantoplasm,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -78,7 +77,6 @@ from ..semantic_runtime.damage_removal_brightflame_cerebral_runtime import (
     _resolve_x_value,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
 )
@@ -206,13 +204,8 @@ class GigantoplasmCloneChoiceHandler:
                 "base power and toughness X/X.')."
             ),
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": GIGANTOPLASM_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                GIGANTOPLASM_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -438,6 +431,8 @@ P2_B4_46_CHOICE_HANDLERS = (
 
 # === p2_b7_03_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context, legal_refs_choice_context
+from .model import choice_source_binding
 
 
 def _context_controller(effect: Mapping[str, Any], context: Any) -> str:
@@ -664,13 +659,8 @@ class BurningHandsChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BURNING_HANDS_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BURNING_HANDS_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -733,8 +723,7 @@ class FaridehsFireballChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -781,8 +770,7 @@ class FaridehsFireballChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -823,8 +811,7 @@ class FlunkChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -871,8 +858,7 @@ class FlunkChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -922,8 +908,7 @@ class BrightflameChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -950,8 +935,7 @@ class BrightflameChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -982,8 +966,7 @@ class CerebralVortexChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1008,8 +991,7 @@ class CerebralVortexChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )

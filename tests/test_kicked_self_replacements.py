@@ -10,14 +10,13 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from test_bound_effect_programs import record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class KickedSelfReplacementCompilerTests(unittest.TestCase):
@@ -141,12 +140,9 @@ class KickedSelfReplacementRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'kicked-replacement.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/kicked-self-replacement-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Kicked replacement witnesses',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Kicked replacement witnesses')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_field_research_selects_two_or_three_private_draws_never_both(self):
         for kicked in (False,True):

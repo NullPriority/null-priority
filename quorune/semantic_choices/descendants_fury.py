@@ -7,7 +7,6 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.descendants_fury import CAPABILITY, SACRIFICE_HANDLER_ID, SACRIFICE_OPERATION
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

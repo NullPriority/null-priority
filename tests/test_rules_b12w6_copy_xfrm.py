@@ -3,16 +3,13 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 """B12-w6 behavioral witnesses for CR 707.9g, 701.27f, and 701.12h."""
 
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 
-from quorune.carddb import CardDatabase
 from quorune.characteristic_evaluation import _base_characteristic_state, type_parts
 from quorune.continuous_effect_model import (
     ContinuousEffect,
@@ -24,7 +21,6 @@ from quorune.continuous_effect_model import (
     Layer,
 )
 from quorune.continuous_effects import evaluate_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import (
     COPIABLE_ORACLE_FIELD,
     LINKED_TRIGGER_EVENT_KIND,
@@ -43,7 +39,6 @@ from quorune.replacement.model import (
     ReplacementSelection,
 )
 from quorune.replacement.operations import CreateAffectedObjectCounter, SetField
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.text_box_exchange import (
     TEXT_BOX_EXCHANGE_RULE_REFERENCES,
     apply_text_box_exchange,
@@ -54,7 +49,6 @@ from quorune.rules.text_box_exchange import (
 from quorune.semantic_runtime.zone_preparation_results import prepared_from_zone_event
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
 
 
 class NestedCopyLinkedTrigger7079gTests(unittest.TestCase):
@@ -248,7 +242,7 @@ class NestedCopyLinkedTrigger7079gTests(unittest.TestCase):
 class TransformsInto70127fRuntimeTests(InheritedNativeFixture, unittest.TestCase):
     """CR 701.27f: runtime 'transforms into' triggers match both transform and convert."""
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b12w6-transform.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -256,14 +250,9 @@ class TransformsInto70127fRuntimeTests(InheritedNativeFixture, unittest.TestCase
             "ability-label-composition-cards.json",
         ),
         deck_name="B12w6 Transform",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _set_front_face(self, card: CardInstance) -> None:
         card.active_face = str(self.db.by_oracle_id(card.oracle_id).faces[0]["name"])
@@ -437,8 +426,7 @@ class TransformsInto70127fRuntimeTests(InheritedNativeFixture, unittest.TestCase
         self.priority(session, "A")
         actions = session.packet("pilot:A", full=True)["decision"]["legal_actions"]
         action, = [row for row in actions if row["id"].startswith(f"activate:{gargoyle.ref}:")]
-        res = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual("Stonewing Antagonizer", session.state.cards[gargoyle.object_id].active_face)
         replayed = self.replay(session, load=True)

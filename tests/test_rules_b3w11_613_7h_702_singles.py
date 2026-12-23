@@ -13,7 +13,6 @@ from uuid import NAMESPACE_URL, uuid5
 from common import ROOT, keep_all, load_fixture_decks, make_session, register_current_fixture_programs
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import GameConfig, GameState, PlayerState, StackItem, TurnEntry
 from quorune.object_predicate import ObjectQuerySpec
@@ -30,6 +29,7 @@ from quorune.variant_setup import Card, Kind, Profile, Seat, VariantSetup
 from scripts.build_test_database import build_fixture_database
 from tests import test_repair274_planar as planar_fixtures
 from tests.test_schemes import SchemeText, Function, table as scheme_table
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def _planar_state(seed: int = 162, *, clock: int = 0) -> tuple[VariantSetup, GameState]:
@@ -290,10 +290,7 @@ class B3w11Cr702103dBestowCharacteristicsTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _setup(self, seed: int):
         session = make_session(
@@ -461,18 +458,9 @@ class B3w11Cr702195cEnduringStoryOrderingTests(InheritedNativeFixture, unittest.
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf8")
         database = folder / "b3w11-story.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B3w11 story",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, database, deck_name="B3w11 story")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b3w11_702_195c_continuous_effects_reapplied_before_trigger_discovery(self):
         from quorune.rules.enduring_story import has_story

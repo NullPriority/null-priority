@@ -26,6 +26,8 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -239,10 +241,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -356,11 +355,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
         self.pass_until(session, lambda: not session.state.stack)
         self.assertEqual(hand_before + 1, len(session.state.players["A"].zones["hand"]))
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "source-counter-cost-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-counter-cost-replay")
 
     def test_insufficient_and_stale_counter_costs_roll_back(self):
         session = self.session(19702)
@@ -524,11 +519,7 @@ class FixedSourceCounterCostRuntimeTests(unittest.TestCase):
             engine._can_block(carrier, blocker),
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "equip-declaration-interaction-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "equip-declaration-interaction-replay")
 
     def test_counter_cost_projection_is_public_and_seat_scoped(self):
         session = self.session(19705, players=4)

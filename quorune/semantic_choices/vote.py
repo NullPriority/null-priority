@@ -9,8 +9,7 @@ from ..semantic_runtime.intents import RecordChoiceIntent
 from .registry import SemanticChoiceRegistry
 from .context import round_checkpoint, require_private_checkpoint, round_answer, round_binding
 from .model import (
-    DecisionMapChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DecisionMapChoice, SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
 

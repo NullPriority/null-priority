@@ -1,19 +1,13 @@
 """Coppercoat's same-recipient anthem and Ward through normal actions."""
 
 import native_database_fixture as native_fixture
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Coppercoat Vanguard"
@@ -21,18 +15,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class CoppercoatVanguardTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='coppercoat.sqlite3',
         sources=('bound-effect-program-cards.json', 'coppercoat-vanguard-cards.json'),
         deck_name='Coppercoat Vanguard',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_uses_both_trusted_layers_and_requires_the_native_compound(self):
         card = self.db.lookup(CARD, fuzzy=False)

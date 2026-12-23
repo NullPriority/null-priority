@@ -1,24 +1,17 @@
 """The printed Saga's final chapter carries a copiable attack ability."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.saga_progression import dispatch_saga_chapters
 from quorune.trigger_processing import enqueue_trigger_batch
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='quoted-saga-token.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -26,8 +19,6 @@ class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
             'summon-fat-chocobo-cards.json',
         ),
         deck_name='Saga quoted token',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_original_galactus_last_chapter_creates_its_copiable_land_attack_and_replays(self):
@@ -89,8 +80,7 @@ class SagaQuotedTokenTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         land_offer = next(row for row in offers if row.get("card") == land.ref and row.get("kind") != "cast")
-        acted = game.act("pilot:A", {"action_id": land_offer["id"]})
-        self.assertTrue(acted.ok, acted.summary)
+        acted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land_offer["id"]})
         self.assertEqual(1, self.trigger_count(game, token))
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))

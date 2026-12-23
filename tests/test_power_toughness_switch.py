@@ -18,14 +18,13 @@ import test_splice as splice
 import test_qualified_attack_subjects as declared_attacks
 from test_granted_skulk import record
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.power_toughness_switch import SWITCH_CAPABILITY, SWITCH_SCHEMA_VERSION
 from quorune.target_cardinality import ANY_NUMBER_TARGET_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 TARGET = "Switch target creature's power and toughness until end of turn."
@@ -108,15 +107,9 @@ class PowerToughnessSwitchRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/fixed-entwine-cards.json",
             ROOT / "tests/fixtures/fixed-stat-multiplier-cards.json",
             ROOT / "tests/fixtures/power-toughness-switch-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Switch witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Switch witness")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def stats(session, card):
@@ -408,10 +401,7 @@ class StatMultiplierCompositionRuntimeTests(unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def actions(session, seat="A"):

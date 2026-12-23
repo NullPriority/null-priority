@@ -115,8 +115,7 @@ class ActivationPaidCreatureSubtypeTests(InheritedNativeFixture, unittest.TestCa
             rejected = game.act("pilot:A", {**command, "cost_objects": [invalid.ref]})
             self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_human_and_changeling_pay_and_apply_the_ordered_originals(self):
         for i, (name, body, keyword) in enumerate(zip(NAMES, ("Elite Vanguard", "Universal Automaton"),

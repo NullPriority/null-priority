@@ -7,6 +7,7 @@ import unittest
 from quorune.carddb import CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 def manifest_record(text: str) -> CardRecord:
@@ -335,10 +336,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         cls.deck = DeckDefinition('Manifest', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witness
     session = _Witness.session

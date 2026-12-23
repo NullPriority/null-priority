@@ -1,4 +1,5 @@
 """Immediate-bottom timing must stop before an impossible bottom choice."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -21,8 +22,7 @@ class LegacyLondonTests(unittest.TestCase):
                     first_player="A", seed=800602, config=config,
                 )
                 for number in range(1, 8 + free):
-                    redraw = game.act("pilot:A", {"a": "mulligan"})
-                    self.assertTrue(redraw.ok, redraw.summary)
+                    redraw = scenario.accepted_action(self, game.act, "pilot:A", {"a": "mulligan"})
                     if number == 1:
                         for seat in seats[1:]:
                             self.assertTrue(game.act("pilot:" + seat, {"a": "keep"}).ok)
@@ -32,12 +32,10 @@ class LegacyLondonTests(unittest.TestCase):
                         self.assertEqual(penalty, ctx["count"])
                         self.assertIsNone(game.packet("pilot:B", full=True)["decision"])
                         refs = [card["id"] for card in ctx["hand"][:penalty]]
-                        bottom = game.act("pilot:A", {"a": "bottom", "cs": refs})
-                        self.assertTrue(bottom.ok, bottom.summary)
+                        bottom = scenario.accepted_action(self, game.act, "pilot:A", {"a": "bottom", "cs": refs})
                     self.assertEqual(7 - penalty, len(game.state.players["A"].zones["hand"]))
                 before = authoritative_state_hash(game.state)
-                denied = game.act("pilot:A", {"a": "mulligan"})
-                self.assertFalse(denied.ok)
+                denied = scenario.rejected_action_without_message(self, game.act, "pilot:A", {"a": "mulligan"})
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertTrue(game.act("pilot:A", {"a": "keep"}).ok)
                 self.assertTrue(game.state.started)

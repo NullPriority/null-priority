@@ -25,6 +25,7 @@ from quorune.rules.all_player_turn_rules import (
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.player_target_protection import current_player_target_keywords
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -162,10 +163,7 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
@@ -322,8 +320,7 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
         for bad in ([], [foreign.ref], [payment.ref, kept.ref]):
             self.assertFalse(game.act("pilot:A", {**command, "sacrifice_cards": bad}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "sacrifice_cards": [payment.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "sacrifice_cards": [payment.ref]})
         self.assertEqual("graveyard", game.state.cards[payment.object_id].zone)
         self.assertEqual("stack", game.state.cards[card.object_id].zone)
         game = self.replay(game, load=True)
@@ -338,9 +335,8 @@ class P1NeedsOfTheManyTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(seat == "A", "hexproof" in current_player_target_keywords(game.engine, seat))
         self.priority(game, "A")
         life = game.state.players["A"].life
-        result = game.act("pilot:A", {"action_id": self.action(game, "A", bolt)["id"],
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": self.action(game, "A", bolt)["id"],
                                       "targets": ["A"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(life, game.state.players["A"].life)
         self.replay(game)

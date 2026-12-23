@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -14,10 +12,8 @@ from common import ROOT
 from test_qualified_zone_event_queries import query_record
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class GrantedDeathReturnCompilerTests(unittest.TestCase):
@@ -140,18 +136,13 @@ class GrantedDeathReturnRuntimeTests(unittest.TestCase):
     replay = native.AbilitySourceCounterRuntimeTests.replay
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='granted-death-return.sqlite3',
         sources=('bound-effect-program-cards.json', 'granted-death-return-cards.json'),
         deck_name='Granted death returns',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def return_trigger(self, session, source):
         for _ in range(64):

@@ -40,6 +40,8 @@ from quorune.semantic_runtime import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def additional_token_descriptor(
@@ -66,9 +68,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -782,11 +782,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "additional-token-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "additional-token-record")
         self.assertEqual(3, replay["commands"])
 
     def test_generic_additional_token_program_replays_exactly(self):
@@ -844,11 +840,7 @@ class TokenCreationReplacementTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "generic-additional-token-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "generic-additional-token-record")
         self.assertEqual(2, replay["commands"])
 
     def test_complete_legacy_registry_uses_pinned_compatibility_component(self):

@@ -22,6 +22,7 @@ from quorune.compiler.source_maintenance_nodes import source_maintenance_templat
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
+from native_database_fixture import native_database_teardown
 
 
 def source_row(**changes):
@@ -273,9 +274,7 @@ class SourceMaintenanceActionTests(unittest.TestCase):
             DeckEntry('Generic Payment Plains', 30),
         ], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         from copy import deepcopy

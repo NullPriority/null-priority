@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,12 +10,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.scheduled_player_shapes import UPKEEP_SOURCE_COUNTER_DRAW_CAPABILITY, upkeep_source_counter_draw_effect
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -59,8 +53,7 @@ class UpkeepSourceCounterDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, 'A')
         view = game.packet('pilot:A', full=True)['decision']['ctx']['legal']['actions']
         activate, = (row for row in view if row['id'].startswith(f'activate:{source.ref}:'))
-        result = game.act('pilot:A', {'action_id': activate['id'], 'pay': 'auto'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': activate['id'], 'pay': 'auto'})
         self.resolve_top(game)
         self.assertEqual(2, game.state.cards[source.object_id].counters['+1/+1'])
         if spell is not None:

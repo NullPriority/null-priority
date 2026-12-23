@@ -10,8 +10,6 @@ from unittest.mock import patch
 
 from common import ROOT
 import test_qualified_hexproof as native
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import ANNOUNCED_GRAVEYARD_RETURN_CAPABILITY
 from quorune.record import authoritative_state_hash
@@ -20,6 +18,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedGraveyardReturnTests(unittest.TestCase):
@@ -53,16 +52,9 @@ class AnnouncedGraveyardReturnTests(unittest.TestCase):
             "fixed-stack-spell-copy-cards.json",
             "announced-owned-graveyard-return-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Mass reanimation X", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Mass reanimation X")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offer(self, session, spell):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -93,9 +85,8 @@ class AnnouncedGraveyardReturnTests(unittest.TestCase):
                 denied = session.act("pilot:A", {"action_id": action["id"], "x": x + 1, "pay": "auto"})
                 self.assertFalse(denied.ok, denied.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                accepted = session.act("pilot:A", {"action_id": action["id"], "x": x,
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "x": x,
                                                     "pay": "manual", "payment": payment})
-                self.assertTrue(accepted.ok, accepted.summary)
                 self.assertEqual(x, session.state.stack[-1].x_value)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))

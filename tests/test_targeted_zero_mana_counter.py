@@ -114,8 +114,7 @@ class TargetedZeroManaCounterTests(InheritedNativeFixture, unittest.TestCase):
         return next(item for item in game.state.stack if item.card_object_id == card.object_id)
 
     def _accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_actual_paid_spell_is_offered_and_remains_after_nix_resolves(self):
         game = self.session(76156781)

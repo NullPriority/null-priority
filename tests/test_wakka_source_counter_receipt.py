@@ -12,8 +12,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import counter_placement
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
     current_plus_one_counter_placement_query,
@@ -22,7 +20,6 @@ from quorune.public_history_query_model import (
     SOURCE_COUNTER_RECEIPT_CAPABILITY,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history_model import PERMANENT_COUNTER_RECEIVED_EVENT, TurnHistory
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database

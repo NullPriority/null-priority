@@ -1,5 +1,6 @@
 """A public layer-7c modifier counts controlled double-faced permanents with their back face up."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -14,7 +15,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.live_modifier_quantities import controlled_transformed_permanent_count
 from scripts.build_test_database import build_fixture_database
@@ -167,9 +167,8 @@ class ControlledTransformedPermanentStaticCountTests(InheritedNativeFixture, uni
         self.priority(game, seat)
         offers = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in offers if row["id"].startswith(f"activate:{card.ref}:")]
-        result = game.act("pilot:" + seat, {"action_id": action["id"], "pay": "auto",
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": action["id"], "pay": "auto",
                                            "reserve": reserve or {}})
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
 
     def test_actual_modal_land_other_controller_and_both_transforming_kinds_keep_live_power(self):
@@ -191,8 +190,7 @@ class ControlledTransformedPermanentStaticCountTests(InheritedNativeFixture, uni
 
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         land, = [row for row in offers if row["id"].startswith(f"play-land:{modal.ref}")]
-        played = game.act("pilot:A", {"action_id": land["id"]})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land["id"]})
         self.assertEqual("Bala Ged Sanctuary", game.state.cards[modal.object_id].active_face)
         self.assertEqual(1, game.engine._numeric_stat(source.object_id, "power"))
         self.activate_transform(game, other, seat="B")

@@ -21,7 +21,6 @@ from ..semantic_runtime.static_control_09_runtime import (
     TeganBraveHeartIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -46,7 +45,6 @@ from ..semantic_runtime.static_control_03_runtime import (
     is_artifact_card,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -673,10 +671,8 @@ class WallOfStolenIdentityChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_35_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_35_version for Wall of Stolen Identity"
-            )
+        require_choice_version(effect, 'p2_b4_35_version',
+                               'Unsupported p2_b4_35_version for Wall of Stolen Identity')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -745,13 +741,8 @@ class WallOfStolenIdentityChoiceHandler:
                 "of a creature on the battlefield (as a Wall with defender)."
             ),
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": WALL_OF_STOLEN_IDENTITY_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                WALL_OF_STOLEN_IDENTITY_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -772,10 +763,8 @@ class WallOfStolenIdentityChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_35_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_35_version for Wall of Stolen Identity"
-            )
+        require_choice_version(effect, 'p2_b4_35_version',
+                               'Unsupported p2_b4_35_version for Wall of Stolen Identity')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         legal = legal_copy_targets_for_wall(context, source_ref)
@@ -831,10 +820,8 @@ class GyrusEtbCountersChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_35_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_35_version for Gyrus (ETB counters)"
-            )
+        require_choice_version(effect, 'p2_b4_35_version',
+                               'Unsupported p2_b4_35_version for Gyrus (ETB counters)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         mana_spent = _resolve_mana_spent(effect, context)
@@ -866,10 +853,8 @@ class GyrusEtbCountersChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        if effect.get("p2_b4_35_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_35_version for Gyrus (ETB counters)"
-            )
+        require_choice_version(effect, 'p2_b4_35_version',
+                               'Unsupported p2_b4_35_version for Gyrus (ETB counters)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         mana_spent = _resolve_mana_spent(effect, context)
@@ -933,10 +918,8 @@ class GyrusAttackReanimateChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_35_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_35_version for Gyrus (attack reanimate)"
-            )
+        require_choice_version(effect, 'p2_b4_35_version',
+                               'Unsupported p2_b4_35_version for Gyrus (attack reanimate)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         defending_player = (
@@ -1042,10 +1025,8 @@ class GyrusAttackReanimateChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_35_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_35_version for Gyrus (attack reanimate)"
-            )
+        require_choice_version(effect, 'p2_b4_35_version',
+                               'Unsupported p2_b4_35_version for Gyrus (attack reanimate)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         defending_player = (
@@ -1081,6 +1062,9 @@ P2_B4_35_CHOICE_HANDLERS = (
 
 # === p2_b7_17_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context, legal_refs_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 def _extract_target_pair(response: Any) -> tuple[str, str]:
@@ -1131,10 +1115,7 @@ class RookieMistakeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
 
         boost_ref = effect.get("boost_target_ref")
         shrink_ref = effect.get("shrink_target_ref")
@@ -1212,13 +1193,8 @@ class RookieMistakeChoiceHandler:
                 minimum=2,
                 maximum=min(2, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ROOKIE_MISTAKE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ROOKIE_MISTAKE_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -1234,10 +1210,7 @@ class RookieMistakeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
 
         if request.choice.field_name == "shrink_target_ref":
             boost_ref = str(effect.get("boost_target_ref") or "")
@@ -1290,10 +1263,7 @@ class IronscaleHydraChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         recipient_ref = str(effect.get("recipient_ref") or source_ref)
         damage_source_ref = str(effect.get("damage_source_ref") or "")
         damage_amount = int(effect.get("damage_amount", 0) or 0)

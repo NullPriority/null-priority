@@ -4,13 +4,10 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from inherited_composition_fixture import InheritedNativeFixture
-from common import ROOT
 from quorune.abilities import ActivatedAbility
 from quorune.activated_ability_descriptor import (
     SOURCE_COUNTER_PLACEMENT_CAPABILITY,
@@ -28,10 +25,10 @@ from quorune.record import authoritative_state_hash
 from quorune.replacement.model import ReplacementEffectError
 from quorune.replacement.replay import ReplacementContinuation
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_reflexive_payments as fixture_witnesses
+from native_database_fixture import native_database_teardown
 
 
 ORIGINALS = ("Devoted Druid", "Barrenton Medic", "Cinderhaze Wretch")
@@ -103,7 +100,7 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
     replay = witnesses.replay
     assert_normal_admission = counter_witnesses.CounterCostReplacementChainTests.assert_normal_admission
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-counter-placement.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -112,15 +109,10 @@ class SourceCounterPlacementGameplayTests(unittest.TestCase):
             'source-counter-placement-activation-cards.json',
         ),
         deck_name='Source counter payment',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=16,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offer(self, game, source):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -391,9 +383,7 @@ class PageCounterActivationTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99)
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _start(self, ability, *, removal=False, pages=3):
         game = self.session(121200 + pages + removal)

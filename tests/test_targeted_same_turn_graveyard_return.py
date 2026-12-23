@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -11,13 +9,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import TARGETED_SAME_TURN_GRAVEYARD_RETURN_VERSION
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -60,8 +54,7 @@ class TargetedSameTurnGraveyardReturnTests(InheritedNativeFixture, unittest.Test
 
     def reject(self, game, command, seat="A"):
         before = authoritative_state_hash(game.state)
-        invalid = game.act("pilot:" + seat, command)
-        self.assertFalse(invalid.ok, invalid.summary)
+        invalid = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_actual_legal_offer_filters_arrivals_and_the_original_surviving_target_returns_tapped(self):

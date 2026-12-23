@@ -11,13 +11,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import CREATURE_SUBSET_MANA_VALUE_SEARCH_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -68,10 +65,9 @@ class CreatureSubsetManaValueSearchTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual(("A", "B"), (current_hulk.owner, current_hulk.controller))
         legal = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         ability = next(row for row in legal if row["id"].startswith(f"activate:{outlet.ref}:"))
-        result = game.act("pilot:B", {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": ability["id"], "cost_cards": [hulk.ref], "targets": ["D"], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertIn(hulk.object_id, game.state.players["A"].zones["graveyard"])
         trigger, = (item for item in game.state.stack if item.source_object_id == hulk.object_id)
         self.assertEqual(("triggered_ability", "B"), (trigger.kind, trigger.controller))

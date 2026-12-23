@@ -4,22 +4,17 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.random_selection import choose_random_integer
 from quorune.stack_spell_name_scan_model import NAME_SCAN_CAPABILITY, StackSpellNameScan
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Tibalt's Trickery"
@@ -156,8 +151,7 @@ class StackCounterNameScanTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("semantic.choice", pending.kind)
         self.assertEqual(["pilot:B"], session.pending_principals())
         self.assertEqual("stack", session.state.cards[target.object_id].zone)
-        result = session.act("pilot:B", {"action_id": "choose", "choice": "decline"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "choose", "choice": "decline"})
         self.assertEqual(target_ref, session.state.stack[-1].ref)
         self.assertEqual("graveyard", session.state.cards[source.object_id].zone)
         self.assertCountEqual([card.object_id for card in library[count:5]], session.state.players["B"].zones["library"][:5-count])

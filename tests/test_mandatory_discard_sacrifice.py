@@ -27,6 +27,7 @@ from quorune.rules.fixed_payment_groups import (
 )
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown
 
 
 SPELL = "Cinder's Verdict"
@@ -58,10 +59,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry(BASIC, 30)
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def stage(self, seed, *, replacement=True, second=False, missing_creature=False):
         session = self.session(seed)
@@ -103,8 +101,7 @@ class MandatoryDiscardSacrificeTests(unittest.TestCase):
                 option = next(row for row in options if row["id"].endswith("+reverse-zone-costs")==reverse)
                 self.assertIn("sacrifice, then discard" if reverse else "discard, then sacrifice", option["label"])
                 request = self.command(spell, discarded, sacrifice, target, option)
-                accepted = session.act("pilot:A", request)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, session.act, "pilot:A", request)
                 self.assertEqual(session.state.cards[sacrifice.object_id].zone, "exile")
                 self.assertEqual(session.state.cards[discarded.object_id].zone, "graveyard" if reverse else "exile")
                 self.assertEqual(session.state.cards[spell.object_id].zone, "stack")

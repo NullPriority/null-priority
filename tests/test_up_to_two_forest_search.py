@@ -3,20 +3,14 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import UP_TO_TWO_FOREST_BATCH_CAPABILITY, FixedCountedLibrarySearchTemplate
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class UpToTwoForestSearchTests(InheritedNativeFixture, unittest.TestCase):
@@ -103,12 +97,10 @@ class UpToTwoForestSearchTests(InheritedNativeFixture, unittest.TestCase):
             {row["label"] for row in options},
         )
         before_choice = authoritative_state_hash(game.state)
-        denied = game.act("pilot:A", {"action_id": "choose", "choice": "entry-3"})
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "entry-3"})
         self.assertEqual(before_choice, authoritative_state_hash(game.state))
         pay, = [row for row in options if row["label"] == "Pay 2 life for Temple Garden"]
-        result = game.act("pilot:A", {"action_id": "choose", "choice": pay["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": pay["id"]})
         paid_index = garden.object_id
         self.assertEqual(1, game.state.players["A"].life)
         self.assertEqual(before + 1, game.state.players["A"].stats["shuffle_count"])

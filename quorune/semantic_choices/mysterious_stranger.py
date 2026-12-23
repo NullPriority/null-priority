@@ -13,12 +13,9 @@ from ..rules.mysterious_stranger import (
     instruction,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

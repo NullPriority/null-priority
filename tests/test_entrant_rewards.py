@@ -6,11 +6,9 @@ import unittest
 from pathlib import Path
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 KIN = "Littjara Kinseekers"
 OLIVIA = "Olivia, Mobilized for War"
@@ -33,15 +31,9 @@ class EntrantRewardTests(unittest.TestCase):
         db = Path(cls.temp.name) / 'entry.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/entrant-rewards.json'], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entries", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                              DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Entries")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_shared_type(self):
         game = self.session(63661)

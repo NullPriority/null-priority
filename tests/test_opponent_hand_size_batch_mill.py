@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -13,14 +11,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune import milling
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import NO_MAXIMUM_HAND_SIZE_CAPABILITY_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import OPPONENT_HAND_MILL_CAPABILITY, OpponentHandMillCount
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -127,8 +121,7 @@ class OpponentHandSizeBatchMillTests(InheritedNativeFixture, unittest.TestCase):
         lands = [card.object_id for card in game.state.cards.values()
                  if card.controller == "A" and card.zone == "battlefield" and card.printed_name == "Island"]
         untapped = sum(not game.state.cards[identity].tapped for identity in lands)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[folio.object_id].tapped)
         self.assertEqual(3 if x is None else 2 * x,
                          untapped - sum(not game.state.cards[identity].tapped for identity in lands))

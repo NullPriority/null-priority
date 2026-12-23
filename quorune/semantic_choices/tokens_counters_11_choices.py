@@ -22,7 +22,6 @@ from ..semantic_runtime.tokens_counters_02_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -50,13 +49,7 @@ from ..semantic_runtime.tokens_counters_adventure_defend_runtime import (
     top_library_cards,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_12_runtime import (
@@ -431,8 +424,7 @@ class AdventureAwaitsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         looked_refs = top_library_cards(host_or_query, controller, ADVENTURE_AWAITS_LOOK_COUNT)
         creature_refs = legal_adventure_awaits_creatures(host_or_query, controller, looked_refs)
         if not creature_refs:
@@ -484,8 +476,7 @@ class AdventureAwaitsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_looked = effect.get("looked_card_refs")
         if isinstance(raw_looked, (list, tuple)) and all(isinstance(r, str) for r in raw_looked):
             looked_refs = tuple(raw_looked)
@@ -522,8 +513,7 @@ class DefendTheCelestusChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_creatures = legal_own_creatures(host_or_query, controller)
         if not own_creatures:
             return automatic_preparation(
@@ -561,8 +551,7 @@ class DefendTheCelestusChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected = _extract_multi_refs(response, "target_refs")
         if len(selected) < 1 or len(selected) > DEFEND_THE_CELESTUS_MAX_TARGETS:
             raise SemanticChoiceError(
@@ -620,8 +609,7 @@ class DefendTheCelestusDistributeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_refs = tuple(effect.get("target_refs") or ())
         if len(target_refs) != 2:
             raise SemanticChoiceError(
@@ -655,8 +643,7 @@ class DefendTheCelestusDistributeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_refs = tuple(effect.get("target_refs") or ())
         if len(target_refs) != 2:
             raise SemanticChoiceError(
@@ -739,13 +726,8 @@ class BillFernyChoiceHandler:
                     field_name="mode",
                     legal_values=modes,
                 ),
-                public_context=FrozenMap(
-                    {
-                        "card_name": BILL_FERNY_NAME,
-                        "capability": self.capability,
-                        "controller": controller,
-                        "source_ref": source_ref,
-                    }
+                public_context=capability_choice_context(
+                    BILL_FERNY_NAME, self.capability, controller, source_ref,
                 ),
             )
         return prepare_choice_request(effect,
@@ -754,13 +736,8 @@ class BillFernyChoiceHandler:
                 field_name="mode",
                 legal_values=modes,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BILL_FERNY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BILL_FERNY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -834,13 +811,8 @@ class BillFernyOpponentChoiceHandler:
                 field_name="opponent_seat",
                 legal_values=opponents,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BILL_FERNY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BILL_FERNY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1031,6 +1003,8 @@ P2_B6_29_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_04_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
@@ -1151,8 +1125,7 @@ class LightUpTheNightDamageChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _extract_x_value(item, effect, default=0)
         legal_targets = legal_light_up_the_night_targets(host_or_query)
         if not legal_targets:
@@ -1193,8 +1166,7 @@ class LightUpTheNightDamageChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _extract_x_value(item, effect, default=0)
         target_ref = _extract_scalar_str(response, "target_ref")
         legal = tuple(request.choice.legal_values)
@@ -1234,8 +1206,7 @@ class LightUpTheNightFlashbackChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         pw_pairs = legal_controlled_planeswalkers_with_loyalty(host_or_query, controller)
         total_loyalty = sum(count for _, count in pw_pairs)
         if total_loyalty <= 0:
@@ -1275,8 +1246,7 @@ class LightUpTheNightFlashbackChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         pw_pairs = legal_controlled_planeswalkers_with_loyalty(host_or_query, controller)
         legal_pws = dict(pw_pairs)
         x_value, removals = _parse_loyalty_removals(response, legal_pws)
@@ -1315,8 +1285,7 @@ class SearingBloodChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_searing_blood_targets(host_or_query)
         if not legal_refs:
             return automatic_preparation(
@@ -1330,13 +1299,8 @@ class SearingBloodChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SEARING_BLOOD_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SEARING_BLOOD_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1348,8 +1312,7 @@ class SearingBloodChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(

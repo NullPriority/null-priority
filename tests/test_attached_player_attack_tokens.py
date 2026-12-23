@@ -4,15 +4,13 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from collections import Counter
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.attack_batch_model import ATTACHED_PLAYER_ATTACK_VARIANT, DIRECT_PLAYER_ATTACK_EVENT, direct_player_attack_condition
 from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import direct_player_attack_binding_spec
@@ -24,7 +22,6 @@ from quorune.rules.attack_batches import (
     attacking_opponent_token_effects, qualified_attack_batch_runtime_dependencies,
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AttachedPlayerAttackTokenShapeTests(unittest.TestCase):
@@ -56,7 +53,7 @@ class AttachedPlayerAttackTokenShapeTests(unittest.TestCase):
 
 
 class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="attached-player-attack-tokens.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -69,8 +66,6 @@ class AttachedPlayerAttackTokenNativeTests(InheritedNativeFixture, unittest.Test
             "event-creature-controller-result-cards.json",
         ),
         deck_name="Attached player attacks",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def place_curse(self, session, curse, defender):

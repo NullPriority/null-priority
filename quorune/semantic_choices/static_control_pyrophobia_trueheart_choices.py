@@ -37,7 +37,6 @@ from ..semantic_runtime.static_control_08_runtime import (
     legal_battlefield_creatures,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -49,6 +48,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import choice_source_binding
 
 
 def _extract_option(response: Any, field_name: str) -> str:
@@ -76,8 +76,7 @@ class PyrophobiaChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
             return automatic_preparation(
@@ -119,8 +118,7 @@ class PyrophobiaChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = effect.get("turn_sequence")
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = _current_turn_sequence(host_or_query)
@@ -163,8 +161,7 @@ class TrueheartTwinsExertChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_values = (TRUEHEART_OPTION_EXERT, TRUEHEART_OPTION_DECLINE)
         return requested_preparation(
             prompt=f"{TRUEHEART_TWINS_NAME}: exert this creature as it attacks?",
@@ -200,8 +197,7 @@ class TrueheartTwinsExertChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = effect.get("turn_sequence")
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):
             turn_seq = _current_turn_sequence(host_or_query)
@@ -237,8 +233,7 @@ class TrueheartTwinsPumpChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         exerted_ref = str(effect.get("exerted_ref") or "")
         turn_seq = _current_turn_sequence(host_or_query)
         return automatic_preparation(
@@ -262,8 +257,7 @@ class TrueheartTwinsPumpChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         exerted_ref = str(effect.get("exerted_ref") or "")
         turn_seq = effect.get("turn_sequence")
         if not isinstance(turn_seq, int) or isinstance(turn_seq, bool):

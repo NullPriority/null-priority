@@ -16,6 +16,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_witnesses
 from test_bound_effect_programs import record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ControllerSacrificeCompilerTests(unittest.TestCase):
@@ -67,12 +68,9 @@ class ControllerSacrificeActionTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/controller-sacrifice-cards.json',ROOT/'tests/fixtures/whole-hand-discard-cards.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json',ROOT/'tests/fixtures/typed-land-entry-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Controller sacrifice witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Controller sacrifice witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def complete_sacrifice(self,session,ref):
         self.assertEqual('choice.apnap',self.resolve(session).kind)

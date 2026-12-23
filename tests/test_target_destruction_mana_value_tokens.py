@@ -1,5 +1,6 @@
 """Actual original target mana value and ordinary destruction outcomes."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -52,8 +53,7 @@ class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.Test
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_conditional_followup_reads_the_same_target_after_it_leaves(self):
@@ -101,8 +101,7 @@ class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.Test
                                 self.assertIsNone(game.packet("pilot:" + seat, full=True)["decision"])
                         self.reject(game, "B", command)
                         game = self.replay(game, load=True)
-                        accepted = game.act("pilot:A", command)
-                        self.assertTrue(accepted.ok, accepted.summary)
+                        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                         pending = self.resolve(game)
                     self.assertIsNone(pending)
                     self.assertEqual(1+int(small and outcome == "proliferate"),
@@ -191,8 +190,7 @@ class TargetDestructionManaValueTokenTests(InheritedNativeFixture, unittest.Test
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "replacement": "unoffered"})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

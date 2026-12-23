@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -16,7 +14,6 @@ from quorune.ability_fragments import (
 )
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.death_return import DeathReturnSpec
 from quorune.event_counter_reference import (
     DAMAGE_DEALER_PERMANENT, DAMAGE_DEALER_PERMANENT_CONTEXT,
@@ -27,7 +24,6 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonhuman_undying_anthem import NONHUMAN_UNDYING_ANTHEM_CAPABILITY
 from quorune.rules.occurrence_object_results import HUMAN_DAMAGE_DEALER_CAPABILITY, damage_dealer_result_condition
 from quorune.semantics import SemanticProgram
-from scripts.build_test_database import build_fixture_database
 
 
 MIKAEUS = "Mikaeus, the Unhallowed"

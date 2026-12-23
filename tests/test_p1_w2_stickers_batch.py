@@ -71,6 +71,7 @@ from quorune.rules.sticker_ability_grants import (
     sticker_mana_allowed_for_spell,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 CARD_DB_PATH = os.environ.get(
     "QUORUNE_PINNED_CARD_DB",
@@ -355,10 +356,7 @@ class StickerAbilityGrantLiveRuntimeTests(InheritedNativeFixture, unittest.TestC
         entries += [DeckEntry(name, 1, "stickers") for name, _words in NAME_STICKER_SHEETS.values()]
         cls.deck = DeckDefinition("P1-27 10 Sticker Sheets", entries, [commander])
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_p1_27_live_ticket_payment_move_privacy_and_replay(self) -> None:
         game = self.session(74270001)

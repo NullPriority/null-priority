@@ -3,22 +3,17 @@
 import native_database_fixture as native_fixture
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.continuous_effect_model import (
     ContinuousEffect, ContinuousEffectDuration, ContinuousEffectOrigin,
     ContinuousObjectIdentity, ContinuousOperation, Layer,
 )
 from quorune.continuous_effect_state import commit_continuous_effect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_rule_effects import ResolutionDeclarationRuleEffect
 from quorune.engine import CommanderEngine
 from quorune.model import GameConfig, GameState, PlayerState, TurnEntry
@@ -27,14 +22,12 @@ from quorune.next_turn_effect import (
 )
 from quorune.oracle_ir import _reviewed_effect_template
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.rules.node_capability_shapes import temporary_declaration_restriction_node_capabilities
 from quorune.rules.target_characteristic_sets import target_characteristic_set_capabilities
 from quorune.rules.temporary_declaration_restrictions import temporary_declaration_restriction
 from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
 from quorune.turn_step_owner import TurnStepOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class TurnBoundaryHost:
@@ -192,12 +185,10 @@ class NextTurnCompilerTests(unittest.TestCase):
 class NextTurnNativeTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='next-turn.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-extra-turn-cards.json', 'next-turn-duration-cards.json'),
         deck_name='Next turn',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_next_turn_dependency_cannot_be_removed_from_an_original_program(self):

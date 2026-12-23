@@ -8,6 +8,7 @@ from quorune.engine import GameRuleError, TURN_STEPS
 from quorune.model import GameState
 from quorune.turn_counter_coordination import MainActionPlan
 from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
+from native_database_fixture import native_database_teardown
 
 
 class TurnConnections(unittest.TestCase):
@@ -15,9 +16,7 @@ class TurnConnections(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = turns.load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def engine(self):
         return turns.TurnStructureRuleTests.make_session(self, 500273).engine

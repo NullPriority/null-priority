@@ -2,26 +2,20 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.ability_fragments import AbilityFragmentError, ability_fragment_from_dict
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import GRAVEYARD_UNEARTH_GRANT_CAPABILITY, GRANTED_UNEARTH_VERSION
 from quorune.haste import has_effective_haste
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class GraveyardUnearthGrantTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="unearth-grants.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -29,8 +23,6 @@ class GraveyardUnearthGrantTests(InheritedNativeFixture, unittest.TestCase):
             "graveyard-unearth-grant-cards.json",
         ),
         deck_name="Unearth grants",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     @staticmethod

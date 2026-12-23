@@ -1245,6 +1245,8 @@ def _native_setup_inventory(
 ) -> tuple[_NativeSetupUse, ...]:
     """Recognize this fixture API by lexical imports, without executing helpers."""
     modules = {"native_database_fixture", "tests.native_database_fixture"}
+    factory_names = {"native_database_setup", "bound_native_database_setup"}
+    finisher_names = {"finish_native_database", "finish_bound_native_database"}
     imports = [node for node in syntax.walk() if isinstance(node, (ast.Import, ast.ImportFrom))]
     if not any(
         isinstance(node, ast.Import) and any(alias.name in modules for alias in node.names)
@@ -1308,8 +1310,8 @@ def _native_setup_inventory(
             for alias in node.names:
                 kind = "other"
                 if not node.level and node.module in modules:
-                    if alias.name in {"native_database_setup", "finish_native_database"}:
-                        kind = "factory" if alias.name == "native_database_setup" else "finisher"
+                    if alias.name in factory_names | finisher_names:
+                        kind = "factory" if alias.name in factory_names else "finisher"
                     elif alias.name == "*":
                         unknown_imports.append(node)
                 elif not node.level and node.module == "tests" and alias.name == "native_database_fixture":
@@ -1377,8 +1379,8 @@ def _native_setup_inventory(
             return lookup(node.id, locations[node])
         if isinstance(node, ast.Attribute):
             return {
-                "factory" if kind == "module" and node.attr == "native_database_setup"
-                else "finisher" if kind == "module" and node.attr == "finish_native_database"
+                "factory" if kind == "module" and node.attr in factory_names
+                else "finisher" if kind == "module" and node.attr in finisher_names
                 else "module" if kind == "package" and node.attr == "native_database_fixture"
                 else "other"
                 for kind in identity(node.value)

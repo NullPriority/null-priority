@@ -1,26 +1,17 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fate_sweep import effects, validate_pair
-from scripts.build_test_database import build_fixture_database
 
 
 class FateSweepTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='fate.sqlite3',
         sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
         deck_name='Sweep',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_order_and_withdrawal(self):

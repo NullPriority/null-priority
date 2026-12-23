@@ -126,16 +126,14 @@ class ScaledCastXNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, s, seat, command):
         before = authoritative_state_hash(s.state)
-        result = s.act('pilot:'+seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, s.act, 'pilot:'+seat, command)
         self.assertEqual(before, authoritative_state_hash(s.state))
 
     def cast_x(self, s, spell, x, targets=()):
         self.priority(s, 'A')
         command = {'action_id': 'cast:'+spell.ref, 'x': x, 'targets': list(targets), 'pay': 'auto'}
         self.reject(s, 'B', command)
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
 
     def test_actual_debt_zero_and_positive_x_use_original_cost_and_aggregate_loss(self):
         for x in (0, 3):

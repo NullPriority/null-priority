@@ -1,5 +1,6 @@
 """CR 502.3 adds only controlled creatures after the exact source quest threshold."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -128,8 +129,7 @@ class SourceQuestThresholdOtherPlayerUntapTests(InheritedNativeFixture, unittest
         self.checkpoint(game)
         offers = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         action, = [row for row in offers if row["id"].startswith(f"activate:{elf.ref}:")]
-        tapped = game.act("pilot:A", {"action_id": action["id"]})
-        self.assertTrue(tapped.ok, tapped.summary)
+        tapped = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"]})
         self.assertTrue(game.state.cards[elf.object_id].tapped)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, list(pending.actors)))
@@ -139,8 +139,7 @@ class SourceQuestThresholdOtherPlayerUntapTests(InheritedNativeFixture, unittest
         loaded = self.replay(game, load=True)
 
         for session, choice, expected in ((game, "decline", 3), (loaded, "put", 4)):
-            chosen = session.act("pilot:A", {"action_id": "choose", "choice": choice})
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": choice})
             self.assertEqual(expected, session.state.cards[quest.object_id].counters["quest"])
             self.wait_for_other_upkeep(session)
             for card in (elf, titan):

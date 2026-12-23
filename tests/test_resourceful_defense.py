@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,14 +10,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_counter_movement_model import CHOSEN_COUNTER_QUANTITIES_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.departure_counter_transfer import DEPARTURE_COUNTER_TRANSFER_CAPABILITY
 from quorune.semantic_runtime.activated_abilities import activated_abilities_from_descriptors
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_fixed_one_counter_movement as movement_fixture
 
@@ -68,8 +62,7 @@ class ResourcefulDefenseTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "amount": count}
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "amount": upper + 1})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_printed_counter_lines_require_original_cost_event_and_roles(self):
         card = self.db.lookup("Resourceful Defense", fuzzy=False)
@@ -145,8 +138,7 @@ class ResourcefulDefenseTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "replacement": order}
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "replacement": "forged-counter-replacement"})
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(({"charge": 1}, {"+1/+1": 2}), (self.counters(game, donor), self.counters(game, recipient)))
         self.replay(game, load=True)

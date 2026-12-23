@@ -1,30 +1,22 @@
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.excess_damage import BITE_EXCESS_ELF_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_quantity_followups import CommittedQuantityFollowup
-from scripts.build_test_database import build_fixture_database
 
 
 class WindswiftSliceTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="windswift-slice.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "windswift-slice-cards.json",
         ),
         deck_name="Windswift Slice",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_slice_uses_damage_actually_dealt(self):

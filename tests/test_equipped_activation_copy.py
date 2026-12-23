@@ -1,23 +1,17 @@
 """Native Illusionist's Bracers timing, copy choices, and replay."""
 
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from attachment_damage_fixture import AttachmentDamageFixture
-from common import ROOT
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonmana_activation_copy import ATTACHED_ACTIVATION_COPY_CAPABILITY
 from quorune.rules.nonmana_activation_copy_model import ACTIVATION_COPY_CONTEXT, ActivationCopySource
-from scripts.build_test_database import build_fixture_database
 
 
 class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
@@ -41,8 +35,7 @@ class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act(f'pilot:{seat}', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f'pilot:{seat}', command)
 
     def copy_occurrences(self, game, bracers):
         return [item for item in game.state.stack if item.source_object_id == bracers.object_id
@@ -55,8 +48,7 @@ class EquippedActivationCopyTests(AttachmentDamageFixture, unittest.TestCase):
         self.assertFalse(game.act(f'pilot:{seat}', {'action_id': 'choose', **invalid}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act(f'pilot:{seat}', {'action_id': 'choose', 'targets': targets})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f'pilot:{seat}', {'action_id': 'choose', 'targets': targets})
         return game
 
     def test_opponent_activation_copies_paid_x_for_the_equipment_controller(self):

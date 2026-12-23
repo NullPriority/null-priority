@@ -13,13 +13,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exert_model import EXERT_FIRST_THIS_TURN_CAPABILITY, ExertAttackSpec
 from quorune.extra_combat_model import EXTRA_COMBAT_OTHER_CREATURES_CAPABILITY, ExtraCombatUntap, decode_extra_combat_effect
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history import incarnation_exerted_this_turn
 from quorune.turn_history_model import EXERTED_PERMANENT_EVENT, TurnHistory, TurnHistoryEvent
 from scripts.build_test_database import build_fixture_database

@@ -18,9 +18,7 @@ from quorune.rules import engine_attack_offers as attack_offers_module
 from quorune.abilities import parse_activated_abilities
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
 from quorune.declaration_restrictions import AttackerDefendingPlayerBinding
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.errors import GameRuleError
 from quorune.fixed_mana_abilities import fixed_mana_modes_from_effect
@@ -28,13 +26,12 @@ from quorune.life_state import pay_life_cost
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules import protected_attack_payments as payment_owner
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.protected_attack_payments import (
     LockedDeclarationPayment,
     _declaration_payment_order,
     pay_locked_declaration,
 )
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _tap_colorless_ability() -> dict:
@@ -53,7 +50,7 @@ _TAP_C = _tap_colorless_ability()
 class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
     """Live CR 508.1j ordering across enlist, exert, mana, life, and custom non-mana costs."""
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='b6w6_enlist_exert.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -62,14 +59,9 @@ class RulesB6W6AttackOrderingLiveTests(unittest.TestCase):
             'fixed-triggered-mana-cards.json',
         ),
         deck_name='B6W6Optional',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = witnesses.BoundEffectProgramRuntimeTests.session
     add = witnesses.BoundEffectProgramRuntimeTests.add
@@ -436,9 +428,7 @@ class RulesB6W6BlockAndDefenderLiveTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2, step: str = "declare_attackers"):
         session = make_session(

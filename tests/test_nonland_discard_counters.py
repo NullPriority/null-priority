@@ -10,6 +10,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 class NonlandDiscardCountersTests(InheritedNativeFixture, unittest.TestCase):
@@ -21,9 +22,7 @@ class NonlandDiscardCountersTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_draw_discard_then_only_nonland_creates_a_respondable_optional_target(self):
         for nonland, target in ((True, True), (True, False), (False, False)):
@@ -39,8 +38,7 @@ class NonlandDiscardCountersTests(InheritedNativeFixture, unittest.TestCase):
                 offer, = [row for row in actions if row["id"].startswith(f"activate:{source.ref}:")]
                 self.assertFalse(offer.get("target_schema"))
                 hand = len(game.state.players["A"].zones["hand"])
-                result = game.act("pilot:A", {"action_id": offer["id"]})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertEqual("semantic.choice", self.resolve(game).kind)
                 self.assertEqual(hand + 1, len(game.state.players["A"].zones["hand"]))

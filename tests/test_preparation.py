@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -12,6 +13,7 @@ from quorune.carddb import CardRecord
 import test_fixed_reveal_additional_costs as reveal
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
+from native_database_fixture import native_database_teardown
 
 
 def preparation_record(text='This creature enters prepared.'):
@@ -210,8 +212,7 @@ class PreparationRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Preparation witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_prepared_creature(self,session,name,*,mana,ref='prepared-creature'):
         source=self.add(session.engine,name,zone='hand',ref=ref);self.fund(session,mana)
@@ -787,8 +788,7 @@ class PreparationRuntimeTests(unittest.TestCase):
         ctx = decision.payload_by_actor["A"]
         self.assertEqual(1, ctx["count"])
         self.assertEqual(1, sum(item["id"] == card.ref for item in ctx["hand"]))
-        result = session.act("pilot:A", {"a": "discard", "cards": [card.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "discard", "cards": [card.ref]})
         after = session.state.players["A"].zones
         self.assertCountEqual(before, after["hand"])
         self.assertCountEqual(grave + [oid], after["graveyard"])
@@ -1433,8 +1433,7 @@ class PreparationRuntimeTests(unittest.TestCase):
                                  if row["id"].startswith(f"activate:{pinger.ref}:"))
                     command = {"action_id": offer["id"], "targets": ["A"], "pay": "auto"}
                     self.reject(session, "C", **command)
-                    accepted = session.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(session))
                     self.assertIn("A", session.engine.active_seats)
                     self.assertEqual(1, session.state.players["A"].life)

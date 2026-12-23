@@ -46,12 +46,7 @@ from ..semantic_runtime.static_control_sigardian_undead_runtime import (
     validate_distinct_powers,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

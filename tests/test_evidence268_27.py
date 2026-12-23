@@ -1,5 +1,6 @@
 """Keyword outcomes at payment, attack declaration and token entry."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -61,8 +62,7 @@ class KeywordOutcomeTests(unittest.TestCase):
                 command = {"action_id": "attack", "attackers": {source.ref: "B"}}
                 if paid:
                     command["enlist"] = {source.ref: donor.ref}
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(paid, game.state.cards[donor.object_id].tapped)
                 self.assertEqual([(source.object_id, "combat.enlist")] if paid else [],
                                  [(i.source_object_id, i.context.get("event"))
@@ -114,8 +114,7 @@ class KeywordOutcomeTests(unittest.TestCase):
                                       "pay": "auto"})
         self.assertTrue(result.ok, result.summary)
         self.assertEqual("semantic.target", w.resolve(game).kind)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [target.ref]})
         w.resolve(game)
         current = game.state.cards[target.object_id]
         self.assertEqual(1, current.counters["+1/+1"])

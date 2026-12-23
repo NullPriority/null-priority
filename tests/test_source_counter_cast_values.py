@@ -13,6 +13,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_counter_cast_value import SourceCounterCastValueSpec,source_counter_cast_runtime_dependencies,CAPABILITY
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 FIXTURE=ROOT/'tests/fixtures/source-counter-cast-value-cards.json'
 
 class SourceCounterCastValueModelTests(unittest.TestCase):
@@ -43,8 +44,7 @@ class SourceCounterCastValueCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'source-counter.sqlite3'
         build_fixture_database([FIXTURE],path);cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     def test_actual_chalice_has_normal_complete_admission_and_runtime_minimum(self):
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program

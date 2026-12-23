@@ -9,13 +9,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_x_amount_model import ENTRY_HALF_X_FOOD_CAPABILITY, EntryXAmountSpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
@@ -26,14 +24,10 @@ class RoundedEntryFoodTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/rounded-entry-food-cards.json"], path)
         native_fixture.finish_native_database(cls, path, deck_name='Entry Food')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def accepted(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejected(self, game, seat, command):
         before = authoritative_state_hash(game.state)

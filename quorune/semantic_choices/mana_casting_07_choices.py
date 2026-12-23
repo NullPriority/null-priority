@@ -16,7 +16,6 @@ from ..semantic_runtime.mana_casting_08_runtime import (
     SummonsOfSarumanCastChoiceIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -52,13 +51,7 @@ from ..semantic_runtime.mana_casting_04_runtime import (
     legal_reanimate_targets,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import shared_extract_teamwork_fields_30ac214a as _extract_teamwork_fields

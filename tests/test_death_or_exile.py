@@ -6,12 +6,9 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Vigilance, menace\nWhenever another creature you control dies or is put into exile, put a +1/+1 counter on Syr Vondam and you gain 1 life.\n'
       'When Syr Vondam dies or is put into exile while its power is 4 or greater, destroy up to one target nonland permanent.')
@@ -32,9 +29,7 @@ class DeathOrExileTests(InheritedNativeFixture,unittest.TestCase):
             row(2,'Departure Exile','Instant','{1}',1,'Exile target creature.'),row(3,'Departure Artifact','Artifact','{1}',1)))
         fixture=folder/'death-exile.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'death-exile.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Death or exile',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Death or exile')
 
     def test_original_two_departure_abilities_are_separate(self):
         record=self.db.lookup('Syr Vondam, Sunstar Exemplar',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

@@ -24,7 +24,6 @@ from ..semantic_runtime.tokens_counters_17_runtime import (
     is_wilfred_eligible_card,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -48,13 +47,7 @@ from ..semantic_runtime.tokens_counters_06_runtime import (
     graveyard_permanent_refs,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.tokens_counters_08_runtime import (
     ANIMAL_ATTENDANT_CAPABILITY,
@@ -84,7 +77,6 @@ from ..semantic_runtime.tokens_counters_08_runtime import (
     is_nontoken_creature,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

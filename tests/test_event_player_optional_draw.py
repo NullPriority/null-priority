@@ -37,6 +37,7 @@ from quorune.rules.event_optional_draw_shapes import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_choices.optional_draw import OptionalDrawHandler
 import test_optional_draw_choices as old
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/event-player-optional-draw-cards.json'
 CANDIDATES = ('Sibilant Spirit', 'Harbor Guardian')
@@ -222,16 +223,13 @@ class EventOptionalDrawRuntimeTests(combat.InheritedNativeFixture, unittest.Test
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='event-draw-native.sqlite3',
         sources=('bound-effect-program-cards.json', 'event-player-optional-draw-cards.json'),
         deck_name='Defender optional draws',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_tempt_with_vengeance_seals_announced_quantity_and_distinct_public_opponent_choices(self):
         from quorune.engine import TURN_STEPS

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -14,6 +13,8 @@ from quorune.activation_usage import ActivationLimit
 
 from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.record import checkpoint_envelope, replay_record
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class ActivatingAbilityRuleTests(unittest.TestCase):
@@ -21,9 +22,7 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -263,11 +262,7 @@ class ActivatingAbilityRuleTests(unittest.TestCase):
         self.assertTrue(result.ok, result.summary)
         self.assertTrue(creature.tapped)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "haste-mana-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "haste-mana-replay")
 
     def test_inspection_prioritizes_usage_limits_over_tapped_and_mana_costs(self):
         from dataclasses import replace

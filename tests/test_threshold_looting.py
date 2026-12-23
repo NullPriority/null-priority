@@ -12,13 +12,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FixedPublicStateConditionKind
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import RESOLUTION_CONDITION_CAPABILITY, validate_resolution_condition_instruction
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -85,12 +82,10 @@ class ThresholdLootingTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertNotIn(foreign.ref, json.dumps(game.packet("pilot:A", full=True)))
                     choice = {"action_id": "choose", "cards": [discard.ref]}
                     before = authoritative_state_hash(game.state)
-                    rejected = game.act("pilot:D", choice)
-                    self.assertFalse(rejected.ok)
+                    rejected = scenario.rejected_action_without_message(self, game.act, "pilot:D", choice)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    result = game.act("pilot:A", choice)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", choice)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("graveyard", game.state.cards[discard.object_id].zone)
                 else:

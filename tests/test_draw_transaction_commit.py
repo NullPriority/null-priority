@@ -17,6 +17,7 @@ from quorune.replacement import (
     ReplacementClass,
     ReplacementEffect,
 )
+from native_database_fixture import native_database_teardown
 
 
 class DrawTransactionCommitTests(unittest.TestCase):
@@ -24,9 +25,7 @@ class DrawTransactionCommitTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(

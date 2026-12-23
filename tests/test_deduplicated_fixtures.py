@@ -288,6 +288,62 @@ class NativeDatabaseFixtureContractTests(unittest.TestCase):
             self.assertEqual(events, [("database", path), ("close", path)])
 
 
+class BoundNativeDatabaseFixtureContractTests(unittest.TestCase):
+    def test_bound_factory_keeps_fresh_resources_and_requested_class_cleanups(self):
+        import native_database_fixture as owner
+
+        class Fixture(unittest.TestCase):
+            setUpClass = owner.bound_native_database_setup(
+                filename="bound.sqlite3", sources=("second.json", "first.json"),
+                deck_name="Bound fixture", cleanup_temporary=True, cleanup_database=True,
+            )
+
+        class Child(Fixture):
+            pass
+
+        events = []
+        with observed_database_setup(owner, events):
+            for fixture in (Fixture, Child):
+                fixture.setUpClass()
+                self.assertEqual([event[0] for event in events[-4:]],
+                                 ["temporary", "build", "database", "registry"])
+                self.assertEqual(events[-3][1], (
+                    owner.ROOT / "tests/fixtures/second.json", owner.ROOT / "tests/fixtures/first.json",
+                ))
+                self.assertEqual(fixture.db.path, Path(fixture.temporary.name) / "bound.sqlite3")
+                self.assertEqual(fixture.deck.name, "Bound fixture")
+                self.assertEqual(fixture.deck.commanders, ["Generic Bound Commander"])
+                self.assertEqual([(entry.name, entry.quantity, entry.board) for entry in fixture.deck.entries], [
+                    ("Generic Bound Commander", 1, "commander"), ("Generic Bound Plains", 30, "mainboard"),
+                ])
+                fixture.doClassCleanups()
+                self.assertEqual(events[-2:], [("close", fixture.db.path), ("cleanup", fixture.temporary.name)])
+            self.assertIsNot(Fixture.db, Child.db)
+            self.assertIsNot(Fixture.registry, Child.registry)
+            self.assertIsNot(Fixture.deck.entries, Child.deck.entries)
+
+    def test_bound_finisher_keeps_local_build_resources_and_explicit_land_count(self):
+        import native_database_fixture as owner
+
+        caller_temporary = object()
+
+        class Fixture:
+            temporary = caller_temporary
+
+        path = Path("caller-built.sqlite3")
+        events = []
+        with observed_database_setup(owner, events):
+            owner.finish_bound_native_database(Fixture, path, deck_name="Local bound", land_count=17)
+        self.assertEqual([event[0] for event in events], ["database", "registry"])
+        self.assertIs(Fixture.db.path, path)
+        self.assertIs(Fixture.temporary, caller_temporary)
+        self.assertEqual(Fixture.deck.name, "Local bound")
+        self.assertEqual(Fixture.deck.commanders, ["Generic Bound Commander"])
+        self.assertEqual([(entry.name, entry.quantity, entry.board) for entry in Fixture.deck.entries], [
+            ("Generic Bound Commander", 1, "commander"), ("Generic Bound Plains", 17, "mainboard"),
+        ])
+
+
 class WireCompilerAssertionTests(unittest.TestCase):
     def test_program_variants_keep_their_distinct_field_contracts(self):
         from unittest.mock import Mock
@@ -620,6 +676,157 @@ class FixtureEventLogTests(unittest.TestCase):
         self.assertIs(host.events[0]["details"]["nested"], nested)
         host.events[1]["details"]["local"] = True
         self.assertEqual(original, {"nested": nested})
+
+
+class NativeDatabaseTeardownTests(unittest.TestCase):
+    def test_order_and_live_resource_binding(self):
+        from native_database_fixture import native_database_teardown
+
+        events = []
+
+        class Fixture:
+            tearDownClass = native_database_teardown(
+                database_attributes=("pinned_db", "db"), temporary_attribute="temp",
+            )
+
+        def close_pinned():
+            events.append("pinned")
+            Fixture.db = SimpleNamespace(close=lambda: events.append("replacement"))
+
+        Fixture.pinned_db = SimpleNamespace(close=close_pinned)
+        Fixture.db = SimpleNamespace(close=lambda: self.fail("Stale database was captured"))
+        Fixture.temp = SimpleNamespace(cleanup=lambda: events.append("temporary"))
+        Fixture.tearDownClass()
+        self.assertEqual(events, ["pinned", "replacement", "temporary"])
+
+    def test_failed_close_stops_before_later_resource_lookup(self):
+        from native_database_fixture import native_database_teardown
+
+        events = []
+
+        class Observed(type):
+            def __getattribute__(cls, name):
+                if name in {"pinned_db", "db", "temporary"}:
+                    events.append(name)
+                return super().__getattribute__(name)
+
+        class Fixture(metaclass=Observed):
+            tearDownClass = native_database_teardown(database_attributes=("pinned_db", "db"))
+
+        def fail():
+            raise RuntimeError("close failed")
+
+        Fixture.pinned_db = SimpleNamespace(close=fail)
+        with self.assertRaisesRegex(RuntimeError, "close failed"):
+            Fixture.tearDownClass()
+        self.assertEqual(events, ["pinned_db"])
+
+    def test_local_descriptor_inheritance_and_borrowed_function_use_receiver(self):
+        from native_database_fixture import native_database_teardown
+
+        events = []
+
+        class Parent:
+            tearDownClass = native_database_teardown(temporary_attribute=None)
+            db = SimpleNamespace(close=lambda: events.append("parent"))
+
+        class Child(Parent):
+            db = SimpleNamespace(close=lambda: events.append("child"))
+
+        class Recipient:
+            tearDownClass = native_database_teardown(temporary_attribute=None)
+            db = SimpleNamespace(close=lambda: events.append("recipient"))
+
+        self.assertIsInstance(Parent.__dict__["tearDownClass"], classmethod)
+        self.assertIsNot(Parent.__dict__["tearDownClass"], Recipient.__dict__["tearDownClass"])
+        self.assertEqual(Parent.tearDownClass.__name__, "tearDownClass")
+        Child.tearDownClass()
+        Parent.tearDownClass.__func__(Recipient)
+        Parent.tearDownClass()
+        self.assertEqual(events, ["child", "recipient", "parent"])
+
+    def test_missing_resource_and_cleanup_failure_are_not_suppressed(self):
+        from native_database_fixture import native_database_teardown
+
+        class Fixture:
+            tearDownClass = native_database_teardown()
+
+        with self.assertRaises(AttributeError):
+            Fixture.tearDownClass()
+        events = []
+        Fixture.db = SimpleNamespace(close=lambda: events.append("database"))
+
+        def fail():
+            events.append("temporary")
+            raise OSError("cleanup failed")
+
+        Fixture.temporary = SimpleNamespace(cleanup=fail)
+        with self.assertRaisesRegex(OSError, "cleanup failed"):
+            Fixture.tearDownClass()
+        self.assertEqual(events, ["database", "temporary"])
+
+
+class SavedFixtureReplayTests(unittest.TestCase):
+    def test_saved_replay_reads_the_current_database_and_asserts_after_cleanup(self):
+        import common as owner
+
+        events = []
+        old_database, new_database = object(), object()
+        result = {"ok": True, "commands": 7}
+        case = SimpleNamespace(db=old_database)
+        saved = []
+
+        def save(path):
+            saved.append(path)
+            events.append(("save", path.name, path.parent.is_dir()))
+            case.db = new_database
+
+        def replay(path, database, *, verify):
+            events.append(("replay", path is saved[0], database is new_database, verify))
+            return result
+
+        def check(ok, message):
+            events.append(("assert", saved[0].parent.exists()))
+            self.assertTrue(ok, message)
+
+        case.assertTrue = check
+        session = SimpleNamespace(save=save)
+        with patch.object(owner, "replay_record", replay):
+            actual = owner.assert_saved_fixture_replay(case, session, "original-label")
+        self.assertIs(actual, result)
+        self.assertEqual(events, [
+            ("save", "original-label", True),
+            ("replay", True, True, True),
+            ("assert", False),
+        ])
+
+    def test_save_replay_and_assertion_failures_all_close_the_temporary_directory(self):
+        import common as owner
+
+        for failure in ("save", "replay", "assert"):
+            with self.subTest(failure=failure):
+                events = []
+                directories = []
+
+                def save(path):
+                    directories.append(path.parent)
+                    events.append("save")
+                    if failure == "save":
+                        raise RuntimeError("save failed")
+
+                def replay(path, database, *, verify):
+                    events.append("replay")
+                    if failure == "replay":
+                        raise RuntimeError("replay failed")
+                    return {"ok": False}
+
+                case = SimpleNamespace(db=object(), assertTrue=self.assertTrue)
+                error_type = AssertionError if failure == "assert" else RuntimeError
+                with patch.object(owner, "replay_record", replay), self.assertRaises(error_type):
+                    owner.assert_saved_fixture_replay(case, SimpleNamespace(save=save), "failure")
+                self.assertEqual(events, ["save"] if failure == "save" else ["save", "replay"])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(directories[0].exists())
 
 
 if __name__ == "__main__":

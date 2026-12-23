@@ -22,6 +22,7 @@ from quorune.model import CombatState, DecisionGroup
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class CombatPhaseRuleTests(unittest.TestCase):
@@ -29,9 +30,7 @@ class CombatPhaseRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -571,11 +570,7 @@ class DefendedAttackDrawTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ("bound-effect-program-cards", "combat-removal-cards", "qualified-spell-ordinal-cards",
                     "combat-surveil-land-return-cards", "counter-qualified-zone-cards", "ability-source-counter-cards")
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Defended attack draw", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Defended attack draw")
 
     def scene(self, seed, *, count=2):
         game = self.session(seed)

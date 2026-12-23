@@ -1,5 +1,6 @@
 """CR 120.4 and 608.2: life gain from a committed targeted damage event."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -169,15 +170,13 @@ class TargetedDealtDamageLifeGainTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        cast = game.act("pilot:A", command)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         damage_source = game.state.stack[-1].ref
         self.cast_for(game, "B", palm)
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, list(pending.actors)))
-        answer = game.act("pilot:B", {"action_id": "choose", "source": damage_source})
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "source": damage_source})
         self.cast_for(game, "B", passage)
         self.resolve_top(game)
         pending = self.resolve(game)
@@ -190,8 +189,7 @@ class TargetedDealtDamageLifeGainTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        answer = game.act("pilot:B", command)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(35, game.state.players["A"].life)
         self.assertEqual(40, game.state.players["B"].life)

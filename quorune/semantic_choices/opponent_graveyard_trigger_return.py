@@ -7,8 +7,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.graveyard_return_choices import each_graveyard_return_move
 from ..rules.opponent_graveyard_trigger_return import FIELD, opponent_graveyard_return_effect
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

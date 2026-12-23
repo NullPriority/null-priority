@@ -1,19 +1,13 @@
 """Optional linked exile remains owned by the original granted Sliver."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.compiler.optional_effect_templates import _optional_source_departure_pair_is_closed
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -91,8 +85,7 @@ class OptionalSourceDepartureExileGrantTests(InheritedNativeFixture, unittest.Te
         self.assertEqual(before, authoritative_state_hash(game.state))
         if reload:
             game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         return game
 
     def test_actual_grantee_controls_target_protection_and_each_sliver_owns_its_own_return(self):

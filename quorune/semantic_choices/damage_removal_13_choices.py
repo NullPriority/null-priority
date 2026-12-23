@@ -24,7 +24,6 @@ from ..semantic_runtime.damage_removal_01_runtime import (
     legal_players,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -82,7 +81,6 @@ from ..semantic_runtime.damage_removal_invoke_savra_runtime import (
     _resolve_x_value,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -425,6 +423,7 @@ P2_B4_08_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_26_choices ===
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .model import choice_source_binding
 
 
 def _call_damage_control_followup(
@@ -954,8 +953,7 @@ class InvokeTheFiremindChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1046,8 +1044,7 @@ class InvokeTheFiremindChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1107,8 +1104,7 @@ class SavraBlackSacrificeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1179,8 +1175,7 @@ class SavraBlackSacrificeChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1229,8 +1224,7 @@ class SavraGreenSacrificeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1291,8 +1285,7 @@ class SavraGreenSacrificeChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )

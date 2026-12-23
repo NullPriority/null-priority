@@ -2,21 +2,14 @@
 
 import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_player_targets import is_graveyard_type_opponent_upkeep_binding
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = 'Topplegeist'
@@ -24,7 +17,7 @@ PROFILE = 'commander_review'
 
 
 class OpponentUpkeepCreatureTapTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='opponent-upkeep-tap.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -35,8 +28,6 @@ class OpponentUpkeepCreatureTapTests(InheritedNativeFixture, unittest.TestCase):
             'scheduled-player-land-untap-cards.json',
         ),
         deck_name='Opponent upkeep target',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def begin(self, game, active='A', mana=None):

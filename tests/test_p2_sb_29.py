@@ -20,6 +20,8 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import copy
 from dataclasses import replace
 from pathlib import Path
@@ -129,28 +131,9 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     engine.semantic_handlers = default_semantic_handler_registry()
     engine.semantic_choices = default_semantic_choice_registry()
 
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
+    p2_session.trust_program_keys(engine, target_keys)
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
     # Position engine in seat A's precombat main phase.
     engine.state.active_player = "A"
     engine.state.phase = "precombat_main"

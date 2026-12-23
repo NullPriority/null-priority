@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -175,8 +176,7 @@ class PhasingStationCib2Tests(unittest.TestCase):
             for row in hints["actions"]
             if row["id"].startswith(f"activate:{source.ref}:")
         )
-        res = session.act("pilot:A", {"action_id": action, "cost_cards": [worker.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "cost_cards": [worker.ref]})
         return session, engine, source, worker, warden, engine.state.stack[-1]
 
     def _resolve_stack_and_verify_replay(self, session, engine, label: str):
@@ -191,8 +191,7 @@ class PhasingStationCib2Tests(unittest.TestCase):
             decision = engine.state.pending_decision
             self.assertIsNotNone(decision)
             actor = decision.actors[0]
-            res = session.act(f"pilot:{actor}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, f"pilot:{actor}", {"action_id": "pass"})
             steps += 1
         self.assertFalse(engine.state.stack)
         out = Path(self.tmp.name) / f"replay-{label}"

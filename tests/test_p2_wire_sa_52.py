@@ -44,6 +44,7 @@ from quorune.rules.p2_sa_52 import (
     zombie_afflict_amount,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 REGISTRY_PATH = REPO_ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -134,9 +135,7 @@ class P2WireSa52Tests(unittest.TestCase):
         cls.base_registry = base
         cls.reg_with_caps = _registry_with_fragment_caps(base)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _assert_card_exact_and_fail_closed(
         self,

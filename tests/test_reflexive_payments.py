@@ -13,7 +13,7 @@ import tempfile
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
@@ -23,6 +23,8 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 INTI_ATTACK = ('Whenever you attack, you may discard a card. When you do, put a +1/+1 counter '
@@ -356,13 +358,9 @@ class ReflexivePaymentRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/reflexive-payment-cards.json',
             ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Reflexive payment witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Reflexive payment witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def advance_to(self, session, kind):
         for _ in range(64):
@@ -1160,11 +1158,7 @@ class IntiNativeTests(InheritedNativeFixture, unittest.TestCase):
             'bound-effect-program-cards.json', 'reflexive-payment-cards.json', 'mayhem-cards.json',
             'discover-cards.json', 'per-opponent-attacking-token-cards.json',
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Original attack and grouped discard',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Original attack and grouped discard')
 
     def record_folder(self):
         return Path(os.environ.get('QUORUNE_INTI_RECORD_PARENT') or self.temporary.name)
@@ -1413,7 +1407,7 @@ GUIDE_PROFILE = "commander_review"
 
 
 class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="guide-of-souls.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -1421,8 +1415,6 @@ class GuideOfSoulsNativeTests(InheritedNativeFixture, unittest.TestCase):
             "guide-of-souls-cards.json",
         ),
         deck_name="Guide of Souls",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def until(self, game, predicate):

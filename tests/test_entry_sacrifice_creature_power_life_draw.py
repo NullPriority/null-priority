@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -12,12 +10,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -113,8 +107,7 @@ class EntrySacrificeCreaturePowerLifeDrawTests(InheritedNativeFixture, unittest.
         self.assert_rejected_sacrifice(game, "B", [spider.ref])
         game = self.replay(game, load=True)
         result_start = game.state.event_sequence
-        result = game.act("pilot:A", {"action_id": "choose", "cards": [spider.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [spider.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(before + 5, game.state.players["A"].life)
         drawn = set(game.state.players["A"].zones["hand"]) - hand_before

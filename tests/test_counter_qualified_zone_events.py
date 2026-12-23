@@ -24,7 +24,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
@@ -38,6 +37,7 @@ from scripts.work_selection_cohort_measurements import _bound_effect_program_mea
 import test_bound_effect_programs as bound_witnesses
 from test_qualified_zone_event_queries import query_record
 from test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 COUNTER_CAPABILITY = 'trigger.event.counter_qualified_zone_change'
@@ -180,16 +180,9 @@ class CounterQualifiedZoneActionTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name)/'counter-zone.sqlite3'
         build_fixture_database(FIXTURES, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counter zone witness', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)
-        ], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter zone witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = bound_witnesses.BoundEffectProgramRuntimeTests.session
     add = bound_witnesses.BoundEffectProgramRuntimeTests.add

@@ -6,8 +6,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -16,7 +14,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import linked_color_cast_exile as compiler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_ability_exile_state import card_has_current_exile_link
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -31,7 +28,6 @@ from quorune.rules.linked_color_cast_exile import (
     exile_name_cast_binding,
     validate_linked_color_cast_card_group,
 )
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -113,12 +109,10 @@ class LinkedColorCastExileCompilerTests(unittest.TestCase):
 
 
 class LinkedColorCastExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='linked-exile.sqlite3',
         sources=('bound-effect-program-cards.json', 'linked-color-cast-exile-cards.json'),
         deck_name='Archive',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def begin(self, game, source, *, mana):

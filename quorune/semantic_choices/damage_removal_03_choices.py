@@ -25,7 +25,6 @@ from ..semantic_runtime.damage_removal_make_master_runtime import (
     ordered_opponents,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,

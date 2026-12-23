@@ -36,12 +36,7 @@ from ..semantic_runtime.mana_casting_06_runtime import (
     RenegadeSilentEndStepIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..replacement.immutable import FrozenMap, thaw_value
 from ..semantic_runtime.mana_casting_07_runtime import (
@@ -57,13 +52,8 @@ from ..semantic_runtime.mana_casting_07_runtime import (
     legal_retarget_candidates_for_snapshot,
 )
 from .model import (
-    AutoContinue,
     ReferenceSetChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.mana_casting_02_runtime import (
     EXTERMINATE_REPLICATE_OP,
@@ -128,6 +118,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b1_25_choices ===
@@ -1097,8 +1089,7 @@ class VengefulVillagersChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
             return automatic_preparation(
@@ -1113,13 +1104,8 @@ class VengefulVillagersChoiceHandler:
                 zones=("battlefield",),
                 controller_relation="opponent",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": VENGEFUL_VILLAGERS_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                VENGEFUL_VILLAGERS_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1131,8 +1117,7 @@ class VengefulVillagersChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_opponent_creatures(host_or_query, controller))
         if target_ref not in legal:
@@ -1170,8 +1155,7 @@ class VengefulVillagersSacChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         candidates = legal_sac_artifacts_or_creatures(host_or_query, controller)
         if not candidates:
@@ -1207,8 +1191,7 @@ class VengefulVillagersSacChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         raw_choice = _extract_single_ref(response, "sacrifice_ref")
         if raw_choice == VILLAGERS_OPTION_DECLINE or raw_choice == "":
@@ -1250,8 +1233,7 @@ class WaterbendersRestorationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = legal_own_creatures(host_or_query, controller)
         raw_x = effect.get("x_value")
         if isinstance(raw_x, int) and not isinstance(raw_x, bool):
@@ -1307,8 +1289,7 @@ class WaterbendersRestorationChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected = _extract_multi_refs(response, "target_refs")
         if len(set(selected)) != len(selected):
             raise SemanticChoiceError(

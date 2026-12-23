@@ -44,6 +44,7 @@ from quorune.rules.activation.mana_group import GROUP_REFS
 from quorune.service import CommandEnvelope, GameService
 from quorune.util import normalize_mana_bundle
 from server.mana_preview_routes import compute_mana_preview
+from native_database_fixture import native_database_teardown
 
 
 class ManaSystemUnifiedTests(unittest.TestCase):
@@ -51,9 +52,7 @@ class ManaSystemUnifiedTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_native_mana_solver_abi_loaded(self):
         self.assertIsNotNone(native)

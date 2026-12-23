@@ -24,6 +24,7 @@ from scripts.build_test_database import build_fixture_database
 import test_mixed_permanent_targets as native_mixed
 import test_qualified_attack_subjects as qualified_attacks
 import test_ring_native_actions as turns
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ConditionalReceiverUnionModelTests(unittest.TestCase):
@@ -115,12 +116,9 @@ class ConditionalReceiverUnionRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'conditional-unions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/conditional-receiver-union-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Conditional receiver unions',[
-            DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional receiver unions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def stats(self,s,card):
         card=s.state.cards[card.object_id]

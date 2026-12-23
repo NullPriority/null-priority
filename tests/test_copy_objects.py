@@ -28,6 +28,8 @@ from quorune.record import (
 )
 from quorune.targets import TargetGroup
 from quorune.util import stable_json
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class EntryCopyContractTests(unittest.TestCase):
@@ -183,10 +185,7 @@ class EntryCopyRuntimeTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Entry copy', [DeckEntry('Generic Bound Commander',1,'commander'), DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session
@@ -965,15 +964,7 @@ class CopyObjectLifecycleTests(unittest.TestCase):
         )
         self.assertEqual("outside", copy_object.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "copy-record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "copy-record")
 
 
 class EntryCopySelectorRuntimeTests(unittest.TestCase):

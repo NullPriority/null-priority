@@ -123,8 +123,7 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         items = [item for item in game.state.stack if item.source_object_id == source.object_id]
         self.assertEqual(1, len(items))
         self.assertEqual("creature.becomes_blocked", items[0].context["event"])
@@ -143,10 +142,9 @@ class SourceBecomesBlockedResultTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "combat.damage")
         blocker_id = game.state.combat.blockers[source.object_id][0]
-        result = game.act("pilot:A", {"a": "dmg", "assignments": [
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"a": "dmg", "assignments": [
             {"source": source.ref, "target": game.state.cards[blocker_id].ref, "amount": 2},
         ]})
-        self.assertTrue(result.ok, result.summary)
         self.until(game, lambda s: s.state.phase == "postcombat_main")
         current = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", True, 0, 0, None),

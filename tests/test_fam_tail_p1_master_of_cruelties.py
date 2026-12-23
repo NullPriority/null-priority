@@ -20,6 +20,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.unblocked_attacker_model import CURRENT_UNBLOCKED_ATTACKER_EVENT_VERSION, UnblockedAttackerOccurrence
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamTailP1MasterOfCrueltiesTests(InheritedNativeFixture, unittest.TestCase):
@@ -37,10 +38,7 @@ class FamTailP1MasterOfCrueltiesTests(InheritedNativeFixture, unittest.TestCase)
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

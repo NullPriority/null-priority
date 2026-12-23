@@ -6,12 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Flash\nWard—Waterbend {4}. (Whenever this creature becomes the target of a spell or ability an opponent '
       'controls, counter it unless that player pays {4}. They can tap their artifacts and creatures to help. Each one pays for {1}.)\n'
@@ -34,9 +32,7 @@ class WardWaterbendTests(InheritedNativeFixture,unittest.TestCase):
             row(4,'Two Draw Probe','Sorcery','Draw two cards.')))
         fixture=folder/'ward-waterbend.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'ward-waterbend.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Waterbend Ward',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Waterbend Ward')
 
     def test_original_closes_flash_ward_and_opponent_draw(self):
         source=self.db.lookup('The Unagi of Kyoshi Island',fuzzy=False)

@@ -34,6 +34,7 @@ from quorune.rules.reanimation_capability_shapes import (
 from quorune.semantics import SemanticProgram,SemanticRegistry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -354,10 +355,7 @@ class _RuntimeBase(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, spell: str):
         mishra = copy.deepcopy(self.mishra)
@@ -933,8 +931,7 @@ class FixedTargetReanimationSetNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Plural reanimation',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def closed(self,card):
         from quorune.card_programs import bind_card_program_runtime

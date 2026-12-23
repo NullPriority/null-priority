@@ -22,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cast_x_zone_searches import verify_resolving_cast_x_zone_search
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Invasion of Ikoria // Zilortha, Apex of Ikoria"
@@ -67,10 +68,7 @@ class EntryXZoneSearchTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")

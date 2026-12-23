@@ -46,6 +46,8 @@ from quorune.semantic_choices.modular import ModularCounterTransferHandler
 from quorune.semantic_runtime.sunburst import SunburstValue
 from quorune.semantics import VALID_EFFECT_OPERATIONS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -78,10 +80,7 @@ class ModularCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Arcbound Worker")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_modular_model_compiler_and_multiple_instances_are_closed(self):
         with self.assertRaises(ModularError):
@@ -374,10 +373,7 @@ class ModularRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -774,11 +770,7 @@ class ModularRuntimeTests(unittest.TestCase):
         result = scenario.accepted_action(self, self._act_pending, session, target_ref=target.ref)
         self.assertEqual(2, target.counters.get("+1/+1"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "modular-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "modular-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

@@ -94,6 +94,7 @@ from quorune.semantic_runtime import LifeChangeIntent
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from quorune.turn_history import record_creature_attack_history
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -803,11 +804,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         self.assertIn(source.counters.get("+1/+1"), {3, 4})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "death-counter-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "death-counter-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_scheduled_counter_trigger_suspends_for_quantity_replacement(self):
@@ -943,11 +940,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             len(engine.state.players["A"].zones["hand"]),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "public-intervening-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-intervening-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_entry_threshold_replays_actions_and_full_draw(self):
@@ -1033,11 +1026,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             ),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "public-entry-threshold-actions"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-entry-threshold-actions")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_simultaneous_entry_history_is_complete_before_discovery_in_both_orders(self):
@@ -1447,11 +1436,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             any(item.semantic_key == program.key for item in engine.state.stack)
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "simultaneous-death-history-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "simultaneous-death-history-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_death_threshold_counts_causing_event_before_trigger(self):
@@ -1716,11 +1701,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         self.assertIn(source.counters.get("charge"), {5, 6})
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "optional-counter-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "optional-counter-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_multiple_scheduled_counter_triggers_use_one_apnap_batch(self):
@@ -1816,11 +1797,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         self.assertIn(source.counters.get("charge"), {5, 6})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-counter-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-counter-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_stale_counter_target_rolls_back_trigger_resolution(self):
@@ -1922,11 +1899,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
 
         self.assertEqual(3, engine._numeric_stat(target.object_id, "power"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-typed-event-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-typed-event-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_creature_subtype_dispatches_death_and_graveyard_wordings(self):
@@ -2272,11 +2245,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "subtype-graveyard-apnap-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "subtype-graveyard-apnap-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_fixed_typed_event_effect_triggers_share_four_player_apnap_batch(
@@ -2384,11 +2353,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-source-graveyard-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-source-graveyard-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_damage_bindings_use_committed_damage_events(self):
@@ -2476,11 +2441,7 @@ class FixedCounterZoneTriggerRuntimeTests(unittest.TestCase):
             len(engine.state.players["A"].zones["hand"]),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-source-damage-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-source-damage-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         opponent_session = self.session(121010, players=4)

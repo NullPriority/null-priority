@@ -5,15 +5,10 @@ import scenario_protocol_fixture as scenario
 """CR118.3/122.1/602.2b: fixed one/two counters, chosen kinds, one source."""
 
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.choice_forms import build_action_form
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
@@ -22,10 +17,9 @@ from quorune.rules.activation_counter_cost import SourceCounterRemovalCost
 from quorune.rules.activation.source_counter_choices import (
     ANY_SOURCE_COUNTER_COST_CAPABILITY, source_counter_payment_choices,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 import test_temporary_keyword_removal as journeys
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Loch Mare', 'Burdened Stoneback', 'Gnarlbark Elm', 'Moonlit Lamenter',
          'Reaping Willow', 'Brambleback Brute', 'Hovel Hurler')
@@ -68,18 +62,13 @@ class AnySourceCounterRuntimeTests(unittest.TestCase):
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = journeys.TemporaryKeywordRemovalRuntimeTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='any-source-counters.sqlite3',
         sources=('bound-effect-program-cards.json', 'any-source-counter-cost-cards.json'),
         deck_name='Any source counters',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def counter_action(self, session, source, amount=1):
         current = session.state.cards[source.object_id]

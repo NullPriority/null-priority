@@ -23,6 +23,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_controller_information import occurrence_controller_reference
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 MACCREADY = 'MacCready, Lamplight Mayor'
@@ -187,8 +188,7 @@ class FixedPowerQualifiedAttackNativeTests(InheritedNativeFixture, unittest.Test
                 command = {'action_id': 'attack', 'attackers': {
                     eligible.ref: 'A', low.ref: 'A', wrong.ref: 'C', attacks_walker.ref: planeswalker.ref,
                 }}
-                attacked = game.act('pilot:B', command)
-                self.assertTrue(attacked.ok, attacked.summary)
+                attacked = scenario.accepted_action(self, game.act, 'pilot:B', command)
                 trigger, = game.state.stack
                 self.assertEqual(source.object_id, trigger.source_object_id)
                 self.assertEqual(('A', 'player', eligible.object_id, 4), (
@@ -290,10 +290,7 @@ class SourceAttackPublicPowerOccurrenceTests(InheritedNativeFixture, unittest.Te
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "source-attack-power.sqlite3"
         build_fixture_database([original, fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original power attack threshold", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Original power attack threshold")
 
     def _power_attack_game(self, *, borrowed=False):
         game = self.session(122461 + borrowed)

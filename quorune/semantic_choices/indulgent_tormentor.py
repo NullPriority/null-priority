@@ -12,7 +12,6 @@ from ..rules.indulgent_tormentor import (
     validate_bound_effect,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

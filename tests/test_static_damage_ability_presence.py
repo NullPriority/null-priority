@@ -15,18 +15,16 @@ from common import ROOT
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
 from quorune.compiler import runtime_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.damage_replacements import collect_damage_replacement_effects
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_controls
 import test_self_public_zone_casting as zone_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = 'damage.prevention.static_fixed'
@@ -52,16 +50,9 @@ class StaticDamageAbilityPresenceTests(unittest.TestCase):
             fixtures / "static-damage-ability-presence-cards.json",
             fixtures / "pariah-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Current fixed prevention',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Current fixed prevention')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self, s, seat='A'):
         return s.packet('pilot:'+seat, full=True)['decision']['ctx']['legal']['actions']

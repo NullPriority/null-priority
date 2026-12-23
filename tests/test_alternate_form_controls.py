@@ -1,5 +1,6 @@
 """November 2026 alternate-form controls. No admission or review claims."""
 
+import scenario_protocol_fixture as scenario
 import json
 from types import SimpleNamespace
 import unittest
@@ -53,8 +54,7 @@ class AlternateFormControls(unittest.TestCase):
         fixture.prepare_priority(session)
         fixture.cast_face_down(session, left, method="morph")
         fixture.prepare_priority(session)
-        result = session.act("pilot:B", {"action_id": f"cast-morph:{right.ref}"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": f"cast-morph:{right.ref}"})
         self.assertEqual("stack", right.zone)
         self.assertTrue(right.face_down)
         before = authoritative_state_hash(engine.state)
@@ -87,8 +87,7 @@ class AlternateFormControls(unittest.TestCase):
             self.assertIn(right.ref, state)
             self.assertNotIn(right.printed_name, state)
         fixture.prepare_priority(session)
-        result = session.act("pilot:B", {"action_id": turn})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": turn})
         self.assertTrue(left.face_down)
         self.assertFalse(right.face_down)
         self.assertEqual("Lumithread Field", engine._effective_card_data(right)["name"])

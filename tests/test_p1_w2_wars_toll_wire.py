@@ -34,6 +34,7 @@ from quorune.rules.wars_toll_attack_rule import (
     WARS_TOLL_ATTACK_TEMPLATE,
 )
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 PROFILE = "commander_review"
@@ -90,9 +91,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _ready_attackers(self, game, *, attacker_seat="B", creatures=()):
         self.prepare(game, actor=attacker_seat, active=attacker_seat)
@@ -104,8 +103,7 @@ class P1W2WarsTollWireTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def _act(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         return result
 
     def _reject(self, game, seat, command):

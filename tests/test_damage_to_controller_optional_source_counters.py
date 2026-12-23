@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -11,12 +9,8 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -79,8 +73,7 @@ class DamageToControllerOptionalSourceCountersTests(InheritedNativeFixture, unit
     def put_counters(self, game, *, actor="A"):
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", [actor]), (pending.kind, pending.actors))
-        applied = game.act("pilot:" + actor, {"action_id": "choose", "choice": "put"})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", "choice": "put"})
 
     def test_simultaneous_dealers_offer_one_choice_for_the_total_received(self):
         for index, (name, counter) in enumerate(((ORIGINAL, "+1/+1"), ("Angelheart Vial", "charge"))):

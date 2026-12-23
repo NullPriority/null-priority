@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_self_exile_return_spells as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TemporaryCastRestrictionTests(unittest.TestCase):
@@ -43,11 +44,9 @@ class TemporaryCastRestrictionTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/temporary-cast-restriction-cards.json',
             ROOT/'tests/fixtures/announced-x-activation-cards.json',ROOT/'tests/fixtures/flashback-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Temporary casts',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Temporary casts')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered(self,session,seat):return session.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']
 
@@ -347,11 +346,7 @@ class AirbendCastRestrictionNativeTests(InheritedNativeFixture, unittest.TestCas
             fixtures.append(part)
         path = folder / "airbend-wrath.sqlite3"
         build_fixture_database(fixtures, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Airbend and next-turn rule", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Airbend and next-turn rule")
 
     def source(self, game):
         card = self.add(game.engine, AVATAR_WRATH, zone="hand", ref="wrath-original-spell")

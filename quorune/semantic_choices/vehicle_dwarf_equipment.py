@@ -6,8 +6,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.vehicle_dwarf_equipment import CAPABILITY, COMMIT_FIELD, OPERATION, VERSION, choice, validate_choice
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

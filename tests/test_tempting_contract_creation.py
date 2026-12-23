@@ -6,7 +6,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -14,15 +14,13 @@ from scripts.build_test_database import build_fixture_database
 
 
 class TemptingContractCreationTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="tempting-contract-creation.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "tempting-contract-creation-cards.json",
         ),
         deck_name="Tempting Contract",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_opponents_choose_in_apnap_and_controller_gets_one_per_creator_in_one_batch(self):

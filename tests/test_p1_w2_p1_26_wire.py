@@ -39,6 +39,7 @@ from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticC
 from quorune.semantic_choices.player_draw_mana_tax import PlayerDrawManaTaxChoiceHandler
 from quorune.semantics import VALID_EFFECT_OPERATIONS, SemanticProgram
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 _BASE_PROFILES = ["traditional", "commander_duel", "commander_review"]
@@ -210,11 +211,7 @@ class P1_26WireTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
         self_pinned = self.pinned_db

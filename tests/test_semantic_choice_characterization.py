@@ -11,6 +11,8 @@ from quorune.engine import CommanderEngine
 from quorune.model import DelayedTrigger, StackItem
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class SemanticChoiceCharacterizationTests(unittest.TestCase):
@@ -18,9 +20,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int = 68001):
         session = make_session(
@@ -209,11 +209,7 @@ class SemanticChoiceCharacterizationTests(unittest.TestCase):
         self.assertEqual(3, shield.chosen_source.snapshot_version)
         self.assertTrue(shield.chosen_source.predicate.known_to_actor)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "damage-source-choice"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-source-choice")
 
     def test_damage_source_provenance_includes_typed_stack_and_delayed_refs(self):
         session = self._session(68021)

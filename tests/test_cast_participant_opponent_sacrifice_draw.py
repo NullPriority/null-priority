@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,12 +10,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -126,8 +120,7 @@ class CastParticipantOpponentSacrificeDrawTests(InheritedNativeFixture, unittest
         self.assertEqual(state, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         offset = len(game.state.events)
-        result = game.act("pilot:A", choice)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertEqual("exile", game.state.cards[source.object_id].zone)
         self.assertEqual(["A"] * 3 + ["B"] * 3 + ["D"] * 3, self.drawn_by(game, offset))
         self.assertEqual({seat: count + (0 if seat == "C" else 3) for seat, count in before.items()}, self.hands(game))

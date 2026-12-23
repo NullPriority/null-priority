@@ -27,13 +27,11 @@ from ..semantic_runtime.swamp_combat_discard_and_attacker_blocker_burn_freeze im
     legal_attacking_or_blocking_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (

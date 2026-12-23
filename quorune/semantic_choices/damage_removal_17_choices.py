@@ -24,7 +24,6 @@ from ..semantic_runtime.damage_removal_03_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -54,15 +53,12 @@ from ..semantic_runtime.damage_removal_lay_volcanic_runtime import (
     volcanic_spite_did_fizzle,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b4_44_choices ===
@@ -142,10 +138,8 @@ class AwakenSkyTyrantChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_44_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_44_version for Awaken the Sky Tyrant"
-            )
+        require_choice_version(effect, 'p2_b4_44_version',
+                               'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
@@ -199,10 +193,8 @@ class AwakenSkyTyrantChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        if effect.get("p2_b4_44_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_44_version for Awaken the Sky Tyrant"
-            )
+        require_choice_version(effect, 'p2_b4_44_version',
+                               'Unsupported p2_b4_44_version for Awaken the Sky Tyrant')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
@@ -282,10 +274,8 @@ class BiomanticMasteryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_44_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_44_version for Biomantic Mastery"
-            )
+        require_choice_version(effect, 'p2_b4_44_version',
+                               'Unsupported p2_b4_44_version for Biomantic Mastery')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -399,10 +389,8 @@ class BiomanticMasteryChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_44_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_44_version for Biomantic Mastery"
-            )
+        require_choice_version(effect, 'p2_b4_44_version',
+                               'Unsupported p2_b4_44_version for Biomantic Mastery')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         legal = legal_biomantic_mastery_players(context, active_seat=actor)
@@ -474,8 +462,7 @@ class LayDownArmsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_lay_down_arms_targets(host_or_query, controller)
         if not targets:
             return automatic_preparation(
@@ -509,8 +496,7 @@ class LayDownArmsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_lay_down_arms_targets(host_or_query, controller))
         if target_ref not in legal:
@@ -538,8 +524,7 @@ class VolcanicSpiteChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_volcanic_spite_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -572,8 +557,7 @@ class VolcanicSpiteChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_volcanic_spite_targets(host_or_query))
         if target_ref not in legal:
@@ -610,8 +594,7 @@ class VolcanicSpiteTuckChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if volcanic_spite_did_fizzle(host_or_query, controller, source_ref):
             return automatic_preparation(
                 reason="spell_fizzled",
@@ -627,13 +610,8 @@ class VolcanicSpiteTuckChoiceHandler:
                 field_name="card_ref",
                 legal_values=(VOLCANIC_SPITE_OPTION_DECLINE, *hand_refs),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": VOLCANIC_SPITE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                VOLCANIC_SPITE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -645,8 +623,7 @@ class VolcanicSpiteTuckChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_choice = _extract_single_ref(response, "card_ref")
         if raw_choice == VOLCANIC_SPITE_OPTION_DECLINE or raw_choice == "":
             return intent_completion(

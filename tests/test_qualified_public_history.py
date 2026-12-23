@@ -22,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history_model import DRAWN_HAND_CARD_EVENT
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PERMANENTS=('artifact','battle','creature','enchantment','land','planeswalker')
 
@@ -144,8 +145,7 @@ class QualifiedPublicHistoryNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Qualified history',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def until(self,session,predicate):
         for _ in range(300):

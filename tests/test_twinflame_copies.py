@@ -1,7 +1,5 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -9,13 +7,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.token_copy_recipes import ANNOUNCED_HASTY_COPY_BATCH_CAPABILITY, TOKEN_COPY_BATCH_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 CARD_NAME = "Twinflame"
@@ -53,8 +47,7 @@ class TwinflameCopyTests(InheritedNativeFixture, unittest.TestCase):
                         denied = game.act("pilot:A", {**command, "targets": denied_targets})
                         self.assertFalse(denied.ok)
                         self.assertEqual(before, authoritative_state_hash(game.state))
-                cast = game.act("pilot:A", command)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(1 if count else 4, sum(game.state.players["A"].mana_pool.values()))
                 stack_incarnation = game.state.cards[spell.object_id].logical_object_id
                 if blink:

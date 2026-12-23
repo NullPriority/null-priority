@@ -12,11 +12,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.second_main_tapped_hand_entry import CAPABILITY, second_main_tapped_hand_entry_condition
 from scripts.build_test_database import build_fixture_database
 
@@ -101,8 +98,7 @@ class SecondMainTappedHandEntryTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
                 remaining_plays = game.state.players["A"].land_plays_remaining
-                result = game.act("pilot:A", {"action_id": "choose", "card": land.ref})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "card": land.ref})
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual("battlefield", game.state.cards[land.object_id].zone)
                 self.assertEqual(remaining_plays, game.state.players["A"].land_plays_remaining)

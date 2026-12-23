@@ -17,17 +17,15 @@ from quorune.ability_fragments import ability_fragment_to_dict
 from quorune.aura import SimpleEnchantSpec
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
 from quorune.declaration_restrictions import parse_declaration_restriction_line
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.fixed_mana_abilities import fixed_mana_modes_from_effect
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.protected_attack_payments import LockedDeclarationPayment
-from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 def _fixed_mana_ability(card_name: str, oracle_text: str) -> dict:
@@ -53,9 +51,7 @@ class RulesB6W4CombatDeclarationTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2, step: str = "declare_attackers"):
         session = make_session(
@@ -719,7 +715,7 @@ class RulesB6W4OptionalAttackCostTests(unittest.TestCase):
 
     register_fixture_cards_on_add = True
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='b6w4_exert_enlist.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -728,14 +724,9 @@ class RulesB6W4OptionalAttackCostTests(unittest.TestCase):
             'fixed-triggered-mana-cards.json',
         ),
         deck_name='B6W4Optional',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = witnesses.BoundEffectProgramRuntimeTests.session
     add = witnesses.BoundEffectProgramRuntimeTests.add

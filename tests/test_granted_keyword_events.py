@@ -25,6 +25,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class GrantedKeywordEventCompilerTests(unittest.TestCase):
@@ -106,13 +107,9 @@ class GrantedKeywordEventNativeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'granted-keywords.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/granted-keyword-event-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Granted keyword events',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Granted keyword events', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,name):
         program=compile_best_available_card_program(self.db,self.db.lookup(name),semantic_registry=SemanticRegistry(),
@@ -254,11 +251,7 @@ class TemporaryPaidFirebendingTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps(data), encoding="utf-8")
         path = folder / "temporary-firebending.sqlite3"
         build_fixture_database([primary, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary Firebending", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Temporary Firebending")
 
     def save_replay(self, game, name):
         from hashlib import file_digest

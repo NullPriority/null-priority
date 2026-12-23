@@ -30,18 +30,17 @@ from ..semantic_runtime.semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -110,8 +109,7 @@ class FoulTongueInvocationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if not controller:
             raise SemanticChoiceError(f"{FOUL_TONGUE_INVOCATION_NAME}: missing controller")
 
@@ -250,8 +248,7 @@ class FoulTongueInvocationChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation_effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation_effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         stage = str(continuation_effect.get("stage") or "sacrifice")
         revealed_dragon = bool(continuation_effect.get("revealed_dragon", False))
         revealed_dragon_ref = str(continuation_effect.get("revealed_dragon_ref") or "")
@@ -327,8 +324,7 @@ class FoulTongueShriekChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if not controller:
             raise SemanticChoiceError(f"{FOUL_TONGUE_SHRIEK_NAME}: missing controller")
 
@@ -384,8 +380,7 @@ class FoulTongueShriekChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation_effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation_effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         opponents = legal_opponents_of(host_or_query, controller)
         target_opponent = _extract_scalar_value(response, "target_opponent")
         if not target_opponent or target_opponent == controller or (opponents and target_opponent not in opponents):

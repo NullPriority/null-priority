@@ -43,6 +43,7 @@ from quorune.rules.captured_draw_keyword_grant import retained_keyword_grant_eff
 from quorune.semantic_choices.captured_draw_keyword_grant import CapturedCounterKeywordGrantHandler
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE9_CARDS = ("Blastfire Bolt", "Turn to Slag", "Domri, City Smasher")
@@ -81,11 +82,7 @@ class Batch10Wave9Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_b10w9_cards_compile_exact_and_bind_strictly(self):
         for name in WAVE9_CARDS:

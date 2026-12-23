@@ -51,6 +51,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.stack_counter import counter_stack_item
+from native_database_fixture import native_database_teardown
 
 CAP_MENTORS = "trigger.event.creature.mentors"
 CAP_TRAINS = "trigger.event.creature.trains"
@@ -594,9 +595,7 @@ class KwMentorTrainingLiveTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.aug_registry = _augmented_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _training_records(self):
         self_rec = _record(

@@ -1,20 +1,14 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT, keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation import activation_condition_status
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class ExactLandFamilyTests(unittest.TestCase):
@@ -22,9 +16,7 @@ class ExactLandFamilyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def card(engine, owner: str, name: str):

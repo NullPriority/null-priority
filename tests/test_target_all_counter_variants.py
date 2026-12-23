@@ -1,4 +1,5 @@
 """CR122/608 and original Hapatra/Omen rulings, with complete printed sources."""
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
@@ -33,6 +34,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 import test_bound_effect_programs as compiler_controls
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/target-all-counter-variants-cards.json'
 CANDIDATES = ("Hapatra's Mark", 'Purging Stormbrood // Absorb Essence')
@@ -168,16 +170,13 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='target-all-native.sqlite3',
         sources=('bound-effect-program-cards.json', 'target-all-counter-variants-cards.json'),
         deck_name='All-counter target variants',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, name=CANDIDATES[0], *, counters=None, extra=(), target=True):
         session = self.session(seed)
@@ -201,8 +200,7 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
         if targets:command['targets'] = list(targets)
         if face is not None:command['face'] = face
         if offered.get('cost_options'):command['cost_option'] = offered['cost_options'][0]['id']
-        result = session.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:' + seat, command)
 
     def reject(self, session, command, *, seat='A'):
         before = authoritative_state_hash(session.state)
@@ -328,8 +326,7 @@ class TargetAllCounterRuntimeTests(unittest.TestCase):
             self.assertEqual(['pilot:B'], list(session.pending_principals()))
             self.reject(session, {'action_id': 'choose', 'pay': pay}, seat='A')
             session = self.private_replay(session, private)
-            result = session.act('pilot:B', {'action_id': 'choose', 'pay': pay})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'choose', 'pay': pay})
             self.assertIsNone(self.resolve(session))
             self.assertEqual(38 if pay else 40, session.state.players['B'].life)
             self.assertEqual(2 if pay else 0, session.state.cards[source.object_id].marked_damage)

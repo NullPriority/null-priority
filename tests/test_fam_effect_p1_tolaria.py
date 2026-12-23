@@ -19,6 +19,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 ROOT = Path(__file__).resolve().parents[1]
 PINNED_DB = resolve_pinned_card_db()
@@ -120,18 +121,9 @@ class TolariaP1RuntimeTests(unittest.TestCase):
             [ROOT / "tests/fixtures/bound-effect-program-cards.json", extra],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Tolaria",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="Tolaria")
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     advance = lambda self, session, pred: _advance(self, session, pred)
 

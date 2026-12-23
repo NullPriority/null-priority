@@ -23,6 +23,7 @@ from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
 import test_resolution_public_conditions as combat_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class AggregatedZoneTriggerCompilerTests(unittest.TestCase):
@@ -368,10 +369,8 @@ class AggregatedZoneTriggerRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'aggregate.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/aggregated-zone-event-triggers.json',
             ROOT/'tests/fixtures/conditional-exile-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Aggregate zone',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Aggregate zone')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -800,10 +799,7 @@ class CombatSourcePowerNativeTests(unittest.TestCase):
         deck_name='Combat source power witness',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def ready_observer(self, game, source, *, active='A', actor='A'):
         self.assert_closed(game, source)

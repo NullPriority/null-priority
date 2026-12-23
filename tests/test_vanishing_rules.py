@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -25,6 +26,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_fading_rules as fading_witnesses
+from native_database_fixture import native_database_teardown
 
 
 CAP = "counter.lifecycle.vanishing"
@@ -34,10 +36,7 @@ EVENT_CAP = "trigger.event.normalized_counter_removal"
 class VanishingCompilerTests(unittest.TestCase):
     setUpClass = native_fixture.native_database_setup(filename='vanishing.sqlite3', sources=('vanishing-cards.json',))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def program(self, record, registry=None):
         return compile_best_available_card_program(self.db, record, semantic_registry=SemanticRegistry(), capability_registry=registry or self.registry, capability_profile="commander_review")
@@ -88,18 +87,13 @@ class VanishingCompilerTests(unittest.TestCase):
 
 
 class VanishingRuntimeTests(unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='vanishing.sqlite3',
         sources=('bound-effect-program-cards.json', 'vanishing-cards.json'),
         deck_name='Vanishing witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = fading_witnesses.FadingRuntimeTests.session
     add = fading_witnesses.FadingRuntimeTests.add
@@ -137,8 +131,7 @@ class VanishingRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", {"action_id": action["id"], "pay": "auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(4, source.counters["time"])
         self.replay(session)
@@ -240,8 +233,7 @@ class VanishingRuntimeTests(unittest.TestCase):
         action = self.ready(session, source, {})
         self.checkpoint(session)
         hand = len(engine.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(2, len(engine.state.stack))
         self.assertTrue(self.is_sacrifice(engine, engine.state.stack[-1]))
         self.assertEqual(0, source.counters.get("time", 0))
@@ -389,8 +381,7 @@ class VanishingRuntimeTests(unittest.TestCase):
         source = self.add(engine, "Aven Riftwatcher", zone="hand")
         action = self.ready(session, source, {"W": 3})
         self.checkpoint(session)
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(3, source.counters["time"])
         self.assertEqual(42, engine.state.players["A"].life)

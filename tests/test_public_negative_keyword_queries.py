@@ -2,21 +2,17 @@ from __future__ import annotations
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
-from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 
 class PublicNegativeKeywordQueryCompilerTests(unittest.TestCase):
@@ -82,17 +78,13 @@ class PublicNegativeKeywordQueryRuntimeTests(unittest.TestCase):
     action=controls.CompoundDamageRuntimeTests.action
     private_replay=controls.CompoundDamageRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='negative-keyword.sqlite3',
         sources=('bound-effect-program-cards.json', 'public-negative-keyword-cards.json'),
         deck_name='Negative keyword witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def power(self,session,card):
         return int(session.engine._effective_card_data(session.state.cards[card.object_id])['power'])

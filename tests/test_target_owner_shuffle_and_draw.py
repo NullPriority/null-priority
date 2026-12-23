@@ -2,22 +2,16 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import direct_permanent_target_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_controller_information import target_owner_reference
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -172,8 +166,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "targets": [land.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         a_hand, b_hand = (len(game.state.players[seat].zones["hand"]) for seat in ("A", "B"))
         a_shuffle, b_shuffle = (self.shuffle_count(game, seat) for seat in ("A", "B"))
         self.assertEqual(1, len(game.state.players["B"].zones["library"]))
@@ -216,8 +209,7 @@ class TargetOwnerShuffleAndDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("command", game.state.cards[commander_id].zone)
         self.assertEqual(before_shuffle + 1, self.shuffle_count(game, "B"))

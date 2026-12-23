@@ -29,6 +29,7 @@ from quorune.rules.fixed_homogeneous_target_set_capability_shapes import (
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamP1ReturnToTheRanksTests(InheritedNativeFixture, unittest.TestCase):
@@ -47,10 +48,7 @@ class FamP1ReturnToTheRanksTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _assert_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

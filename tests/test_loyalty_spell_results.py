@@ -471,15 +471,13 @@ class FixedLoyaltySpellResultTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class UginLoyaltyResultTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="ugin-loyalty.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "ugin-spirit-dragon-cards.json",
         ),
         deck_name="Loyalty exile and private entry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=32,
     )
 

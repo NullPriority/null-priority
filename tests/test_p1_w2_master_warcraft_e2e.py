@@ -17,6 +17,7 @@ from quorune.rules.master_warcraft import (
 )
 from quorune.rules.opponent_block_control import RULES as OPPONENT_BLOCK_RULES_KEY
 from quorune.semantic_choices.master_warcraft import resolve_master_warcraft
+from native_database_fixture import native_database_teardown
 
 
 class MasterWarcraftE2ETests(unittest.TestCase):
@@ -24,9 +25,7 @@ class MasterWarcraftE2ETests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -421,9 +420,7 @@ class CombatControlSpellTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_both_instructions_and_timing_have_separate_source_evidence(self):
         from dataclasses import replace

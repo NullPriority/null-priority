@@ -13,6 +13,7 @@ from common import ROOT
 from quorune.card_programs import bind_card_program_runtime, compile_card_program
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 class AdditionalConditionalModifierCompilerTests(unittest.TestCase):
@@ -797,10 +798,7 @@ class OtherwiseAttachedStatRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Otherwise Aura stats', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session

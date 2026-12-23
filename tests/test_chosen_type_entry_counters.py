@@ -13,9 +13,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler import entry_designation_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import (
     COUNTED_CREATURE_TYPE_ENTRY_CAPABILITY as CAPABILITY,
     COUNTED_CREATURE_TYPE_ENTRY_HANDLER_ID as HANDLER,
@@ -25,11 +23,11 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.counted_entry_counters import CreateCountedEntryCounters
 from quorune.replacement.operations import operation_from_dict
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.entry_designations import CountedCreatureTypeEntryDesignationHandler
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 BANNER = "Banner of Kinship"
@@ -67,11 +65,7 @@ class ChosenTypeEntryCounterTests(InheritedNativeFixture, unittest.TestCase):
             inputs.append(file)
         path = folder / "chosen-type-entry.sqlite3"
         build_fixture_database(inputs, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen Entry Count", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Chosen Entry Count")
 
     def test_the_entry_and_derived_counter_operations_are_closed(self):
         oracle = self.db.lookup(BANNER, fuzzy=False).oracle_text.splitlines()[0]

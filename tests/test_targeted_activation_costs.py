@@ -1,4 +1,5 @@
 """CR601/602 and original Equip rulings establish target-dependent prices."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -34,6 +35,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 EQUIP = 'Equip abilities you activate that target this creature cost {3} less to activate.'
@@ -180,12 +182,9 @@ class TargetedActivationCostNativeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'target-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/target-dependent-activation-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Target-dependent costs', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 24)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Target-dependent costs', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def activation(self, session, source, seat='A'):
         actions = session.packet('pilot:'+seat, full=True)['decision']['ctx']['legal']['actions']
@@ -296,8 +295,7 @@ class TargetedActivationCostNativeTests(unittest.TestCase):
         self.cast(session, 'B', petal); self.assertIsNone(self.resolve(session))
         offered = self.activation(session, tapper, 'B'); self.assertIsNotNone(offered)
         self.assertIn(first.ref, json.dumps(offered['target_schema']))
-        accepted = session.act('pilot:B', {**command, 'action_id': offered['id']})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {**command, 'action_id': offered['id']})
         session = self.replay(session, load=True); self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.cards[first.object_id].tapped)
         self.assertTrue(session.state.cards[second.object_id].tapped)
@@ -322,8 +320,7 @@ class TargetedActivationCostNativeTests(unittest.TestCase):
         unchanged = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', {**command, 'cost_option': cheap['id']}).ok)
         self.assertEqual(unchanged, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:B', {**command, 'cost_option': taxed['id']})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {**command, 'cost_option': taxed['id']})
         self.assertEqual(0, sum(session.state.players['B'].mana_pool.values()))
         session = self.replay(session, load=True); self.assertIsNone(self.resolve(session))
         self.assertTrue(session.state.cards[first.object_id].tapped)

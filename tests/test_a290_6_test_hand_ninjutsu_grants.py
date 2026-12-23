@@ -4,12 +4,10 @@ from tempfile import TemporaryDirectory
 import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
 
@@ -29,9 +27,7 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
             path.write_text(json.dumps({**payload, 'cards': cards, 'rulings': [row for row in payload['rulings'] if row['oracle_id'] in identities]}), encoding='utf-8')
             return path
         build_fixture_database([fixtures / 'bound-effect-program-cards.json', subset('fixed-combat-entry-keyword-lifecycle-cards.json', 'hand-ninjutsu-combat-cards.json', {'Generic Returning Attacker', 'Generic Ninjutsu Adept', 'Silver-Fur Master'}), fixtures / 'activation-view-equivalence-cards.json', fixtures / 'ability-kind-cost-modifier-cards.json', subset('fixed-qualified-stack-copy-cards.json', 'hand-ninjutsu-copy-card.json', {'Lithoform Engine'}), fixtures / 'hand-ninjutsu-grant-cards.json', fixtures / 'private-fixed-top-take-or-graveyard-cards.json'], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Hand ninjutsu witness', [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Hand ninjutsu witness')
 
     def prepare_combat(self, game, assignments, *, blocked=(), before_blockers=False):
         self.prepare(game, mana={'U': 4, 'B': 3, 'C': 7})

@@ -33,6 +33,7 @@ from quorune.rules.casting_additional_costs import (
     AdditionalCostError,
     FixedZoneChangeAdditionalCost,
 )
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -531,10 +532,7 @@ class FixedZoneChangeAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -893,10 +891,7 @@ class NonlandSacrificeFlashbackRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_rite_of_oblivion_casts_twice_with_its_shared_sacrifice_and_replays(self):
         from quorune.card_programs.adapters import compile_best_available_card_program

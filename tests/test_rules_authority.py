@@ -7,6 +7,7 @@ from pathlib import Path
 
 from common import load_assets, make_session
 from quorune.record import checkpoint_envelope, replay_record
+from native_database_fixture import native_database_teardown
 
 
 class RulesAuthorityRegressionTests(unittest.TestCase):
@@ -14,9 +15,7 @@ class RulesAuthorityRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, *, players=2):
         session = make_session(

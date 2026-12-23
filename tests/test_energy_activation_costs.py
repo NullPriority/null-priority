@@ -22,6 +22,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class EnergyActivationCompilerTests(unittest.TestCase):
@@ -138,12 +139,9 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/fixed-tap-payment-cards.json',
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/energy-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Energy activation witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Energy activation witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def energy_action(self,session,source,amount,*,actor='A',required=True):
         rows=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']
@@ -378,8 +376,7 @@ class EnergyActivationRuntimeTests(unittest.TestCase):
         self.assertEqual([True], attempted_return)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
-        result = session.act("pilot:A", valid)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", valid)
         self.assertEqual((1, 9), tuple(session.state.players[seat].energy for seat in "AB"))
         self.assertIn(source.object_id, session.state.players["A"].zones["hand"])
         self.assertIn(creature.object_id, session.state.players["A"].zones["graveyard"])

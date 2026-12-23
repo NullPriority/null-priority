@@ -13,7 +13,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
@@ -158,8 +157,7 @@ class SourceSacrificePowerLifeNativeTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assert_paid_source(game, source, original, 4, owner="C")
         self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])
         game = self.replay(game, load=True)
@@ -182,8 +180,7 @@ class SourceSacrificePowerLifeNativeTests(InheritedNativeFixture, unittest.TestC
         self.assertEqual(-2, game.engine._numeric_stat(source.object_id, "power"))
         self.priority(game, "A")
         action, = self.activate_offer(game, source)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(-2, game.state.stack[-1].context[SCALAR_REFERENCE_CONTEXT]["source"]["power"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual([40] * 4, [game.state.players[seat].life for seat in "ABCD"])

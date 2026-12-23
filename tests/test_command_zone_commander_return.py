@@ -21,6 +21,7 @@ from quorune.rules.commander_return_choice import COMMANDER_RETURN_CAPABILITY, c
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_reflexive_payments as witnesses
+from native_database_fixture import native_database_teardown
 
 
 PRINTED = "{T}, Sacrifice this land: Put your commander into your hand from the command zone."
@@ -141,10 +142,7 @@ class CommandZoneReturnGameplayTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], list(PARTNERS))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, seed):
         game = self.session(seed)
@@ -414,10 +412,7 @@ class OwnedCommanderAmountGameplayTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], list(STUDY_PARTNERS))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, seed, *, move_first=None, move_second=None):
         game = self.session(seed)

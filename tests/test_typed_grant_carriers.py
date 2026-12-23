@@ -30,6 +30,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = "continuous.ability.fixed_public_state_grant"
@@ -172,14 +173,9 @@ class TemporaryQuotedGrantRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / 'temporary-grant.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Temporary grant', [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Temporary grant')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _witnesses
     session = _witnesses.session
@@ -537,10 +533,7 @@ class TypedGrantCarrierTests(unittest.TestCase):
         cls.mishra = loader.load(ROOT / "examples/mishra-eminent-one.txt", commander="Mishra, Eminent One")
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed, auto_pass_empty=False)
@@ -856,11 +849,7 @@ class ControlledFirebendingGrantTests(InheritedNativeFixture, unittest.TestCase)
         native.write_text(json.dumps(data), encoding="utf-8")
         db_path = folder / "comet.sqlite3"
         build_fixture_database([native_primary, native], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Fixed controller resolution grant", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db_path, deck_name="Fixed controller resolution grant")
 
     def save_replay(self, game, name):
         import hashlib

@@ -76,8 +76,7 @@ class AnnouncedDamageTests(unittest.TestCase):
             self.assertEqual([], game.state.stack)
             for seat in "BCD":
                 self.assertNotIn(source.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
-            accepted = game.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
         self.assertEqual([(True, source.object_id, "spell", "A", "stack", "A",
                            False, 3, ("D", "B"), 2, 3)] * 2, placements)

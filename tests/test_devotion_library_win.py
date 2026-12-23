@@ -4,24 +4,18 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import variable_library_selection
-from scripts.build_test_database import build_fixture_database
 
 
 class DevotionLibraryWinNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="devotion-library-win.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -29,8 +23,6 @@ class DevotionLibraryWinNativeTests(InheritedNativeFixture, unittest.TestCase):
             "match-outcome-cards.json",
         ),
         deck_name="Devotion library witness",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def start(self, seed, size, *, blue_sources=0, prevent=False, remove=False):
@@ -84,8 +76,7 @@ class DevotionLibraryWinNativeTests(InheritedNativeFixture, unittest.TestCase):
         return self.pending_look(game)
 
     def choose(self, game, refs):
-        result = game.act("pilot:A", {"action_id": "choose", "cards": list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": list(refs)})
 
     def assert_private(self, game, refs):
         for seat in "BCD":

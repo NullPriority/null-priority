@@ -4,8 +4,6 @@ import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
@@ -30,6 +28,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,11 +100,7 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
         self.assertIn(candidate.object_id, engine.state.players["B"].zones["hand"])
         self.assertEqual("battlefield", source.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "entry-return-choice"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "entry-return-choice")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_entry_return_untapped_basic_land_subtypes_execute(self):
@@ -648,11 +643,7 @@ class FixedEntryReturnTriggerRuntimeTests(FixedTriggerRuntimeFixture, unittest.T
             getattr(engine.state.pending_decision, "kind", None),
         )
         self.assertEqual("battlefield", source.zone)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "legacy-entry-return-exclusion"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "legacy-entry-return-exclusion")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
 

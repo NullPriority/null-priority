@@ -1,30 +1,22 @@
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.excess_damage import PERMANENT_EXCESS_TREASURE_CAPABILITY
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_quantity_followups import CommittedQuantityFollowup
-from scripts.build_test_database import build_fixture_database
 
 
 class BottleCapBlastTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="bottle-cap-blast.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "bottle-cap-blast-cards.json",
         ),
         deck_name="Bottle-Cap Blast",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_blast_uses_only_the_actual_permanent_excess(self):

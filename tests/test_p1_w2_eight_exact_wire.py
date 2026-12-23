@@ -30,6 +30,7 @@ from quorune.rules.unbound_flourishing import (
     CAPABILITY_DOUBLE_X,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -63,9 +64,7 @@ class EightExactWireTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _compile(self, name: str, registry: CapabilityRegistry | None = None):
         rec = self.db.lookup(name, fuzzy=False)

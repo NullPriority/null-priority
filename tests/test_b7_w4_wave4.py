@@ -36,6 +36,7 @@ from quorune.rules.source_protection_choice_shapes import (
     white_creature_protection_result,
 )
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -68,9 +69,7 @@ class Batch7Wave4Tests(unittest.TestCase):
         cls.caps = load_default_capability_registry()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         return make_rules_fixture_session(

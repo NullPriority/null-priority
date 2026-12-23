@@ -24,6 +24,8 @@ from quorune.semantic_choices import (
 from quorune.semantic_choices.optional_draw import OptionalDrawHandler
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import current_draw_permission
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def query(*, permission_a: DrawPermission, permission_b: DrawPermission):
@@ -197,9 +199,7 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_optional_draw_choice_is_seat_scoped_and_replays_exactly(self):
         session = make_session(
@@ -267,11 +267,7 @@ class OptionalDrawChoiceIntegrationTests(unittest.TestCase):
             before + 1,
             len(engine.state.players["A"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "optional-draw-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "optional-draw-replay")
 
     def test_four_player_chooser_uses_prospective_drawer_legality(self):
         session = make_session(

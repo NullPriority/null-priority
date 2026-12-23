@@ -39,6 +39,7 @@ from quorune.rules.casting.zone_cost_commit import (
     commit_card_cost_changes,
 )
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
+from native_database_fixture import native_database_teardown
 
 
 def _make_session(db, mishra, zimone, seed: int) -> CommanderSession:
@@ -203,9 +204,7 @@ class RulesB8W6CR1218EndToEndTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_ordinary_draw_during_cast_holds_projects_redacted_and_defers_reveal(self) -> None:
         session = _make_session(self.db, self.mishra, self.zimone, seed=1218101)

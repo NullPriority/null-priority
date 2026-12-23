@@ -19,6 +19,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_static_player_restrictions as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Wight of the Reliquary', 'Elvish Reclaimer')
@@ -45,15 +46,9 @@ class LandSearchViewEquivalenceTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'land-search-views.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/land-search-view-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Owned land search views', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Owned land search views')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def hidden(self, s, name, *, seat='A', ref=None):
         card = self.add(s.engine, name, seat=seat, zone='library', ref=ref)

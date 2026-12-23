@@ -44,13 +44,7 @@ from ..semantic_runtime.combat_triggers_06_runtime import (
     TheSeventhDoctorCastIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_15_runtime import (
     STUNNING_SHOT_CAPABILITY,
@@ -79,7 +73,6 @@ from ..semantic_runtime.combat_triggers_15_runtime import (
     legal_opponent_creatures,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -88,6 +81,7 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_f5cc5943 as _extract_str_tuple
+from .model import legal_refs_choice_context
 
 
 # === p2_b2_04_choices ===
@@ -908,13 +902,8 @@ class StunningShotChoiceHandler:
                 minimum=0,
                 optional=True,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": STUNNING_SHOT_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                STUNNING_SHOT_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1081,13 +1070,8 @@ class StunningShotTapStunChoiceHandler:
                 minimum=0,
                 optional=True,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": STUNNING_SHOT_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                STUNNING_SHOT_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

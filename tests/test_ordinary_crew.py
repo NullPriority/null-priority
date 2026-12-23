@@ -56,6 +56,8 @@ from quorune.semantic_runtime.crew_abilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.tap_state import set_permanent_tapped
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 COMBINED_POWER_BONUS = "This creature saddles Mounts and crews Vehicles as though its power were 2 greater."
@@ -173,9 +175,7 @@ class OrdinaryCrewCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Demonic Junker")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text: str, *, keywords=("Crew",)):
         return compile_oracle_card(
@@ -404,9 +404,7 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1013,12 +1011,7 @@ class OrdinaryCrewRuntimeTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "ordinary-crew-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ordinary-crew-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_original_pilots_pay_crew_without_changing_actual_power_and_replay(self):

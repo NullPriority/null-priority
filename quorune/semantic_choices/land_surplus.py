@@ -4,8 +4,7 @@ from dataclasses import dataclass
 from ..errors import GameRuleError
 from ..replacement.immutable import FrozenMap
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

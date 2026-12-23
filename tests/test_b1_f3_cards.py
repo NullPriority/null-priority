@@ -31,6 +31,7 @@ from quorune.triggered_mana_model import (
     land_mana_tap_return_effect,
 )
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -54,10 +55,7 @@ class F3Batch1CardsTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_additional_land_play_regex_accepts_on_and_during(self) -> None:
         for text in (

@@ -2,22 +2,17 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.ability_fragments import ProtectionQualityKind, ProtectionSpec, StaticComponentSpec, ability_fragment_to_dict
 from quorune.all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime.state_and_permissions import _apply_scoped_turn_color_spell_protection
 from quorune.qualified_hexproof import TURN_COLOR_SPELL_PROTECTION_OPERATION, TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.player_target_protection import (
     PLAYER_TARGET_PROTECTION_HANDLER_ID,
     PROTECTION_FROM_EVERYTHING_UNTIL_NEXT_TURN_KEY,
@@ -28,7 +23,6 @@ from quorune.semantic_runtime.player_target_protection import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
-from scripts.build_test_database import build_fixture_database
 
 
 def _static_player_hexproof_program(key: str, keyword: str = "shroud") -> SemanticProgram:
@@ -142,7 +136,7 @@ class Cr613_10CompanionTimestampUnitTests(unittest.TestCase):
 
 
 class Cr613_10CompanionTimestampLiveTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b1w8-613-10.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -150,14 +144,9 @@ class Cr613_10CompanionTimestampLiveTests(InheritedNativeFixture, unittest.TestC
             "next-personal-turn-protection-cards.json",
         ),
         deck_name="CR 613.10 B1-w8 live fixture",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _ready_veil(self, game, *cards):
         game.state.config.semantic_policy = "trusted_only"

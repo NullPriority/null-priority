@@ -3,15 +3,12 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
-from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -19,7 +16,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.activation.conditions import GRAVEYARD_PERMANENT_TYPES_CAPABILITY
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 

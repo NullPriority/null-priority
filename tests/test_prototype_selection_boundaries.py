@@ -1,5 +1,6 @@
 """Use the same Prototype source to control both sides of each selection."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -69,8 +70,7 @@ class PrototypeSelectionTests(unittest.TestCase):
                 before = authoritative_state_hash(e.state)
                 self.assertFalse(s.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(e.state))
-                result = s.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, s.act, "pilot:A", command)
                 s = self.replay(s, load=True)
                 e = s.engine
                 target = e.state.stack[-1]
@@ -105,8 +105,7 @@ class PrototypeSelectionTests(unittest.TestCase):
                 for seat in "BCD":
                     self.assertNotIn(copy.ref, json.dumps(s.packet("pilot:" + seat, full=True)))
                 action = self.action(s, card, use_prototype)
-                result = s.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, s.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
                 self.resolve(s)
                 prior = set(e.state.cards)
                 action = self.action(s, copy)

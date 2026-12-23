@@ -60,12 +60,10 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class PathTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='paths.sqlite3',
         sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
         deck_name='Paths',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_planar_mutation_and_withdrawal(self):
@@ -102,8 +100,7 @@ class PathTests(InheritedNativeFixture, unittest.TestCase):
         return spell
 
     def choose(self, game, actor, **fields):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
 
     def reject(self, game, actor, **fields):
         before = authoritative_state_hash(game.state)

@@ -49,6 +49,7 @@ from quorune.rules.transfigure import (
 )
 from quorune.transmute import fixed_transmute_ability
 from quorune.util import normalize_mana_bundle
+from native_database_fixture import native_database_teardown
 
 
 class RulesB4w7Cr7021aMetaTests(unittest.TestCase):
@@ -62,9 +63,7 @@ class RulesB4w7Cr7021aMetaTests(unittest.TestCase):
         cls.addClassCleanup(fixture.tearDownClass)
         cls.aura_runtime = fixture()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(
@@ -191,9 +190,7 @@ class RulesB4w7Cr7021bAnd1cLiveTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(

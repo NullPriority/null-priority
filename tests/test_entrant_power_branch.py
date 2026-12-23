@@ -10,7 +10,7 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -365,15 +365,13 @@ class EntrantPowerBranchTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class EntrantStatGapLifeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="entrant-stat-gap.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "entrant-stat-gap-life-cards.json",
         ),
         deck_name="Entrant stat difference",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_entrant_stat_gap_requires_the_original_opponent_and_creature_entry(self):

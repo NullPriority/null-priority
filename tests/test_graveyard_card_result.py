@@ -604,8 +604,7 @@ class GraveyardPermanentCardCounterNativeTests(InheritedNativeFixture, unittest.
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def submit(self, game, seat, command):
-        result = game.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:' + seat, command)
 
     def action_for(self, game, sash, *, reconfigure=None):
         self.priority(game, 'A')

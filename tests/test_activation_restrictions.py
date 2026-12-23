@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
@@ -25,6 +23,8 @@ from quorune.semantic_runtime.activation_restrictions import (
     default_activation_restriction_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 _RESTRICTION_TEXT = (
@@ -318,9 +318,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -504,11 +502,7 @@ class StaticActivationRestrictionRuntimeTests(unittest.TestCase):
             needle.annotations["chosen_name"],
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "chosen-name-restriction-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "chosen-name-restriction-replay")
 
 
 if __name__ == "__main__":

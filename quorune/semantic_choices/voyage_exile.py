@@ -5,8 +5,7 @@ from dataclasses import dataclass
 from ..replacement.immutable import FrozenMap
 from ..rules.voyage_exile import APPLY, CAPABILITY, OFFER, upkeep_offer, visit_offer
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

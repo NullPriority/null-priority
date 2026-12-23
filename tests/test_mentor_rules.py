@@ -65,6 +65,8 @@ from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _mentor_card(text: str = "Mentor") -> CardRecord:
@@ -148,9 +150,7 @@ class MentorModelAndCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.db = CardDatabase(DB_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_relative_power_condition_is_strict_and_uses_lki_only_on_departure(self):
         condition = RelativePowerTargetCondition(
@@ -575,9 +575,7 @@ class MentorRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -859,11 +857,7 @@ class MentorRuntimeTests(unittest.TestCase):
         self.resolve_one(session)
         expected_hash = authoritative_state_hash(session.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mentor-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mentor-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

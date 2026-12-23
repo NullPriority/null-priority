@@ -2,20 +2,14 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_combat_monarch import CAPABILITY, CONTROLLED_COMBAT_MONARCH_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 class ControlledCombatMonarchTests(InheritedNativeFixture, unittest.TestCase):
@@ -54,8 +48,7 @@ class ControlledCombatMonarchTests(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         scenario.prepare_checkpoint(self, game, spell, mana={"C": 2, "R": 1, "W": 1})
         action = self.action(game, "A", spell)
-        cast = game.act("pilot:A", {"action_id": action["id"], "pay": "auto", "x": 2})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto", "x": 2})
         self.resolve_top(game)
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)
         self.assertIsNone(game.state.monarch)

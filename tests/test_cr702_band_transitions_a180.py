@@ -14,16 +14,14 @@ from quorune.block_transition_engine_adapter import (
     commit_engine_block_declaration, commit_engine_blocked_status, commit_engine_put_blocking,
 )
 from quorune.block_transitions import BlockTransitionEvent
-from quorune.carddb import CardDatabase
 from quorune.combat_relationship_state import BlockDeclarationAssignment
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import StateInvariantError
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
 from quorune.rules import fight_block_group_draw
 from quorune.rules.banding import prepare_attack_bands
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
@@ -35,11 +33,7 @@ class BlockedBandTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards.json", "banding-cards.json", "forced-block-status-cards.json",
             "rampage-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Blocked bands", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Blocked bands")
 
     def attackers(self, game):
         hero = self.add(game.engine, "Benalish Hero")

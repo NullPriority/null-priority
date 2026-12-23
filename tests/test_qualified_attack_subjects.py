@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.qualified_attack_model import QUALIFIED_ATTACK_CAPABILITY as CAPABILITY,ATTACK_FACT_PREFIX as PREFIX
 from quorune.rules.qualified_attacks import qualified_attack_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class QualifiedAttackCompilerTests(unittest.TestCase):
@@ -183,8 +184,7 @@ class QualifiedAttackNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Qualified attacks',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attack(self,session,assignments):
         self.until(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.attackers')

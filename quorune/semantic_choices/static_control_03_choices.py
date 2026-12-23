@@ -25,7 +25,6 @@ from ..semantic_runtime.static_control_05_runtime import (
     ThreeDogPayAndQueueReflexiveIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -52,7 +51,6 @@ from ..semantic_runtime.static_control_11_runtime import (
     snapshot_creature_characteristics,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -78,6 +76,7 @@ from ..semantic_runtime.static_control_02_runtime import (
     legal_team_up_attacker_targets,
     legal_team_up_defender_targets,
 )
+from .model import require_choice_version
 
 
 # === p2_b2_02_choices ===
@@ -537,8 +536,7 @@ class MirrorMarchEtbTriggerChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_116",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_56_version") != 1:
-            raise SemanticChoiceError("Mirror March effect version is invalid")
+        require_choice_version(effect, 'p2_b3_56_version', 'Mirror March effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Mirror March requires a valid actor")
@@ -878,10 +876,8 @@ class RestorativeTechniqueChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_23_version for Restorative Technique"
-            )
+        require_choice_version(effect, 'p2_b5_23_version',
+                               'Unsupported p2_b5_23_version for Restorative Technique')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1060,10 +1056,8 @@ class RestorativeTechniqueChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_23_version for Restorative Technique"
-            )
+        require_choice_version(effect, 'p2_b5_23_version',
+                               'Unsupported p2_b5_23_version for Restorative Technique')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1182,10 +1176,8 @@ class TerrificTeamUpChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_23_version for Terrific Team-Up"
-            )
+        require_choice_version(effect, 'p2_b5_23_version',
+                               'Unsupported p2_b5_23_version for Terrific Team-Up')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1322,10 +1314,8 @@ class TerrificTeamUpChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_23_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_23_version for Terrific Team-Up"
-            )
+        require_choice_version(effect, 'p2_b5_23_version',
+                               'Unsupported p2_b5_23_version for Terrific Team-Up')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)

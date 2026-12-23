@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.occurrence_object_results import _attack_and_tap_occurrence_dependencies
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 BLOCKED_PUMP_CARDS = ("Unstoppable Ash", "Somberwald Alpha")
@@ -47,11 +48,7 @@ class FamTriggerEffectWave2BlockedPumpTests(InheritedNativeFixture, unittest.Tes
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_fam_te2_blocked_pump_cards_compile_exact_and_bind_strictly(self):
         for name in BLOCKED_PUMP_CARDS:

@@ -25,6 +25,7 @@ from quorune.rules.attack_batches import qualified_attack_match_count,attack_bat
 from quorune.rules.qualified_attacks import attack_characteristic_context
 from quorune.object_query import ObjectQueryResult
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class QualifiedAttackBatchCompilerTests(unittest.TestCase):
@@ -760,8 +761,7 @@ class QualifiedAttackBatchNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Attack batches',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_frontier_warmonger_opposing_attackers_split_by_recipient(self):
         session = self.session(508631106)

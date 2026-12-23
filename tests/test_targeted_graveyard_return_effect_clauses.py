@@ -44,6 +44,7 @@ from quorune.rules.graveyard_card_targets import (
 from quorune.semantics import SemanticRegistry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 def card_record(
@@ -695,11 +696,7 @@ class PublicGraveyardReturnRuntimeTests(InheritedNativeFixture, unittest.TestCas
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "targeted-graveyard-return-cards.json", "fixed-conspire-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public graveyard return witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Public graveyard return witness")
 
     def _opposing_return_offer(self, session, source):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

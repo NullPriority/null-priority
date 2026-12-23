@@ -1,4 +1,5 @@
 """Ordinary X announcement, private reveal payment, and all five paid results."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -75,8 +76,7 @@ class VariableColoredRevealActivationTests(InheritedNativeFixture, unittest.Test
                     "reveal_cards": [c.ref for c in cards], "pay": "auto"}
         if targets is not None:
             response["targets"] = [c.ref for c in targets]
-        accepted = game.act("pilot:A", response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(len(cards), game.state.stack[-1].x_value)
         return game.state.stack[-1]
@@ -175,10 +175,9 @@ class VariableColoredRevealActivationTests(InheritedNativeFixture, unittest.Test
         offer = self.offer(game, source)
         before = authoritative_state_hash(game.state)
         for x, refs in ((2, [targets[0].ref, unrelated.ref]), (1, [c.ref for c in targets])):
-            failed = game.act("pilot:A", {
+            failed = scenario.rejected_action_without_message(self, game.act, "pilot:A", {
                 "action_id": offer["id"], "x": x, "reveal_cards": [c.ref for c in cards[:x]], "targets": refs, "pay": "auto",
             })
-            self.assertFalse(failed.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         self.activation(game, source, cards, targets=targets)
         game = self.replay(game, load=True)
@@ -224,8 +223,7 @@ class VariableColoredRevealActivationTests(InheritedNativeFixture, unittest.Test
         self.assertEqual(0, paid.state.players["B"].mana_pool.get("C", 0))
         self.assertEqual(old_power + 3, paid.engine._numeric_stat(target.object_id, "power"))
         self.replay(paid, load=True)
-        result = declined.act("pilot:B", {"action_id": "choose", "pay": False})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:B", {"action_id": "choose", "pay": False})
         self.assertIsNone(self.resolve(declined))
         self.assertEqual(old_power, declined.engine._numeric_stat(target.object_id, "power"))
         self.replay(declined, load=True)

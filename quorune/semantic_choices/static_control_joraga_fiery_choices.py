@@ -37,16 +37,15 @@ from ..semantic_runtime.static_control_joraga_fiery_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
 
 
 def _extract_single_ref(response: Any, *field_names: str) -> str:
@@ -223,13 +222,8 @@ class FieryAnnihilationChoiceHandler:
                 legal_refs=candidates,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": FIERY_ANNIHILATION_NAME,
-                    "capability": FIERY_ANNIHILATION_CAPABILITY,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                FIERY_ANNIHILATION_NAME, FIERY_ANNIHILATION_CAPABILITY, controller, source_ref,
             ),
         )
 

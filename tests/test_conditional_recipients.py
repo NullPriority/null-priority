@@ -10,10 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.conditional_recipient_model import ConditionalRecipientSpec, CONDITIONAL_RECIPIENT_CAPABILITY as CAPABILITY, conditional_recipient_capabilities
 from quorune.compiler.conditional_recipients import conditional_recipient_template
 from quorune.compiler.conditional_recipient_conditions import conditional_recipient_condition
@@ -21,6 +17,7 @@ from quorune.semantic_runtime.conditional_continuous import FixedPublicStateChar
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Sylvan Advocate', 'Angelic Field Marshal', 'Thunderfoot Baloth', 'Homicidal Seclusion', 'Deadly Wanderings')
@@ -100,15 +97,9 @@ class ConditionalRecipientRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'conditional-recipients.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/conditional-recipient-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional recipients', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional recipients')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def commander(self, s, seat='A', *, battlefield=True):
         self.add(s.engine, 'Generic Bound Commander', seat='D', zone='hand', ref='commander-registration-control-'+seat)

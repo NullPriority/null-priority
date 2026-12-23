@@ -7,17 +7,14 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import ENTRY_FACTION_CAPABILITY
 from quorune.rules.faction_trigger_model import FACTION_DRAW_CAPABILITY, FACTION_RAD_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
@@ -26,7 +23,6 @@ from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -36,15 +32,13 @@ PROFILE = "commander_review"
 
 
 class FactionEntryTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="faction-entry.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "faction-entry-trigger-cards.json",
         ),
         deck_name="Faction choice",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def choose_faction(self, game, card, faction, *, siege=False, entering_from="stack"):

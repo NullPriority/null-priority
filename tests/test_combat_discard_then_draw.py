@@ -1,18 +1,12 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
-from scripts.build_test_database import build_fixture_database
 
 
 class CombatDiscardThenDrawTests(InheritedNativeFixture, unittest.TestCase):
@@ -75,8 +69,7 @@ class CombatDiscardThenDrawTests(InheritedNativeFixture, unittest.TestCase):
         snapshot = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(snapshot, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[victim.object_id].zone)
         self.assertEqual({**before, "A": before["A"] + 1, "B": before["B"] - 1},

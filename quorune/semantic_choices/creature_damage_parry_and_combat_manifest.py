@@ -23,7 +23,6 @@ from ..semantic_runtime.creature_damage_parry_and_combat_manifest import (
     legal_creature_target_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -34,6 +33,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
 )
+from .model import capability_choice_context
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -126,13 +126,8 @@ class SoulParryChoiceHandler:
                 minimum=SOUL_PARRY_MIN_TARGETS,
                 maximum=max_targets,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SOUL_PARRY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SOUL_PARRY_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(

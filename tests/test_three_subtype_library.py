@@ -8,12 +8,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = ('When Kaalia enters, look at the top six cards of your library. You may reveal an Angel card, '
@@ -43,10 +41,7 @@ class ThreeSubtypeLibraryTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, 'cards': cards, 'rulings': []}), encoding='utf-8')
         db = folder/'private-three-slots.sqlite3'
         build_fixture_database([fixture], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Private slots', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, db, deck_name='Private slots')
 
     def test_exact_original_and_native_grammar_mutation(self):
         source = self.db.lookup('Kaalia, Zenith Seeker', fuzzy=False)
@@ -85,8 +80,7 @@ class ThreeSubtypeLibraryTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
                 selected = [looked[i].ref for i in (3, 1, 2)] if select else []
-                result = game.act('pilot:A', {'action_id':'choose', 'cards':selected})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id':'choose', 'cards':selected})
                 self.assertIsNone(self.resolve(game))
                 for card in looked:
                     self.assertEqual('hand' if card.ref in selected else 'library', game.state.cards[card.object_id].zone)

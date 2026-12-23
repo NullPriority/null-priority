@@ -46,6 +46,7 @@ from quorune.semantic_runtime.fixed_target_set_handlers import (
 )
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -74,10 +75,7 @@ class FixedHomogeneousTargetSetCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str, *, type_line: str = "Sorcery"):
         return compile_oracle_card(
@@ -438,10 +436,7 @@ class FixedHomogeneousTargetSetRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, spell: str | None = None):
         mishra = copy.deepcopy(self.mishra)
@@ -1135,9 +1130,7 @@ class EmptyFixedTargetBatchRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Empty target witnesses', [DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_admitted(self, session, source):
         from quorune.card_programs.adapters import compile_best_available_card_program

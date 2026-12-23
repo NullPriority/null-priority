@@ -3,21 +3,14 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 CARD = "Persist"
 ORACLE = "Return target nonlegendary creature card from your graveyard to the battlefield with a -1/-1 counter on it."
@@ -26,7 +19,7 @@ REQUIRED = ("zone.reanimate.fixed_target", "zone.reanimate.entry_counters", "cou
 
 
 class NonlegendaryReanimationTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='nonlegendary-reanimation.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -36,8 +29,6 @@ class NonlegendaryReanimationTests(InheritedNativeFixture, unittest.TestCase):
             'state-qualified-zone-cards.json',
         ),
         deck_name='Nonlegendary reanimation',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_compiles_the_target_exclusion_and_the_existing_entry_counter_instruction(self):

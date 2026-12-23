@@ -27,6 +27,7 @@ from quorune.semantic_runtime import (
     DrawReplacementSourceContext,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
 
 
 def descriptor(count: int = 3):
@@ -199,9 +200,7 @@ class DrawInstructionReplacementIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_two_draw_doublers_modify_instruction_before_individual_draws(self):
         session = make_session(

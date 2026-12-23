@@ -55,6 +55,8 @@ from quorune.record import (
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ORDER = ("A", "B", "C", "D")
@@ -346,9 +348,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_doublers(self, count: int):
         session = make_session(
@@ -627,11 +627,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
             result = scenario.accepted_action(self, session.act, principal, {"action_id": "pass"})
 
         self.assertIn(object_id, engine.state.players["A"].zones["graveyard"])
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "draw-with-actions-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "draw-with-actions-replay")
         self.assertEqual(2, replay["commands"])
 
     def test_malformed_post_draw_action_rolls_back_before_draw_mutation(self):
@@ -701,11 +697,7 @@ class DrawResultCoordinatorTests(unittest.TestCase):
             hand_before + 2,
             len(engine.state.players["A"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "draw-result-order-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "draw-result-order-replay")
         self.assertEqual(2, replay["commands"])
 
     def test_result_draws_preserve_four_player_apnap_instruction_order(self):

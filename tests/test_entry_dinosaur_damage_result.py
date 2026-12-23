@@ -1,29 +1,21 @@
 """The source power change follows actual damage to the entry recipient."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class EntryDinosaurDamageResultTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="entry-dinosaur-damage-result.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "entry-dinosaur-damage-result-cards.json",
         ),
         deck_name="Actual Dinosaur damage",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_marauding_raptor_pumps_only_after_actual_damage_to_the_entering_dinosaur(self):

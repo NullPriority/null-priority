@@ -1,22 +1,17 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_library_search import (
     OPPONENT_SEARCH_SACRIFICE_LIFE_CAPABILITY, opponent_library_search_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class OpponentLibrarySearchSacrificeLifeTests(InheritedNativeFixture, unittest.TestCase):
@@ -76,16 +71,14 @@ class OpponentLibrarySearchSacrificeLifeTests(InheritedNativeFixture, unittest.T
                 self.cast(game, "A", own)
                 self.assertEqual("semantic.search", self.resolve(game).kind)
                 response = {"action_id": "choose", "search_cards": []}
-                result = game.act("pilot:A", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", response)
                 self.assertEqual(0, self.trigger_count(game, source))
 
                 self.cast(game, "B", opposing)
                 self.assertEqual("semantic.search", self.resolve(game).kind)
                 self.assertEqual(0, self.trigger_count(game, source))
                 self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:A", full=True)))
-                result = game.act("pilot:B", response)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", response)
                 self.assertEqual(1, self.trigger_count(game, source))
                 choice = self.resolve(game)
                 if creature is not None:

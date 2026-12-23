@@ -1,7 +1,6 @@
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import json
 import unittest
 from unittest.mock import patch
@@ -10,14 +9,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fame_fortune_choices import FAME_FORTUNE_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 SOURCE = "Seize the Spotlight"
@@ -59,13 +54,11 @@ class SeizeTheSpotlightTests(InheritedNativeFixture, unittest.TestCase):
 
     def choice(self, game, seat, **fields):
         self.assertEqual((seat,), tuple(game.state.pending_decision.actors))
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def treasures(self, game):
@@ -121,8 +114,7 @@ class SeizeTheSpotlightTests(InheritedNativeFixture, unittest.TestCase):
         self.choice(game, "B", choice="fame")
         self.reject(game, "C", {"action_id": "concede", "confirm_concede": False})
         self.reject(game, "D", {"action_id": "concede", "confirm_concede": True})
-        reply = game.act("pilot:C", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(reply.ok, reply.summary)
+        reply = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "concede", "confirm_concede": True})
         self.assertFalse(game.state.players["C"].in_game)
         game = self.replay(game, load=True)
         self.choice(game, "D", choice="fortune")

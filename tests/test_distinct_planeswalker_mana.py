@@ -11,7 +11,6 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_mana_abilities import (
     PAID_DISTINCT_PLANESWALKER_MANA_CAPABILITY as CAPABILITY,
     PLANESWALKER_CAST_MANA_RESTRICTION as RESTRICTION,
@@ -22,6 +21,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.activated_abilities import paid_distinct_planeswalker_mana_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 BEACON = "Interplanar Beacon"
@@ -54,12 +54,7 @@ class DistinctPlaneswalkerManaTests(InheritedNativeFixture, unittest.TestCase):
         support.write_text(json.dumps({"schema_version": 1, "cards": cards, "rulings": rulings}), encoding="utf-8")
         db = local / "planeswalker-mana.sqlite3"
         build_fixture_database([support, fixtures / "distinct-planeswalker-mana-cards.json"], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Distinct planeswalker mana", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Distinct planeswalker mana")
 
     def source(self, game):
         source = self.add(game.engine, BEACON)

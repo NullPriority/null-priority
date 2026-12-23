@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -73,13 +74,11 @@ class ContributionTests(native.ManaContributionDrawNativeTests):
         options = session.packet("pilot:B", full=True)["decision"]["ctx"]["options"]
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         session.state.players["B"].mana_pool.update(R=0, G=1)
-        result = session.act("pilot:B", command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:B", command)
         self.assertFalse(result.state_changed)
         self.assertEqual("battlefield", session.state.cards[cantor.object_id].zone)
         session.state.players["B"].mana_pool.update(R=1, G=0)
-        result = session.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", command)
         self.assertEqual("exile", session.state.cards[cantor.object_id].zone)
         self.assertEqual(1, session.state.players["B"].mana_pool["U"])
         self.replay(session, load=True)

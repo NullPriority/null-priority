@@ -20,6 +20,8 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
@@ -91,6 +93,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from native_database_fixture import native_database_teardown
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -152,28 +155,9 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
 
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
+    p2_session.trust_program_keys(engine, target_keys)
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
     return session, default_reg
 
 
@@ -475,9 +459,7 @@ class P2Sb25XolatoyacEngineTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_xolatoyac_entry_target_precedes_departure_and_replays(self):
         from quorune.deck import DeckDefinition, DeckEntry

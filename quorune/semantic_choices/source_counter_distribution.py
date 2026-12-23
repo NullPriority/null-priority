@@ -10,8 +10,7 @@ from ..rules.source_counter_distribution import (
 )
 from ..semantic_runtime.counter_movement_intent import CounterMovementShare, DistributeSourceCountersIntent
 from .model import (
-    AutoContinue, DistributionChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    DistributionChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

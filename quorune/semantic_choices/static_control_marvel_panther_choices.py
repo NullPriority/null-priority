@@ -33,7 +33,6 @@ from ..semantic_runtime.static_control_04_runtime import (
     legal_players_for_panther_pounce,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

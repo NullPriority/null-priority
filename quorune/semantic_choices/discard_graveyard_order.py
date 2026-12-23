@@ -12,8 +12,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..graveyard_arrival_order_model import GraveyardArrivalOrders
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import intent_completion, requested_preparation
 

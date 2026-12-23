@@ -14,12 +14,9 @@ from ..rules.cloak_shapes import (
 from ..semantic_runtime.intents import MoveLibraryCardsToBottomIntent, RevealLibraryCardsIntent
 from .manifest import _manifest_intent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

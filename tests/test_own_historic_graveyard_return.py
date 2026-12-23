@@ -10,13 +10,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_owner_zone_move_templates import _battlefield_owner_zone_target_schema
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.graveyard_target_unions import CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -131,8 +128,7 @@ class OwnHistoricGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase)
                 selected = {**command, "targets": [target.ref]}
                 self.reject(game, "D", selected)
                 self.reject(game, "A", {**selected, "cost_cards": command["cost_cards"][:2]})
-                accepted = game.act("pilot:A", selected)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", selected)
                 self.assertFalse(self.foods(game))
                 if response_card is not None:
                     crypt = self.offer_for(game, "B", f"activate:{response_card.ref}:")

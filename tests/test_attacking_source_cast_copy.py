@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_spell_copy import ATTACK_CAST_COPY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Fire Lord Azula"
@@ -57,10 +58,7 @@ class AttackingSourceCastCopyTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(CARD, 1, "commander"), DeckEntry("Mountain", 30),
         ], [CARD])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")

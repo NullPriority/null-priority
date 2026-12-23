@@ -6,8 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.cast_creature_set_spell_copy import CAST_CREATURE_SET_COPY_FIELD
 from ..semantic_runtime.intents import CopyStackItemIntent
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

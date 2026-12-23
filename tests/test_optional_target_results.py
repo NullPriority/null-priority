@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
@@ -15,7 +16,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.optional_target_result_model import (
     OptionalTargetResultSpec, OPTIONAL_TARGET_RESULT_CAPABILITY as CAPABILITY,
     OPTIONAL_TARGET_RESULT_FIELD as FIELD, OPTIONAL_TARGET_RESULT_TEMPLATE as TEMPLATE,
@@ -31,6 +31,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as controls
 import test_bound_effect_programs as bound_controls
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/optional-target-results-cards.json'
 BODY = "Exile up to one other target creature. That creature's controller gains life equal to its power."
@@ -197,7 +198,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='optional-results.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -205,14 +206,9 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
             'optional-target-results-cards.json',
         ),
         deck_name='Optional target result',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_white_orchid_phantom_exact_trigger_and_guard(self):
         from quorune.optional_target_result_model import (
@@ -321,8 +317,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
                 answer = {"action_id": "choose", "choice": option}
                 for seat in "ABD":
                     self.reject(session, answer, seat=seat)
-                result = session.act("pilot:C", answer)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:C", answer)
                 if option == "apply":
                     self.assertEqual("semantic.search", self.resolve(session).kind)
                     self.assertEqual(["pilot:C"], list(session.pending_principals()))
@@ -370,8 +365,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
             self.assertIn(price.ref, next(o for o in offered['cost_options'] if o['id'] == 'evoke')
                 ['choice_schema']['exile_cards']['legal_refs'])
             command.update(cost_option='evoke', exile_cards=[price.ref])
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return session, source, victim, secret, responses, price
 
     def announce(self, session, targets=(), *, body_first=True):
@@ -400,8 +394,7 @@ class OptionalTargetResultRuntimeTests(unittest.TestCase):
 
     def reject(self, session, command, seat='A'):
         before = authoritative_state_hash(session.state)
-        result = session.act('pilot:' + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, 'pilot:' + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def test_actual_zero_target_is_available_with_only_source_and_replays(self):

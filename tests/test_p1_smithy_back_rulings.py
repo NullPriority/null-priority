@@ -56,6 +56,7 @@ from quorune.rules.thousand_moons_smithy import (
 )
 from quorune.util import normalize_mana_bundle
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -139,9 +140,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _place_barracks(
         self,
@@ -178,8 +177,7 @@ class BarracksBackRulingsTests(InheritedNativeFixture, unittest.TestCase):
         rows = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         matching = [row for row in rows if row["id"].startswith(f"activate:{barracks.ref}:")]
         self.assertEqual(len(matching), 1, f"Expected one mana activation for {barracks.ref}: {matching}")
-        result = game.act("pilot:A", {"action_id": matching[0]["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": matching[0]["id"], "pay": "auto"})
 
     def _gnome_tokens(self, engine, seat: str = "A") -> list[CardInstance]:
         return [

@@ -3,20 +3,15 @@
 import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_effect_payment_shapes import fixed_effect_payment_node_capabilities
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Rush of Inspiration // Crackling Falls"
@@ -102,8 +97,7 @@ class RushOfInspirationTests(InheritedNativeFixture, unittest.TestCase):
                 if initial_energy < 2:
                     self.assertFalse(game.act("pilot:A", {"action_id": "choose", "pay": True}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", {"action_id": "choose", "pay": pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "pay": pay})
                 self.assertIsNone(self.resolve(game))
                 player = game.state.players["A"]
                 self.assertEqual(initial_energy - 2 * pay, player.energy)
@@ -119,8 +113,7 @@ class RushOfInspirationTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["action"] == "play_land" and row.get("card") == source.ref)
-        result = game.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
         land = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", "Crackling Falls", True), (land.zone, land.active_face, land.tapped))
         self.replay(game)

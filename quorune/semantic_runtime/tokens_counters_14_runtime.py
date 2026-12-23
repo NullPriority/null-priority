@@ -34,6 +34,7 @@ from .semantic_runtime_helpers_01 import shared_ensure_stats_list_f4d5c2a5 as _e
 from .semantic_runtime_helpers_01 import shared_ensure_annotations_list_4cc3399d as _ensure_annotations_list
 from .semantic_runtime_helpers_01 import shared_ensure_card_annotations_dict_904696f3 as _ensure_card_annotations_dict
 from .semantic_runtime_helpers_02 import shared_ensure_counters_dict_a7ebb22b as _ensure_counters_dict
+from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
 # === p2_b1_w05_runtime ===
@@ -951,26 +952,7 @@ def bind_p2_b5_09_effect(
     if raw_effect.get("p2_b5_09_version") != 1:
         raise SemanticNodeError(f"Unsupported p2_b5_09_version for {op}")
 
-    bound = dict(raw_effect)
-    controller = str(
-        bound.get("_actor")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    bound["_actor"] = controller
-
-    source_ref = str(bound.get("_source_ref") or "")
-    if not source_ref:
-        source_oid = str(
-            getattr(item, "source_object_id", "")
-            or getattr(item, "card_object_id", "")
-            or ""
-        )
-        if source_oid:
-            card = _card_by_object_id_or_ref(host, source_oid)
-            if card is not None:
-                source_ref = str(getattr(card, "ref", "") or "")
-    bound["_source_ref"] = source_ref
+    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

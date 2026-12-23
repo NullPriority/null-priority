@@ -11,10 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.conditional_free_cast_model import CONDITIONAL_FREE_CAST_CAPABILITY as CAPABILITY
 from quorune.rules.conditional_free_cast_shapes import conditional_free_cast_capabilities
 from quorune.public_alternative_costs import FixedPublicAlternativeCondition, FixedPublicAlternativeConditionKind as Kind, FixedPublicAlternativeCostSpec, fixed_public_alternative_condition_met
@@ -22,6 +20,7 @@ from quorune.compiler.fixed_public_alternative_costs import compile_fixed_public
 from scripts.build_test_database import build_fixture_database
 import test_receiver_query_unions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 LEGATES = ('Cho-Arrim Legate', 'Deepwood Legate', 'Kyren Legate', 'Rushwood Legate', 'Saprazzan Legate')
@@ -113,15 +112,9 @@ class ConditionalFreeCastRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'conditional-free-casts.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/conditional-free-cast-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional zero mana', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional zero mana')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self,s,seat='A'):
         return s.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']

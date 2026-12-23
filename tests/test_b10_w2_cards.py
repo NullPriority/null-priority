@@ -34,6 +34,7 @@ from quorune.semantic_runtime.context import ReadOnlyHandlerContext, SemanticNod
 from quorune.semantic_runtime.fixed_damage_set_handlers import FixedDamageSetHandler as DealFixedDamageSetHandler
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE2_CARDS = (
@@ -60,11 +61,7 @@ class Batch10Wave2Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _assert_exact_closed_bound(self, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)

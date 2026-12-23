@@ -1,18 +1,15 @@
 """Native modal creature counts and scoped player-target revalidation."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import _reviewed_effect_template, compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -22,7 +19,6 @@ from quorune.rules.target_player_query_amounts import TARGET_PLAYER_CREATURE_TOK
 from quorune.semantic_runtime import target_player_query_amounts
 from quorune.target_player_query_amount_model import TargetPlayerQueryAmountSpec, target_player_creature_count_amount
 from quorune.targets import mode_effects
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -57,13 +53,11 @@ class ModalCreatureCountTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def receive(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        denied = game.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def cast_offer(self, game, source):

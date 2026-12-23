@@ -9,13 +9,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.temporary_self_copy import TEMPORARY_GRAVEYARD_COPY_CAPABILITY, temporary_graveyard_copy_effect
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -28,11 +26,7 @@ class TemporaryGraveyardSelfCopyTests(InheritedNativeFixture, unittest.TestCase)
             "modal-event-composition-cards", "target-land-controller-choice-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard copy", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Graveyard copy")
 
     def copy_offer(self, game, woodland):
         self.priority(game, "A")

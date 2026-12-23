@@ -25,7 +25,6 @@ from ..semantic_runtime.upkeep_discard_and_cant_block_ping import (
     ordered_players_from_controller,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -37,6 +36,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -97,8 +97,7 @@ class CreepingDreadChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_order = ordered_players_from_controller(host_or_query, controller)
         if not turn_order and controller:
             turn_order = (controller,)
@@ -258,8 +257,7 @@ class SparkmagesGambitChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         prevented = tuple(
             str(r) for r in (effect.get("damage_prevented_refs") or ()) if str(r)
         )

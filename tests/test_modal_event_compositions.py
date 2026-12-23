@@ -22,12 +22,10 @@ TEXT='Whenever this creature attacks or blocks, choose one —\n• Create a 3/3
 
 
 class NestedRuleCompositionTests(actions.InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='nested-cards.sqlite3',
         sources=('bound-effect-program-cards.json', 'nested-rule-activation-cards.json'),
         deck_name='Nested rules',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def entry(self, game, name, mana, modes, targets):

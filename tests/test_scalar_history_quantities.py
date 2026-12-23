@@ -2,15 +2,11 @@
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -19,7 +15,6 @@ from quorune.scalar_effect_amount_model import (
     ScalarAmountOrigin,
     ScalarEffectAmountSpec,
 )
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 
 
@@ -101,7 +96,7 @@ class ScalarHistoryQuantityCompilerTests(unittest.TestCase):
 
 
 class ScalarHistoryQuantityActionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="scalar-history-quantities.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -110,8 +105,6 @@ class ScalarHistoryQuantityActionTests(InheritedNativeFixture, unittest.TestCase
             "scalar-history-quantity-cards.json",
         ),
         deck_name="Scalar history quantities",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=20,
     )
 
@@ -171,10 +164,9 @@ class ScalarHistoryQuantityActionTests(InheritedNativeFixture, unittest.TestCase
         actions = session.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]
         offered = next(row for row in actions if row["id"].startswith("activate:" + source.ref + ":"))
         before = len(session.state.players[seat].zones["hand"])
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:" + seat, {"action_id": offered["id"], "cost_cards": [discarded.ref], "pay": "auto"}
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(session.state.cards[source.object_id].tapped)
         self.assertEqual("graveyard", session.state.cards[discarded.object_id].zone)
         self.assertIsNone(self.resolve(session))
@@ -208,8 +200,7 @@ class ScalarHistoryQuantityActionTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         hand = len(session.state.players["A"].zones["hand"])
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("graveyard", session.state.cards[chosen.object_id].zone)
         self.assertEqual(hand - 1 + 2, len(session.state.players["A"].zones["hand"]))

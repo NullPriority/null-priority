@@ -1,17 +1,10 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_cascade_rules as cascade_cases
 
 
@@ -22,7 +15,7 @@ class ConditionalStackCascadeNativeTests(InheritedNativeFixture, unittest.TestCa
     cheaper_spell = "Generic Bound Draw Loss"
     private_tail = "Generic Bound Growth"
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='conditional-cascade.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -32,8 +25,6 @@ class ConditionalStackCascadeNativeTests(InheritedNativeFixture, unittest.TestCa
             'conditional-stack-cascade-cards.json',
         ),
         deck_name='Conditional Cascade',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def seed_graveyard(self, game, seat, names, label):
@@ -92,8 +83,7 @@ class ConditionalStackCascadeNativeTests(InheritedNativeFixture, unittest.TestCa
         self.assertEqual("exile", game.state.cards[target.object_id].zone)
         for seat in "ABCD":
             self.assertNotIn(hidden.ref, json.dumps(game.packet("pilot:" + seat, full=True)))
-        accepted = game.act("pilot:A", {"action_id": "decline"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "decline"})
         self.replay(game, load=True)
 
     def test_printed_cascade_is_retained_once_below_and_alongside_the_condition(self):

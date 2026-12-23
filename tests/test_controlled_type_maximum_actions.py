@@ -1,27 +1,18 @@
 """A modal trigger locks the mode on placement but counts when resolving."""
 import native_database_fixture as native_fixture
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.query_effect_amount_model import MAX_SHARED_TYPE_AMOUNT_CAPABILITY, maximum_shared_type_amount_spec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class ControlledTypeMaximumActions(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='maximum.sqlite3',
         sources=('bound-effect-program-cards.json', 'priority23-cards.json'),
         deck_name='Maximum',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_maximum_requires_exact_controller_and_capability(self):

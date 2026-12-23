@@ -9,12 +9,10 @@ from dataclasses import replace
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import protection_specs
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -43,10 +41,7 @@ class GreaterPowerExileProtectionWitnesses(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "greater-power-protection.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Last battlefield colors", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Last battlefield colors")
 
     @staticmethod
     def _protection(game, card):

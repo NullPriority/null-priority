@@ -10,9 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.spell_cast_events import SHORTFALL_CAPABILITY, SHORTFALL_LAST_VALUE
 from scripts.build_test_database import build_fixture_database
 

@@ -19,7 +19,6 @@ from ..semantic_runtime.attack_defender_graveyard_reanimate import (
     legal_opponent_seats,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -32,6 +31,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _optional_int(value: Any) -> int | None:
@@ -66,10 +66,7 @@ class AttackDefenderGraveyardReanimateChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         defending_player = str(effect.get("defending_player") or "")
         target_ref = str(effect.get("target_card_ref") or "")
         target_zcc = _optional_int(effect.get("target_zone_change_counter"))

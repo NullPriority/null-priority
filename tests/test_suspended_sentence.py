@@ -2,14 +2,10 @@
 
 import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -17,7 +13,6 @@ from quorune.rules.cast_spell_suspend import (
     SELF_SUSPEND_CAPABILITY, cast_spell_suspend_node_capabilities, current_cast_suspended_exile,
 )
 from quorune.target_controller_reference import TARGET_CONTROLLER_INFORMATION_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Suspended Sentence"
@@ -65,12 +60,10 @@ class SuspendedSentenceCompilerTests(unittest.TestCase):
 
 
 class SuspendedSentenceNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='suspended-sentence.sqlite3',
         sources=('bound-effect-program-cards.json', 'suspended-sentence-cards.json'),
         deck_name='Suspended Sentence',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _scene(self, seed, victim_name, *, bounce=False):

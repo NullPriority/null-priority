@@ -4,31 +4,26 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousOperation, Layer
 from quorune.continuous_effect_state import (
     ResolutionContinuousComponent, ResolutionEffectSource, create_resolution_continuous_effect_components,
 )
 from quorune.counter_placement_sets import PAIRED_PLANESWALKER_LOYALTY_CAPABILITY, PAIRED_PLANESWALKER_LOYALTY_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.emblem_program_model import EMBLEM_PROGRAM_ANNOTATION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.received_damage_model import FIXED_DAMAGE_REMAINDER_CAPABILITY, FixedDamageRemainderScope
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="fixed-damage-remainder.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -36,8 +31,6 @@ class FixedDamageRemainderPreventionTests(InheritedNativeFixture, unittest.TestC
             "half-damage-prevention-cards.json",
         ),
         deck_name="Fixed damage remainder",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _ready(self, game, *cards):

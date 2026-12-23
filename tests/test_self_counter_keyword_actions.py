@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -48,6 +49,8 @@ from quorune.semantic_choices.self_counter_keyword_actions import (
 from quorune.semantic_runtime import BecomeMonstrousIntent, PlaceCountersIntent
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -115,10 +118,7 @@ class FixedSelfCounterKeywordCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         cls.db = focused_card_database(cls.temporary.name)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fixed_templates_and_shapes_are_closed(self):
         expected = (
@@ -405,10 +405,7 @@ class PermanentDesignationTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -499,8 +496,7 @@ class PermanentDesignationTests(unittest.TestCase):
                 for action in packet["decision"]["ctx"]["legal"]["actions"]
             },
         )
-        result = session.act("pilot:A", {"action_id": action_id})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action_id})
 
     def add_competing_counter_replacements(self, session):
         self.add_permanent(
@@ -524,14 +520,13 @@ class PermanentDesignationTests(unittest.TestCase):
             )
             self.assertIsNotNone(projected)
             selected = projected["ctx"]["options"][0]["id"]
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": selected},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Replacement sequence did not converge")
 
     @staticmethod
@@ -715,11 +710,7 @@ class PermanentDesignationTests(unittest.TestCase):
         self.choose_all_replacements(session)
         self.assertIn(source.counters["+1/+1"], {3, 4})
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "adapt-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "adapt-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_four_player_adapt_replacement_choice_is_seat_scoped(self):
@@ -805,14 +796,13 @@ class PermanentDesignationTests(unittest.TestCase):
         projected = StateProjector(self.db, session.state)._decision("pilot:A")
         selected = projected["ctx"]["options"][0]["id"]
         before = authoritative_state_hash(session.state)
-        result = session.act(
+        result = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selected},
             },
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         current = session.state.cards[source.object_id]
         self.assertEqual({}, current.counters)
@@ -847,11 +837,7 @@ class PermanentDesignationTests(unittest.TestCase):
         self.assertEqual((3, 3), (committed.monstrous_value, committed.counters["+1/+1"]))
         self.assertEqual([3], [event.details["value"] for event in session.state.events
                                if event.code == "permanent.monstrous"])
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "monstrous-retry"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "monstrous-retry")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_monstrous_designation_runtime_mutant_is_killed(self):

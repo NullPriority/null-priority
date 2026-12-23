@@ -9,12 +9,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 _QUARTERMASTER = ("{1}, {T}, Sacrifice another creature: You draw cards equal to the sacrificed creature's toughness, "
@@ -39,10 +37,7 @@ class PaidDrawDiscardWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**metadata, **row} for row in cards]}), encoding="utf-8")
         path = folder / "quartermasters-ledger.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Ledger Quartermaster", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Ledger Quartermaster")
 
     def test_compiler_uses_toughness_for_draw_and_power_for_the_next_discard(self):
         ir = compile_oracle_card(self.db.lookup("Ledger Quartermaster"), capability_registry=self.registry,
@@ -83,8 +78,7 @@ class PaidDrawDiscardWitnesses(InheritedNativeFixture, unittest.TestCase):
         too_few = game.act("pilot:A", {"action_id": "choose", "cards": picked[:1]})
         self.assertFalse(too_few.ok)
         self.assertEqual(snapshot, authoritative_state_hash(game.state))
-        discarded = game.act("pilot:A", {"action_id": "choose", "cards": picked})
-        self.assertTrue(discarded.ok, discarded.summary)
+        discarded = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": picked})
         self.assertIsNone(self.resolve(game))
         self.assertEqual(len(original_hand) + 2, len(game.state.players["A"].zones["hand"]))
         self.replay(game, load=True)

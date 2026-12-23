@@ -1,5 +1,6 @@
 """An ordered damage and attack requirement shares one real announced target."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -113,8 +114,7 @@ class DamageThenSameTargetAttackRequirementTests(InheritedNativeFixture, unittes
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[whip.object_id].tapped)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         if card:
@@ -151,8 +151,7 @@ class DamageThenSameTargetAttackRequirementTests(InheritedNativeFixture, unittes
         self.assertEqual(0, game.state.cards[subject.object_id].marked_damage)
         self.assertEqual(0, game.state.cards[other.object_id].marked_damage)
         self.until(game, lambda current: current.state.pending_decision.kind == "combat.attackers")
-        result = game.act("pilot:B", {"action_id": "attack", "attackers": {}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": {}})
         self.replay(game, load=True)
 
     def test_actual_prevention_witness_kills_conditioning_the_requirement_on_dealt_damage(self):

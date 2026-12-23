@@ -37,6 +37,7 @@ from quorune.card_programs.validation import (
     canonical_program_fingerprint,
 )
 from quorune.semantics import SemanticProgram, SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,9 +156,7 @@ class CardProgramV2Tests(unittest.TestCase):
             )
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_generated_program_is_deterministic_typed_and_schema_valid(self):
         first = compile_card_program(

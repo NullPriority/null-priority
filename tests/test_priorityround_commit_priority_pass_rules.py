@@ -1,6 +1,4 @@
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import load_assets, make_rules_fixture_session
@@ -8,6 +6,7 @@ from quorune.errors import GameRuleError, StateInvariantError
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.turn_priority_owner import commit_confirmed_concession
 from quorune.turn_step_owner import TURN_STEPS
+from common import assert_saved_fixture_replay
 
 
 class PriorityPoolTests(unittest.TestCase):
@@ -52,11 +51,7 @@ class PriorityPoolTests(unittest.TestCase):
             self.assertTrue({"A", "B", "C", "spectator"}.issubset(event.visibility))
             self.assertFalse(event.details)
             self.assertFalse(event.changed_objects)
-        with tempfile.TemporaryDirectory() as directory:
-            record = Path(directory) / "public-pool"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-pool")
         self.assertEqual(3, replay["commands"])
 
     def test_automatic_pass_skips_departed_seat_and_only_logs_nonempty_pool(self):

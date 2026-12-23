@@ -11,15 +11,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import PublicBattlefieldController
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_return_choices import EACH_GRAVEYARD_RETURN_FIELD
 from quorune.semantic_runtime.zone_move_intent import MultiownerFrontFaceGraveyardReturnIntent
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class SingleGraveyardAfterMillWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -42,10 +40,7 @@ class SingleGraveyardAfterMillWitnesses(InheritedNativeFixture, unittest.TestCas
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         path = folder / "tidepool.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Tidepool Recovery", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Tidepool Recovery")
 
     def _begin(self, seed, *, eligible=True):
         game = self.session(seed)

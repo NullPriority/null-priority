@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -18,6 +19,8 @@ from quorune.model import CardInstance, StackItem
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class ManaAbilityRuleTests(unittest.TestCase):
@@ -25,9 +28,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -355,8 +356,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
             seat: engine.state.players[seat].mana_pool["G"]
             for seat in "ABCD"
         }
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertTrue(pool.tapped)
         self.assertEqual(before["B"] + 1, engine.state.players["B"].mana_pool["G"])
         for seat in "ACD":
@@ -373,11 +373,7 @@ class ManaAbilityRuleTests(unittest.TestCase):
             self.assertFalse(repeat.ok)
             self.assertEqual(expected, authoritative_state_hash(session.state))
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "intrinsic-basic-land-mana"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "intrinsic-basic-land-mana")
 
     def test_murmuring_bosk_intrinsic_mana_executes_with_closed_reveal_entry(
         self,
@@ -464,17 +460,12 @@ class ManaAbilityRuleTests(unittest.TestCase):
             and value.get("ability") == "intrinsic_forest"
         )
         before = engine.state.players["B"].mana_pool["G"]
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertTrue(bosk.tapped)
         self.assertEqual(before + 1, engine.state.players["B"].mana_pool["G"])
         self.assertEqual([], engine.state.stack)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "murmuring-bosk-intrinsic-mana"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "murmuring-bosk-intrinsic-mana")
 
     def test_mana_ability_can_activate_during_spell_payment(self):
         engine = self.make_engine(60503)

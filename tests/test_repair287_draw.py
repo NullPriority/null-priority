@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 
 from inherited_composition_fixture import InheritedNativeFixture
@@ -66,8 +67,7 @@ class SkipTests(InheritedNativeFixture, unittest.TestCase):
                 command = {"action_id": "block", "blocks": {}}
             else:
                 self.fail("Unexpected decision: " + decision.kind)
-            result = session.act(principal, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, principal, command)
         self.fail(f"Failed to reach {seat} precombat_main")
 
     def test_spell_mixed_skip_orders_replay(self):
@@ -111,8 +111,7 @@ class SkipTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.first_main(session, "C")
                 self.assertEqual(37 if rider_first else 40, session.state.players["B"].life)
                 remaining, = session.state.scheduled_turn_skips

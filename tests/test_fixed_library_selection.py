@@ -14,7 +14,7 @@ from unittest.mock import patch
 from common import ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardRecord
 from quorune.compiler.fixed_library_selection_templates import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
@@ -40,13 +40,13 @@ from quorune.rules.library_selection_capability_shapes import (
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 from scripts.compact_ci_dependencies import read_card_fixture
 import test_bound_effect_programs as bound_witnesses
 from quorune.semantic_runtime import LibrarySelectionIntent
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = (
@@ -95,7 +95,7 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
     session = bound_witnesses.BoundEffectProgramRuntimeTests.session
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='library-predicate.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -103,15 +103,10 @@ class LibrarySelectionPredicateNativeTests(unittest.TestCase):
             'controlled-transformed-permanent-static-count-cards.json',
         ),
         deck_name='Library predicate witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=10,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_relentless_pursuit_offers_and_commits_both_independent_slots(self):
         session = self.session(3640701)
@@ -526,9 +521,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -674,11 +667,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
                 expected = ([ids[rest[1]], *untouched, ids[rest[0]]] if count == 3
                             else [*untouched, *(ids[ref] for ref in reversed(rest))])
                 self.assertEqual(expected, zones["library"])
-                with tempfile.TemporaryDirectory() as temporary:
-                    record = Path(temporary) / "hand-top"
-                    session.save(record)
-                    replay = replay_record(record, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "hand-top")
                 self.assertEqual(authoritative_state_hash(session.engine.state), replay["final_state_hash"])
 
     def test_private_hand_top_short_prefix(self):
@@ -725,11 +714,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
             )
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "fixed-library-selection"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-library-selection")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         random_bottom = self.session(401402)
@@ -1038,7 +1023,7 @@ class FixedLibrarySelectionRuntimeTests(unittest.TestCase):
 
 
 class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='psychic-surgery.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -1048,8 +1033,6 @@ class PsychicShuffleNativeTests(InheritedNativeFixture, unittest.TestCase):
             'targeted-spell-control-cards.json',
         ),
         deck_name='Private shuffle',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def prepared_zenith(self, seed, seat, *, empty=False):
@@ -1227,15 +1210,13 @@ EXPRESSIVE_ITERATION = (
 class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
     ready = bound_witnesses.BoundEffectProgramRuntimeTests.ready
 
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="expressive-iteration.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "library-selection-predicate-cards.json",
         ),
         deck_name="Private partition witness",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def iteration(self, seed, *, names, only_cards=False, payment_land=False):
@@ -1439,15 +1420,13 @@ class ExpressiveIterationNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="public-land-partition.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "public-revealed-land-graveyard-cards.json",
         ),
         deck_name="Public land partition",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def prepare_public_selection(self, seed):
@@ -1613,7 +1592,7 @@ class PublicRevealedLandPartitionTests(InheritedNativeFixture, unittest.TestCase
 class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
     source_name = "Shigeki, Jukai Visionary"
 
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="shigeki.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -1622,8 +1601,6 @@ class ShigekiNativeTests(InheritedNativeFixture, unittest.TestCase):
             "source-hand-return-cards.json",
         ),
         deck_name="Shigeki witness",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def source_action(self, game, source):

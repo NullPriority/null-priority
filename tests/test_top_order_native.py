@@ -5,15 +5,9 @@ import json
 import unittest
 from dataclasses import replace
 import top_order_fixture as fixtures
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
@@ -500,7 +494,7 @@ class TopOrderNativeTests(fixtures.TopOrderFixture,unittest.TestCase):
         self.replay(session, load=True)
 
 class LimDulsVaultNativeTests(fixtures.TopOrderFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='life-paid-library-cycle.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -509,14 +503,9 @@ class LimDulsVaultNativeTests(fixtures.TopOrderFixture, unittest.TestCase):
             'match-outcome-cards.json',
         ),
         deck_name='Private life-paid top order',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def vault_scene(self, seed, count, *, life=40, protection=None):
         game = self.session(seed)

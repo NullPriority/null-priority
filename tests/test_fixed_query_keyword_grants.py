@@ -79,6 +79,7 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.tap_state import tap_declared_attackers
+from native_database_fixture import native_database_teardown
 
 
 HANDLER_ID = "continuous.ability.fixed-query-keyword-grant.v1"
@@ -1408,9 +1409,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -2058,11 +2057,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
                 "reason": "Verify live typed battlefield queries from checkpoint.",
             },
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-battlefield-query"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-battlefield-query")
 
     def test_compiled_grants_feed_haste_vigilance_flying_strike_and_trample_owners(
         self,
@@ -2476,11 +2471,7 @@ class FixedQueryKeywordGrantRuntimeTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-query-keyword-grants"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-query-keyword-grants")
 
 
 class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
@@ -2498,9 +2489,7 @@ class TriggeredKeywordGrantRuntimeTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Triggered grant fixture', [DeckEntry('Generic Bound Commander',1,'commander'), DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session = _Witnesses.session
@@ -2643,10 +2632,7 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Source-counter anthem',[DeckEntry('Generic Bound Commander',1,'commander'),
                                DeckEntry('Generic Bound Plains',18)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session
@@ -2724,6 +2710,7 @@ class SourceCounterAnthemRuntimeTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class QualifiedReceiverGrantTests(InheritedNativeFixture, unittest.TestCase):

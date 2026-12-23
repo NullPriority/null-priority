@@ -106,13 +106,11 @@ class TemporaryCopySubjectTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def _action(self, game, command, *, actor="A"):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _reject(self, game, command, *, actor="A"):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + actor, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _subject_offer(self, game):

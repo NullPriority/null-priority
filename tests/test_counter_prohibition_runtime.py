@@ -10,11 +10,9 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.counter_permission import COUNTER_PROHIBITION_CAPABILITY as CAP
 from quorune.counter_state import player_counter_snapshot
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
@@ -23,6 +21,7 @@ from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 import test_life_gain_prohibitions as controls
 import test_counter_permissions as models
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ("Melira's Keepers", 'Tatterkite', 'Melira, Sylvok Outcast', 'Blightbeetle', 'Solemnity', 'Blossombind')
@@ -54,16 +53,9 @@ class CounterProhibitionRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name)/'counter-prohibitions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-prohibition-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counter placement permissions',[
-            DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter placement permissions')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_originals_bind_whole_sources_with_required_current_permission_authority(self):
         for i,name in enumerate(NAMES):

@@ -6,6 +6,7 @@ from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
 from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
+from native_database_fixture import native_database_teardown
 
 class CleanupStepRuleTests(unittest.TestCase):
 
@@ -13,9 +14,7 @@ class CleanupStepRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int=2):
         session = make_session(self.db, self.mishra, self.zimone, players=players, seed=seed, auto_pass_empty=False)

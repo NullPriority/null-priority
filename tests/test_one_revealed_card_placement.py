@@ -26,12 +26,10 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class OneRevealedCardPlacementTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='one-revealed-card-placement.sqlite3',
         sources=('bound-effect-program-cards.json', 'one-revealed-card-placement-cards.json'),
         deck_name='Fixture revealed card',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def game(self, seed):

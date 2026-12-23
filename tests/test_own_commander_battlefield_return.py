@@ -250,8 +250,7 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 arrived = game.state.cards[owned.object_id]
                 self.assertEqual((destination, "A", designation),
@@ -269,8 +268,7 @@ class OwnCommanderBattlefieldReturnTests(InheritedNativeFixture, unittest.TestCa
         self.activate(game, source, commander, accepted=False)
         self.assertFalse(game.state.cards[source.object_id].tapped)
         self.assertEqual(2, game.state.players["A"].mana_pool["C"])
-        paid = game.act("pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"activate:{source.ref}:ab1"})
         self.assertEqual(3, game.state.players["A"].mana_pool["C"])
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.replay(game, load=True)

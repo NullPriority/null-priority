@@ -12,14 +12,13 @@ from unittest.mock import patch
 from common import ROOT, make_rules_fixture_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_counter_controller_effect_sequences import (
     fixed_counter_controller_effect_sequence_template,
 )
 from quorune.compiler.fixed_source_effect_sequences import SOURCE_ZONE_OBJECT
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_counter_reference import EVENT_ENTRY_OBJECT
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -35,6 +34,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -522,10 +522,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -678,11 +675,7 @@ class FixedCounterControllerEffectSequenceRuntimeTests(unittest.TestCase):
         self.choose_replacements(session)
         self.assertGreater(source.counters["+1/+1"], 1)
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-controller-sequence"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-controller-sequence")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_departure_skips_counter_but_preserves_draw(self):

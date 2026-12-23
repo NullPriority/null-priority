@@ -1,18 +1,12 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from dataclasses import replace
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.attachments import attach_to_player
-from scripts.build_test_database import build_fixture_database
 
 
 class EnchantedLandEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -57,8 +51,7 @@ class EnchantedLandEntryTests(InheritedNativeFixture, unittest.TestCase):
                 self.cast(game, "A", creature)
                 self.resolve_top(game)
                 self.assertFalse(game.state.stack)
-                result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
                 expected = int(enchanted == "A")
                 self.assertEqual(expected, self.trigger_count(game, source))
                 game = self.replay(game, load=True)

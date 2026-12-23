@@ -86,8 +86,7 @@ class TokenWindowsTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual("semantic.choice", self.resolve(game).kind)
                     action = {"action_id": "choose", "attacking": {"myriad:C": "decline", "myriad:D": "decline"}}
                     self.assert_rejected(game, "C", action)
-                    result = game.act("pilot:A", action)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", action)
                     self.assertFalse(game.state.delayed_triggers)
                 else:
                     self.create_copies(game, destinations)

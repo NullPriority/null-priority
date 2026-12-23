@@ -25,18 +25,17 @@ from ..semantic_runtime.noncreature_tap_freeze_and_blocker_trample import (
     legal_opponent_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -134,8 +133,7 @@ class QuietContemplationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_opponent_creature_refs(host_or_query, controller)
 
         # Explicit target + explicit payment decision (auto-continue).
@@ -224,12 +222,7 @@ class QuietContemplationChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            continuation_effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            continuation_effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         stage = str(continuation_effect.get("stage") or "choose_target")
         legal_refs = legal_opponent_creature_refs(host_or_query, controller)
 
@@ -312,8 +305,7 @@ class RideDownChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_blocking_creature_refs(host_or_query)
 
         if "target_ref" in effect:
@@ -381,12 +373,7 @@ class RideDownChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            continuation_effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            continuation_effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         legal_refs = legal_blocking_creature_refs(host_or_query)
         target_ref = _extract_single_ref(response, "target_ref")
         self._validate_target(target_ref, legal_refs)

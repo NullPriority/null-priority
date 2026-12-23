@@ -39,6 +39,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -190,10 +191,7 @@ class TargetedTapStateCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Greaves")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         return compile_oracle_card(
@@ -537,10 +535,7 @@ class TargetedTapStateRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
         deck = copy.deepcopy(self.mishra)

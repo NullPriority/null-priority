@@ -21,6 +21,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CompoundDamageCompilerTests(unittest.TestCase):
@@ -94,14 +95,9 @@ class CompoundDamageRuntimeTests(unittest.TestCase):
         path=Path(cls.temp.name)/'compound-damage.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/compound-damage-recipient-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Compound damage witnesses',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Compound damage witnesses')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_printed_cast_rejects_noninteger_x_before_paying_or_stacking(self):
         from quorune.printed_mana_cost_model import CURRENT_PRINTED_MANA_COST_VERSION

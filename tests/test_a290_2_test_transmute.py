@@ -13,6 +13,7 @@ from tests.test_transmute import (
     load_default_capability_registry,
     tempfile,
 )
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TransmuteRuntimeTests(unittest.TestCase):
@@ -41,12 +42,9 @@ class TransmuteRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'transmute.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/transmute-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Transmute Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Generic Transmute Deck')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self,session,name='Tolaria West'):
         from quorune.card_programs.adapters import compile_best_available_card_program

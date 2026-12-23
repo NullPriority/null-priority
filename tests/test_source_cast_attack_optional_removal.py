@@ -2,19 +2,12 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_target_results import optional_target_result_payload_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Cityscape Leveler"
@@ -23,12 +16,10 @@ EVENTS = ("spell.cast", "creature.attacks")
 
 
 class SourceCastAttackOptionalRemovalTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='optional-removal.sqlite3',
         sources=('bound-effect-program-cards.json', 'source-cast-attack-optional-removal-cards.json'),
         deck_name='Source cast and attack',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def powerstones(self, game):

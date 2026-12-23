@@ -2,21 +2,15 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_counter_distribution import SOURCE_COUNTER_TRANSFER_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceUpkeepTargetedTransferTests(InheritedNativeFixture, unittest.TestCase):
@@ -91,8 +85,7 @@ class SourceUpkeepTargetedTransferTests(InheritedNativeFixture, unittest.TestCas
 
     def reject(self, game, seat, **choice):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, {"action_id": "choose", **choice})
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **choice})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def choose_amount(self, game, allocation):

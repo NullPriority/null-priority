@@ -7,17 +7,15 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.hand_visibility import HAND_VISIBILITY_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
 import test_myrel_composition as controls
 import test_ability_label_composition as journeys
 import test_fixed_copy_type_exceptions as copies
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Revelation','Wandering Eye','Telepathy',"Seer's Vision")
 
@@ -43,11 +41,9 @@ class PersistentHandVisibilityTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'persistent-hands.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/persistent-hand-visibility-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Persistent hands',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Persistent hands')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def top(self,s,name,ref,seat='B'):
         card=self.add(s.engine,name,seat=seat,zone='library',ref=ref)

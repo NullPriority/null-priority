@@ -5,6 +5,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from activated_oracle_fixture import ActivatedOracleFixture
+from native_database_fixture import native_database_teardown
 
 
 MOTHER_LODE_TEXT = ("Discover 10. If the discovered card's mana value is less than 10, "
@@ -485,8 +486,7 @@ class DiscoverNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Discover',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,card):
         from quorune.card_programs import bind_card_program_runtime

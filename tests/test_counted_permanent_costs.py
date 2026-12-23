@@ -16,6 +16,7 @@ from quorune.compiler.spell_additional_cost_templates import fixed_zone_change_a
 from scripts.build_test_database import build_fixture_database
 import test_colorless_nonland_targets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Skaab Goliath','Skaab Ruinator','Soaring Stoneglider')
 EXILE='casting.additional_cost.zone_change.fixed_exile'
@@ -40,11 +41,9 @@ class CountedPermanentCostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'counted-permanent.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/counted-permanent-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Counted permanent prices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counted permanent prices')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def action(self,s,source):return next((a for a in self.actions(s) if a['id']=='cast:'+source.ref),None)
 

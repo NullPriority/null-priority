@@ -49,6 +49,7 @@ from quorune.saga_lifecycle import (
     SagaFinalChapterSnapshot,
     SagaLifecycleError,
 )
+from common import assert_saved_fixture_replay
 
 
 class StateBasedActionPrimitiveTests(unittest.TestCase):
@@ -2106,15 +2107,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
         )
         self.assertEqual("stack", siege.zone)
         self.assertEqual("Consuming Sepulcher", siege.active_face)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "siege-cast-record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "siege-cast-record")
 
     def test_departed_combat_source_deals_no_damage(self):
         engine = self.make_engine(7062)
@@ -2236,15 +2229,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             },
         )
         self.assertEqual("C", siege.battle_protector)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "battle-protector-record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "battle-protector-record")
 
     def test_siege_is_attackable_and_its_protector_blocks(self):
         engine = self.make_engine(7058)
@@ -2646,15 +2631,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             )
         self.assertEqual("outside", battle.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "battle-sba-record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "battle-sba-record")
 
     def test_counter_maximum_overlaps_opposing_pair_removal(self):
         engine = self.make_engine(7050)
@@ -2780,15 +2757,7 @@ class StateBasedActionEngineTests(unittest.TestCase):
             )
         self.assertEqual(7, rasputin.counters["dream"])
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "counter-maximum-record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-maximum-record")
 
     def test_unattached_and_illegally_attached_auras_leave(self):
         engine = self.make_engine(7042)

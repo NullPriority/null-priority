@@ -1,29 +1,21 @@
 """A declared group remains sealed as participants leave combat or the battlefield."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class DeclaredAttackGroupStatsTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="declared-attack-group-stats.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "declared-attack-group-stats-cards.json",
         ),
         deck_name="Declared group stats",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_champions_keeps_the_declared_cohort_across_removal_and_zone_change(self):
@@ -63,9 +55,8 @@ class DeclaredAttackGroupStatsTests(InheritedNativeFixture, unittest.TestCase):
                 pending = self.resolve(game)
                 self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
                 schema = pending.payload_by_actor["A"]["legal_actions"][0]["choice_schema"]
-                result = game.act("pilot:A", {"action_id": "choose",
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
                                              "cards": {"top": schema["legal_refs"], "bottom": []}})
-                self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(hand + 2, len(game.state.players["A"].zones["hand"]))
                 expected = 2 if declared == 7 else 6

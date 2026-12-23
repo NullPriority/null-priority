@@ -7,14 +7,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_quantity_followups import CommittedQuantityFollowup
 from quorune.rules.door_excess_life import CAPABILITY
 from scripts.build_test_database import build_fixture_database
 import test_nonmodal_face_mana_value as rooms
+from native_database_fixture import finish_bound_native_database
 
 
 ORACLE = "1e847d69-e527-4bb9-a624-17c25ac4fed4"
@@ -48,10 +46,7 @@ class DoorCommittedLifeTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
                                 fixtures / "bottle-cap-blast-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed door life", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Committed door life")
 
     def test_own_door_excess_requires_complete_rider(self):
         self.assert_requires_capability(ORACLE, CAPABILITY)
@@ -92,8 +87,7 @@ class DoorCommittedLifeTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_door(game, room, "Access Maze", reserve={"C": 3, "B": 1})
         self.assertIsNone(self.resolve(game))
         offer = self.room_unlock_offer(game, game.state.cards[room.object_id], "Cramped Vents")
-        result = game.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.target(game, "A", [target.ref])
         self.cast_for(game, "B", protection, [target.ref])
         self.resolve_top(game)

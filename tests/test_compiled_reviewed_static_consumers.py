@@ -2,16 +2,10 @@ from __future__ import annotations
 
 import native_database_fixture as native_fixture
 import json
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compiled_reviewed_trigger_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 class CompiledReviewedStaticConsumerTests(unittest.TestCase):
@@ -30,18 +24,13 @@ class CompiledReviewedStaticConsumerTests(unittest.TestCase):
     choose = native.CompiledReviewedTriggerConsumerTests.choose
     tokens = staticmethod(native.CompiledReviewedTriggerConsumerTests.tokens)
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='compiled-reviewed-static.sqlite3',
         sources=('bound-effect-program-cards.json', 'compiled-reviewed-static-cards.json'),
         deck_name='Compiled reviewed static consumers',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast(self, session, source, targets=(), *, seat="A", **choices):
         self.priority(session, seat)

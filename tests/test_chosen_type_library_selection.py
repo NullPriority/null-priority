@@ -19,7 +19,6 @@ from quorune.designation_prevention import (
     DESIGNATION_INFORMATION_FIELD, UNAVAILABLE_DESIGNATION_KIND, chosen_type_library_predicate,
 )
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     CHOSEN_TYPE_LIBRARY_SELECTION_CAPABILITY, chosen_type_library_selection_effect,

@@ -13,7 +13,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler import counter_movement_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_counter_movement_model import OPTIONAL_COMBAT_ALL_COUNTER_MOVEMENT_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -309,10 +308,7 @@ class SourceToCreatureCounterNativeTests(InheritedNativeFixture, unittest.TestCa
         fixture.write_text(json.dumps({**base, "cards": cards}), encoding="utf-8")
         path = root / "source-counter.sqlite3"
         build_fixture_database([fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Synthetic armory", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Synthetic armory")
 
     def _activate(self, game, source, recipient):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

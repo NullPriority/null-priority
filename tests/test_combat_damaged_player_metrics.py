@@ -1,5 +1,6 @@
 """Native ordered rewards from a retained combat-damaged player."""
 
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
@@ -11,11 +12,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_damaged_player_metrics import CAPABILITY, OBSERVATION, DamagedPlayerMetrics
 from scripts.build_test_database import build_fixture_database
 
@@ -79,13 +78,11 @@ class CombatDamagedPlayerMetricsTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", selection).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", selection)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", selection)
         if seats:
-            result = game.act("pilot:A", {"action_id": "choose", "attacking": {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": {
                 f"myriad:{seat}:0": seat for seat in seats
             }})
-            self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
 
     def assert_private(self, game, before):

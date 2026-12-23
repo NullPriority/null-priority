@@ -2,19 +2,13 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class OptionalIndependentTargetTests(InheritedNativeFixture, unittest.TestCase):
@@ -51,8 +45,7 @@ class OptionalIndependentTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         if second:
             targets.append({"group": "clause_1", "ref": second.ref})
-        result = game.act("pilot:A", {**command, "targets": targets})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": targets})
 
     def test_optional_second_creature_must_be_different(self):
         for include in (False, True):

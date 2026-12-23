@@ -18,15 +18,12 @@ from quorune.ability_fragments import (
     ability_fragment_to_dict,
 )
 from quorune.all_player_turn_rule_model import AllPlayerTurnRule, ResolvedAllPlayerTurnRule
-from quorune.carddb import CardDatabase
 from quorune.continuous_effects import CharacteristicState, evaluate_continuous_effects
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.linked_card_type import ANNOTATION, PROTECTION_HANDLER, LinkedCardTypeChoice
 from quorune.rules.linked_entry_opponent import entry_opponent_copy_form
 from quorune.model import CardInstance
 from quorune.qualified_hexproof import TURN_PLAYER_COLOR_HEXPROOF
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_player_protection import (
     CAPABILITY as OPP_CAPABILITY,
     DEPENDENCIES as OPP_DEPENDENCIES,
@@ -48,6 +45,7 @@ from quorune.semantic_runtime.player_target_protection import (
 )
 from quorune.turn_match_outcome_model import ResolvedTurnMatchOutcomeProtection
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 ABS_VIRTUE_TEXT = (
@@ -412,18 +410,9 @@ class Cr613_10MultiplayerReplayTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         database = folder / "cr613_10.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "CR 613.10 fixture",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, database, deck_name="CR 613.10 fixture")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_multiplayer_timestamp_order_targeting_and_replay_identical(self):
         game = self.session(613101)

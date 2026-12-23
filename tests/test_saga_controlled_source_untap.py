@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,13 +10,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.source_tap_effect import SOURCE_CONTROL_UNTAP_FIELD
 from quorune.source_untap_rule_model import ResolvedSourceUntapRestraint
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -90,8 +84,7 @@ class SagaControlledSourceUntapTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_for(game, "A", twiddle, [unrelated.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
-        applied = game.act("pilot:A", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(applied.ok, applied.summary)
+        applied = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "tap"})
         self.assertIsNone(self.resolve(game))
         for recipient in (first, second, unrelated):
             with self.subTest(recipient=recipient.ref):

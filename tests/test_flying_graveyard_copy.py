@@ -1,10 +1,9 @@
 """Native sorcery-only graveyard copies and retained executable abilities."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,8 +11,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import canonical_ability_fragments
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import GrantedActivatedAbilitySpec, SORCERY_ANNOUNCED_X_GRANT_VERSION
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -21,7 +18,6 @@ from quorune.rules.announced_graveyard_copy import FLYING_GRAVEYARD_COPY_CAPABIL
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -51,13 +47,11 @@ class FlyingGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def receive(self, game, seat, command):
-        accepted = game.act("pilot:" + seat, command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        denied = game.act("pilot:" + seat, command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def offers(self, game, source, *, announced):

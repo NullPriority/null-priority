@@ -4,8 +4,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -13,15 +11,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_off_turn_draw import OFF_TURN_DRAW_CAPABILITY
 from quorune.rules.target_entry_draw import TARGET_ENTRY_DRAW_CAPABILITY, target_entry_draw_schema
 from quorune.rules.trigger_limits import TRIGGER_ONCE_PER_TURN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Tataru Taru"
@@ -86,8 +80,7 @@ class TargetEntryOffturnDrawTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def treasures(self, game):
         return [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"

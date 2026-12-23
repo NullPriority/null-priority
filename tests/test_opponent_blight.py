@@ -26,7 +26,6 @@ from quorune.rules.opponent_blight import (
 from quorune.semantic_choices.apnap_commit import APNAP_OBJECT_COMMIT_OPERATION, ApnapObjectCommitHandler
 from quorune.semantic_choices.intent_replacement import semantic_intent_identity, validate_semantic_intent_identity
 from quorune.semantic_choices.model import SemanticChoiceError
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "High Perfect Morcant"

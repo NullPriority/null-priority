@@ -4,20 +4,14 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Kibo, Uktabi Prince"
@@ -26,7 +20,7 @@ DEPARTURE = "artifact.graveyard"
 
 
 class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="opponent-artifact-counter.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -39,8 +33,6 @@ class OpponentArtifactCounterTriggerTests(InheritedNativeFixture, unittest.TestC
             "assist-payment-cards.json",
         ),
         deck_name="Opponent artifact departure",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def lowering(self, record):

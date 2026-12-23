@@ -32,6 +32,8 @@ from common import ROOT, keep_all, load_assets, make_session
 from scripts.build_test_database import build_fixture_database
 from quorune.deck_copy_limits import DECK_COPY_LIMIT_CAPABILITY, DECK_COPY_LIMIT_EVENT
 from quorune.record import authoritative_state_hash, replay_record
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _DeckExportBody(BytesIO):
@@ -638,9 +640,7 @@ class DeckLoaderTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.loader = DeckLoader(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_commander_size_counts_each_physical_designation_once(self):
         for leaders in (["Azami, Lady of Scrolls"], ["Kraum, Ludevic's Opus", "Tymna the Weaver"]):
@@ -1062,11 +1062,7 @@ class DeckLoaderTests(unittest.TestCase):
         self.assertEqual("trusted", declaration.trust_level)
         keep_all(session)
         expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "printed-copy-limit"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "printed-copy-limit")
         self.assertGreater(replay["commands"], 0)
         self.assertEqual(expected, replay["final_state_hash"])
 
@@ -1216,11 +1212,7 @@ class DesignatedConstructionTests(unittest.TestCase):
         self.assertEqual({"U"}, session.engine._commander_identity("A"))
         keep_all(session)
         expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "permissions"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "permissions")
         self.assertGreater(replay["commands"], 0)
         self.assertEqual(expected, replay["final_state_hash"])
 

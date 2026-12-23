@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_outcome_shapes import CAST_EVENT_COUNTER_BIRDS_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import native_database_teardown
 
 
 NAME = "Dovescape"
@@ -185,7 +186,7 @@ class CastEventCounterAndManaValueTokensTests(InheritedNativeFixture, unittest.T
                 self.test_actual_x_spell_counters_and_creates_exactly_as_cast_birds_for_its_caster()
 
 class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='counterbalance.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -194,14 +195,9 @@ class CounterbalanceNativeTests(InheritedNativeFixture, unittest.TestCase):
             'life-gain-prohibition-cards.json',
         ),
         deck_name='Optional reveal on cast',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def library_card(self, game, name, ref):
         card = self.add(game.engine, name, zone="library", ref=ref)

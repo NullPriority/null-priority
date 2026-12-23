@@ -66,6 +66,8 @@ from quorune.rules.spell_cast_events import SpellCastEvent
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 PAIRING_FIXTURE = ROOT / "tests" / "fixtures" / "commander-pairing-cards.json"
@@ -91,10 +93,7 @@ class CommanderPairingTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def registry_for(self, *names: str) -> SemanticRegistry:
         registry = SemanticRegistry(include_builtin_packs=False)
@@ -410,11 +409,7 @@ class CommanderPairingTests(unittest.TestCase):
         for principal in tuple(session.pending_principals()):
             action = scenario.accepted_action(self, session.act, principal, {"a": "keep"})
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as directory:
-            target = Path(directory) / "printed-commander-setup"
-            session.save(target)
-            replay = replay_record(target, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "printed-commander-setup")
         self.assertEqual(replay["final_state_hash"], expected_hash)
 
     def test_trusted_solo_commander_preserves_ordinary_printed_types(self):
@@ -968,11 +963,7 @@ class CommanderPairingTests(unittest.TestCase):
         self.assertEqual("battlefield", source.zone)
 
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "partner-with-private-search"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "partner-with-private-search")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         stale = self.partner_search_session(702_124_103)
@@ -1116,11 +1107,7 @@ class CommanderPairingTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "partner-with-target-draw"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "partner-with-target-draw")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_engine_create_shares_pairing_registry_with_setup(self):

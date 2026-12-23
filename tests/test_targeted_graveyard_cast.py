@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, finish_bound_native_database
 import test_bound_effect_programs as bound
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -77,11 +77,7 @@ class TargetedGraveyardCastRuntimeTests(InheritedNativeFixture, unittest.TestCas
             "bound-effect-program-cards.json", "targeted-graveyard-cast-cards.json", "discover-cards.json",
             "cascade-cards.json", "state-based-destination-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Resolving graveyard cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Resolving graveyard cast")
 
     def _announce(self, session, source, target, *, mana=None):
         offer = bound.BoundEffectProgramRuntimeTests.ready(self, session, source, mana or {"U": 4, "B": 4, "C": 4})
@@ -730,11 +726,7 @@ class QuistisPaidGraveyardCastTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "quistis-paid-graveyard-cast-cards.json", "assist-payment-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Paid graveyard cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Paid graveyard cast")
 
     _accept = TargetedGraveyardCastRuntimeTests._accept
     _choice = TargetedGraveyardCastRuntimeTests._choice

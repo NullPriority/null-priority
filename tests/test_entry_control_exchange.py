@@ -20,6 +20,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.selection.copy_targets import copy_target_public_schema
 from quorune.target_source import stack_copy_targeting_source
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
@@ -49,10 +50,7 @@ class EntryControlExchangeTests(InheritedNativeFixture, unittest.TestCase):
         ], path)
         cls.use_database(path, "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def pending_targets(self, session, *, chooser, controller, expected):
         self.until(session, lambda state: state.state.pending_decision is not None

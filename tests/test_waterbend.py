@@ -10,6 +10,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_granted_skulk import record
 import test_fixed_reveal_additional_costs as reveal
+from native_database_fixture import native_database_teardown
 
 
 class WaterbendModelCompilerTests(unittest.TestCase):
@@ -57,8 +58,7 @@ class WaterbendRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Waterbend witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_ward_and_ordinary_waterbend_agree_for_all_tap_states(self):
         from itertools import product

@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.trigger_discovery import semantic_event_condition_matches
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE6_CARDS = ("Avacyn's Collar", "Slayer's Plate")
@@ -42,11 +43,7 @@ class Batch10Wave6Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_wave6_cards_compile_exact_and_bind_strictly(self):
         for name in WAVE6_CARDS:

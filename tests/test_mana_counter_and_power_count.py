@@ -7,30 +7,22 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.fixed_mana_results import FIXED_MANA_PRESSURE_COUNTER_CAPABILITY as PRESSURE
 from quorune.oracle_ir import compile_oracle_card
 from test_controller_creature_keyword_absence import register_card
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="restricted.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "mana-counter-and-power-count-cards.json",
         ),
         deck_name="Restricted",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def activate(self, game, source, bundle):
@@ -41,8 +33,7 @@ class ManaCounterAndPowerCountTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[source.object_id].tapped)
 
     def test_pressure_mana_uses_source_replacement_and_replays(self):

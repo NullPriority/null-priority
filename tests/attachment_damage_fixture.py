@@ -1,4 +1,5 @@
 """Native attached-damage actions, without TestCase ancestry."""
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from pathlib import Path
 import tempfile
@@ -31,8 +32,7 @@ class AttachmentDamageFixture(actions.OptionalResultFollowupFixture):
         foreign = 'D' if seat != 'D' else 'C'
         self.assertFalse(s.act('pilot:' + foreign, command).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        result = s.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:' + seat, command)
 
     def choose_as(self, s, seat, **fields):
         command = {'action_id': 'choose', **fields}
@@ -40,8 +40,7 @@ class AttachmentDamageFixture(actions.OptionalResultFollowupFixture):
         foreign = 'D' if seat != 'D' else 'C'
         self.assertFalse(s.act('pilot:' + foreign, command).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        result = s.act('pilot:' + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:' + seat, command)
 
     def damage_pending(self, s, source):
         self.until(s, lambda s: self.trigger_count(s, source) > 0)

@@ -6,7 +6,6 @@ from ..replacement.immutable import FrozenMap
 from ..rules.optional_whole_hand_redraw import ACCEPT, DECLINE, DEPENDENCIES
 from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
 )
 from .model import requested_preparation
 

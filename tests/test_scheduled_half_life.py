@@ -8,9 +8,6 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.fractional_quantity_model import HalfQuantitySpec,HALF_LIFE_CAPABILITY
 from quorune.rules.scheduled_player_shapes import scheduled_player_node_capabilities
@@ -19,6 +16,7 @@ from test_qualified_zone_event_queries import query_record
 import test_land_search_view_equivalence as controls
 import test_ability_label_composition as journeys
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 SCHEDULED_CAP='trigger.event.scheduled_player_result'
@@ -48,11 +46,9 @@ class ScheduledHalfLifeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'scheduled-half-life.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/scheduled-half-life-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Scheduled half life',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Scheduled half life')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_bound_half_values_keep_original_event_player_and_full_trigger_minima(self):
         for i,(schedule,subject,rounding) in enumerate((("each player's upkeep",'that player','up'),

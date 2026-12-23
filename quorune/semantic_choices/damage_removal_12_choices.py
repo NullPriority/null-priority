@@ -29,7 +29,6 @@ from ..semantic_runtime.damage_removal_05_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -57,12 +56,7 @@ from ..semantic_runtime.damage_removal_02_runtime import (
     resolve_whims_player_order,
 )
 from .model import (
-    AutoContinue,
     DecisionMapChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.damage_removal_09_runtime import (
     CLOSING_STATEMENT_CAPABILITY,
@@ -82,7 +76,6 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     contact_other_plane_outcome_for_roll,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -91,6 +84,8 @@ from .model import (
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b4_14_choices ===
@@ -677,10 +672,8 @@ class ReverseTheSandsChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_43_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_43_version for Reverse the Sands"
-            )
+        require_choice_version(effect, 'p2_b4_43_version',
+                               'Unsupported p2_b4_43_version for Reverse the Sands')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -778,10 +771,8 @@ class ReverseTheSandsChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_43_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_43_version for Reverse the Sands"
-            )
+        require_choice_version(effect, 'p2_b4_43_version',
+                               'Unsupported p2_b4_43_version for Reverse the Sands')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -839,10 +830,8 @@ class WhimsOfTheFatesChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_43_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_43_version for Whims of the Fates"
-            )
+        require_choice_version(effect, 'p2_b4_43_version',
+                               'Unsupported p2_b4_43_version for Whims of the Fates')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         seed_hint = str(effect.get("_stack_id") or source_ref)
@@ -946,10 +935,8 @@ class WhimsOfTheFatesChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_43_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_43_version for Whims of the Fates"
-            )
+        require_choice_version(effect, 'p2_b4_43_version',
+                               'Unsupported p2_b4_43_version for Whims of the Fates')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         seed_hint = str(effect.get("_stack_id") or source_ref)
@@ -1086,8 +1073,7 @@ class ClosingStatementChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         phase = str(effect.get("phase") or "destroy")
 
         if phase == "counter":
@@ -1156,8 +1142,7 @@ class ClosingStatementChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         phase = str(effect.get("phase") or "destroy")
 
         if phase == "counter":
@@ -1254,8 +1239,7 @@ class ContactOtherPlaneChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         roll_result, scry_count, draw_count = self._resolve_roll(
             host_or_query, controller, source_ref, effect
         )
@@ -1329,8 +1313,7 @@ class ContactOtherPlaneChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         roll_result, scry_count, draw_count = self._resolve_roll(
             host_or_query, controller, source_ref, effect
         )

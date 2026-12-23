@@ -15,7 +15,6 @@ from ..semantic_runtime.life_of_the_party_runtime import (
     LifeOfThePartyEtbIntent,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,

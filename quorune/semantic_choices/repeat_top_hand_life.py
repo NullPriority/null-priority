@@ -3,8 +3,7 @@
 from ..replacement.immutable import FrozenMap
 from ..rules.repeat_top_hand_life import repeat_top_hand_life_effect, validate_repeat_top_hand_life
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

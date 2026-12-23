@@ -2,20 +2,14 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_conditions import FIXED_PUBLIC_STATE_INTERVENING_CONDITION_FIELD
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -55,8 +49,7 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
                     if item.loyalty_delta == 1)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offered, = (row for row in actions if row["id"] == f"activate:{source.ref}:{ability.ability_id}")
-        result = game.act("pilot:A", {"action_id": offered["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "pay": "auto"})
         self.assertEqual(4, self.current(game, source).counters["loyalty"])
 
     def end_phase_trigger(self, game, source):
@@ -79,8 +72,7 @@ class SourceEnteredEndStepPhasingTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual(("choice.apnap", ["A"]), (hand.kind, hand.actors))
         self.assertEqual("hand", self.current(game, drawn).zone)
         game = self.replay(game, load=True)
-        answered = game.act("pilot:A", {"action_id": "choose", "cards": [drawn.ref]})
-        self.assertTrue(answered.ok, answered.summary)
+        answered = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [drawn.ref]})
         self.assertIsNone(self.resolve(game))
         self.end_phase_trigger(game, source)
         self.assertIsNone(self.resolve(game))

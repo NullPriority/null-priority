@@ -28,7 +28,6 @@ from ..semantic_runtime.tokens_counters_rooftop_afterlife_runtime import (
     _current_turn_sequence,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
 )

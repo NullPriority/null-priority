@@ -40,7 +40,6 @@ from ..semantic_runtime.static_control_moonlight_pirated_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -49,6 +48,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -80,8 +81,7 @@ class MoonlightHuntChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_moonlight_hunt_targets(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -95,13 +95,8 @@ class MoonlightHuntChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": MOONLIGHT_HUNT_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                MOONLIGHT_HUNT_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -113,8 +108,7 @@ class MoonlightHuntChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -172,13 +166,8 @@ class PiratedCopyCloneChoiceHandler:
                 field_name="target_ref",
                 legal_values=options,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": PIRATED_COPY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                PIRATED_COPY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -227,8 +216,7 @@ class PiratedCopyDrawChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         dealer_ref = str(effect.get("dealer_ref") or source_ref)
         damaged_player = str(effect.get("damaged_player") or "")
         return automatic_preparation(
@@ -259,8 +247,7 @@ class PiratedCopyDrawChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         dealer_ref = str(effect.get("dealer_ref") or source_ref)
         damaged_player = str(effect.get("damaged_player") or "")
         return intent_completion(

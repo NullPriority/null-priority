@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -42,6 +43,8 @@ from quorune.unearth import (
     UnearthIntent,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -155,10 +158,7 @@ class OrdinaryUnearthCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record=None, *, capabilities=None):
         return compile_oracle_card(
@@ -274,10 +274,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -435,8 +432,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
             if row.get("source") == card.ref and row.get("ability") == "ab1"
         ]
         command = {"action_id": action["id"], "pay": "auto"}
-        result = session.act("pilot:B", dict(command))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", dict(command))
         self.assertEqual("B", session.state.priority_player)
         self.assertEqual(1, session.state.players["B"].mana_pool["B"])
         self.assertEqual("graveyard", card.zone)
@@ -475,8 +471,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
                 for row in engine._priority_action_hints("A")["actions"]
             )
         )
-        result = session.act("pilot:B", {"action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.assertEqual("graveyard", card.zone)
         self.assertEqual(1, len(engine.state.stack))
         self.resolve_stack_with_passes(session)
@@ -496,11 +491,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
             self.assertIn('"unearthed": true', packet)
             self.assertNotIn(card.object_id, packet)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "unearth-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "unearth-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         self.resolve_delayed_end_step(engine)
@@ -582,8 +573,7 @@ class OrdinaryUnearthRuntimeTests(unittest.TestCase):
 
         actions = session.packet("pilot:B", full=True)["decision"]["legal_actions"]
         unearth, = [action for action in actions if action["id"].startswith(f"activate:{zombie.ref}:")]
-        result = session.act("pilot:B", {"action_id": unearth["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": unearth["id"], "pay": "auto"})
         self.assertIsNone(self.resolve_stack_with_passes(session))
         self.assertEqual(("battlefield", True), (zombie.zone, zombie.unearthed))
 

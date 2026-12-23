@@ -1,28 +1,21 @@
 """An original entrant explores for its current or last controller."""
 
-import tempfile
 import unittest
 from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class EntrantExploreTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="entrant-explore.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "entrant-explore-cards.json",
         ),
         deck_name="Original entrant explores",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_path_of_discovery_tracks_the_entrant_and_its_last_controller(self):

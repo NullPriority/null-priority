@@ -38,7 +38,6 @@ from ..semantic_runtime.damage_removal_combustion_joo_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -99,7 +98,6 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     tavern_swindler_flip_coin,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -656,8 +654,7 @@ class ThunderSalvoChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -699,8 +696,7 @@ class ThunderSalvoChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -739,8 +735,7 @@ class AuditoreAmbushModeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         modes = legal_auditore_modes(host_or_query)
         if not modes:
             return automatic_preparation(
@@ -752,13 +747,8 @@ class AuditoreAmbushModeChoiceHandler:
                 field_name="mode",
                 legal_values=modes,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": AUDITORE_AMBUSH_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                AUDITORE_AMBUSH_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -770,8 +760,7 @@ class AuditoreAmbushModeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = _extract_single_value(response, "mode")
         legal = set(legal_auditore_modes(host_or_query))
         if mode not in legal:
@@ -815,8 +804,7 @@ class AuditoreAmbushBounceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
             return automatic_preparation(
@@ -830,13 +818,8 @@ class AuditoreAmbushBounceChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(1, len(creatures)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": AUDITORE_AMBUSH_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                AUDITORE_AMBUSH_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -848,8 +831,7 @@ class AuditoreAmbushBounceChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_value(response, "target_creature_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -878,8 +860,7 @@ class AuditoreAmbushPlayerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         players = legal_in_game_players(host_or_query)
         if not players:
             return automatic_preparation(
@@ -891,13 +872,8 @@ class AuditoreAmbushPlayerChoiceHandler:
                 field_name="target_player",
                 legal_values=players,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": AUDITORE_AMBUSH_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                AUDITORE_AMBUSH_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -909,8 +885,7 @@ class AuditoreAmbushPlayerChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = _extract_single_value(response, "target_player")
         legal = set(legal_in_game_players(host_or_query))
         if target_player not in legal:
@@ -944,8 +919,7 @@ class AuditoreAmbushZonesChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         return prepare_choice_request(effect,
             prompt=f"{AUDITORE_AMBUSH_NAME}: {target_player}, choose zone(s) to search for {EZIO_BLADE_OF_VENGEANCE_NAME}.",
@@ -972,8 +946,7 @@ class AuditoreAmbushZonesChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         search_zones = _extract_single_value(response, "search_zones")
         if search_zones not in (AUDITORE_ZONE_LIBRARY, AUDITORE_ZONE_GRAVEYARD, AUDITORE_ZONE_BOTH):
@@ -1008,8 +981,7 @@ class AuditoreAmbushSearchChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         search_zones = str(effect.get("search_zones") or AUDITORE_ZONE_BOTH)
         candidates = legal_ezio_candidates(host_or_query, target_player, search_zones)
@@ -1039,8 +1011,7 @@ class AuditoreAmbushSearchChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         search_zones = str(effect.get("search_zones") or AUDITORE_ZONE_BOTH)
         raw_choice = _extract_single_value(response, "selected_card_ref")
@@ -1082,6 +1053,8 @@ P2_B6_22_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_18_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -1153,8 +1126,7 @@ class TavernSwindlerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         won = self._resolve_flip(host_or_query, item, effect, controller, source_ref)
         intent = TavernSwindlerIntent(
             controller=controller,
@@ -1199,8 +1171,7 @@ class BackForMoreChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_gy = legal_back_for_more_graveyard_refs(host_or_query, controller)
         if not legal_gy:
             return automatic_preparation(
@@ -1239,13 +1210,8 @@ class BackForMoreChoiceHandler:
                 legal_refs=legal_gy,
                 maximum=min(1, len(legal_gy)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BACK_FOR_MORE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BACK_FOR_MORE_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -1261,8 +1227,7 @@ class BackForMoreChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         reanimated_ref = _extract_single_ref(response, "reanimated_ref")
         if reanimated_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -1301,8 +1266,7 @@ class BackForMoreFightChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         reanimated_ref = str(effect.get("reanimated_ref") or "")
         legal_opp = legal_back_for_more_fight_refs(
             host_or_query, controller, exclude_ref=reanimated_ref
@@ -1357,8 +1321,7 @@ class BackForMoreFightChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         reanimated_ref = str(effect.get("reanimated_ref") or "")
         fight_target_ref = _extract_optional_ref(response, "fight_target_ref")
         if fight_target_ref is not None and fight_target_ref not in request.choice.legal_refs:

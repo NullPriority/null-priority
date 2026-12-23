@@ -12,7 +12,6 @@ from ..rules.thousand_moons_smithy import (
     TRANSFORM_OPERATION,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

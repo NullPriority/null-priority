@@ -19,6 +19,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.action_permissions import LIBRARY_TOP_LIFE_ACTION_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -53,10 +54,7 @@ class LibraryTopLifePriceNativeTests(InheritedNativeFixture, unittest.TestCase):
         )
         cls.use_database(path, "Generic Bound Commander", "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def life_option(self, session, card, amount):
         action = self.offer(session, card, "cast")

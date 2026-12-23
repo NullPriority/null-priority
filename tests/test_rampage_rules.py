@@ -6,6 +6,7 @@ from dataclasses import replace
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from test_public_query_effect_amounts import query_amount_record
+from native_database_fixture import native_database_teardown
 
 
 class RampageCompilerTests(unittest.TestCase):
@@ -93,10 +94,7 @@ class RampageActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Rampage', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     import test_live_battlefield_quantities as _live

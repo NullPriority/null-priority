@@ -18,6 +18,7 @@ engine gaps respectively.
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,8 +121,7 @@ class RulesB9w10TurnBasedActionTests(unittest.TestCase):
         hand_before = len(state.players["A"].zones["hand"])
         session.initial_checkpoint = checkpoint_envelope(state)
         for seat in ("A", "B", "C", "D"):
-            res = session.act(f"pilot:{seat}", {"a": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"a": "pass"})
 
         self.assertEqual(("beginning", "draw"), (state.phase, state.step))
         self.assertEqual(0, state.players["A"].mana_pool.get("U", 0))
@@ -185,8 +185,7 @@ class RulesB9w10TurnBasedActionTests(unittest.TestCase):
         self.assertEqual("combat.attackers", state.pending_decision.kind)
 
         session.initial_checkpoint = checkpoint_envelope(state)
-        res = session.act("pilot:A", {"a": "attack", "atk": {attacker.ref: "B"}})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {attacker.ref: "B"}})
 
         self.assertTrue(state.combat.attackers_declared)
         self.assertEqual({attacker.object_id: "B"}, dict(state.combat.attackers))
@@ -324,8 +323,7 @@ class RulesB9w10TurnBasedActionTests(unittest.TestCase):
 
         choice = decision.payload_by_actor["A"]["hand"][0]["id"]
         session.initial_checkpoint = checkpoint_envelope(state)
-        res = session.act("pilot:A", {"a": "discard", "cards": [choice]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"a": "discard", "cards": [choice]})
 
         # All represented cleanup expirations ran before SBA check.
         self.assertEqual(0, phased_bear.marked_damage)

@@ -10,8 +10,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_source_discovery import mana_plan_abilities
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -19,6 +17,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.revealed_library_top import REVEAL_TOP_CAPABILITY, RevealedLibraryTopSpec
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
+from native_database_fixture import finish_bound_native_database
 
 
 _TEXT = (
@@ -116,12 +115,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
             "revealed-library-top-cards",
         )
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public reveal", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Public reveal")
 
     def _tokens(self, session, name):
         return [card for card in session.state.cards.values()
@@ -169,8 +163,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         choose = {"action_id": "choose", "choice": loam.ref}
         self.assertFalse(session.act("pilot:C", choose).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        chosen = session.act("pilot:B", choose)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:B", choose)
         self.assertIsNone(self.resolve(session))
         self.assertEqual("hand", session.state.cards[loam.object_id].zone)
         self.assertEqual("graveyard", session.state.cards[b_top.object_id].zone)
@@ -258,8 +251,7 @@ class RevealedLibraryTopNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual(1, len(session.state.stack))
         self.assertTrue(session.state.cards[selvala.object_id].tapped)
         self.assertEqual(0, session.state.players["A"].mana_pool.get("G", 0))

@@ -30,6 +30,7 @@ from quorune.rules.foretold_spell_conditions import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry) -> CapabilityRegistry:
@@ -70,10 +71,7 @@ class FamP1PoisonTheCupTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
         game = self.session(seed)

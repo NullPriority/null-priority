@@ -53,8 +53,7 @@ class PreconModeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         seat = "B" if recipient else "A"
         library = len(game.state.players[seat].zones["library"])
-        result = game.act("pilot:A", action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", action)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         if move:
@@ -131,8 +130,7 @@ class PreconModeTests(InheritedNativeFixture, unittest.TestCase):
                 if name == "Klauth's Will":
                     self.assertFalse(game.act("pilot:A", {**action, "x": 0}).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                cast = game.act("pilot:A", action)
-                self.assertTrue(cast.ok, cast.summary)
+                cast = scenario.accepted_action(self, game.act, "pilot:A", action)
                 game = self.replay(game, load=True)
                 self.assertIsNone(self.resolve(game))
                 if name == "Klauth's Will":

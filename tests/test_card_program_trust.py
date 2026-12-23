@@ -22,6 +22,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_runtime import default_semantic_handler_registry
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 def _bolt() -> CardRecord:
@@ -443,9 +444,7 @@ class CardProgramTrustTests(unittest.TestCase):
             trust_level="trusted",
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_compilation_reads_one_fresh_rulings_digest_per_call(self):
         from dataclasses import asdict

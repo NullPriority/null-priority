@@ -14,6 +14,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.transform_opponent_designation import current_transform_opponent
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
@@ -46,12 +47,7 @@ class ZenosTransformWinTests(InheritedNativeFixture, unittest.TestCase):
             subsets.append(subset)
         database = local / "zenos-transform-win.sqlite3"
         build_fixture_database([*subsets, fixtures / "zenos-linked-card-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Zenos transform win", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Zenos transform win")
 
     def start(self, seed, *, zone="battlefield"):
         game = self.session(seed)

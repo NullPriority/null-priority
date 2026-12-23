@@ -7,13 +7,11 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.discover_templates import discover_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_top_exile import announced_spell_subset, validate_fixed_top_exile
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 BODY = ("Exile the top X cards of your library. You may cast instant and sorcery spells with mana value "
@@ -41,11 +39,7 @@ class AnnouncedSubsetTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf8")
         database = fixture.with_suffix(".sqlite3")
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Subset", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Subset")
 
     def test_closed_template_and_announced_count(self):
         def compile_text(text, available=True):

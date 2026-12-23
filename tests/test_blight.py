@@ -26,6 +26,7 @@ from quorune.rules.selected_counter_costs import BLIGHT_ACTIVATION_COST_CAPABILI
 from scripts.build_test_database import build_fixture_database
 import test_fixed_counter_additional_costs as counter_witnesses
 import test_reflexive_payments as reflexive_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class FixedBlightCompilerTests(unittest.TestCase):
@@ -79,7 +80,7 @@ class FixedBlightRuntimeTests(unittest.TestCase):
     replay = Witnesses.replay
     assert_normal_admission = counter_witnesses.CounterCostReplacementChainTests.assert_normal_admission
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='blight.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -91,15 +92,10 @@ class FixedBlightRuntimeTests(unittest.TestCase):
             'fixed-self-cost-surface-cards.json',
         ),
         deck_name='Blight',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=16,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast(self, session, card):
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

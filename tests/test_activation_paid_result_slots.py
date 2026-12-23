@@ -21,6 +21,7 @@ from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, scalar_amount_specs
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class ActivationPaidResultSlotCompilerTests(unittest.TestCase):
@@ -102,16 +103,13 @@ class ActivationPaidResultSlotNativeTests(InheritedNativeFixture, unittest.TestC
     reject = paid_actions.ActivationPaidSacrificeStatNativeTests.reject
     finish = paid_actions.ActivationPaidSacrificeStatNativeTests.finish
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='paid-slots.sqlite3',
         sources=('bound-effect-program-cards.json', 'activation-paid-result-slot-cards.json'),
         deck_name='Paid result slots',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, name, *, zero_power=False):
         s = self.session(602300 + len(name))
@@ -370,11 +368,7 @@ class LandSubtypePairNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "activation-paid-result-slot-cards.json",
             fixture,
         ], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Subtype witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, db, deck_name="Subtype witness")
 
     def offered(self, session, source):
         current = session.state.cards[source.object_id]
@@ -403,8 +397,7 @@ class LandSubtypePairNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = {seat: player.life for seat, player in session.state.players.items()}
         command = {"action_id": action["id"], "cost_objects": [body.ref], "pay": "auto"}
         self.reject(session, "D", command)
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertEqual("graveyard", session.state.cards[body.object_id].zone)
         self.assertEqual(4, session.engine._numeric_stat(source.object_id, "power"))
         self.cast(session, "B", bounce, [source.ref])

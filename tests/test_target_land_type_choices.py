@@ -183,6 +183,7 @@ from quorune.card_programs.adapters import _compile_best_available_card_program_
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
 from quorune.target_land_type_model import TARGET_LAND_TYPE_CAPABILITY as CAP
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 ORIGINALS=('Dream Thrush','Moonbow Illusionist','Reef Shaman','Mystic Compass','Sea Snidd','Shimmering Mirage','Jinx','Tideshaper Mystic','Grixis Illusionist','Unstable Frontier','Pixie Illusionist')
 
@@ -194,8 +195,7 @@ class TargetLandTypeCompilerTests(unittest.TestCase):
         build_fixture_database(ROOT/'tests/fixtures/target-land-type-choice-cards.json',p)
         cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def program(self,name):
         card=self.db.lookup(name);ir=compile_oracle_card(card,capability_registry=self.registry,capability_profile='commander_review')
@@ -257,8 +257,7 @@ class TargetLandTypeNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Basic type choices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',12)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_type(self,s,chosen):
         self.assertEqual('semantic.choice',s.state.pending_decision.kind)

@@ -1,20 +1,13 @@
 """Native replay for the closed passive reciprocal damage loop."""
 
 import native_database_fixture as native_fixture
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_received_damage_watch as watched
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mandatory_loop_model import (
     LINKED_EXILE_LOOP_FAMILY, MandatoryLinkedLoopWatch, RECEIVED_DAMAGE_LOOP_FAMILY,
 )
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 _ARMOR = "Urza's Armor"
@@ -45,7 +38,7 @@ class ReceivedDamageLoopTests(InheritedNativeFixture, unittest.TestCase):
     _triggers = staticmethod(watched.ReceivedDamageWatchTests._triggers)
     _life = staticmethod(watched.ReceivedDamageWatchTests._life)
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='received-damage-loop.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -53,8 +46,6 @@ class ReceivedDamageLoopTests(InheritedNativeFixture, unittest.TestCase):
             'received-damage-loop-cards.json',
         ),
         deck_name='Mandatory reciprocal damage',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _scene(self, seed, *, opening="Spark Spray", protected="ABCD", response=None, life=40, old=False):

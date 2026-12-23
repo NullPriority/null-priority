@@ -3,26 +3,20 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.shared_type_sacrifice import (
     SHARED_TYPE_SACRIFICE_CAPABILITY, SacrificedCardTypes, shared_type_sacrifice_effect,
     validate_shared_type_sacrifice,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Braids, Arisen Nightmare"
@@ -30,7 +24,7 @@ PROFILE = "commander_review"
 
 
 class SharedTypeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="shared-type-sacrifice.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -38,8 +32,6 @@ class SharedTypeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
             "shared-type-sacrifice-cards.json",
         ),
         deck_name="Shared-type sacrifice",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def begin(self, game, source):
@@ -245,8 +237,7 @@ class SharedTypeSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", response)
         self.assertEqual([borrowed.object_id, own.object_id], game.state.players["B"].zones["graveyard"][-2:])
         self.assertEqual(life - 2, game.state.players["D"].life)
         self.assertEqual(len(hand) + 1, len(game.state.players["A"].zones["hand"]))

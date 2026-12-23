@@ -33,7 +33,6 @@ from ..semantic_runtime.static_control_mystic_order_runtime import (
     seat_order_from,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -81,7 +80,6 @@ from ..semantic_runtime.static_control_15_runtime import (
     legal_controlled_land_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -89,6 +87,9 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b4_53_choices ===
@@ -315,10 +316,8 @@ class MysticBarrierRestrictionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_53_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_53_version for Mystic Barrier restriction"
-            )
+        require_choice_version(effect, 'p2_b4_53_version',
+                               'Unsupported p2_b4_53_version for Mystic Barrier restriction')
         return automatic_preparation(
             continuation_effect=None,
             reason="static_attack_restriction",
@@ -430,10 +429,8 @@ class OrderOfSuccessionDirectionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_53_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_53_version for Order of Succession"
-            )
+        require_choice_version(effect, 'p2_b4_53_version',
+                               'Unsupported p2_b4_53_version for Order of Succession')
         caster = _resolve_actor(effect, context)
         source_oid, source_ref = _resolve_source_ids(effect, context)
 
@@ -598,10 +595,8 @@ class OrderOfSuccessionChooseChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_53_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_53_version for Order of Succession choice"
-            )
+        require_choice_version(effect, 'p2_b4_53_version',
+                               'Unsupported p2_b4_53_version for Order of Succession choice')
         chooser = _resolve_actor(effect, context)
         source_oid, source_ref = _resolve_source_ids(effect, context)
         caster = str(effect.get("_caster") or chooser)
@@ -787,8 +782,7 @@ class FiresOfInventionRestrictionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -816,8 +810,7 @@ class FiresOfInventionRestrictionChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -858,8 +851,7 @@ class FiresOfInventionFreeCastChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -943,8 +935,7 @@ class FiresOfInventionFreeCastChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1029,8 +1020,7 @@ class LuckyCloverChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1097,8 +1087,7 @@ class LuckyCloverChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1219,10 +1208,7 @@ class PackMastiffChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="pack_mastiff_pump_named_pack_mastiff",
             intent=PackMastiffPumpIntent(
@@ -1270,10 +1256,7 @@ class WakerootElementalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
 
         if target_ref:
@@ -1317,13 +1300,8 @@ class WakerootElementalChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": WAKEROOT_ELEMENTAL_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                WAKEROOT_ELEMENTAL_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -1339,10 +1317,7 @@ class WakerootElementalChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_target_ref_response(response)
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(

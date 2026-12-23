@@ -38,6 +38,7 @@ from quorune.semantic_runtime.cast_costs import default_cast_cost_component_regi
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.optional_life_costs import BlackToPhyrexianLifeHandler
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _synthetic_krrik_registry(default_registry):
@@ -92,10 +93,7 @@ class FamilyStaticP1KrrikTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _legal_actions(self, game, actor="A"):
         return game.packet(f"pilot:{actor}", full=True)["decision"]["ctx"]["legal"]["actions"]

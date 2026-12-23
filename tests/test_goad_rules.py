@@ -44,6 +44,8 @@ from quorune.semantic_runtime.combat_metadata import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class AttachedGoadCompilerTests(unittest.TestCase):
@@ -241,8 +243,7 @@ class FixedGoadInstructionRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Generic Goad Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
     add=_Actions.add
@@ -1322,11 +1323,7 @@ class GoadRuleTests(unittest.TestCase):
             "pilot:A",
             {"a": "attack", "atk": {protected.ref: "B"}},
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-goad-prohibition"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-goad-prohibition")
 
         scope_session = self.make_combat_session(7011511)
         scope_engine = scope_session.engine
@@ -1413,9 +1410,7 @@ class SubtypeGoadAnthemTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_distributed_tribbles_obey_live_anthem_and_attack_restrictions(self):
         from quorune.deck import DeckDefinition, DeckEntry

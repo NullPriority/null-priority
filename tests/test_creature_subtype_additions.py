@@ -16,6 +16,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='continuous.characteristics.fixed_public_setting'
 GRAAZ='Other creatures you control have base power and toughness 5/3 and are Juggernauts in addition to their other creature types.'
@@ -148,8 +149,7 @@ class CreatureSubtypeAdditionNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Subtype additions',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def parts(self,session,card):return tuple(set(p) for p in session.engine._type_parts(session.engine._effective_card_data(session.state.cards[card.object_id])['type_line']))
 

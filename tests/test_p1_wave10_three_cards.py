@@ -42,6 +42,7 @@ from quorune.semantic_choices.indulgent_tormentor import IndulgentTormentorChoic
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError
 from quorune.semantic_choices.spreading_plague import SpreadingPlagueChoiceHandler
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -122,9 +123,7 @@ class Wave10ThreeP1CardsTests(unittest.TestCase):
         ])
         cls.choice_registry = default_semantic_choice_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_default_registry_fails_closed_for_all_three_cards(self):
         raw = read_capability_registry_document(Path(DEFAULT_CAPABILITY_REGISTRY))

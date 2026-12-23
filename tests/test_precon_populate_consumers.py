@@ -7,8 +7,6 @@ from types import SimpleNamespace
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.fixed_attacking_tokens import _validate_effect
 from quorune.semantic_choices.model import SemanticChoiceError
 from scripts.build_test_database import build_fixture_database
@@ -77,17 +75,14 @@ class PopulateConsumers(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 
 
 class PopulateGames(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='games.sqlite3',
         sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
         deck_name='Populate',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def reject(self, s, command):

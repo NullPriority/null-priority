@@ -28,6 +28,7 @@ from quorune.rules.summon_brynhildr import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
@@ -88,10 +89,7 @@ class FamP1SummonBrynhildrTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
         game = self.session(seed)
@@ -167,8 +165,7 @@ class FamP1SummonBrynhildrTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, actor="A", active="A", mana={"C": 3, "R": 1})
 
         # Cast Summon: Brynhildr -> resolves -> Chapter I exiles top-bears (playable THIS turn!).
-        cast = game.act("pilot:A", {"action_id": f"cast:{saga.ref}", "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"cast:{saga.ref}", "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         exiled = game.state.cards[top_bears.object_id]
         self.assertEqual("exile", exiled.zone)

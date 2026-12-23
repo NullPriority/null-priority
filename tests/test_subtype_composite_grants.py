@@ -15,8 +15,6 @@ from unittest.mock import patch
 from common import ROOT
 from test_qualified_zone_event_queries import query_record
 import test_restricted_mana_grants as native
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -24,6 +22,7 @@ from quorune.semantic_runtime.subtype_composite_grants import (
     FixedSubtypeCompositeGrantHandler, SUBTYPE_COMPOSITE_GRANT_CAPABILITY as CAPABILITY,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 DISMISS = 'Each creature your opponents control is an Illusion in addition to its other types and has "When this creature becomes the target of a spell or ability, sacrifice it."'
@@ -137,8 +136,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
                                 ROOT/'tests/fixtures/subtype-composite-grant-cards.json', supplement], path)
         native_fixture.finish_native_database(cls, path, deck_name='Subtype grants', land='Generic Bound Plains')
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def parts(self, session, card):
         return tuple(set(part) for part in session.engine._type_parts(session.engine._effective_card_data(session.state.cards[card.object_id])['type_line']))
@@ -191,8 +189,7 @@ class SubtypeCompositeGrantNativeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         initial_life = session.state.players["C"].life
-        paid = session.act("pilot:C", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, session.act, "pilot:C", command)
         self.assertEqual("graveyard", session.state.cards[opposing.object_id].zone)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(initial_life + 3, session.state.players["C"].life)

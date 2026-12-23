@@ -28,6 +28,7 @@ from quorune.zone_trigger_processing import record_zone_change_history
 from quorune.zone_trigger_events import ZoneChangeOccurrence
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
 from quorune.turn_history import roll_turn_history
+from native_database_fixture import native_database_teardown
 
 
 def record(text: str) -> CardRecord:
@@ -258,18 +259,13 @@ class SourceNumericConditionTrustedActionTests(unittest.TestCase):
     start_source_combat = _Combat.start_source_combat
     register_fixture_cards_on_add = True
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-numeric.sqlite3',
         sources=('bound-effect-program-cards.json', 'public-history-condition-cards.json'),
         deck_name='Numeric condition',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_trusted_source_numeric_condition_rechecks_after_real_growth_and_blink(self):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -379,9 +375,7 @@ class PublicHistoryTrustedActionTests(unittest.TestCase):
             DeckEntry("Generic History Commander",1,"commander"),
             DeckEntry("Generic History Forest",15)], ["Generic History Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         session=CommanderSession.create(self.db,{seat:deepcopy(self.deck) for seat in "ABCD"},

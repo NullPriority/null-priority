@@ -77,6 +77,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.emblem_creation import CreateCompiledEmblemHandler
 from quorune.semantic_runtime.stack_instruction_preparation import _prepare_source_bound_effect
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -132,9 +133,7 @@ class PlungeNativeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_entwine_authority_and_exact_mode_price(self):
         from dataclasses import replace
@@ -180,8 +179,7 @@ class PlungeNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.reject(game, "A", {**command, "modes": ["mode_2", "mode_2"]})
                 if len(modes) == 2:
                     self.reject(game, "A", {**command, "pay": "manual", "payment": {"C": 1, "B": 1}})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(life, game.state.players["A"].life)
                 self.assertEqual(2 - len(modes), game.state.players["A"].mana_pool["B"])
                 game = self.replay(game, load=True)
@@ -212,8 +210,7 @@ class PlungeNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.reject(game, "A", {"action_id": "choose", "keep": foreign.ref})
                     choose = {"action_id": "choose", "keep": hidden[1].ref}
                     self.reject(game, "B", choose)
-                    result = game.act("pilot:A", choose)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", choose)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual(["exile", "hand", "exile"], [game.state.cards[c.object_id].zone for c in hidden])
                     self.assertNotIn(hidden[1].ref, json.dumps(game.packet("spectator", full=True)))
@@ -234,9 +231,7 @@ class P1FourMultiResidualTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 59),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_card(self, engine, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)

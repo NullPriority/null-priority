@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
@@ -136,10 +136,7 @@ class CommittedDestructionFollowupNativeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_death_begets_life_draws_for_committed_redirected_results(self):
         from quorune.counter_state import CounterChange, apply_counter_changes, plan_counter_changes

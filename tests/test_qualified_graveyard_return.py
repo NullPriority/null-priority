@@ -3,25 +3,19 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.compiler.graveyard_return_choice_templates import graveyard_return_choice_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_query import object_matches_query
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_return_choices import (
     CAPABILITY, MECHANIC, OPERATION, QUALIFIED_CHOICE_CAPABILITY, GraveyardReturnSelection,
     graveyard_return_candidates, graveyard_return_choice_node_capabilities,
 )
-from scripts.build_test_database import build_fixture_database
 from test_graveyard_return_choices import row
 
 
@@ -97,7 +91,7 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
     options = _graveyard.options
     choose = _graveyard.choose
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="qualified-graveyard-return.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -107,8 +101,6 @@ class QualifiedGraveyardReturnNativeTests(InheritedNativeFixture, unittest.TestC
             "fixed-mana-result-cards.json",
         ),
         deck_name="Qualified graveyard return",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_actual_balemurk_entry_mills_then_offers_an_owned_creature_or_planeswalker(self):

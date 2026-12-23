@@ -2,6 +2,7 @@
 from quorune.rules.capabilities import read_capability_registry_document
 
 import unittest
+from native_database_fixture import native_database_teardown
 
 
 class EntryCastInformationTests(unittest.TestCase):
@@ -169,8 +170,7 @@ class EntryCastReceiptNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Entry information',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_cast_receipt_is_read_only_and_survives_pending_stack_load_and_replay(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H
@@ -314,8 +314,7 @@ class SourceCastGuardNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Source cast guard',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def closed(self,card):
         from quorune.card_programs.adapters import compile_best_available_card_program

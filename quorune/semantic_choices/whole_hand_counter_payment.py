@@ -7,8 +7,7 @@ from ..rules.whole_hand_counter_payment import HAND_PAYMENT_SNAPSHOT, validate_w
 from ..semantic_runtime.intents import CounterStackIntent, MoveObjectsSimultaneouslyIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

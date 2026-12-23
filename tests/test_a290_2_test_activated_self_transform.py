@@ -15,6 +15,7 @@ from tests.test_activated_self_transform import (
     tempfile,
     witnesses,
 )
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ActivatedTransformRuntimeTests(unittest.TestCase):
@@ -22,11 +23,9 @@ class ActivatedTransformRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'activated-transform.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activated-self-transform-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Activated transform',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Activated transform')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session=witnesses.BoundEffectProgramRuntimeTests.session
 

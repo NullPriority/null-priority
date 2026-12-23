@@ -31,6 +31,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT/'tests/fixtures/escaped-entry-counter-cards.json'
@@ -120,15 +121,9 @@ class EscapedEntryCounterRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/multikicker-entry-counter-cards.json',
             ROOT/'tests/fixtures/history-entry-counters.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Escaped entry', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Escaped entry')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_nonhand_cast_receipt_pumps_its_arrival_and_replays(self):
         from inherited_composition_fixture import InheritedNativeFixture
@@ -399,11 +394,7 @@ class EscapeSacrificeLifeDrawLandTests(InheritedNativeFixture, unittest.TestCase
         build_fixture_database([
             fixture / "bound-effect-program-cards.json", fixture / "escape-sacrifice-life-draw-land-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Escape sacrifice and land", [
-            DeckEntry("Generic Bound Commander",1,"commander"), DeckEntry("Generic Bound Plains",30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Escape sacrifice and land")
 
     def order_entry(self, game, source, *, escaped):
         from quorune.source_entry_cast_information import EntryCastInformation, SOURCE_ENTRY_CAST_INFORMATION_FIELD

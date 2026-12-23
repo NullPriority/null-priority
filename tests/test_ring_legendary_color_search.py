@@ -60,8 +60,7 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         ring = self.resolve(game)
         self.assertEqual(("semantic.choice", ["A"]), (ring.kind, list(ring.actors)))
         self.assertEqual("library", game.state.cards[green.object_id].zone)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [bearer.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [bearer.ref]})
         return game, bearer, green, red
 
     def test_search_sees_new_legendary_bearer_and_keeps_foreign_colors_ineligible(self):
@@ -93,8 +92,7 @@ class RingLegendaryColorSearchNativeTests(InheritedNativeFixture, unittest.TestC
         if choice is not None and choice.kind == "semantic.search":
             self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_cards": [green.ref]}).ok)
             self.assertFalse(game.act("pilot:A", {"action_id": "choose", "search_cards": [red.ref]}).ok)
-            result = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.resolve(game)
         for miss in (green, red):
             self.assertEqual("library", game.state.cards[miss.object_id].zone)

@@ -3,8 +3,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,8 +10,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_legendary_snow_copy_entry as entry_witnesses
 import test_vanishing_rules as upkeep_witnesses
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import FACE_UP_OR_ENTRY_COPY_CAPABILITY
 from quorune.entry_results import begin_face_status_copy, expire_copy_scope, record_temporary_copy
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION, face_down_characteristics, is_turned_face_down_by_effect
@@ -24,7 +20,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -35,12 +30,10 @@ class FaceStatusCopyTests(InheritedNativeFixture, unittest.TestCase):
     spell = "Trial Expose Reflection"
     _offer = entry_witnesses.LegendarySnowCopyEntryTests._offer
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='face-status-copy.sqlite3',
         sources=('bound-effect-program-cards.json', 'morph-rules-cards.json', 'face-status-copy-cards.json'),
         deck_name='Face-status copy',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _pick(self, game, seat, target):

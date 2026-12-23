@@ -33,7 +33,6 @@ from ..semantic_runtime.semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -45,6 +44,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_895a3c83 as _extract_selected_refs,
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _infer_target_kind(host_or_query: Any, target_ref: str, target_seat: str) -> str:
@@ -77,10 +77,7 @@ class BriarbridgeInvestigateChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_damaged = effect.get("damaged_creature_refs") or ()
         damaged = tuple(str(r) for r in raw_damaged if isinstance(r, str) and r)
         batch_key = str(effect.get("batch_key") or "")
@@ -123,10 +120,7 @@ class BriarbridgeEndStepChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         clues_count = clues_sacrificed_this_turn(host_or_query, controller)
 
         if not briarbridge_end_step_condition_met(host_or_query, controller):
@@ -253,10 +247,7 @@ class BurnFromWithinChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         amount = int(effect.get("amount", effect.get("x_value", 0)) or 0)
         prevented = int(effect.get("prevented_amount", 0) or 0)
         target_ref = str(effect.get("target_ref") or "")

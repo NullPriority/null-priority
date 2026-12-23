@@ -17,6 +17,7 @@ from quorune.rules.turn_cast_grant_model import TURN_CAST_GRANT_CAPABILITY as CA
 from scripts.build_test_database import build_fixture_database
 import test_optional_life_cost_reductions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Zaffai and the Tempests',"Danitha, New Benalia's Light",'Vision, Spectral Synthezoid',
     'Gisa and Geralf','Karador, Ghost Chieftain','One with the Multiverse')
@@ -81,11 +82,9 @@ class TurnCastGrantTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'turn-grants.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/turn-cast-grant-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Source turn casting grants',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source turn casting grants')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def options(self,s,card,seat='A'):
         self.priority(s,seat)
@@ -943,10 +942,7 @@ class ActivatedGraveyardPermitNativeTests(unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def _world(self, seed):
         game = self.session(seed)

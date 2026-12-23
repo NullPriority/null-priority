@@ -40,6 +40,7 @@ from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RW607ParadisePlumeTests(unittest.TestCase):
@@ -90,10 +91,7 @@ class RW607ParadisePlumeTests(unittest.TestCase):
         )
         cls._bind_helpers()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _plume_mana_colors(self, engine, card) -> set[str]:
         from quorune.mana_ability_runtime import mana_modes_for_ability
@@ -214,10 +212,7 @@ class RW607AnchorWordTests(InheritedNativeFixture, unittest.TestCase):
         )
         cls._bind_helpers()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_rw607_607_2m_two_outpost_sieges_isolate_khans_and_dragons_anchors(self) -> None:
         game = self.session(607201)
@@ -309,21 +304,9 @@ class RW607ExileLinkTests(InheritedNativeFixture, unittest.TestCase):
             ],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "RW607 Exile Links",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="RW607 Exile Links")
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_rw607_406_6_exiled_with_identity_set_isolates_pairs_incarnations_and_replays(self) -> None:
         game = self.session(406601)

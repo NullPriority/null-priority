@@ -1,5 +1,6 @@
 """Play a fixed upkeep payment and the ordinary controlled return on decline."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -64,8 +65,7 @@ class ScheduledLifeReturnTests(InheritedNativeFixture, unittest.TestCase):
         return game, own, loan, foreign
 
     def payment(self, game, paid):
-        result = game.act("pilot:B", {"action_id": "choose", "pay": paid})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": paid})
 
     def test_pay_keeps_controlled_permanents_and_replays_pending_choice(self):
         game, own, loan, _ = self.setup_upkeep(11826001)
@@ -75,8 +75,7 @@ class ScheduledLifeReturnTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(game.packet(f"pilot:{viewer}", full=True)["decision"])
         game = self.replay(game, load=True)
         before = authoritative_state_hash(game.state)
-        bad = game.act("pilot:A", {"action_id": "choose", "pay": True})
-        self.assertFalse(bad.ok)
+        bad = scenario.rejected_action_without_message(self, game.act, "pilot:A", {"action_id": "choose", "pay": True})
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.payment(game, True)
         self.assertFalse(game.state.stack)
@@ -99,8 +98,7 @@ class ScheduledLifeReturnTests(InheritedNativeFixture, unittest.TestCase):
         bad = game.act("pilot:B", {"action_id": "choose", "cards": [foreign.ref]})
         self.assertFalse(bad.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", {"action_id": "choose", "cards": [loan.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "cards": [loan.ref]})
         self.assertFalse(game.state.stack)
         self.assertEqual(1, game.state.players["B"].life)
         self.assertEqual("battlefield", game.state.cards[own.object_id].zone)

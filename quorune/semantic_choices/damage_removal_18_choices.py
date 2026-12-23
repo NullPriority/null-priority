@@ -28,7 +28,6 @@ from ..semantic_runtime.damage_removal_leonin_magus_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -58,19 +57,15 @@ from ..semantic_runtime.damage_removal_dragon_pigment_runtime import (
     snapshot_dragon_power,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
 
 
 # === p2_b4_39_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -454,8 +449,7 @@ class DragonsFireDragonChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_dragons_fire_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -469,13 +463,8 @@ class DragonsFireDragonChoiceHandler:
                 field_name="dragon_choice",
                 legal_values=options,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": DRAGONS_FIRE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                DRAGONS_FIRE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -487,8 +476,7 @@ class DragonsFireDragonChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_choice = _extract_single_ref(response, "dragon_choice")
         legal = set(legal_dragons_fire_dragon_options(host_or_query, controller))
         if raw_choice not in legal:
@@ -531,8 +519,7 @@ class DragonsFireTargetChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_dragons_fire_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -566,8 +553,7 @@ class DragonsFireTargetChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_dragons_fire_targets(host_or_query))
         if target_ref not in legal:
@@ -602,8 +588,7 @@ class PigmentStormChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_pigment_storm_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -617,13 +602,8 @@ class PigmentStormChoiceHandler:
                 legal_refs=targets,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": PIGMENT_STORM_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                PIGMENT_STORM_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -635,8 +615,7 @@ class PigmentStormChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_pigment_storm_targets(host_or_query))
         if target_ref not in legal:

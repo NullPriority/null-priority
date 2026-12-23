@@ -29,7 +29,6 @@ from ..semantic_runtime.protection_choice_and_phyrexian_cast_burn import (
     spell_mana_value_for_rage_extractor,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

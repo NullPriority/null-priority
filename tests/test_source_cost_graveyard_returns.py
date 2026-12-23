@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -84,13 +85,11 @@ class SourceCostGraveyardReturnTests(InheritedNativeFixture, unittest.TestCase):
         return row
 
     def _act(self, game, command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _reject(self, game, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:A", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:A", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _activate(self, game, source, target, payment):

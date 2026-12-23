@@ -1,5 +1,6 @@
 """Combat damage allocation through the seat-scoped service contract."""
 
+import scenario_protocol_fixture as scenario
 from contextlib import ExitStack
 from dataclasses import replace
 import json
@@ -90,12 +91,10 @@ class PreventionTests(unittest.TestCase):
             return service.command(command, principal="pilot:B")
 
         for name, split in (("stale", (1, 1)), ("strings", ("1", "2"))):
-            rejected = submit(owner, name, large, split)
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, submit, owner, name, large, split)
             self.assertFalse(session.commands)
             self.assertEqual(40, session.state.players["B"].life)
-        accepted = submit(owner, "large", large, (1, 2))
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, submit, owner, "large", large, (1, 2))
         next_view = service.observe("pilot:B", full=True)
         remaining = next_view["decision"]["ctx"]["prevention_allocations"]
         self.assertEqual([small], list(remaining))
@@ -105,7 +104,6 @@ class PreventionTests(unittest.TestCase):
         options = next_field["by_replacement"][small]["options"]
         self.assertEqual([2, 1], [option["maximum"] for option in options])
         self.assertEqual([row["label"] for row in branches[small]["options"]], [row["label"] for row in options])
-        final = submit(next_view, "small", small, (1, 1))
-        self.assertTrue(final.ok, final.summary)
+        final = scenario.accepted_action(self, submit, next_view, "small", small, (1, 1))
         self.assertEqual(39, session.state.players["B"].life)
         self.assertEqual(2, len(session.commands))

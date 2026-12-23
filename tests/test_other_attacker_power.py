@@ -6,10 +6,8 @@ import unittest
 
 from common import ROOT
 from recipient_result_fixture import RecipientResultFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class OtherAttackerPowerTests(RecipientResultFixture, unittest.TestCase):
@@ -29,10 +27,7 @@ class OtherAttackerPowerTests(RecipientResultFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*base["cards"], source, body]}), encoding="utf-8")
         database = folder / "attack.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attack", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                             DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Attack")
 
     def test_apply_decline_other_attackers_and_replay(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime

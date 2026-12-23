@@ -10,6 +10,7 @@ from quorune.model import GameState
 from quorune.record import authoritative_state_hash
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneTransitionKind
+from native_database_fixture import native_database_teardown
 
 
 class ZoneTransitionOwnerTests(unittest.TestCase):
@@ -17,9 +18,7 @@ class ZoneTransitionOwnerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int) -> CommanderEngine:
         session = make_session(

@@ -31,6 +31,8 @@ from quorune.rules.activation_costs import (
 )
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -85,10 +87,7 @@ class FixedActivationTapCostCompilerTests(unittest.TestCase):
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -354,10 +353,7 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -495,11 +491,7 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
         self.assertIn("indestructible", engine._combat_keywords(engine.state.cards[tyvar.object_id]))
         self.assertFalse(engine.state.cards[foreign.object_id].tapped)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "tyvar-tap-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "tyvar-tap-replay")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_offer_commit_and_replay_share_current_untapped_wizard_query(self):
@@ -574,11 +566,7 @@ class FixedActivationTapCostRuntimeTests(unittest.TestCase):
             len(engine.state.players["A"].zones["hand"]),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-tap-cost-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-tap-cost-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_multiple_tap_cost_rejects_duplicate_and_stale_selection_atomically(self):

@@ -13,15 +13,12 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.ability_resolution_ordinal import ABILITY_RESOLVED_HISTORY, validate_second_ability_scry_replacement
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap, thaw_value
 from quorune.rules.ability_resolution_ordinal_shapes import (
     OTHER_CONTROLLED_CREATURE_ENTRY, SECOND_ABILITY_SCRY_CAPABILITY, second_ability_scry_replacement_runtime_dependencies,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
@@ -102,8 +99,7 @@ class SecondCreatureEntryScryTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana={"C": 8, "W": 8})
 
     def act_ok(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def order(self, game):
         self.assertEqual("trigger.order", game.state.pending_decision.kind)

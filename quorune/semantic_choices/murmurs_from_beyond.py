@@ -12,7 +12,6 @@ from ..rules.murmurs_from_beyond import (
     opponents_list,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

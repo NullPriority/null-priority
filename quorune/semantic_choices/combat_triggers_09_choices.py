@@ -17,7 +17,6 @@ from ..semantic_runtime.combat_triggers_13_runtime import (
     PERMANENT_TYPES,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -32,13 +31,7 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     TaggerdyBattalionEntryIntent,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .token_destination_plans import legal_attacking_destinations
 from .semantic_choice_helpers_01 import shared_row_mana_value_01e1a63a as _row_mana_value
@@ -77,7 +70,6 @@ from ..semantic_runtime.combat_triggers_tactical_battle_runtime import (
     collect_blocking_creature_refs,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
@@ -98,7 +90,6 @@ from ..semantic_runtime.combat_triggers_18_runtime import (
     is_demonfire_hellbent,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -106,6 +97,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b1_24_choices ===
@@ -743,10 +736,8 @@ class OpenIntoWonderChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_25_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_25_version for Open into Wonder"
-            )
+        require_choice_version(effect, 'p2_b4_25_version',
+                               'Unsupported p2_b4_25_version for Open into Wonder')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         x_raw = effect.get("x_value", 0)
@@ -864,10 +855,8 @@ class OpenIntoWonderChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_25_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_25_version for Open into Wonder"
-            )
+        require_choice_version(effect, 'p2_b4_25_version',
+                               'Unsupported p2_b4_25_version for Open into Wonder')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         x_raw = effect.get("x_value", 0)
@@ -1171,8 +1160,7 @@ class DemonfireChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _extract_nonneg_int(effect.get("x_value", 0), 0)
         target_ref = str(effect.get("target_ref") or "")
         target_player = str(effect.get("target_player") or "")
@@ -1244,8 +1232,7 @@ class DemonfireChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _extract_nonneg_int(effect.get("x_value", 0), 0)
         prevent_damage = bool(effect.get("prevent_damage", False))
         selected = _extract_target_choice(response)
@@ -1295,8 +1282,7 @@ class RubblebeltRaidersChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         explicit_count = effect.get("explicit_attacking_count")
         parsed_count = (
             _extract_nonneg_int(explicit_count, 0)

@@ -5,17 +5,13 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_copy_templates import entry_copy_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import (
     EntryCopySpec, TEMPORARY_HASTE_COPY_CAPABILITY, TEMPORARY_HASTE_COPY_HANDLER,
 )
@@ -23,7 +19,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.face_status_copy import COPY_HISTORY_FIELD, CopyExpiry, current_copy_history
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class TemporaryHasteEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -86,8 +81,7 @@ class TemporaryHasteEntryCopyTests(InheritedNativeFixture, unittest.TestCase):
         mana = self.available_mana(game, current)
         self.assertIsNotNone(mana)
         before = game.state.players["A"].mana_pool["R"]
-        activated = game.act("pilot:A", {"action_id": mana["id"]})
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"]})
         self.assertTrue(game.state.cards[source.object_id].tapped)
         self.assertEqual(before + 1, game.state.players["A"].mana_pool["R"])
 

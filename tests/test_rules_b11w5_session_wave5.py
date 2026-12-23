@@ -31,6 +31,8 @@ from quorune.shared_type_doors import SharedTypeDoors
 from quorune.trigger_batches import create_pending_trigger_batch
 from quorune.trigger_processing import TriggerProcessingOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class RulesB11w5SessionWave5Tests(unittest.TestCase):
@@ -38,9 +40,7 @@ class RulesB11w5SessionWave5Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _main_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -142,11 +142,7 @@ class RulesB11w5SessionWave5Tests(unittest.TestCase):
         self.assertEqual("hand", session.state.cards[land2.object_id].zone)
 
         # Interaction: replay of the committed land-play special action is exact.
-        with TemporaryDirectory() as tmp:
-            target = Path(tmp) / "cr116_2a"
-            session.save(target)
-            replay = replay_record(target, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "cr116_2a")
 
     # ------------------------------------------------------------------
     # CR 116.2m: Unlocking a Room door is a main-phase empty-stack special action

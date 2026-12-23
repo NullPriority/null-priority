@@ -10,11 +10,8 @@ from tempfile import TemporaryDirectory
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import ProtectionSpec, canonical_ability_fragments
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_protection_choice_shapes import (
     WHITE_CREATURE_PROTECTION_CAPABILITY, WHITE_CREATURE_PROTECTION_FIELD, source_protection_choice_capabilities,
 )

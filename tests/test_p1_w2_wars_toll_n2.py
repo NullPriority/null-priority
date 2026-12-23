@@ -37,6 +37,7 @@ from quorune.rules.wars_toll_attack_rule import (
     wars_toll_attack_node,
 )
 from quorune.team import TeamLedger
+from native_database_fixture import native_database_teardown
 
 
 PROFILE = "commander_review"
@@ -107,9 +108,7 @@ class P1W2WarsTollN2Tests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p1_w2_wars_toll_n2_parser_rejects_mutations_and_stays_fail_closed(self):
         parsed = parse_declaration_restriction_line(WARS_TOLL_N2_LINE, card_name="War's Toll")

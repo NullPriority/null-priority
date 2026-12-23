@@ -10,8 +10,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import CreateTokenIntent, PlaceCountersIntent
 from ..target_source import TARGETING_SOURCE_CONTEXT, TargetingSourceBinding, stack_targeting_source
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

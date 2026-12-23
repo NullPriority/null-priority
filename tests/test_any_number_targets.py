@@ -23,6 +23,7 @@ from quorune.util import mana_cost_to_vector
 from scripts.build_test_database import build_fixture_database
 import test_announced_target_cardinality as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Aerial Formation',"Ajani's Presence",'Cruel Feeding','Desperate Stand','Phalanx Formation','Rouse the Mob',
     'Consign to Dust',"Kiora's Dismissal")
@@ -45,11 +46,9 @@ class AnyNumberTargetTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'any-number.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/any-number-target-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Any number and mandatory extra-target prices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Any number and mandatory extra-target prices')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self,s,command,principal='pilot:A'):
         before=authoritative_state_hash(s.state);result=s.act(principal,command)
@@ -459,21 +458,12 @@ class SelectedPlayerResultRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/selected-player-result-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Selected player results", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Selected player results")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def _act(self, session, seat, command):
-        result = session.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)
 
     def _cast_selected(self, session, spell, targets):
         binding = self.binding(session, spell)

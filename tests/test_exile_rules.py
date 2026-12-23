@@ -8,6 +8,7 @@ from common import keep_all, load_assets, make_session, find_fixture_card
 from quorune.engine import StateInvariantError
 from quorune.model import StackItem
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
 
 
 class ExileRuleTests(unittest.TestCase):
@@ -15,9 +16,7 @@ class ExileRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(

@@ -58,6 +58,8 @@ from quorune.semantics import SemanticProgram
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from scripts.build_test_database import _card_payload, build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def aura_record(oracle_id: str, *, restriction: str = "creature") -> CardRecord:
@@ -489,10 +491,7 @@ class QualifiedEnchantCorpusTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_real_qualified_enchant_family_is_capability_closed(self):
         expected = {
@@ -1239,11 +1238,7 @@ class AuraTargetingEntryEngineTests(unittest.TestCase):
         return game, aura, creature, answers
 
     def assert_linked_aura_replay(self, game):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "linked-graveyard-aura"
-            game.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, game, "linked-graveyard-aura")
         self.assertEqual(len(game.commands), replay["commands"])
 
     def test_linked_graveyard_aura_preserves_trigger_control_and_replays(self):

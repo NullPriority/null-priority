@@ -34,7 +34,6 @@ from ..semantic_runtime.damage_removal_ashes_magus_runtime import (
     legal_opponents_for,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -68,15 +67,10 @@ from ..semantic_runtime.damage_removal_draconic_riddle_runtime import (
     riddle_top_library_refs,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 # === p2_b4_51_choices ===
@@ -825,8 +819,7 @@ class DraconicRoarRevealCostChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         controlled_on_cast = bool(
             effect["controlled_dragon_on_cast"]
             if "controlled_dragon_on_cast" in effect
@@ -900,8 +893,7 @@ class DraconicRoarRevealCostChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         controlled_on_cast = bool(effect.get("controlled_dragon_on_cast", False))
         rev_ref = _extract_optional_single_ref(response, "revealed_dragon_ref")
         if rev_ref is not None and rev_ref not in request.choice.legal_refs:
@@ -942,8 +934,7 @@ class DraconicRoarChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         damage = int(effect.get("damage", DRACONIC_ROAR_DAMAGE))
         bonus_damage = int(effect.get("bonus_damage", DRACONIC_ROAR_BONUS_DAMAGE))
 
@@ -1043,8 +1034,7 @@ class DraconicRoarChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -1108,8 +1098,7 @@ class RiddleOfLightningChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         scry_amount = int(effect.get("scry_amount", RIDDLE_OF_LIGHTNING_SCRY_AMOUNT))
 
         target_kind, target_ref, target_seat = self._resolve_target_from_effect(effect)
@@ -1237,8 +1226,7 @@ class RiddleOfLightningChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         scry_amount = int(effect.get("scry_amount", RIDDLE_OF_LIGHTNING_SCRY_AMOUNT))
         step = str(effect.get("_step") or "scry")
 

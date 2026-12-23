@@ -30,6 +30,7 @@ from quorune.record import (
     replay_record,
 )
 from quorune.turn_skip_model import TurnBoundary, TurnSkipSpec
+from native_database_fixture import native_database_teardown
 
 
 class B15w2ZonesTurnsRulesTests(unittest.TestCase):
@@ -39,9 +40,7 @@ class B15w2ZonesTurnsRulesTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_session(self, seed: int, *, players: int = 4):
         session = make_session(

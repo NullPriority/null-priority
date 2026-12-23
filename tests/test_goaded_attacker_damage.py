@@ -11,11 +11,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_damage_source_model import EVENT_DAMAGE_SOURCE_CONTEXT
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_damage_sources import GOADED_ATTACK_DAMAGE_CAPABILITY, GOADED_ATTACK_FIELD
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card

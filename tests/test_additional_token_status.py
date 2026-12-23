@@ -8,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
@@ -39,11 +36,9 @@ class AdditionalTokenStatusTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'additional-status.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/additional-token-status-cards.json',ROOT/'tests/fixtures/token-article-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional token creation status',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Additional token creation status')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_normal_registered_tapped_creation_applies_to_added_map_and_replays(self):
         s=self.session(807000);observer=self.add(s.engine,'Generic Token Status Observer')

@@ -3,17 +3,12 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_damage_triggered_extra_combat as retained
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.extra_combat_model import (
     ATTACKING_CREATURES_VERSION, EXTRA_COMBAT_FOLLOWUP_FIELD, ExtraCombatUntap,
     decode_extra_combat_effect, extra_combat_effect,
@@ -21,9 +16,7 @@ from quorune.extra_combat_model import (
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.paid_attacking_extra_combat import ATTACK_TRIGGER_DEPENDENCIES
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Hellkite Charger"
@@ -58,8 +51,7 @@ class PaidAttackingExtraCombatTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_exact_paid_self_attack_shape_rejects_other_triggers_and_malformed_scope(self):
         card = self.db.lookup(CARD, fuzzy=False)

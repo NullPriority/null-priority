@@ -13,12 +13,10 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.runtime_requirements import program_dynamic_runtime_requirements
 from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduction_handler
 from quorune.counter_snapshot import COUNTER_TOTAL_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -26,6 +24,7 @@ from quorune.rules.self_cost_public_counters import CAPABILITY
 from quorune.self_cast_reductions import CastReductionMetric, CastReductionMetricKind, SelfCastReductionError
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AllCounterSelfCostTests(unittest.TestCase):
@@ -49,16 +48,9 @@ class AllCounterSelfCostTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'all-counter-self-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/all-counter-self-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('All current public counters',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='All current public counters')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_player_and_permanent_placements_reduce_price_and_source_enters_tapped(self):
         session = self.session(743100)

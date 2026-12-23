@@ -73,8 +73,7 @@ class DualRipple(RippleNativeFixture, unittest.TestCase):
         s, source, cards, _ = self.start_pair()
         for index, pair in enumerate((cards[2:], cards[:2])):
             self.assertEqual('semantic.choice', self.resolve(s).kind)
-            result = s.act('pilot:A', {'action_id': 'choose', 'choice': 'reveal'})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'choice': 'reveal'})
             if index == 0:
                 for viewer in 'BCD':
                     self.assertNotIn(cards[0].ref, json.dumps(s.packet('pilot:' + viewer, full=True)))
@@ -99,8 +98,7 @@ class DualRipple(RippleNativeFixture, unittest.TestCase):
         self.assertEqual(1, self.trigger_count(s, source))
         self.assertEqual(survivor, s.state.stack[-1].ref)
         self.assertEqual('semantic.choice', self.resolve(s).kind)
-        result = s.act('pilot:A', {'action_id': 'choose', 'choice': 'decline'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id': 'choose', 'choice': 'decline'})
         self.assertIsNone(self.resolve(s))
         self.assertEqual(38, s.state.players['C'].life)
         self.replay(s, load=True)

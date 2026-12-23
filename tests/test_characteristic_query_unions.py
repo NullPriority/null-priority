@@ -13,7 +13,6 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError, CharacteristicQuantityScope as Scope,
     CharacteristicQuantitySpec,
@@ -24,10 +23,10 @@ from quorune.object_predicate import ObjectQueryError, ObjectQuerySpec
 from quorune.object_query import ObjectQueryResult, query_objects
 from quorune.object_query_union import RECEIVER_UNION_CAPABILITY as UNION_CAP
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_land_search_view_equivalence as native
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown
 
 
 KATILDA = "Katilda, Dawnhart Martyr // Katilda's Rising Dawn"
@@ -61,16 +60,9 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
         path = Path(cls.temp.name)/'characteristic-query-unions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/characteristic-query-union-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public characteristic query unions',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Public characteristic query unions')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def stats(self, s, card):
         return tuple(s.engine._numeric_stat(card.object_id, field) for field in ('power', 'toughness'))
@@ -444,12 +436,10 @@ class CharacteristicQueryUnionTests(unittest.TestCase):
 
 class CidDualZoneAnthemTests(InheritedNativeFixture, unittest.TestCase):
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='cid-dual-zone.sqlite3',
         sources=('bound-effect-program-cards.json', 'cid-dual-zone-anthem-cards.json'),
         deck_name='Cid dual-zone subtype anthem',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def stats(self, game, card):

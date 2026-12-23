@@ -1,23 +1,17 @@
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.drawing.restrictions import drawn_this_turn
 from quorune.entry_counter_model import DynamicEntryCounterValueSource
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class EntryPublicMaximaTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="entry-public-maxima.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -25,19 +19,16 @@ class EntryPublicMaximaTests(InheritedNativeFixture, unittest.TestCase):
             "entry-public-maxima-cards.json",
         ),
         deck_name="Entry maxima",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def pay_cast(self, game, seat, card, payment, targets=()):
         self.priority(game, seat)
         current = game.state.cards[card.object_id]
         offer = self.action(game, seat, current)
-        result = game.act("pilot:" + seat, {
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {
             "action_id": offer["id"], "targets": list(targets),
             "pay": "manual", "payment": payment,
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertIsNone(self.resolve(game))
 
     def test_actual_journal_uses_the_greatest_live_creature_count_including_tokens(self):

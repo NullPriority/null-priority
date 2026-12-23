@@ -24,6 +24,7 @@ from quorune.rules.temporary_ability_grant import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -45,11 +46,7 @@ class FamTriggerEffectWave4MassOfMysteriesTests(InheritedNativeFixture, unittest
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_fam_te4_mass_of_mysteries_compiles_exact_and_binds_strictly(self):
         record = self.pinned_db.lookup("Mass of Mysteries", fuzzy=False)

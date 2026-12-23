@@ -12,14 +12,11 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.emblem_program_model import (
     EMBLEM_LAND_MANA_CAPABILITY, EMBLEM_LAND_MANA_COVERAGE, EMBLEM_PROGRAM_ANNOTATION, CompiledEmblemSpec,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.temporary_target_interactions import LAND_COUNT_SIGN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 

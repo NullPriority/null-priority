@@ -8,14 +8,12 @@ import tempfile
 import unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_protection_exceptions as controls
 import test_random_discard_activation_costs as random_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SpellRandomDiscardCostTests(unittest.TestCase):
@@ -39,11 +37,9 @@ class SpellRandomDiscardCostTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
                                 ROOT/'tests/fixtures/spell-random-discard-cost-cards.json',ROOT/'tests/fixtures/fixed-resolution-payment-cards.json',
                                 ROOT/'tests/fixtures/announced-x-additional-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Random spell cost',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Random spell cost')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_sonic_burst_pays_one_random_other_hand_card_and_preserves_private_hands(self):
         session=self.session(750600);source=self.add(session.engine,'Sonic Burst',zone='hand')

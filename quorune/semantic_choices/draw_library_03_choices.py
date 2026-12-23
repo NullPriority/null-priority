@@ -24,7 +24,6 @@ from ..semantic_runtime.draw_library_07_runtime import (
     TRUTH_OR_CONSEQUENCES_REVEAL_EVENT,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -49,13 +48,7 @@ from ..semantic_runtime.draw_library_zurzoth_crooked_runtime import (
     is_creature_row,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.draw_library_blatant_firemind_runtime import (
     BLATANT_THIEVERY_CAPABILITY,
@@ -76,7 +69,6 @@ from ..semantic_runtime.draw_library_blatant_firemind_runtime import (
     legal_fireminds_foresight_targets_by_mv,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -84,6 +76,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import require_choice_version
 
 
 # === p2_b3_05_choices ===
@@ -1041,10 +1034,8 @@ class BlatantThieveryChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_45_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_45_version for Blatant Thievery"
-            )
+        require_choice_version(effect, 'p2_b4_45_version',
+                               'Unsupported p2_b4_45_version for Blatant Thievery')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1159,10 +1150,8 @@ class BlatantThieveryChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_45_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_45_version for Blatant Thievery"
-            )
+        require_choice_version(effect, 'p2_b4_45_version',
+                               'Unsupported p2_b4_45_version for Blatant Thievery')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         targets_by_opp = legal_blatant_thievery_targets_by_opponent(context, actor)
@@ -1221,10 +1210,8 @@ class FiremindsForesightChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_45_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_45_version for Firemind's Foresight"
-            )
+        require_choice_version(effect, 'p2_b4_45_version',
+                               "Unsupported p2_b4_45_version for Firemind's Foresight")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1335,10 +1322,8 @@ class FiremindsForesightChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_45_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_45_version for Firemind's Foresight"
-            )
+        require_choice_version(effect, 'p2_b4_45_version',
+                               "Unsupported p2_b4_45_version for Firemind's Foresight")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         legal_by_mv = legal_fireminds_foresight_targets_by_mv(context, actor)

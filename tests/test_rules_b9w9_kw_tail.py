@@ -25,12 +25,10 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.haste import has_effective_haste
 from quorune.model import CardInstance
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import generated_programs
-from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.player_target_protection import (
     current_player_target_keywords,
@@ -40,21 +38,17 @@ from quorune.target_protection_engine_adapter import (
     target_protection_verdict_for_row,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class B9W9PlayerShroudTests(unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='b9w9-shroud.sqlite3',
         sources=('bound-effect-program-cards.json', 'player-target-protection-cards.json'),
         deck_name='B9W9 player shroud',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int):
         session = make_session(
@@ -166,10 +160,7 @@ class B9W9GrantedProwessTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int):
         session = make_session(

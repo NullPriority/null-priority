@@ -1,4 +1,5 @@
 """Token exclusion is a conjunctive public predicate, independent of copied text."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -128,8 +129,7 @@ class NontokenTargetNativeTests(InheritedNativeFixture, unittest.TestCase):
         command = self.command(s, source, [target.ref], face=face, forbidden=(token.ref,))
         self.reject(s, 'D', command)
         self.reject(s, 'A', {**command, 'targets':[token.ref]})
-        result = s.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', command)
 
     def test_actual_flicker_accepts_a_card_copying_a_token_and_rejects_the_identical_token(self):
         extra = {}
@@ -170,8 +170,7 @@ class NontokenTargetNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNotNone(self.resolve(s))
         self.assertEqual('hand', s.state.cards[body.object_id].zone)
         self.assertIn(body.object_id, s.state.players['D'].zones['hand'])
-        result = s.act('pilot:A', {'action_id':'choose', 'objects':[own.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A', {'action_id':'choose', 'objects':[own.ref]})
         self.assertIsNone(self.resolve(s))
         self.finish(s, private)
 

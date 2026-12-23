@@ -53,6 +53,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.frontier_siege import FRONTIER_SIEGE_CAPABILITY, frontier_siege_branch
 from quorune.rules.khans_dragons_faction import khans_dragons_runtime_dependencies
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = TESTS_DIR / "fixtures" / "cap-fragments" / "frontier_siege.json"
@@ -114,9 +115,7 @@ class FrontierSiegeTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session_with_frontier_cap(self, seed: int):
         game = self.session(seed)

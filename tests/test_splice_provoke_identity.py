@@ -123,8 +123,7 @@ class RepeatedProvokeTests(unittest.TestCase):
                         command = {"action_id": "choose", "targets": [targets.pop()]}
                     else:
                         break
-                    result = session.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, "pilot:A", command)
                 self.assertFalse(targets)
                 self.assertEqual(2, len(session.state.stack))
                 for choice in ("apply", second):

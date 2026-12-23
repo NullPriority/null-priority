@@ -27,6 +27,7 @@ from quorune.record import (
     replay_record,
 )
 from quorune.regeneration import create_regeneration_shield
+from common import assert_saved_fixture_replay
 
 
 class CombatDamageStepUnitTests(unittest.TestCase):
@@ -620,12 +621,7 @@ class CombatKeywordRuleTests(unittest.TestCase):
         self.assertEqual("battlefield", attacker.zone)
         self.assertEqual(39, engine.state.players["B"].life)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "deathtouch-four-player"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "deathtouch-four-player")
         self.assertEqual(1, replay["commands"])
 
     def _regeneration_combat(self, *, shields, keywords=("Deathtouch",)):

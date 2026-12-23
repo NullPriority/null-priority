@@ -1,10 +1,9 @@
 """Per-player creature slots and one committed destruction reward on the original source."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -14,8 +13,6 @@ from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -28,7 +25,6 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.selection.copy_targets import prepare_copy_targets
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -147,8 +143,7 @@ class ControlledDestructionSourceCounterTests(InheritedNativeFixture, unittest.T
         command = {"action_id": "choose", "targets": [
             {"group": f"seat_{seat.lower()}", "ref": card.ref} for seat, card in targets.items()
         ]}
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual("A", item.controller)
         return item
@@ -229,8 +224,7 @@ class ControlledDestructionSourceCounterTests(InheritedNativeFixture, unittest.T
         self.assertEqual(2, len(options))
         command = {"action_id": "choose", "replacement": options[0]["id"]}
         self.reject(game, "B", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("exile", game.state.cards[own.object_id].zone)
         self.assertEqual(2, self.counters(game, vehicle))

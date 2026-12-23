@@ -1,5 +1,6 @@
 """CR 702.76a consumes actual damage to a player, including redirected damage."""
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -113,8 +114,7 @@ class ProwlRecipientTests(unittest.TestCase):
         session.initial_checkpoint = fixtures.checkpoint_envelope(engine.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act("pilot:A", {**command, "action_id": action["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {**command, "action_id": action["id"]})
         self.assertEqual("stack", engine.state.cards[spell.object_id].zone)
         self.assertEqual(3, engine.state.players["A"].mana_pool["U"])
 
@@ -150,14 +150,12 @@ class ProwlRecipientTests(unittest.TestCase):
         fresh = fixture.cast_action(engine, spell)
         self.assertEqual({"normal"}, set(fixture.options(fresh)))
         before = authoritative_state_hash(engine.state)
-        result = session.act("pilot:A", {
+        result = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
             "action_id": fresh["id"], "cost_option": option, "pay": "auto",
         })
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
         self.assertEqual("hand", engine.state.cards[spell.object_id].zone)
-        result = session.act("pilot:A", {
+        result = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": fresh["id"], "cost_option": "normal", "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", engine.state.cards[spell.object_id].zone)

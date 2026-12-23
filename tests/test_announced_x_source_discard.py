@@ -23,6 +23,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 NAMES = ['Arashi, the Sky Asunder', 'Jiwari, the Earth Aflame', 'Ghost-Lit Drifter']
 FIXTURE = ROOT/'tests/fixtures/announced-x-source-discard-cards.json'
@@ -91,8 +92,7 @@ class HandDiscardActivationXCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'hand-x.sqlite3'
         build_fixture_database([FIXTURE], path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_three_complete_originals_and_their_other_printed_abilities(self):
         from quorune.semantics import SemanticRegistry

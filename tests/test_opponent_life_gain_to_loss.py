@@ -10,17 +10,14 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, finish_bound_native_database
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.life_templates import static_opponent_life_gain_to_loss_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement import ReplaceableEvent, ReplacementEffectError, resolve_replacements
 from quorune.replacement.operations import MultiplyAmount, SetField
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.life_replacements import (
     OPPONENT_LIFE_GAIN_TO_LOSS_CAPABILITY,
@@ -287,10 +284,7 @@ class OwnTurnOpposingLifeLossMultiplierNativeTests(InheritedNativeFixture, unitt
         original.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "opposing-loss.sqlite3"
         build_fixture_database([source, original], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original own-turn loss", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Original own-turn loss")
 
     def _payment_result(self, *, active):
         game = self.session(122451 + (active == "B"))

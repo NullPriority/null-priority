@@ -4,8 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -16,8 +14,6 @@ from native_database_fixture import native_database_setup
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import project_semantic_search_result_publication
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -30,7 +26,6 @@ from quorune.rules.paid_artifact_library_search import (
     PaidArtifactSearchReceipt, paid_artifact_search_effect, paid_artifact_search_runtime_dependencies,
 )
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 

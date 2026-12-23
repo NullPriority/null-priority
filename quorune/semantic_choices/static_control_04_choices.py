@@ -30,7 +30,6 @@ from ..semantic_runtime.static_control_14_runtime import (
     is_basic_land_row,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -57,7 +56,6 @@ from ..semantic_runtime.static_control_fiery_frenetic_runtime import (
     fiery_gambit_flip,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -84,7 +82,6 @@ from ..semantic_runtime.static_control_progenitor_read_runtime import (
     legal_sacrifice_permanents,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -533,8 +530,7 @@ class FieryGambitChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_113",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_53_version") != 1:
-            raise SemanticChoiceError("Fiery Gambit effect version is invalid")
+        require_choice_version(effect, 'p2_b3_53_version', 'Fiery Gambit effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Fiery Gambit requires a valid actor")
@@ -801,6 +797,8 @@ P2_B3_53_CHOICE_HANDLERS = (
 
 # === p2_b4_42_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .model import legal_refs_choice_context
+from .model import require_choice_version
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
@@ -882,10 +880,8 @@ class ProgenitorMimicCloneChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_42_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_42_version for Progenitor Mimic"
-            )
+        require_choice_version(effect, 'p2_b4_42_version',
+                               'Unsupported p2_b4_42_version for Progenitor Mimic')
         actor = str(
             effect.get("_actor") or getattr(context, "actor", "") or ""
         )
@@ -955,13 +951,8 @@ class ProgenitorMimicCloneChoiceHandler:
                 "of a creature on the battlefield (gaining its upkeep token trigger)."
             ),
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": PROGENITOR_MIMIC_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                PROGENITOR_MIMIC_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -982,10 +973,8 @@ class ProgenitorMimicCloneChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_42_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_42_version for Progenitor Mimic"
-            )
+        require_choice_version(effect, 'p2_b4_42_version',
+                               'Unsupported p2_b4_42_version for Progenitor Mimic')
         actor = str(
             effect.get("_actor") or getattr(context, "actor", "") or ""
         )
@@ -1041,10 +1030,8 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_42_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_42_version for Progenitor Mimic upkeep"
-            )
+        require_choice_version(effect, 'p2_b4_42_version',
+                               'Unsupported p2_b4_42_version for Progenitor Mimic upkeep')
         actor = str(
             effect.get("_actor") or getattr(context, "actor", "") or ""
         )
@@ -1075,10 +1062,8 @@ class ProgenitorMimicUpkeepTokenChoiceHandler:
         context: Any,
     ) -> SemanticChoiceCompletion:
         _ = response
-        if effect.get("p2_b4_42_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_42_version for Progenitor Mimic upkeep"
-            )
+        require_choice_version(effect, 'p2_b4_42_version',
+                               'Unsupported p2_b4_42_version for Progenitor Mimic upkeep')
         actor = str(
             effect.get("_actor") or getattr(context, "actor", "") or ""
         )
@@ -1144,10 +1129,8 @@ class ReadTheRunesChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_42_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_42_version for Read the Runes"
-            )
+        require_choice_version(effect, 'p2_b4_42_version',
+                               'Unsupported p2_b4_42_version for Read the Runes')
         actor = str(
             effect.get("_actor") or getattr(context, "actor", "") or ""
         )
@@ -1293,10 +1276,8 @@ class ReadTheRunesChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_42_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_42_version for Read the Runes"
-            )
+        require_choice_version(effect, 'p2_b4_42_version',
+                               'Unsupported p2_b4_42_version for Read the Runes')
         actor = str(
             effect.get("_actor") or getattr(context, "actor", "") or ""
         )

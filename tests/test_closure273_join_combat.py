@@ -14,6 +14,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.attack_batches import declared_attack_groups
 from quorune.rules.team_combat import TeamCombat
 from tests import test_teamcombat_obligations as fixture
+from native_database_fixture import native_database_teardown
 
 
 class JointCombat(unittest.TestCase):
@@ -21,9 +22,7 @@ class JointCombat(unittest.TestCase):
     def setUpClass(cls):
         fixture.TeamCombatObligations.setUpClass.__func__(cls)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     setUp = fixture.TeamCombatObligations.setUp
     creature = fixture.TeamCombatObligations.creature

@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_gain_and_get_sets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfExileReturnSpellTests(unittest.TestCase):
@@ -46,11 +47,9 @@ class SelfExileReturnSpellTests(unittest.TestCase):
             ROOT/'tests/fixtures/conditional-exile-cards.json',ROOT/'tests/fixtures/fixed-stack-spell-copy-cards.json',
             ROOT/'tests/fixtures/closed-effect-program-cards.json',ROOT/'tests/fixtures/announced-target-cardinality-cards.json',
             ROOT/'tests/fixtures/undaunted-cards.json',ROOT/'tests/fixtures/alrunds-epiphany-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Self-exile return',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Self-exile return')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def original(self,name,seed,count,payment,*,target_kinds=None):
         session=self.session(seed);source=self.add(session.engine,name,zone='hand')
@@ -566,10 +565,7 @@ class TerminalMoveCompositionNativeTests(InheritedNativeFixture, unittest.TestCa
         cls.deck = DeckDefinition("Original terminal spell composition", [DeckEntry(commander, 1, "commander"),
                                    DeckEntry("Generic Bound Plains", 30)], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordered_redraw_and_damage_precede_actual_exile_with_replay(self):
         game = self.session(933216)

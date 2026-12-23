@@ -28,6 +28,7 @@ from quorune.semantic_runtime.hand_warp_grants import (
     HandWarpGrantHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _synthetic_warp_registry(default_registry):
@@ -68,10 +69,7 @@ class FamilyStaticP1TannukTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fam_static_p1_tannuk_fail_closed_default_and_exact_with_cap(self):
         tannuk = self.db.lookup("Tannuk, Steadfast Second", fuzzy=False)

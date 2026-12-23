@@ -1,8 +1,6 @@
 """Actual targeted shields count even unpreventable damage at their application."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import PropertyMock, patch
 
@@ -10,12 +8,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.damage_modifier_state import DamagePreventionShield
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.prevention_component_shapes import TARGET_FULL_COUNTER_CAPABILITY, TARGET_FULL_COUNTER_TEMPLATE
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 

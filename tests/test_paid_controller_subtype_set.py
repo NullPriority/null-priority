@@ -1,23 +1,18 @@
 """Native paid-X layer-four and layer-seven creature changes."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.creature_subtypes import CREATURE_SUBTYPES, canonical_creature_subtype
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.creature_subtype_set_results import PAID_CONTROLLER_SUBTYPE_SET_CAPABILITY, PAID_CONTROLLER_SUBTYPE_SET_FIELD
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 
 
 class PaidControllerSubtypeSetTests(InheritedNativeFixture, unittest.TestCase):
@@ -73,8 +68,7 @@ class PaidControllerSubtypeSetTests(InheritedNativeFixture, unittest.TestCase):
         for seat, response in (("B", command), ("A", {**command, "x": True}), ("A", {**command, "x": 99})):
             self.assertFalse(game.act("pilot:" + seat, response).ok)
             self.assertEqual(initial, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(amount, game.state.stack[-1].x_value)
 
     def subtypes(self, game, card):
@@ -123,9 +117,8 @@ class PaidControllerSubtypeSetTests(InheritedNativeFixture, unittest.TestCase):
                    or current.state.pending_decision.kind == "cleanup.discard")
         if game.state.turn_sequence == turn:
             choice = game.packet("pilot:A", full=True)["decision"]["ctx"]
-            result = game.act("pilot:A", {"action_id": "discard",
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "discard",
                                          "cards": [row["id"] for row in choice["hand"][:choice["count"]]]})
-            self.assertTrue(result.ok, result.summary)
             self.until(game, lambda current: current.state.turn_sequence > turn)
         self.assertEqual({"thopter"}, self.subtypes(game, own))
         self.assertEqual((1, 3), self.stats(game, own))

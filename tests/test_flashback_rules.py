@@ -35,6 +35,8 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantic_runtime.flashback import default_fixed_mana_flashback_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -123,10 +125,7 @@ class FixedManaFlashbackCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record=None, *, capabilities=None):
         return compile_oracle_card(
@@ -332,10 +331,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -489,11 +485,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
 
     def assert_session_replays(self, session):
         expected = authoritative_state_hash(session.engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "dread-return-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "dread-return-replay")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_actual_dread_return_requires_existing_graveyard_target_and_full_payment(self):
@@ -586,11 +578,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
             self.assertNotIn(card.object_id, packet)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "flashback-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "flashback-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_laughing_mad_both_cast_routes_require_discard_and_replay(self):
@@ -632,11 +620,7 @@ class FixedManaFlashbackRuntimeTests(unittest.TestCase):
                 self.resolve_stack_with_passes(session)
                 self.assertEqual(destination, engine.state.cards[spell.object_id].zone)
                 self.assertEqual(starting_hand + (origin == "graveyard"), len(engine.state.players["B"].zones["hand"]))
-                with tempfile.TemporaryDirectory() as temporary:
-                    game_dir = Path(temporary) / "laughing-mad-replay"
-                    session.save(game_dir)
-                    replay = replay_record(game_dir, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "laughing-mad-replay")
                 self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_countered_flashback_uses_self_replacement_before_competing_destination(self):

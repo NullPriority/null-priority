@@ -12,7 +12,7 @@ from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.compiler.destruction_templates import (
@@ -20,7 +20,6 @@ from quorune.compiler.destruction_templates import (
     targeted_destruction_effect_template,
 )
 from quorune.compiler.direct_target import DirectPermanentTargetSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import (
     compile_oracle_card,
     register_generated_programs,
@@ -170,10 +169,7 @@ class TargetedDestructionCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Greaves")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         return compile_oracle_card(
@@ -373,10 +369,7 @@ class TargetedDestructionRuntimeTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_demolish(self, *, seed: int):
         deck = copy.deepcopy(self.mishra)
@@ -534,7 +527,7 @@ SCEPTER = "Despotic Scepter"
 
 
 class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="owned-permanent-destruction.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -542,8 +535,6 @@ class OwnedPermanentDestructionTests(InheritedNativeFixture, unittest.TestCase):
             "owned-permanent-destruction-cards.json",
         ),
         deck_name="Owned permanent destruction",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def owned_activation(self, game, source):

@@ -19,7 +19,6 @@ from ..semantic_runtime.bounce_exile_01_runtime import (
     MemoryWormDiscardDrawCounterIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,

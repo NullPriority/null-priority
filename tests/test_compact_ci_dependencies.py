@@ -350,6 +350,11 @@ class Local:
             ("import native_database_fixture as owner", "owner.native_database_setup"),
             ("import tests.native_database_fixture", "tests.native_database_fixture.native_database_setup"),
             ("from tests import native_database_fixture as owner", "owner.native_database_setup"),
+            ("from native_database_fixture import bound_native_database_setup", "bound_native_database_setup"),
+            ("from tests.native_database_fixture import bound_native_database_setup as setup", "setup"),
+            ("import native_database_fixture as owner", "owner.bound_native_database_setup"),
+            ("import tests.native_database_fixture", "tests.native_database_fixture.bound_native_database_setup"),
+            ("from tests import native_database_fixture as owner", "owner.bound_native_database_setup"),
         )
         for import_line, factory in imports:
             with self.subTest(import_line=import_line):
@@ -434,6 +439,10 @@ class Unrelated(Compact):
             ("from native_database_fixture import native_database_setup as setup\n[(setup := other) for item in items]", "setup", ""),
             ("from native_database_fixture import native_database_setup as setup", "setup", "    setup = other\n"),
             ("from native_database_fixture import *", "native_database_setup", ""),
+            ("from native_database_fixture import bound_native_database_setup as setup\nsetup = other", "setup", ""),
+            ("from native_database_fixture import bound_native_database_setup as setup\nalias = setup", "alias", ""),
+            ("import native_database_fixture as owner\nowner.bound_native_database_setup = other",
+             "owner.bound_native_database_setup", ""),
         )
         for prefix, factory, trailing in cases:
             with self.subTest(prefix=prefix, trailing=trailing):
@@ -474,25 +483,26 @@ class Local:
                          {(row.kind, row.value, row.provenance.symbol) for row in static})
 
     def test_native_factory_unknown_sources_cannot_close_a_dependency_report(self):
-        for arguments in (
-            'sources=("local-only.json", unknown)',
-            'sources=choose_sources()',
-            'sources=("local-only.json",), **extra',
-            'filename="local.sqlite3"',
-        ):
-            with self.subTest(arguments=arguments), tempfile.TemporaryDirectory() as directory:
-                repository = TemporaryDependencyRepository(
-                    Path(directory),
-                    cards=[card("Shared Card", "00000000-0000-4000-8000-000000000001")],
-                    source=f'from native_database_fixture import native_database_setup\n'
-                           f'class Local:\n    setUpClass = native_database_setup({arguments})\n',
-                    extra_fixtures={"tests/fixtures/local-only.json": []},
-                )
-                result = repository.report()
-                self.assertFalse(result["closed"])
-                self.assertTrue(result["discovery_errors"])
-                self.assertTrue(all("literal string tuple or list" in error for error in result["discovery_errors"]))
-                self.assertEqual([], result["requirement_provenance"])
+        for factory in ("native_database_setup", "bound_native_database_setup"):
+            for arguments in (
+                'sources=("local-only.json", unknown)',
+                'sources=choose_sources()',
+                'sources=("local-only.json",), **extra',
+                'filename="local.sqlite3"',
+            ):
+                with self.subTest(factory=factory, arguments=arguments), tempfile.TemporaryDirectory() as directory:
+                    repository = TemporaryDependencyRepository(
+                        Path(directory),
+                        cards=[card("Shared Card", "00000000-0000-4000-8000-000000000001")],
+                        source=f'from native_database_fixture import {factory}\n'
+                               f'class Local:\n    setUpClass = {factory}({arguments})\n',
+                        extra_fixtures={"tests/fixtures/local-only.json": []},
+                    )
+                    result = repository.report()
+                    self.assertFalse(result["closed"])
+                    self.assertTrue(result["discovery_errors"])
+                    self.assertTrue(all("literal string tuple or list" in error for error in result["discovery_errors"]))
+                    self.assertEqual([], result["requirement_provenance"])
 
     def test_native_factory_local_inputs_keep_the_existing_path_filter(self):
         source = '''import native_database_fixture as owner
@@ -541,6 +551,8 @@ class UsesCompactOverride:
         for import_line, finish in (
             ("import native_database_fixture as owner", "owner.finish_native_database"),
             ("from tests.native_database_fixture import finish_native_database as finish", "finish"),
+            ("import native_database_fixture as owner", "owner.finish_bound_native_database"),
+            ("from tests.native_database_fixture import finish_bound_native_database as finish", "finish"),
         ):
             with self.subTest(import_line=import_line):
                 source = f'''{import_line}
@@ -569,6 +581,10 @@ class Shared:
             ("from native_database_fixture import finish_native_database as finish",
              '        build_fixture_database([ROOT / "tests/fixtures/first.json"], path)\n        path = DB_PATH\n', True),
             ("from native_database_fixture import finish_native_database as finish\nfinish = other", "", True),
+            ("from unrelated import finish_bound_native_database as finish", "", False),
+            ("from native_database_fixture import finish_bound_native_database as finish", "", True),
+            ("from native_database_fixture import finish_bound_native_database as finish", "        cls = other\n", True),
+            ("from native_database_fixture import finish_bound_native_database as finish\nfinish = other", "", True),
         ):
             with self.subTest(import_line=import_line, rebind=rebind):
                 source = f'''{import_line}

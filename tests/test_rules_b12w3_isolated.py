@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
@@ -228,8 +229,7 @@ class B12w3PrepareSpellCopyTests(prep.PreparationRuntimeTests):
             a for a in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             if a.get("card") == copy.ref
         )
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
 
         original = session.state.stack[-1]
         self.assertTrue(is_prepare_spell(session.engine, original))
@@ -244,8 +244,7 @@ class B12w3PrepareSpellCopyTests(prep.PreparationRuntimeTests):
             copied = next((item for item in session.state.stack if item.kind == "spell_copy"), None)
             if copied is not None:
                 break
-            step = session.act(session.pending_principals()[0], {"action_id": "pass"})
-            self.assertTrue(step.ok, step.summary)
+            step = scenario.accepted_action(self, session.act, session.pending_principals()[0], {"action_id": "pass"})
         else:
             self.fail("The prepare spell copy was not created")
 

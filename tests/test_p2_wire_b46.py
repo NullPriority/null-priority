@@ -54,6 +54,7 @@ from quorune.rules.p2_b46 import (
 from p2_wire_compiler_assertions import assert_wire_card_complete
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -154,9 +155,7 @@ class P2WireB46CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b46_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
@@ -262,9 +261,7 @@ class LibraryPowerHasteTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_current_top_cast_grants_only_the_spell_haste_and_expires(self):
         from quorune.record import authoritative_state_hash

@@ -37,6 +37,7 @@ from quorune.rules.p2_sa_01 import (
 )
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -124,9 +125,7 @@ class P2WireSa01CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_01_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
@@ -228,9 +227,7 @@ class RevealedMaximumDamageTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_reveal_draw_then_damage_one_opponent(self):
         from quorune.record import authoritative_state_hash
@@ -255,8 +252,7 @@ class RevealedMaximumDamageTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertTrue(game.state.cards[source.object_id].tapped)
                 self.assertFalse(game.state.stack[-1].targets)
                 for principal in ("pilot:A", "pilot:C", "spectator"):

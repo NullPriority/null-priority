@@ -13,17 +13,15 @@ import test_self_public_zone_casting as zone_actions
 from pathlib import Path
 import json
 import os
-import tempfile
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
 import test_provoke_rules as combat
+from native_database_fixture import native_database_teardown
 
 
 class FirebendingTokenRuntimeTests(unittest.TestCase):
@@ -42,18 +40,13 @@ class FirebendingTokenRuntimeTests(unittest.TestCase):
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
     advance = combat.ProvokeTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='firebending-tokens.sqlite3',
         sources=('bound-effect-program-cards.json', 'firebending-token-cards.json'),
         deck_name='Intrinsic Firebending tokens',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_created_token_triggers_survive_sacrifice_and_retain_mana_until_combat_ends(self):
         session = self.session(979_001)
@@ -269,9 +262,7 @@ class FirebendingSiblingTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def new_game(self, seed):
         game = self.session(seed)

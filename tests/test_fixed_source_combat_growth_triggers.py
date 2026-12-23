@@ -1,8 +1,6 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
@@ -35,6 +33,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -100,11 +99,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         self.assertFalse(engine.state.stack)
         self.assertEqual(4, engine._numeric_stat(source.object_id, "power"))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "source-combat-growth-attack"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-combat-growth-attack")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         removed_session = self.session(121061)
@@ -851,11 +846,7 @@ class FixedSourceCombatGrowthTriggerRuntimeTests(FixedTriggerRuntimeFixture, uni
         self.assertEqual("graveyard", source.zone)
         self.assertNotIn("+1/+1", source.counters)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "source-combat-growth-lethal"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-combat-growth-lethal")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_combat_growth_shares_apnap_and_pins_source_incarnation(self):

@@ -18,15 +18,13 @@ from quorune.activation_condition_model import (
     PublicActivationTiming, public_activation_descriptor, public_activation_program_timing,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.model import ActivationProposalError, ActivationProposalRequest
 from quorune.rules.activation.proposal import build_activation_offer, build_activation_proposal
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 PROFILE = "commander_review"
@@ -57,11 +55,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
             FIXTURES / "timed-public-activation-cards.json",
             legacy_path,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Public Step Windows", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Public Step Windows")
 
     def test_permission_versions_have_closed_disjoint_windows(self):
         fields = {"event": "activate", "active_zone": "battlefield", "effects": ({"op": "draw"},)}
@@ -138,8 +132,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _wrong_window(self, game, actor, source):
@@ -165,8 +158,7 @@ class TimedPublicActivationTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"GENERIC": cost}, offer["cost_summary"]["m"])
         command = {"action_id": offer["id"], "pay": "auto"}
         self._reject(game, "D", command)
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(actor, game.state.stack[-1].controller)
         self.assertEqual(source.object_id, game.state.stack[-1].source_object_id)
 

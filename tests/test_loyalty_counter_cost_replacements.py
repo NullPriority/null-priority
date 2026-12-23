@@ -46,6 +46,8 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def descriptor(
@@ -86,9 +88,7 @@ class CounterQuantityReplacementV2Tests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_descriptor_distinguishes_effects_costs_players_and_types(self):
         handler = CounterQuantityReplacementV2Handler()
@@ -465,10 +465,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -697,11 +694,7 @@ class LoyaltyCounterCostReplacementTests(unittest.TestCase):
         self.assertEqual(1, len(engine.state.stack))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "loyalty-cost-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "loyalty-cost-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

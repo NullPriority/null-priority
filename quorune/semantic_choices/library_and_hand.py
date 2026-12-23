@@ -21,7 +21,6 @@ from ..zone_trigger_events import ZoneTransitionKind
 from ..semantic_runtime.explore import explored_object_types
 from .context import ChoiceObjectView, SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     LibraryPartitionChoice,
     DecisionMapChoice,
     ObjectChoice,
@@ -30,7 +29,6 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

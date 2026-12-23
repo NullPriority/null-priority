@@ -20,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 import test_counted_permanent_costs as controls
 import test_global_alternative_costs as grant_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Defiler of Dreams','Defiler of Faith','Defiler of Flesh','Defiler of Instinct','Defiler of Vigor')
 
@@ -43,11 +44,9 @@ class OptionalLifeCostTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'optional-life.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/optional-life-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Optional life colored reductions',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Optional life colored reductions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def options(self,s,spell):
         action=next((a for a in self.actions(s) if a['id']=='cast:'+spell.ref),None)

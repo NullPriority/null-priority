@@ -33,6 +33,7 @@ from quorune.semantic_runtime.attached_continuous import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.token_creation import TokenCreationError, create_tokens
 from quorune.token_creation_identity import token_copy_snapshot
+from native_database_fixture import native_database_teardown
 
 
 def _ref_to_dict(ref) -> dict:
@@ -51,9 +52,7 @@ class RulesCore72015RuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls._prepared_rules: dict = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _new_session(self, seed: int = 2015007):
         return make_rules_fixture_session(

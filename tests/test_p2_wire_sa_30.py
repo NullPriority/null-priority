@@ -64,6 +64,7 @@ from p2_wire_compiler_assertions import (
 )
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -152,9 +153,7 @@ class P2WireSA30CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_30_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)

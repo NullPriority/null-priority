@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -50,6 +48,8 @@ from quorune.rules.capabilities import (
     DEFAULT_CAPABILITY_REGISTRY,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _keyword_card(
@@ -135,9 +135,7 @@ class AttackCounterTriggerModelAndCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_attack_counter_snapshots_are_canonical_strict_and_reconstructable(
         self,
@@ -443,9 +441,7 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4, prepared=None):
         session = make_session(
@@ -794,11 +790,7 @@ class AttackCounterTriggerRuntimeTests(unittest.TestCase):
         self.assertEqual(2, source.counters["+1/+1"])
         expected_hash = authoritative_state_hash(session.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attack-counter-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attack-counter-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

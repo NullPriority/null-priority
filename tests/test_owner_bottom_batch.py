@@ -1,27 +1,18 @@
 """CR 401.4, 400.7 and the pinned owner-order ruling."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class OwnerBottomTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='owners.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-public-zone-move-cards.json', 'precons-wave2-cards.json'),
         deck_name='Owners',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_bottom_withdrawal(self):

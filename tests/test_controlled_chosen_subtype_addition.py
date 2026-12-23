@@ -13,18 +13,16 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.cross_zone_type_addition_templates import cross_zone_type_addition_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.cross_zone_type_additions import (
     CONTROLLED_CHOSEN_CREATURE_SUBTYPE_CAPABILITY as CAPABILITY,
     CONTROLLED_CHOSEN_CREATURE_SUBTYPE_HANDLER as HANDLER,
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 XENO = "Xenograft"
@@ -59,11 +57,7 @@ class ControlledChosenSubtypeAdditionTests(InheritedNativeFixture, unittest.Test
             paths.append(path)
         path = folder / "controlled-chosen-subtype.sqlite3"
         build_fixture_database(paths, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Controlled Chosen Type", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Controlled Chosen Type")
 
     def test_original_admits_only_the_exact_battlefield_descriptor(self):
         record = self.db.lookup(XENO, fuzzy=False)
@@ -100,8 +94,7 @@ class ControlledChosenSubtypeAdditionTests(InheritedNativeFixture, unittest.Test
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _paid(self, game, source, payment, targets=()):
         self.priority(game, "A")

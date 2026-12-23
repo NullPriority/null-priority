@@ -307,8 +307,7 @@ class BorgCubeTests(InheritedNativeFixture,unittest.TestCase):
                 self.assertFalse(game.act('pilot:' + seat, {'action_id': 'choose', 'card': card.ref}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        chosen = game.act('pilot:A', {'action_id': 'choose', 'card': second.ref})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'card': second.ref})
         game = self.replay(game, load=True)
         moved = game.state.cards[second.object_id]
         self.assertEqual(('battlefield', 'A', 'C', 1),

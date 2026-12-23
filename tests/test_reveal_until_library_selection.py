@@ -15,6 +15,7 @@ from quorune.reveal_until_library_selection_model import (
     reveal_until_selection_payload_dependencies,
 )
 from quorune.semantic_choices.reveal_until_library_selection import RevealUntilLibrarySelectionHandler
+from native_database_fixture import native_database_teardown
 
 
 def query_rows(kinds):
@@ -198,10 +199,7 @@ class RevealUntilSelectionNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Reveal until',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, name, library, *, zone='hand', seed=648001):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H

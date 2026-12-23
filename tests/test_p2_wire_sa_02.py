@@ -38,6 +38,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.suspend import SUSPEND_UPKEEP_SEMANTIC_KEY
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -93,9 +94,7 @@ class ChronomanticEscapeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_restriction_journal_preserves_legacy_scopes_and_rejects_conflicting_scope(self):
         from quorune.next_turn_attack_restriction_model import ResolvedNextTurnAttackRestriction as Restriction

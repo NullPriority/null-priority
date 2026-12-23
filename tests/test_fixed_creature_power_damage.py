@@ -54,6 +54,7 @@ from quorune.rules.creature_power_damage_capability_shapes import (
 from quorune.semantics import SemanticProgram
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -458,10 +459,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, card_name: str | None = None):
         mishra = copy.deepcopy(self.mishra)
@@ -1203,7 +1201,7 @@ class FixedCreaturePowerDamageRuntimeTests(unittest.TestCase):
         self.assertTrue(replay["ok"], replay)
 
 class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='occurrence-power.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -1211,8 +1209,6 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
             'fixed-creature-power-damage-cards.json',
         ),
         deck_name='Occurrence power',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def cast_entrant(self, session, creature):
@@ -1479,12 +1475,10 @@ class OccurrencePowerDamageNativeTests(InheritedNativeFixture, unittest.TestCase
 
 
 class ApexAltisaurFightTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='apex-altisaur.sqlite3',
         sources=('bound-effect-program-cards.json', 'apex-altisaur-cards.json'),
         deck_name='Optional source fights',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_both_fight_nodes_keep_optional_targets_and_received_incarnation(self):

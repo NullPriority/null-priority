@@ -9,8 +9,7 @@ from ..rules.opponent_greatest_power_destruction import (
 )
 from ..semantic_runtime.intents import DestroyPermanentTargetsIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

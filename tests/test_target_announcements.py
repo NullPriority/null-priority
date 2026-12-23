@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class TargetAnnouncementTests(unittest.TestCase):
@@ -98,9 +100,7 @@ class TargetAnnouncementActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Target occurrence deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {seat: deepcopy(self.deck) for seat in 'ABCD'}, first_player='A', seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
@@ -302,8 +302,7 @@ class TargetAnnouncementActionTests(unittest.TestCase):
                     self.assertIn('Late payment rejected', late_rejection.summary)
                     self.assertEqual(before, authoritative_state_hash(session.state))
 
-                result = session.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                 self.assertEqual('graveyard', session.state.cards[target.object_id].zone)
                 self.assertEqual([kind, 'triggered_ability'], [item.kind for item in session.state.stack])
                 trigger = session.state.stack[-1]
@@ -368,8 +367,7 @@ class TargetAnnouncementActionTests(unittest.TestCase):
                         else:
                             choice['cards'] = [discard.ref]
                         self.replay(session)
-                        decision = session.act('pilot:A', choice)
-                        self.assertTrue(decision.ok, decision.summary)
+                        decision = scenario.accepted_action(self, session.act, 'pilot:A', choice)
                         self.resolve(session)
                     self.assertEqual('exile' if triggers and name == 'Eternal Scourge' else 'battlefield', source.zone)
                     self.assertEqual(int(triggers and name == 'Illuminator Virtuoso'), source.counters.get('+1/+1', 0))

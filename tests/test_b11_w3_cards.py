@@ -3,23 +3,18 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.compiler.affected_player_sacrifice_templates import fixed_affected_player_sacrifice_effect_template
 from quorune.compiler.fixed_effect_clause_sequences import fixed_effect_clause_sequence_template
 from quorune.compiler.program_generation import generated_programs
 from quorune.compiler.scheduled_player_triggers import scheduled_player_result
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import _effect_template, compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
@@ -29,10 +24,7 @@ class Batch11Wave3Tests(InheritedNativeFixture, unittest.TestCase):
         deck_name="Batch 11 Wave 3 fixture",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _assert_b11_w3_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

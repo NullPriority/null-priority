@@ -42,7 +42,6 @@ from ..semantic_runtime.battlemages_bracers import (
     is_generic_mana_payable,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

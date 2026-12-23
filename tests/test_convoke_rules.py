@@ -1,9 +1,8 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
@@ -41,6 +40,8 @@ from quorune.semantic_runtime.cast_costs import (
     affinity_handler_descriptor,
     default_cast_cost_component_registry,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -355,9 +356,7 @@ class ConvokeCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Chord of Calling")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def record(self, text: str, *, keywords=("Convoke",)):
         return replace(
@@ -479,9 +478,7 @@ class ConvokeRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def card(engine, seat: str, name: str):
@@ -687,18 +684,13 @@ class ConvokeRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {"a": "cast", "card": chord.ref, "x": 0, "convoke_cards": list(creatures)},
         )
-        self.assertTrue(result.ok, result.summary)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "ordinary-convoke-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ordinary-convoke-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -707,9 +699,7 @@ class AffinityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def fixture(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -842,15 +832,10 @@ class AffinityRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act("pilot:B", {"a": "cast", "card": spell.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", {"a": "cast", "card": spell.ref})
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "ordinary-affinity-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ordinary-affinity-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

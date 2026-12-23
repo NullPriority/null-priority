@@ -64,6 +64,7 @@ from quorune.semantic_runtime.life_replacements import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 def result_effect(
@@ -1536,11 +1537,7 @@ class DamageResultEventTests(unittest.TestCase):
         self.assertEqual(2, wither_blocker.counters["-1/-1"])
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "keyword-damage-result-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "keyword-damage-result-record")
         self.assertEqual(1, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -1617,11 +1614,7 @@ class DamageResultEventTests(unittest.TestCase):
         self.assertEqual(32, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-result-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "damage-result-replacement-record")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

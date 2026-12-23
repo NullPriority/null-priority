@@ -23,6 +23,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_reflexive_payments as reflexive
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedTapPaymentCompilerTests(unittest.TestCase):
@@ -115,12 +116,9 @@ class FixedTapPaymentRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-damage-source-lki-cards.json',
             ROOT/'tests/fixtures/fixed-tap-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Tap payment witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Tap payment witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def legal_cost_refs(self,session):
         return set(session.packet('pilot:A',full=True)['decision']['ctx']['legal_actions'][0]['choice_schema']['legal_refs'])

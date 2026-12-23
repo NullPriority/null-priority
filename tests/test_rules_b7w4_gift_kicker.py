@@ -402,6 +402,7 @@ class PermanentGiftWiringTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 
 
 class PromisedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
@@ -415,9 +416,7 @@ class PromisedEntryDestructionTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_promised_entry_rejects_unpaid_or_broader_target_programs(self):
         from quorune.compiler.gift_card_spells import GIFT_ENTRY_DESTROY_CAPABILITY

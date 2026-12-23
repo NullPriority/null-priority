@@ -4,33 +4,26 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.attachments import attach_to_player
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.attack_batches import ATTACHED_PLAYER_ATTACK_DRAW_CAPABILITY
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class CurseOfVerbosityTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="curse-of-verbosity.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "curse-of-verbosity-cards.json",
         ),
         deck_name="Verbosity",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def case(self, mode):

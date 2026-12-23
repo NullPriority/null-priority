@@ -1,35 +1,27 @@
 """Opponent land entry uses the event controller and the original trigger source (CR 400.7, 603.2, 608.2c)."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_player_result_shapes import is_closed_fixed_event_player_result_program
-from scripts.build_test_database import build_fixture_database
 
 NAME = "Nightshade Harvester"
 PROFILE = "commander_review"
 
 
 class NightshadeHarvesterTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="opponent-land-entry.sqlite3",
         sources=(
             "nightshade-harvester-cards.json",
             "bound-effect-program-cards.json",
         ),
         deck_name="Opponent land entry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_full_clause_preserves_order_and_keeps_neighboring_shapes_closed(self):

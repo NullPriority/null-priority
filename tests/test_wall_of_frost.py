@@ -1,20 +1,14 @@
 """CR 509.1 and 502.2: a block can restrict an untap without tapping either creature."""
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.tap_state import NEXT_UNTAP_PROHIBITION_ANNOTATION
-from scripts.build_test_database import build_fixture_database
 
 
 class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
@@ -59,8 +53,7 @@ class WallOfFrostTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.until(game, lambda session: len(session.state.stack) == 1 and not session.state.pending_trigger_batches)
                 stack_item, = game.state.stack
                 self.assertFalse(stack_item.targets)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -203,8 +204,7 @@ class RulesCiaW7StormTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(engine.state)
 
         self.assertEqual(2, prior_storm_spell_count(engine))
-        res = session.act("pilot:A", {"action_id": f"cast:{card.ref}", "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": f"cast:{card.ref}", "pay": "auto"})
 
         triggers = [it for it in engine.state.stack if it.semantic_key == STORM_SEMANTIC_KEY]
         self.assertEqual(1, len(triggers))
@@ -271,10 +271,9 @@ class RulesCiaW7StormTests(unittest.TestCase):
         c_start = engine.state.players["C"].life
         session.initial_checkpoint = checkpoint_envelope(engine.state)
 
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A", {"action_id": f"cast:{card.ref}", "pay": "auto", "targets": ["B"]}
         )
-        self.assertTrue(res.ok, res.summary)
 
         _advance_to(
             session,
@@ -378,8 +377,7 @@ class RulesCiaW7WardTests(unittest.TestCase):
         self.assertTrue(res.ok, res.summary)
         self.assertEqual("builtin:ward", engine.state.stack[-1].semantic_key)
         _advance_to(session, lambda s: s.pending_decision is not None and s.pending_decision.kind == "semantic.choice")
-        decline = session.act("pilot:A", {"action_id": "choose", "pay": False})
-        self.assertTrue(decline.ok, decline.summary)
+        decline = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "pay": False})
         _advance_to(session, lambda s: not s.stack)
         self.assertEqual("battlefield", engine.state.cards["w-target"].zone)
         self.assertEqual("graveyard", engine.state.cards["w-spell"].zone)

@@ -3,26 +3,20 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.cast_lifecycles import (
     FIXED_CAST_LIFECYCLE_CONTEXT_FIELD,
     GRANTED_ESCAPE_CAPABILITY,
     GRANTED_ESCAPE_LIFECYCLE_VERSION,
     granted_escape_descriptor,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_counter_followup import captured_stack_target_mana_value
-from scripts.build_test_database import build_fixture_database
 import test_bounded_hand_casts as hand_cast
 from test_controller_creature_keyword_absence import register_card
 
@@ -56,13 +50,11 @@ class UnderworldBreachNativeTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def accept(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def fodder(self, game, count):

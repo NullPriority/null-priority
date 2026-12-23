@@ -5,21 +5,16 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -93,12 +88,10 @@ class BlitzballStadiumCompilerTests(unittest.TestCase):
 
 
 class BlitzballStadiumNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='training-arena.sqlite3',
         sources=('bound-effect-program-cards.json', 'blitzball-stadium-witness-cards.json'),
         deck_name='Training arena witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def begin(self, game, source, *, active="A", mana=None):

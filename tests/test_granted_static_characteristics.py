@@ -31,6 +31,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.semantic_runtime.continuous_components import FixedQueryAbilityGrantHandler
 from quorune.static_component_scope import GRANTED_STATIC_CHARACTERISTIC_CAPABILITY as CAPABILITY
 from scripts.build_test_database import _card_payload, build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _CHOSEN_SUBTYPE_TEXT = (
@@ -376,8 +377,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Granted static characteristics',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def stats(self,session,card):
         return tuple(session.engine._numeric_stat(card.object_id,stat) for stat in ('power','toughness'))
@@ -453,8 +453,7 @@ class GrantedStaticCharacteristicNativeTests(unittest.TestCase):
         self.assertFalse(session.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         session = self.replay(session, load=True)
-        chosen = session.act("pilot:A", command)
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, session.act, "pilot:A", command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual({"bear", "elf"}, subtypes(own))
         self.assertEqual({"bear", "elf"}, subtypes(library))

@@ -15,6 +15,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.composition_merge import prepare_composition_merge
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class CompositionCommanderDepartureTests(unittest.TestCase):
@@ -32,8 +33,7 @@ class CompositionCommanderDepartureTests(unittest.TestCase):
             DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],
             ['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,session,card):
         program=compile_best_available_card_program(self.db,self.db.by_oracle_id(card.oracle_id),

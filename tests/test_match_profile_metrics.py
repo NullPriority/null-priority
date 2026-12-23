@@ -13,11 +13,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.persistence import initialize_sqlite
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from server import match_profile_metrics as metrics
 from server.profile_metrics import ProfileMetrics

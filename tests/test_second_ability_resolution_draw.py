@@ -165,8 +165,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
             self.assert_closed(game, card)
         game.state.config.semantic_policy = "trusted_only"
         scenario.prepare_checkpoint(self, game, mana={"C": 2})
-        played = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + first_land.ref})
         self.target(game, "A", [recipient.ref])
         original, = game.state.stack
         self._activate(game, resonator, [original.ref])
@@ -291,8 +290,7 @@ class SecondAbilityResolutionDrawTests(InheritedNativeFixture, unittest.TestCase
         for card in (source, first_land, spare_land):
             self.assert_closed(game, card)
         scenario.prepare_checkpoint(self, game)
-        result = game.act("pilot:A", {"action_id": "play-land:" + first_land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + first_land.ref})
         before = self._hand(game)
         self.assertIsNone(self.resolve(game))
         self._assert_private_draw(game, before, 0)

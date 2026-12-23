@@ -37,6 +37,7 @@ from quorune.zone_trigger_events import (
     normalized_zone_trigger_events,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -58,11 +59,7 @@ class F2Wave4Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_stronghold_arena_compiles_exact_and_binds_strictly(self):
         record = self.pinned_db.lookup("Stronghold Arena", fuzzy=False)

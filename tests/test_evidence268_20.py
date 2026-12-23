@@ -159,9 +159,8 @@ class PlayerGrantTests(unittest.TestCase):
             denied = game.act("pilot:A", {"action_id": row["id"], "targets": ["B"], "pay": "auto"})
             self.assertFalse(denied.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            play = game.act("pilot:A", {"action_id": offer(spell)["id"],
+            play = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer(spell)["id"],
                                         "targets": [believer.ref], "pay": "auto"})
-            self.assertTrue(play.ok, play.summary)
             self.resolve(game)
             self.assertEqual("hand", game.state.cards[believer.object_id].zone)
         row = offer(shock)

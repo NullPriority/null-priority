@@ -16,6 +16,7 @@ from scripts.build_test_database import build_fixture_database
 import test_announced_hand_discard_costs as controls
 import test_attached_protection_exceptions as combat_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class CostDefinedXTests(unittest.TestCase):
@@ -43,11 +44,9 @@ class CostDefinedXTests(unittest.TestCase):
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/announced-target-cardinality-cards.json',
             ROOT/'tests/fixtures/entry-copy-cards.json',ROOT/'tests/fixtures/fixed-stack-spell-copy-cards.json',
             ROOT/'tests/fixtures/targeted-spell-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Cost defined X',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Cost defined X')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_turbulent_dreams_uses_hand_price_x_without_adding_x_to_mana(self):
         session=self.session(750800);source=self.add(session.engine,'Turbulent Dreams',zone='hand')

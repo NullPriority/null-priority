@@ -47,6 +47,7 @@ from p2_wire_compiler_assertions import (
 )
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -135,9 +136,7 @@ class P2WireSA11CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_11_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
@@ -251,9 +250,7 @@ class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase)
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_world_at_war_stacks_after_second_main_only(self):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -325,8 +322,7 @@ class RegisteredSecondMainCombatTests(InheritedNativeFixture, unittest.TestCase)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("exile", game.state.stack[-1].context["cast_origin"])
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[spell.object_id].zone)

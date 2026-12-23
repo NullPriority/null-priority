@@ -1,8 +1,7 @@
 """Native evidence for separate shields over the current controlled creature set."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
@@ -10,13 +9,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.regeneration import CONTROLLED_CREATURE_REGENERATION_CAPABILITY, controlled_creature_regeneration_effect
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -91,11 +86,9 @@ class ControlledCreatureRegenerationTests(InheritedNativeFixture, unittest.TestC
                     if row["id"].startswith("activate:" + source.ref + ":"))
         command = {"action_id": offered["id"], "pay": "auto"}
         before = authoritative_state_hash(game.state)
-        denied = game.act("pilot:B", command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(["graveyard"], self.zones(game, (source,)))
         self.assertEqual([0, 0, 0], self.shields(game, (source, ally, foreign)))
         self.assertIsNone(self.resolve(game))

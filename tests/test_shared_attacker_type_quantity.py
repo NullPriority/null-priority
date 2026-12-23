@@ -77,8 +77,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         self.until(game, lambda current: current.state.pending_decision is not None
                    and current.state.pending_decision.kind == "combat.attackers")
         command = {"action_id": "attack", "attackers": {card.ref: seat for card, seat in assignments}}
-        attack = game.act("pilot:A", command)
-        self.assertTrue(attack.ok, attack.summary)
+        attack = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("trigger.order", game.state.pending_decision.kind)
         items = [item for batch in game.state.pending_trigger_batches for item in batch.items]
         if resolve_first is not None:
@@ -169,8 +168,7 @@ class SharedAttackerTypeQuantityTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", choice).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", choice)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertIsNone(self.resolve(game))
         expected = ((vanguard, 3), (traveler, 4), (automaton, 5), (goblin, 3))
         for card, power in expected:

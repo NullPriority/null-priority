@@ -25,6 +25,7 @@ from quorune.rules.graveyard_return_choices import (
 from quorune.semantic_choices.context import SemanticChoiceContext, SnapshotSemanticChoiceQuery
 from quorune.semantic_choices.graveyard_return import GraveyardReturnChoiceHandler
 from quorune.semantic_choices.model import SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 
 def row(ref, *, owner='A', controller=None, zone='graveyard', types=('creature',), incarnation=1, token=False,
@@ -531,8 +532,7 @@ class GraveyardReturnChoiceNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Graveyard choice',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions
@@ -761,10 +761,7 @@ class TakenumaNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Takenuma witness", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def channel_offer(self, session, source, generic):
         self.ready(session, source, {"C": 3, "B": 1})

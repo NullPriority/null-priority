@@ -28,6 +28,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 class B2w2VisibilityTriggerTests(unittest.TestCase):
@@ -37,9 +38,7 @@ class B2w2VisibilityTriggerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)
@@ -258,9 +257,7 @@ class B2w2CR6036bEntryCharacteristicsTests(InheritedNativeFixture, unittest.Test
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _start(self, game, *cards, mana=None):
         for card in cards:
@@ -380,9 +377,7 @@ class B2w2CR6072hGuardTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b2w2_607_2h_paragraph_guard_fails_closed_on_whitespace_and_non_str(self) -> None:
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=6072801)

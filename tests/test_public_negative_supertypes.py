@@ -9,13 +9,11 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicNegativeSupertypeCompilerTests(unittest.TestCase):
@@ -68,15 +66,9 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-characteristic-enchant-cards.json',
             ROOT/'tests/fixtures/public-negative-supertype-cards.json'],path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Negative supertype',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Negative supertype', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def private_and_replay(self,session,private):
         for viewer in 'ABD':
@@ -153,8 +145,7 @@ class PublicNegativeSupertypeRuntimeTests(unittest.TestCase):
         before=authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B',command).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
-        accepted=session.act('pilot:A',command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A',command)
         session=self.replay(session,load=True)
         self.assertIsNone(self.resolve(session))
         self.assertEqual('graveyard',session.state.cards[taiga.object_id].zone)

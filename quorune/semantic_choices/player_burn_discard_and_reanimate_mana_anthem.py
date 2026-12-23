@@ -28,7 +28,6 @@ from ..semantic_runtime.player_burn_discard_and_reanimate_mana_anthem import (
     resolve_blightning_target,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -42,6 +41,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -70,8 +70,7 @@ class BlightningChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or effect.get("target_player") or "")
         prevented_damage = int(effect.get("prevented_damage") or 0)
         redirected_to = str(effect.get("redirected_to") or "")
@@ -374,8 +373,7 @@ class TorrentOfSoulsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_mana_spent = (
             effect.get("mana_spent_counts")
             if "mana_spent_counts" in effect

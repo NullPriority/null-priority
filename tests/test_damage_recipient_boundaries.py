@@ -1,5 +1,6 @@
 """Pinned CR 120.1, 120.2 and 120.4 transaction boundaries."""
 
+import scenario_protocol_fixture as scenario
 from itertools import combinations, product
 import unittest
 
@@ -370,15 +371,13 @@ class DamageTransactionTests(DamageReplacementPipelineBase):
             self.assertEqual(["pilot:" + seat], game.pending_principals())
             self.assertFalse(game.state.started)
             self.assertEqual(hands, {s: tuple(game.state.players[s].zones["hand"]) for s in "ABCD"})
-            result = game.act("pilot:" + seat, {"a": action})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"a": action})
         self.assertEqual([1, 0, 1, 0], [game.state.players[s].mulligans_taken for s in "ABCD"])
         for seat in "DB":
             self.assertEqual(hands[seat], tuple(game.state.players[seat].zones["hand"]))
         for seat in "CA":
             self.assertEqual(["pilot:" + seat], game.pending_principals())
-            result = game.act("pilot:" + seat, {"a": "keep"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"a": "keep"})
         self.assertTrue(game.state.started)
         self.assertEqual("C", game.state.active_player)
         self.assertEqual(list("CDAB"), game.engine.apnap_order())

@@ -195,7 +195,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
@@ -504,12 +504,10 @@ ALTERNATE_MASTERY = "plain-alternative-ab1"
 
 
 class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="baleful-mastery.sqlite3",
         sources=("baleful-mastery-cards.json",),
         deck_name="Baleful Mastery",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def scene(self, seed):
@@ -536,8 +534,7 @@ class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
         return item
 
     def choose(self, game, seat, **fields):
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def test_mastery_exact_physical_spell_requires_bound_price_draw_then_one_target_exile(self):
         from copy import deepcopy
@@ -605,8 +602,7 @@ class BalefulMasteryNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(["C"], self.resolve(game).actors)
         self.assertNotIn(private.ref, str(game.packet("pilot:C", full=True)))
         before = authoritative_state_hash(game.state)
-        refused = game.act("pilot:C", {"action_id": "choose", "opponent": "C"})
-        self.assertFalse(refused.ok, refused.summary)
+        refused = scenario.rejected_action(self, game.act, "pilot:C", {"action_id": "choose", "opponent": "C"})
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         event_start = len(game.state.events)

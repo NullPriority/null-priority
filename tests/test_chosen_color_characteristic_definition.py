@@ -1,4 +1,5 @@
 """Native evidence for a source definition using the color chosen on entry."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -86,8 +87,7 @@ class ChosenColorCharacteristicDefinitionTests(InheritedNativeFixture, unittest.
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertNotIn(secret.ref, json.dumps(game.packet("pilot:A", full=True)))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("battlefield", game.state.cards[spirit.object_id].zone,
                          "The selected count must keep the original on the battlefield")
         self.assertEqual("B", game.state.cards[spirit.object_id].annotations["chosen_color"])
@@ -95,8 +95,7 @@ class ChosenColorCharacteristicDefinitionTests(InheritedNativeFixture, unittest.
 
         self.cast_for(game, "B", second, reserve={"C": 2, "W": 2})
         self.assertEqual("replacement.order", self.resolve(game).kind)
-        result = game.act("pilot:B", self.color_command(game, "B", "U"))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", self.color_command(game, "B", "U"))
         self.assertEqual((2, 2), self.stats(game, second))
         self.assertEqual((2, 2), self.stats(game, spirit))
         data = game.engine._effective_card_data(game.state.cards[second.object_id], maximum_layer=Layer.COLOR)

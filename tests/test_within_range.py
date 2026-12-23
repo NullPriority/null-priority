@@ -3,21 +3,15 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.per_player_query_life import (
     OPPONENT_DIRECT_ATTACKER_COUNT_CAPABILITY, per_player_query_life_program_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Within Range"
@@ -25,18 +19,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class WithinRangeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='within-range.sqlite3',
         sources=('bound-effect-program-cards.json', 'within-range-cards.json'),
         deck_name='Within Range',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _attack(self, seed):
         game = self.session(seed)
@@ -60,8 +49,7 @@ class WithinRangeTests(InheritedNativeFixture, unittest.TestCase):
         declaration = {"action_id": "attack", "attackers": dict(zip(
             (card.ref for card in attackers), ("B", "B", "C", walker.ref),
         ))}
-        result = game.act("pilot:A", declaration)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", declaration)
         trigger, = [row for row in game.state.stack if row.source_object_id == source.object_id]
         self.assertFalse(trigger.targets)
         self.assertEqual("A", trigger.controller)

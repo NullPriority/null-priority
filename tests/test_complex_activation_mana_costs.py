@@ -47,6 +47,8 @@ from quorune.rules.activation.model import (
 from quorune.rules.activation.proposal import build_activation_proposal
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -280,10 +282,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, *card_names: str, seed: int, players: int = 2):
         deck = copy.deepcopy(self.mishra)
@@ -701,11 +700,7 @@ class ComplexActivationManaRuntimeTests(unittest.TestCase):
         self.assertFalse(any(engine.state.players["A"].mana_pool.values()))
         self.assertNotIn(MANA_PROVENANCE_KEY, engine.state.players["A"].stats)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "complex-snow-activation"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "complex-snow-activation")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_exact_pool_payment_requires_the_selected_snow_unit(self):

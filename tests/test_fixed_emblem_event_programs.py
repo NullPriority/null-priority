@@ -18,6 +18,7 @@ from quorune.rules.emblem_cast_target_control import CAPABILITY as CAST_CONTROL_
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT/'tests/fixtures/fixed-emblem-event-cards.json'
 NAMES = ['Vraska, Golgari Queen', 'Sorin, Solemn Visitor', 'Jace, Unraveler of Secrets', 'Ral, Izzet Viceroy']
@@ -84,8 +85,7 @@ class FixedEmblemEventCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'emblem-events.sqlite3'
         build_fixture_database([FIXTURE], path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_originals_have_normal_complete_binding_and_command_only_children(self):
         from quorune.semantics import SemanticRegistry

@@ -1,20 +1,13 @@
 """Prevention mills twice the incoming damage, even when prevention fails."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
-from pathlib import Path
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class PreventionDoubleMillTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='prevention-mill.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -22,8 +15,6 @@ class PreventionDoubleMillTests(InheritedNativeFixture, unittest.TestCase):
             'prevention-double-mill-cards.json',
         ),
         deck_name='Prevention',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_controller_takes_only_unpreventable_damage_but_mills_for_both(self):

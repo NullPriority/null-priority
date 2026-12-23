@@ -2,17 +2,11 @@
 import scenario_protocol_fixture as scenario
 import unittest
 import source_counter_pronoun_fixture as fixtures
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceCounterPronounNativeTests(fixtures.SourceCounterPronounFixture, unittest.TestCase):
@@ -135,7 +129,7 @@ class SourceCounterPronounNativeTests(fixtures.SourceCounterPronounFixture, unit
         self.private(s);self.replay(s, load=True)
 
 class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="questing-druid.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -146,14 +140,9 @@ class QuestingDruidCastCounterTests(InheritedNativeFixture, unittest.TestCase):
             "life-gain-prohibition-cards.json",
         ),
         deck_name="Spell color trigger witness",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def druid_counter_count(self, game, druid):
         return game.state.cards[druid.object_id].counters.get("+1/+1", 0)

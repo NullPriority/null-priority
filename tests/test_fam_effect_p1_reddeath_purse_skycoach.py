@@ -44,6 +44,7 @@ from quorune.semantic_runtime.target_become_prepared import (
 )
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -294,10 +295,7 @@ class ThreeP1RedDeathPurseSkycoachRuntimeReplayTests(unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fameff_p1_red_death_goads_draws_adds_red_and_replays(self) -> None:
         session = self.session(740047)
@@ -342,8 +340,7 @@ class ThreeP1RedDeathPurseSkycoachRuntimeReplayTests(unittest.TestCase):
             if session.state.cards[oid].is_token
         ]
         act = next(r for r in self.actions(session) if r["id"].startswith(f"activate:{purse.ref}:"))
-        res = session.act("pilot:A", {"action_id": act["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": act["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))
 

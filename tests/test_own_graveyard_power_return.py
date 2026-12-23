@@ -78,8 +78,7 @@ class OwnGraveyardPowerReturnTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(face, item.label)
         self.assertEqual([], item.targets)

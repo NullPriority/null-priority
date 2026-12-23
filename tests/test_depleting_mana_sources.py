@@ -21,6 +21,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_fixed_mana_abilities as actions
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 
 LANDS=('Hickory Woodlot','Saprazzan Skerry','Peat Bog','Sandstone Needle','Remote Farm','Gemstone Mine')
 
@@ -66,8 +67,7 @@ class DepletingManaNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Depleting mana sources',[DeckEntry('Sliver Hivelord',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def finish(self,s,private):
         for seat in 'ABCD':

@@ -15,7 +15,6 @@ from ..rules.hostile_negotiations import (
     opponents_list,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

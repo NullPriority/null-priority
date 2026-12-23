@@ -21,6 +21,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.committed_mill_cards import PUBLIC_MILLED_CARDS_CAPABILITY
 from quorune.rules.milled_permanent_battlefield import MILL_PERMANENT_ENTRY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Bramble Familiar // Fetch Quest"
@@ -56,12 +57,7 @@ class CommittedMillBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
             fixtures.append(selected)
         database = folder / "committed-mill-battlefield.sqlite3"
         build_fixture_database(fixtures, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Choose one committed Mill card", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Choose one committed Mill card")
 
     def arrange_mill(self, game, names):
         cards = tuple(self.add(game.engine, name, zone="library", ref=f"mill-result-{i}")
@@ -733,12 +729,7 @@ class CommittedAttackLandTests(InheritedNativeFixture, unittest.TestCase):
         support = ("bound-effect-program-cards", "combat-removal-cards", "committed-milled-creature-tokens-cards")
         database = folder / "committed-attack-land.sqlite3"
         build_fixture_database([source, *(ROOT / f"tests/fixtures/{name}.json" for name in support)], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed attack land witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Committed attack land witness")
 
     def attack_group(self, seed, *, exile=False):
         game = self.session(seed)

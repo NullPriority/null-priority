@@ -3,23 +3,18 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.entry_copy import GRAVEYARD_PAIR_COPY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -32,7 +27,7 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
     negative="Trial Withered Sentinel"
     token_spell="Cackling Counterpart"
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="graveyard-pair-copy.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -40,8 +35,6 @@ class GraveyardPairCopyTests(InheritedNativeFixture, unittest.TestCase):
             "graveyard-pair-copy-cards.json",
         ),
         deck_name="Graveyard entry copy",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _begin(self,game,source):

@@ -2,12 +2,9 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import test_reanimation_followup as linked
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.native_rules import native
@@ -29,12 +26,10 @@ class ReturnedCreatureTests(unittest.TestCase):
     assert_closed = linked.ReanimationFollowupNativeTests.assert_closed
     reject = linked.ReanimationFollowupNativeTests.reject
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='qualities.sqlite3',
         sources=('bound-effect-program-cards.json', 'reanimation-followup-cards.json', 'precons-wave2-cards.json'),
         deck_name='Returned creature',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         cleanup_temporary=True,
         cleanup_database=True,
     )

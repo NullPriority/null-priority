@@ -13,16 +13,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import CharacteristicQuantityScope
 from quorune.compiler import source_self_effect_templates
 from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 

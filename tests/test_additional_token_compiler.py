@@ -20,6 +20,7 @@ from quorune.semantic_runtime import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.standard_token_abilities import TOKEN_ABILITY_PROFILE_FIELD
+from native_database_fixture import native_database_teardown
 
 
 def additional_token_record(
@@ -117,9 +118,7 @@ class AdditionalTokenCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_family_lowers_exact_filters_and_definitions(self):
         cases = (

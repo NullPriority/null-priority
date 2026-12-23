@@ -8,12 +8,9 @@ from ..replacement.immutable import FrozenMap
 from ..rules.source_upkeep_handoff import decode_source_upkeep_handoff
 from ..semantic_runtime.control_intents import UpkeepSourceHandoffIntent
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

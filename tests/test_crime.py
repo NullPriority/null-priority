@@ -6,6 +6,7 @@ from dataclasses import FrozenInstanceError
 
 from quorune.crime_model import CrimeTarget,classify_crime
 from quorune.model import TurnHistory,TurnHistoryEvent
+from native_database_fixture import native_database_teardown
 
 
 class CrimeClassificationTests(unittest.TestCase):
@@ -228,8 +229,7 @@ class CrimeNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Crime events',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed,actor='A'):
         from copy import deepcopy

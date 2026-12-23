@@ -27,7 +27,6 @@ from ..semantic_runtime.unblocked_top_library_peek_and_counter_strip_pump import
     validate_counter_removals,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

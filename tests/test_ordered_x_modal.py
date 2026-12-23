@@ -1,5 +1,6 @@
 """Native modal X announcements, four-seat results and exact replay."""
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -71,16 +72,14 @@ class OrderedXModalNativeTests(InheritedNativeFixture, unittest.TestCase):
         return {"action_id": offer["id"], "x": x, "modes": modes, "targets": groups, "pay": "auto"}
 
     def act_ok(self, session, actor, command):
-        result = session.act(f"pilot:{actor}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, f"pilot:{actor}", command)
 
     def reject(self, session, actor, command):
         from quorune.projection import StateProjector
 
         before = authoritative_state_hash(session.state)
         views = {seat: StateProjector(self.db, session.state)._snapshot(f"pilot:{seat}") for seat in "ABCD"}
-        result = session.act(f"pilot:{actor}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertEqual(views, {seat: StateProjector(self.db, session.state)._snapshot(f"pilot:{seat}")
                                  for seat in "ABCD"})

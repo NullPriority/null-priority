@@ -1,19 +1,13 @@
 """The actual controller's receipt and existing permanent counter replacement."""
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 NAME="Winding Constrictor"
 
@@ -36,12 +30,10 @@ class ReceivedCounterReplacementTests(InheritedNativeFixture, unittest.TestCase)
         decision=self.resolve(game)
         self.assertEqual(("semantic.choice",["B"]),(decision.kind,decision.actors))
         saved_hash=authoritative_state_hash(game.state)
-        reply=game.act("pilot:A",{"action_id":"choose","objects":refs})
-        self.assertFalse(reply.ok,reply.summary)
+        reply = scenario.rejected_action(self, game.act, "pilot:A",{"action_id":"choose","objects":refs})
         self.assertEqual(saved_hash,authoritative_state_hash(game.state))
         game=self.replay(game,load=True)
-        response=game.act("pilot:B",{"action_id":"choose","objects":refs})
-        self.assertTrue(response.ok,response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:B",{"action_id":"choose","objects":refs})
         self.assertIsNone(self.resolve(game))
         return game
 

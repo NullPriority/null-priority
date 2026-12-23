@@ -13,16 +13,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_public_history_queries as history_fixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnHistory, TurnHistoryEvent
 from quorune.public_history_query_model import (
     PERMANENT_DEATH_HISTORY_CAPABILITY, PublicHistoryQuerySpec, public_history_query_value,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class PermanentDeathFactTests(unittest.TestCase):
@@ -67,13 +65,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         path = Path(cls.temporary.name) / "permanent-death-amounts.sqlite3"
         fixtures = ("bound-effect-program-cards", "activated-self-transform-cards", "permanent-death-amount-cards")
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Permanent death amounts",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="Permanent death amounts")
 
     def sacrifice(self, session, seat, altar, creature):
         self.priority(session, seat)
@@ -83,8 +75,7 @@ class PermanentDeathAmountNativeTests(InheritedNativeFixture, unittest.TestCase)
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def test_actual_zuberas_count_later_foreign_token_death_and_exclude_exile(self):
         session = self.session(70046081)

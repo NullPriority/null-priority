@@ -15,6 +15,8 @@ from quorune.record import (
     replay_record,
 )
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class CommandZoneRuleTests(unittest.TestCase):
@@ -22,9 +24,7 @@ class CommandZoneRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -322,12 +322,7 @@ class CommandZoneRuleTests(unittest.TestCase):
                 for card in engine.state.cards.values()
             )
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "command-zone-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "command-zone-record")
 
     def test_standalone_auto_profile_covers_all_supported_seat_counts(self):
         from dataclasses import replace

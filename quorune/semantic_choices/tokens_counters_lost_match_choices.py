@@ -33,7 +33,6 @@ from ..semantic_runtime.tokens_counters_lost_match_runtime import (
     validate_lost_days_choice,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

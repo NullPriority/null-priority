@@ -21,7 +21,6 @@ from ..semantic_runtime.block_burn_and_escalate_modes import (
     validate_blessed_alliance_modes,
 )
 from .model import (
-    AutoContinue,
     FrozenMap,
     ObjectChoice,
     ScalarChoice,

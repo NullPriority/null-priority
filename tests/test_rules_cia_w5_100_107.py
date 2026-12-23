@@ -38,6 +38,7 @@ from quorune.variant_setup import Card, FirstChoice, Kind, Profile, Seat, Varian
 from scripts.build_test_database import build_fixture_database
 from tests.test_activated_companion import TEXT as ZIRDA_TEXT
 from tests.test_subgame_transfer import _end, _parent, _start
+from common import assert_saved_fixture_replay
 
 
 class _OverlayCardDb:
@@ -230,11 +231,7 @@ class RulesCiaW5ChoiceOrderingTests(DamageReplacementPipelineBase):
         self.assertTrue(res.ok, res.summary)
         self.assertEqual(38, engine.state.players["B"].life)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as tmp:
-            rec = Path(tmp) / "cia-101-4c"
-            session.save(rec)
-            replay = replay_record(rec, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "cia-101-4c")
         self.assertEqual(expected, replay["final_state_hash"])
 
 

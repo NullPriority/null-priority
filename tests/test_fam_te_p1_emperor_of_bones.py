@@ -27,6 +27,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -79,10 +80,7 @@ class FamTriggerEffectP1EmperorOfBonesTests(InheritedNativeFixture, unittest.Tes
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_emperor_of_bones_compiles_exact_and_binds_strictly(self):
         record = self.db.lookup("Emperor of Bones", fuzzy=False)

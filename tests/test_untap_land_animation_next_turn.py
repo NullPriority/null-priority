@@ -11,13 +11,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_next_personal_turn_protection as prior_protection
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.resolution_characteristic_model import (
     NEXT_TURN_TARGET_LAND_ANIMATION_CAPABILITY, next_turn_target_land_animation_effects,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_resolution_characteristic_shapes import fixed_resolution_characteristics_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
 

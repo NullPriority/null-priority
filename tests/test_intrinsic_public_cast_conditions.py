@@ -10,12 +10,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiled_cast_timing import compiled_self_cast_restriction_reason
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 from quorune.compiler.public_state_queries import fixed_public_state_condition
@@ -24,6 +21,7 @@ from quorune.continuous_conditions import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.self_cast_restrictions import SelfCastRestrictionHandler
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class IntrinsicPublicCastConditionModelTests(unittest.TestCase):
@@ -98,16 +96,9 @@ class IntrinsicPublicCastConditionNativeTests(InheritedNativeFixture, unittest.T
         path = Path(cls.temp.name)/'intrinsic-public-casts.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/intrinsic-public-cast-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Intrinsic public casts', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Intrinsic public casts')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self, session):
         self.priority(session, 'A')

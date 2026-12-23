@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -33,6 +31,8 @@ from quorune.semantic_runtime.cast_permissions import (
     default_cast_permission_registry,
 )
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -80,9 +80,7 @@ class FlashCastTimingTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def card(engine, seat: str, name: str):
@@ -327,11 +325,7 @@ class FlashCastTimingTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "flash-cast-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "flash-cast-replay")
 
 
 if __name__ == "__main__":

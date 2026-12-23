@@ -7,12 +7,11 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.extra_turn_templates import fixed_extra_turn_effect_template
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ExplicitControllerExtraTurnCompilerTests(unittest.TestCase):
@@ -88,16 +87,9 @@ class ExplicitControllerExtraTurnNativeTests(InheritedNativeFixture, unittest.Te
             ROOT/'tests/fixtures/attacking-creature-next-untap-cards.json',
             ROOT/'tests/fixtures/additional-conditional-modifier-cards.json',
             ROOT/'tests/fixtures/trouble-in-pairs-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Explicit controller turns', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Explicit controller turns')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def world(self, seed, *, donate=False):
         session = self.session(seed)

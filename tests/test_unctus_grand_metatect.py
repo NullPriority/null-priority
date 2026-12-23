@@ -10,12 +10,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import TARGET_CARD_TYPE_ADDITION_VERSION, fixed_resolution_characteristic_instruction
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -67,8 +64,7 @@ class UnctusGrandMetatectTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:A", {**command, "targets": [foreign.ref]}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 life = game.state.players["A"].life
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual(life - (2 if life_payment else 0), game.state.players["A"].life)
                 self.assertEqual(int(life_payment), game.state.players["A"].mana_pool.get("U", 0))
                 self.settle(game)

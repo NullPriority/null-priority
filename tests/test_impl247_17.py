@@ -21,6 +21,7 @@ from quorune.rules.mana_pool_payment import (
     ManaPoolAllocation, ManaPoolPaymentError, PoolManaUnit, payable_mana_pool_rows,
 )
 from quorune.util import normalize_mana_bundle
+from native_database_fixture import native_database_teardown
 
 
 class OriginRuntimeTests(TestCase):
@@ -28,9 +29,7 @@ class OriginRuntimeTests(TestCase):
     def setUpClass(cls):
         cls.db, cls.first, cls.second = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def engine(self):
         session = make_session(self.db, self.first, self.second, players=2, seed=24717)

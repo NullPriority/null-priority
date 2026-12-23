@@ -47,6 +47,8 @@ from quorune.rules.unbound_flourishing import (
 from quorune.semantic_choices.context import SemanticChoiceContext
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceFrame
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -242,9 +244,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
     def setUpClass(cls):
         cls.db = CardDatabase(str(PINNED_DB))
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     # ------------------------------------------------------------------
     # Compiler & semantic choice registration
@@ -529,11 +529,7 @@ class TestP1W2AshlingUnboundE2E(unittest.TestCase):
         self.assertNotIn("evoked", creature.annotations)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "granted-evoke"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "granted-evoke")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_granted_evoke_survives_ashling_departure(self):

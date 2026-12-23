@@ -6,14 +6,12 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.return_to_hand_templates import targeted_own_graveyard_return_to_hand_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.graveyard_target_unions import CAPABILITY, mixed_graveyard_target_from_schema
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targets import target_plan
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class HavenTests(InheritedNativeFixture, unittest.TestCase):
@@ -30,10 +28,7 @@ class HavenTests(InheritedNativeFixture, unittest.TestCase):
         db = folder / "haven.sqlite3"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
                                 fixtures / "graveyard-mixed-target-cards.json", path], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Haven", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Haven")
 
     def test_pairs_and_withdrawal(self):
         template = targeted_own_graveyard_return_to_hand_effect_template(
@@ -66,8 +61,7 @@ class HavenTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", {**command, "targets": [bad.ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {**command, "targets": [own.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": [own.ref]})
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))

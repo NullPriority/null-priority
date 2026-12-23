@@ -42,6 +42,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_processing import begin_pending_trigger_batch
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 CAPABILITY_REGISTRY_PATH = (
@@ -286,9 +288,7 @@ class FixedTokenCreationCompilerTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
 
     def test_restricted_token_mana_binds_creator_and_quoted_activation(self):
@@ -1915,11 +1915,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         self.assertEqual(life_before["A"] + 2, engine.state.players["A"].life)
         self.assertEqual(life_before["B"] + 2, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-token-ability-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-token-ability-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_compiled_fixed_token_batch_is_one_simultaneous_transaction(self):
@@ -2099,11 +2095,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "clue-token-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "clue-token-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def _install_replacement_sources(self, engine, names):
@@ -2198,11 +2190,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
             },
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-token-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-token-record")
         self.assertEqual(2, replay["commands"])
 
     def test_selected_soldier_cost_resolves_combat_prevention_and_replays(
@@ -2322,11 +2310,7 @@ class FixedTokenCreationRuntimeTests(unittest.TestCase):
         self.assertEqual("all", shield.mode.value)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "knight-captain-prevention"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "knight-captain-prevention")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         life_before = engine.state.players["A"].life
@@ -3212,10 +3196,7 @@ class TokenCopyCopiableBoundaryActionTests(unittest.TestCase):
             DeckEntry("Generic Blink Plains", 15),
         ], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _scenario_records(self, *names):
         # Resolve every submitted name, even when it has no program to compile.
@@ -3567,10 +3548,7 @@ class PostEntryCopyGrantTests(unittest.TestCase):
             DeckEntry("Generic Blink Plains", 15),
         ], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def create_session(self, seed, *names):
         session = self.session(seed)
@@ -3917,10 +3895,7 @@ class LiveDefinedTokenRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Live token definitions", [DeckEntry("Generic Bound Commander", 1, "commander"),
                                   DeckEntry("Generic Bound Plains", 20)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _stats(self, session, card):
         return tuple(session.engine._numeric_stat(card.object_id, field) for field in ("power", "toughness"))
@@ -4046,10 +4021,7 @@ class DistributedTokenCreationRuntimeTests(unittest.TestCase):
             [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 20)],
             ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _tokens(self, session):
         return [card for card in session.state.cards.values() if card.is_token and card.zone == "battlefield"]

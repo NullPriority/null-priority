@@ -5,8 +5,7 @@ from collections.abc import Mapping
 from ..replacement.immutable import FrozenMap
 from ..rules.source_counter_mill_choice import OFFER_FIELD, declined_mill_effect
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

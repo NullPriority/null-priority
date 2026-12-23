@@ -21,6 +21,8 @@ Covers 3 Doctor Who (WHO) Sagas (``counter.producer``):
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
@@ -79,6 +81,7 @@ from quorune.semantic_runtime.tokens_counters_06_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.trigger_processing import begin_pending_trigger_batch, enqueue_trigger_batch
+from native_database_fixture import native_database_teardown
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -147,31 +150,8 @@ def _build_session(db: CardDatabase, seed: int = 4101) -> tuple[CommanderSession
 
     engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
-    for _ in range(24):
-        if engine.state.phase == "precombat_main" and engine.state.active_player == "A":
-            break
-        dec = session.state.pending_decision
-        if dec is None or dec.kind != "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        res = session.act(principals[0], {"action_id": "pass"})
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
+    p2_session.advance_to_a_precombat_main(engine, session)
     return session, trusted_reg
 
 
@@ -378,9 +358,7 @@ class RegisteredSagaChapterTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _proliferate(self, game, saga, plan):
         self.cast(game, "A", plan)

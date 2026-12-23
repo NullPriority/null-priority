@@ -28,6 +28,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.runtime import GameActor
 from quorune.service import GameService
+from native_database_fixture import native_database_teardown
 
 
 class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
@@ -40,9 +41,7 @@ class CommanderDeckCardTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 30),
         ], ["Derevi, Empyrial Tactician"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def known_top_turn_scene(self, *, return_source="Synthetic Turn-Thread Broker", turn_source="Time Warp"):
         game = self.session(1987249344234872)

@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 from quorune.cumulative_object_upkeep import CumulativeObjectUpkeepSpec,compile_cumulative_object_upkeep
 from quorune.rules.cumulative_object_upkeep import CONTROLLER_UPKEEP,cumulative_object_upkeep_runtime_dependencies
+from native_database_fixture import native_database_teardown
 
 class CumulativeObjectUpkeepModelTests(unittest.TestCase):
     def test_closed_costs_roundtrip_and_keep_historical_wrapper_versions_rejected(self):
@@ -85,8 +86,7 @@ class CumulativeObjectUpkeepCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'cumulative-objects-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/cumulative-object-upkeep-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_three_full_originals_close_normally_with_unannotated_runtime_minimum(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs

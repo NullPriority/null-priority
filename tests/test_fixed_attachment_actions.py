@@ -15,7 +15,7 @@ from common import reset_rules_fixture_session_with_empty_triggers
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.ability_fragments import (
     ProtectionQualityKind,
     ProtectionSpec,
@@ -39,6 +39,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.evidence import _capability_validation_snapshot
 from quorune.rules.attachment_action_capability_shapes import is_closed_fixed_source_equipment_activation_program
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-attachment-actions-cards.json"
@@ -46,7 +47,7 @@ PRINTED_FIXTURE = ROOT / "tests" / "fixtures" / "printed-source-attachment-cards
 
 
 class EventCounterThresholdTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="event-counter-threshold.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -54,14 +55,9 @@ class EventCounterThresholdTests(InheritedNativeFixture, unittest.TestCase):
             "manifest-cards.json",
         ),
         deck_name="Event counter threshold",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_attached_event_counter_threshold_is_closed_and_keeps_departed_incarnation(self):
         from quorune.card_programs import bind_semantic_program_runtime
@@ -199,15 +195,13 @@ ENTRY_EQUIPMENT_ORIGINALS = (
 
 
 class EntryEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="entry-equipment-attachment.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "entry-equipment-attachment-cards.json",
         ),
         deck_name="Entry equipment attachment",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_entry_equipment_originals_bind(self):
@@ -792,7 +786,7 @@ class FixedAttachmentActionCompilerTests(unittest.TestCase):
 
 
 class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='printed-source-attachment.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -805,8 +799,6 @@ class PrintedSourceAttachmentNativeTests(InheritedNativeFixture, unittest.TestCa
             'printed-source-attachment-cards.json',
         ),
         deck_name='Printed attachment',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def attachment_offers(self, session, source):
@@ -1376,13 +1368,7 @@ class AttachedTokenChoiceNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "attachment-damage-cards.json",
             fixtures / "empty-permanent-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Created attachment choices",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Created attachment choices")
 
     def _open_entry_trigger(self, session, equipment):
         self.cast(session, "A", equipment)
@@ -2734,11 +2720,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
         self.pass_until_empty(session)
         self.assertEqual(target.object_id, source.attached_to)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "attachment-replay"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attachment-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_four_player_restricted_equip_projection_and_replay(self):
@@ -2786,11 +2768,7 @@ class FixedAttachmentActionRuntimeTests(unittest.TestCase):
             )
             self.assertNotIn(source.object_id, json.dumps(packet, sort_keys=True))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "restricted-equip-replay"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "restricted-equip-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_four_player_token_attachment_triggers_replay(self):
@@ -2928,15 +2906,13 @@ class EnteringEquipmentAttachmentTests(InheritedNativeFixture, unittest.TestCase
     hammer = "Hammer of Nazahn"
     aid = "Sigarda's Aid"
 
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="entering-equipment-attachment.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "entering-equipment-attachment-cards.json",
         ),
         deck_name="Entering Equipment attachment",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def choose_attachment(self, game, choice):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -16,6 +17,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_history import record_creature_attack_history
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -199,10 +201,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
@@ -321,7 +320,7 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
         self._record_attacker(engine, attacker, defender="B")
 
         # Negative: cannot pay alternative cost with a non-red card.
-        bad = session.act(
+        bad = scenario.rejected_action_without_message(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{fury.ref}",
@@ -330,13 +329,12 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
                 "exile_cards": [red1.ref, nonred.ref],
             },
         )
-        self.assertFalse(bad.ok)
         self.assertEqual(engine.state.cards[fury.object_id].zone, "hand")
 
         # Positive: exile two red cards from hand -> casts for zero mana, untaps only attacker, schedules combat+main.
         if not session.pending_principals():
             engine._issue_priority("A")
-        ok = session.act(
+        ok = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": f"cast:{fury.ref}",
@@ -345,7 +343,6 @@ class FamilySpellEffectWave1Tests(unittest.TestCase):
                 "exile_cards": [red1.ref, red2.ref],
             },
         )
-        self.assertTrue(ok.ok, ok.summary)
         self._drain_stack(session)
         self.assertEqual(engine.state.cards[red1.object_id].zone, "exile")
         self.assertEqual(engine.state.cards[red2.object_id].zone, "exile")

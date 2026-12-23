@@ -26,6 +26,7 @@ from quorune.rules.damage_permanent_recipients import (
 )
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 EXACT_CARDS = ("Dripping Dead", "Toxin Sliver")
@@ -49,11 +50,7 @@ class Batch10Wave10CombatDestroyTests(InheritedNativeFixture, unittest.TestCase)
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_b10w10_dripping_dead_and_toxin_sliver_compile_exact_and_bind_strictly(self):
         for name in EXACT_CARDS:

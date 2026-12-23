@@ -1,23 +1,16 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-import tempfile
-from pathlib import Path
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_targeted_graveyard_cast as casts
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targeted_graveyard_cast_model import OPPONENT_CAST_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
@@ -25,12 +18,10 @@ class OpponentCastTests(InheritedNativeFixture, unittest.TestCase):
     _choice = casts.TargetedGraveyardCastRuntimeTests._choice
     name = "Diluvian Primordial"
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='opponent-casts.sqlite3',
         sources=('bound-effect-program-cards.json', 'targeted-graveyard-cast-cards.json', 'precons-finish-cards.json'),
         deck_name='Opponent spells',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_entry_cast_per_opponent(self):

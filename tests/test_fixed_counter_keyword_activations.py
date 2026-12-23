@@ -58,6 +58,8 @@ from quorune.semantic_runtime.counter_keyword_abilities import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -160,10 +162,7 @@ class FixedCounterKeywordCompilerTests(unittest.TestCase):
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -422,10 +421,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -830,11 +826,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
             [item.stack_id for item in engine.state.stack],
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "reinforce-card-program-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "reinforce-card-program-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_reinforce_invalid_inputs_are_atomic(self):
@@ -1082,11 +1074,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         self.assertEqual("exile", source.zone)
         self.assertEqual(5, target.counters.get("+1/+1", 0))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "scavenge-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "scavenge-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_counter_keyword_source_departure_does_not_counter_returned_object(self):
@@ -1266,11 +1254,7 @@ class FixedCounterKeywordRuntimeTests(unittest.TestCase):
         self.pass_until(session, lambda: not engine.state.stack)
         self.assertGreater(source.counters.get("level", 0), 1)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "counter-keyword-quantity"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "counter-keyword-quantity")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_activation_zone_cost_resume_mutant_is_killed(self):

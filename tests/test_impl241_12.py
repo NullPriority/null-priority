@@ -10,6 +10,7 @@ from quorune.errors import GameRuleError
 from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind, normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown
 
 
 class CommittedZoneTests(unittest.TestCase):
@@ -17,9 +18,7 @@ class CommittedZoneTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def table(self):
         session = make_session(self.db, self.mishra, self.zimone, players=4, seed=6030610)

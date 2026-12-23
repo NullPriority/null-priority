@@ -20,6 +20,7 @@ from quorune.evoke import (
     is_evoked_annotation, validate_evoke_payment_marker,
 )
 from quorune.errors import GameRuleError
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class FixedManaEvokeIdentityModelTests(unittest.TestCase):
@@ -95,16 +96,9 @@ class FixedManaEvokeIdentityNativeTests(InheritedNativeFixture, unittest.TestCas
         path = Path(cls.temp.name) / 'evoke-identity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-mana-evoke-identity-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Evoke identity', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Evoke identity')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def order(self, session, *, body_first):
         rows = session.packet(session.pending_principals()[0], full=True)['decision']['ctx']['triggers']

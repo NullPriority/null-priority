@@ -20,6 +20,7 @@ from quorune.replacement_effects import (
 )
 from quorune.errors import GameRuleError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -67,10 +68,7 @@ class CopiedSelfEntryCounterActionTests(unittest.TestCase):
             DeckEntry("Generic Blink Plains", 15),
         ], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_trusted_copy_gets_its_own_entry_counters_and_replays(self):
         session = self.session(25510001)

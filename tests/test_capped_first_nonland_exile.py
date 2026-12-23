@@ -1,29 +1,21 @@
 """First-nonland selection is independent of the actual spell cast limit."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class CappedFirstNonlandExileTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="capped-first-nonland-exile.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "capped-first-nonland-exile-cards.json",
         ),
         deck_name="Capped first nonland",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_breaching_stops_at_first_nonland_and_casts_or_picks_it_up(self):
@@ -52,8 +44,7 @@ class CappedFirstNonlandExileTests(InheritedNativeFixture, unittest.TestCase):
                     option, = context["cast_options"]
                     if choice == "cast":
                         response["cast"] = {"cost_option": option["id"]}
-                    result = game.act("pilot:A", response)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", response)
                     self.assertIsNone(self.resolve(game))
                 self.assertEqual("battlefield" if choice == "cast" else "hand",
                                  game.state.cards[first.object_id].zone)

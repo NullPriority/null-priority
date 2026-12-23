@@ -13,7 +13,6 @@ from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
 from quorune.compiler.fixed_top_order_templates import fixed_top_order_template
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.library_order_model import fixed_shuffle_effect,SHUFFLE_OPERATION,SHUFFLE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.record import authoritative_state_hash
@@ -31,6 +30,7 @@ from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
 import test_fixed_top_order as old
 import test_bound_effect_programs as compiler_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/target-library-shuffle-cards.json'
 CANDIDATES=('Soldier of Fortune','Boggart Forager','Lantern of Insight')
@@ -115,10 +115,8 @@ class TargetShuffleRuntimeTests(unittest.TestCase):
  def setUpClass(cls):
   cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'target-shuffle.sqlite3'
   build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-  cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-  cls.deck=DeckDefinition('Target shuffle',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
- @classmethod
- def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+  finish_bound_native_database(cls, path, deck_name='Target shuffle')
+ tearDownClass = native_database_teardown(temporary_attribute='temp')
 
  def world(self,seed,name):
   s=self.start(seed);source=self.add(s.engine,name,zone='hand');self.add(s.engine,'Fervor')

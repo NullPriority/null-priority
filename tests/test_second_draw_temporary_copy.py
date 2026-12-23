@@ -9,6 +9,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 class SecondDrawTemporaryCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -20,9 +21,7 @@ class SecondDrawTemporaryCopyTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_copy_legendary_creature_after_first_draw_and_exile_only_the_copy(self):
         game = self.session(707909)
@@ -42,8 +41,7 @@ class SecondDrawTemporaryCopyTests(InheritedNativeFixture, unittest.TestCase):
         for bad in (source, foreign):
             self.assertFalse(game.act("pilot:A", {"action_id": "choose", "targets": [bad.ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": [model.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [model.ref]})
         self.resolve_top(game)
         token, = (card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield")
         self.assertFalse(token.tapped)

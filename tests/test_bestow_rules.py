@@ -24,6 +24,8 @@ from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_unta
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def focused_database(directory: str) -> CardDatabase:
@@ -45,10 +47,7 @@ class FixedManaBestowCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def lower(self, text: str):
         residuals = []
@@ -212,10 +211,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *records):
         session = make_session(
@@ -642,11 +638,7 @@ class FixedManaBestowRuntimeTests(unittest.TestCase):
             },
         )
         self.assertTrue(result.ok, result.summary)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "bestow-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "bestow-replay")
 
 
 if __name__ == "__main__":

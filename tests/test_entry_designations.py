@@ -34,6 +34,7 @@ from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSna
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import _card_payload, build_fixture_database, compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 
 def composition_record(identity, name, type_line, text, keywords=()):
@@ -74,10 +75,7 @@ class EntryDesignationTests(unittest.TestCase):
         cls.mishra = loader.load(ROOT / "examples/mishra-eminent-one.txt", commander="Mishra, Eminent One", deck_name="Mishra")
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina", deck_name="Zimone")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_entry_designation_vocabulary_and_descriptor_are_closed(self):
         for kind in EntryDesignationKind:

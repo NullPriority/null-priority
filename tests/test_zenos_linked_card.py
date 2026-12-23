@@ -1,5 +1,6 @@
 """Native Zenos and Shinryu choices, linked occurrences, and exact replay."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import json
@@ -12,6 +13,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 ZENOS = "Zenos yae Galvus // Shinryu, Transcendent Rival"
@@ -33,21 +35,14 @@ class ZenosLinkedCardTests(InheritedNativeFixture, unittest.TestCase):
         basic.write_text(json.dumps(base), encoding="utf-8")
         database = local / "zenos-linked.sqlite3"
         build_fixture_database([basic, fixtures / "zenos-linked-card-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Zenos linked choices", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Zenos linked choices")
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def deny(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     @staticmethod

@@ -49,6 +49,7 @@ from quorune.rules.p2_flash_tricks import (
     should_trigger_portal_mage,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 FRAGMENT_PATH = (Path(__file__).resolve().parent / "fixtures" / "cap-fragments" / "P2_wire_flash_tricks_capabilities.json")
@@ -172,10 +173,7 @@ class P2WireFlashTricksTests(unittest.TestCase):
         cls.reg_with_caps = _make_trusted_registry(cls._tmp_path)
         cls.default_reg = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def test_p2_wire_flash_tricks_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)

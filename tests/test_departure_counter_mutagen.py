@@ -1,32 +1,24 @@
 """Create stock Mutagens from the last-known +1/+1 counters of a qualifying creature."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.departure_counter_copy import DEPARTURE_MUTAGEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="departure-counter-mutagen.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "departure-counter-mutagen-cards.json",
         ),
         deck_name="Ooze",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_ooze_uses_counter_lki_for_bounce_and_simultaneous_sba_departures(self):
@@ -44,10 +36,9 @@ class DepartureCounterMutagenTests(InheritedNativeFixture, unittest.TestCase):
                     removal = self.add(session.engine, "Black Sun's Zenith", zone="hand")
                     scenario.prepare_checkpoint(self, session, removal, mana={"C": 5, "B": 2})
                     self.priority(session, "A")
-                    result = session.act("pilot:A", {
+                    result = scenario.accepted_action(self, session.act, "pilot:A", {
                         "action_id": "cast:" + removal.ref, "x": 5, "pay": "auto",
                     })
-                    self.assertTrue(result.ok, result.summary)
                 else:
                     removal = self.add(session.engine, "Unsummon", seat="B", zone="hand")
                     self.add(session.engine, "Island", seat="B", ref="ooze-unsummon-mana")

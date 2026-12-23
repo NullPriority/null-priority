@@ -7,17 +7,13 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from compiler_contract_fixture import assert_demoted_capability_blocks_card
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.replacement.operations import (
     OPPONENTS_DAMAGE_MILL_VERSION,
@@ -30,7 +26,6 @@ from quorune.semantic_runtime.damage_replacements import (
     OpponentsMillPreventionHandler,
     opponents_mill_prevention_descriptor,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
@@ -40,10 +35,7 @@ class FamilyStaticP1MindskinnerTests(InheritedNativeFixture, unittest.TestCase):
         deck_name="Family D P1 Mindskinner fixture",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _assert_mindskinner_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

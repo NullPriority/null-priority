@@ -36,6 +36,7 @@ from quorune.rules.p2_sa_12 import (
 )
 from p2_wire_compiler_assertions import assert_wire_card_exact
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -105,9 +106,7 @@ class P2WireSA12CompilerTests(unittest.TestCase):
         cls.reg_with_caps = load_default_capability_registry()
         cls.reg_implemented = _registry_with_fragment_caps(status="implemented")
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_12_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
@@ -430,9 +429,7 @@ class DeclarationSubtypeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_source_stun_program_requires_the_exact_declaration(self):
         from test_qualified_zone_event_queries import query_record
@@ -512,9 +509,7 @@ class DragonGameplayTests(unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry("Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def check_preflight(self, name):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -553,8 +548,7 @@ class DragonGameplayTests(unittest.TestCase):
         action, = [a["id"] for a in engine._priority_action_hints("A")["actions"]
                    if a["id"].startswith("activate:" + source.ref + ":")]
         self.reject(session, action, "B", pay="auto")
-        result = session.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertIsNone(self.resolve(session))
         self.assertEqual(["5", "6", "5", "1"], [data(c)["power"] for c in (source, ally, enemy, first)])
         self.cast(session, "A", late)

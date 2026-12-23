@@ -25,6 +25,7 @@ from quorune.rules.damage_snapshots import source_snapshot
 from quorune.rules.graveyard_arrival_order import GraveyardArrivalChoiceRequired
 from quorune.selected_graveyard_mill_count import SelectedGraveyardMillCount
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _build_db(directory: str) -> CardDatabase:
@@ -46,10 +47,7 @@ class RulesB9W7Mill70117aAndAuditTests(unittest.TestCase):
         cls.db = _build_db(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(

@@ -6,16 +6,14 @@ from copy import deepcopy
 import gzip
 import json
 from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
-from scripts.build_test_database import build_fixture_database
 from scripts.batched_support_measurement import current_census_delivery_measurement, PROBE_ID
 from scripts.work_selection_cohort_measurements import _measurement
+from native_database_fixture import native_database_teardown
 
 
 class BatchedSupportMeasurementTests(unittest.TestCase):
@@ -69,9 +67,7 @@ class BatchedSupportMeasurementTests(unittest.TestCase):
         sources=('fading-cards.json', 'vanishing-cards.json', 'umbra-armor-cards.json'),
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def fixture(self):
         records={record.oracle_id:record for record in (self.db.lookup(name) for name in ('Skyshroud Ridgeback','Calciderm','Hyena Umbra'))}

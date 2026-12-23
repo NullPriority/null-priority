@@ -6,12 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT = ("Once during each of your turns, you may cast a creature spell from your graveyard by exiling three other cards from your graveyard in addition to paying its other costs.\n"
         "Whenever one or more creatures you control enter, if one or more of them entered from a graveyard or was cast from a graveyard, put two +1/+1 counters on Kotis.")
@@ -28,9 +26,7 @@ class GraveyardThreeCastTests(InheritedNativeFixture, unittest.TestCase):
         cards.append(source)
         fixture=folder/'kotis.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         db=folder/'kotis.sqlite3';build_fixture_database([fixture],db)
-        cls.db=CardDatabase(db);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Kotis permission',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, db, deck_name='Kotis permission')
 
     def test_native_compiler_and_grouped_event_mutations_fail_closed(self):
         record=self.db.lookup('Kotis, Sibsig Champion',fuzzy=False)

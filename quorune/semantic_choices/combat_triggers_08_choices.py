@@ -17,7 +17,6 @@ from ..semantic_runtime.combat_triggers_04_runtime import (
     EtchingsSacrificeAndGrantIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -58,13 +57,7 @@ from ..semantic_runtime.combat_triggers_slimy_battlefield_runtime import (
     legal_discard_refs_in_hand,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
@@ -1171,6 +1164,7 @@ P2_B7_22_CHOICE_HANDLERS = (
 
 # === p2_b7_28_choices ===
 from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .model import choice_source_binding
 
 
 class MassManipulationChoiceHandler:
@@ -1187,8 +1181,7 @@ class MassManipulationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _resolve_x_value(effect, item)
         cont = dict(effect)
         cont["controller"] = controller
@@ -1244,8 +1237,7 @@ class MassManipulationChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _resolve_x_value(effect, item)
         if request is None:
             return intent_completion(
@@ -1296,8 +1288,7 @@ class CavalcadeOfCalamityChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         attacker = _resolve_attacker_card(host_or_query, effect, item)
         attacker_ref = str(
             effect.get("attacker_ref")
@@ -1354,8 +1345,7 @@ class CavalcadeOfCalamityChoiceHandler:
     ) -> SemanticChoiceCompletion:
         if effect.get("trigger_valid") is False:
             return SemanticChoiceCompletion()
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         attacker_ref = str(effect.get("attacker_ref") or "")
         defender_kind = str(effect.get("defender_kind") or "")
         defender_id = str(effect.get("defender_id") or "")

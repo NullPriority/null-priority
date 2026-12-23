@@ -20,6 +20,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class IndependentPaidLifeTests(InheritedNativeFixture, unittest.TestCase):
@@ -33,9 +34,7 @@ class IndependentPaidLifeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_preflight_validates_both_conditional_branches_in_mixed_deck(self):
         from dataclasses import replace
@@ -88,8 +87,7 @@ class IndependentPaidLifeTests(InheritedNativeFixture, unittest.TestCase):
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:C", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 if colors == "WB":
                     self.cast_for(game, "D", copy, [game.state.stack[-1].ref])
                     self.resolve_top(game)
@@ -125,11 +123,9 @@ class PaidManaResolutionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'paid-mana-resolution.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/paid-mana-resolution-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Actual paid mana results',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Actual paid mana results')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def foods(self,session,seat):
         return [c for c in session.state.cards.values() if c.controller==seat and c.zone=='battlefield'

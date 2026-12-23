@@ -8,9 +8,7 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
 from random import Random
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -19,8 +17,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.qualified_library_search_model import (
     CREATURE_KEYWORD_TOP_SEARCH_CAPABILITY,
@@ -32,7 +28,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.current_face_keywords import library_card_keyword_abilities
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -472,8 +467,7 @@ class InstantOrFlashSearchTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, archive)
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in actions if row["action"] == "play_land" and row["card"] == archive.ref)
-        result = game.act("pilot:A", {"action_id": offer["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
         current = game.state.cards[archive.object_id]
         self.assertEqual(("battlefield", "Inundated Archive", True), (current.zone, current.active_face, current.tapped))
         from optional_result_followup_fixture import OptionalResultFollowupFixture

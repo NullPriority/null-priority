@@ -1,6 +1,7 @@
 """Production offers, hidden choices and committed effects for tap activations."""
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
@@ -11,6 +12,7 @@ from common import (
     pass_current, pass_fixture_stack, set_fixture_turn,
 )
 from quorune.record import authoritative_state_hash, checkpoint_envelope
+from native_database_fixture import native_database_teardown
 
 REVEAL = "B'Elanna Torres, Scrapper"
 CAST = "Cmdr. Troi, Outgoing Empath"
@@ -22,9 +24,7 @@ class ConditionalActivationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.first, cls.second = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def game(self, name, *, allies=0):
         first, second = deepcopy(self.first), deepcopy(self.second)
@@ -72,8 +72,7 @@ class ConditionalActivationTests(unittest.TestCase):
         if name == CAST:
             self.assertEqual(["B"], action["target_schema"]["legal_refs"])
             before = authoritative_state_hash(state)
-            denied = game.act("pilot:A", {**command, "targets": ["C"]})
-            self.assertFalse(denied.ok)
+            denied = scenario.rejected_action_without_message(self, game.act, "pilot:A", {**command, "targets": ["C"]})
             self.assertEqual(before, authoritative_state_hash(game.state))
             command["targets"] = ["B"]
         self.act(game, "A", **command)
@@ -81,8 +80,7 @@ class ConditionalActivationTests(unittest.TestCase):
         return game, source.object_id
 
     def act(self, game, seat, **command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def choice(self, game, seat):
         for _ in range(8):

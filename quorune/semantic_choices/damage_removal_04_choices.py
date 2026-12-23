@@ -65,15 +65,11 @@ from ..semantic_runtime.damage_removal_06_runtime import (
     legal_lands_controlled_by,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import legal_refs_choice_context
+from .model import require_choice_version
 
 
 # === p2_b3_55_choices ===
@@ -116,10 +112,8 @@ class ImpulsiveManeuversAttackChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_55_version") != 1:
-            raise SemanticChoiceError(
-                "Impulsive Maneuvers effect version is invalid"
-            )
+        require_choice_version(effect, 'p2_b3_55_version',
+                               'Impulsive Maneuvers effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError(
@@ -233,10 +227,8 @@ class KarplusanMinotaurUpkeepChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_55_version") != 1:
-            raise SemanticChoiceError(
-                "Karplusan Minotaur upkeep effect version is invalid"
-            )
+        require_choice_version(effect, 'p2_b3_55_version',
+                               'Karplusan Minotaur upkeep effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError(
@@ -359,10 +351,8 @@ class KarplusanMinotaurWinDamageChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_55_version") != 1:
-            raise SemanticChoiceError(
-                "Karplusan Minotaur win effect version is invalid"
-            )
+        require_choice_version(effect, 'p2_b3_55_version',
+                               'Karplusan Minotaur win effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError(
@@ -486,10 +476,8 @@ class KarplusanMinotaurLoseDamageChoiceHandler:
     def prepare(
         self, effect: Mapping[str, Any], context: Any
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_55_version") != 1:
-            raise SemanticChoiceError(
-                "Karplusan Minotaur lose effect version is invalid"
-            )
+        require_choice_version(effect, 'p2_b3_55_version',
+                               'Karplusan Minotaur lose effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError(
@@ -771,13 +759,8 @@ class ChainLightningChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield", "player"),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": CHAIN_LIGHTNING_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                CHAIN_LIGHTNING_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1314,13 +1297,8 @@ class EdgeOfAutumnCyclingChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": EDGE_OF_AUTUMN_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                EDGE_OF_AUTUMN_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

@@ -13,7 +13,6 @@ from unittest.mock import patch
 from common import ROOT
 from damage_replacement_support import DamageReplacementPipelineBase
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.damage import (
     DamageError,
     ExcessRoute,
@@ -32,7 +31,6 @@ from quorune.damage_modifier_state import (
 )
 from quorune.damage_prevention_creation import DamageSourceReferences
 from quorune.damage_results import damage_dealt_by_sources
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.dungeon_catalog import DungeonId, VentureMode
 from quorune.dungeon_progress import (
     DungeonJourney,
@@ -44,11 +42,11 @@ from quorune.dungeon_progress import (
 from quorune.model import DelayedTrigger, StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_subtype_damage_batch import (
     controlled_subtype_combat_occurrences,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RulesB12W4DamageTests(DamageReplacementPipelineBase):
@@ -573,18 +571,9 @@ class RulesB12W4TriggerAndDungeonTests(InheritedNativeFixture, unittest.TestCase
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "b12w4.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B12-w4 witness",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="B12-w4 witness")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b12w4_120_9_simultaneous_noncombat_trigger_resolution_and_replay(self):
         game = self.session(12090201)

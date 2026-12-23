@@ -8,6 +8,7 @@ from unittest.mock import patch
 from common import keep_all, load_assets, make_session
 from quorune.engine import GameRuleError
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 class CastingSpellRuleTests(unittest.TestCase):
@@ -15,9 +16,7 @@ class CastingSpellRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(

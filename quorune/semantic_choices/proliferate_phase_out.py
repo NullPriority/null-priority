@@ -4,8 +4,7 @@ from ..replacement.immutable import FrozenMap
 from ..phasing_model import selected_counter_phase_out_effect
 from ..rules.proliferate_phase_out import counter_phase_choice_receipts
 from .model import (
-    AutoContinue, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

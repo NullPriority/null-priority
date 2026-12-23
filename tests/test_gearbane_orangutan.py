@@ -1,7 +1,6 @@
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -9,14 +8,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_effect_payment import MANDATORY_ARTIFACT_SACRIFICE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 SOURCE = "Gearbane Orangutan"
@@ -52,16 +47,14 @@ class GearbaneOrangutanTests(InheritedNativeFixture, unittest.TestCase):
     def rejects(self, game, seat, command):
         before = authoritative_state_hash(game.state)
         count = len(game.commands)
-        reply = game.act(f"pilot:{seat}", command)
-        self.assertFalse(reply.ok, reply.summary)
+        reply = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(count, len(game.commands))
 
     def choose_mode(self, game, mode, targets=()):
         command = {"action_id": "choose", "modes": [mode], "targets": list(targets)}
         self.rejects(game, "D", command)
-        reply = game.act("pilot:A", command)
-        self.assertTrue(reply.ok, reply.summary)
+        reply = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual([mode], list(game.state.stack[-1].modes))
 
     def test_destroy_mode_accepts_zero_or_one_exact_artifact_and_revalidates(self):

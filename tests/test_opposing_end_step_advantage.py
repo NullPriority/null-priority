@@ -9,7 +9,6 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
@@ -220,7 +219,7 @@ class OpponentEndStepLossFreeCounterTests(InheritedNativeFixture, unittest.TestC
 
 
 class OpposingEndStepAdvantageTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='opposing-end-step.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -232,8 +231,6 @@ class OpposingEndStepAdvantageTests(InheritedNativeFixture, unittest.TestCase):
             'controller-turn-basic-land-threshold-power-cards.json',
         ),
         deck_name='Opposing end-step comparisons',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_compiles_independent_exact_conditions_and_current_result_bindings(self):

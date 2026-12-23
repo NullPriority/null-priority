@@ -3,18 +3,12 @@
 from __future__ import annotations
 
 import native_database_fixture as native_fixture
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_cast_reductions import PartyRoles
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 SOURCE = "Hanweir Battlements"
@@ -40,10 +34,7 @@ class B12w2MeldCommanderReplacementTests(InheritedNativeFixture, unittest.TestCa
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _melded_commander_fixture(self, spell_name: str, seed: int):
         game = self.session(seed)

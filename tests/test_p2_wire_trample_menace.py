@@ -122,6 +122,7 @@ from quorune.rules.p2_trample_menace import (
     resolve_vincent_chaos_trigger,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 REGISTRY_PATH = Path(__file__).resolve().parents[1] / "quorune" / "rules" / "capability-registry.json"
@@ -322,9 +323,7 @@ class P2WireTrampleMenaceTests(unittest.TestCase):
         cls.base_registry = load_default_capability_registry()
         cls.reg_with_caps = _registry_with_caps(cls.base_registry)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def tearDown(self) -> None:
         reset_p2_face_registry_cache()

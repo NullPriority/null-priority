@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import unittest
 
@@ -93,8 +94,7 @@ class RetainedRuntime(fixtures.ManaCompositionFixture, unittest.TestCase):
 
     def reject(self, game, actor, **payload):
         before = authoritative_state_hash(game.state)
-        result = game.act(actor, {"action_id": "choose", **payload})
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, game.act, actor, {"action_id": "choose", **payload})
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_klauth_split_and_replay(self):
@@ -106,8 +106,7 @@ class RetainedRuntime(fixtures.ManaCompositionFixture, unittest.TestCase):
         self.reject(game, "pilot:A", mana={"G": 7})
         self.reject(game, "pilot:A", mana={"G": 2, "R": 3})
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "mana": {"G": 2, "R": 4}})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "mana": {"G": 2, "R": 4}})
         self.settle(game)
         player = game.state.players["A"]
         self.assertEqual((2, 4), (player.mana_pool["G"], player.mana_pool["R"]))
@@ -133,8 +132,7 @@ class RetainedRuntime(fixtures.ManaCompositionFixture, unittest.TestCase):
         self.reject(game, "pilot:B", cards=refs)
         self.reject(game, "pilot:A", cards=refs[:1] * 2)
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "cards": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": refs})
         self.settle(game)
         player = game.state.players["A"]
         self.assertEqual(player.mana_pool["R"], 2)

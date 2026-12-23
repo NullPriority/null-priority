@@ -33,6 +33,7 @@ from quorune.rules.casting_additional_costs import (
 )
 from quorune.rules.symbol_mana_value import mana_value_of_cost
 from quorune.zone_object_state import mark_library_card_exiled_face_down
+from native_database_fixture import native_database_teardown
 
 
 def _make_duel(db, mishra, zimone, seed: int) -> CommanderSession:
@@ -158,9 +159,7 @@ class RulesB8W7Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b8w7_121_8_deferred_source_reveal_and_miracle_events_redispatch_on_completion(self) -> None:
         session = _make_duel(self.db, self.mishra, self.zimone, seed=870101)

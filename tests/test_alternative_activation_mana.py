@@ -5,21 +5,15 @@ import scenario_protocol_fixture as scenario
 """CR602.2b: choose one complete printed activation cost and one source tap."""
 
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.activated_ability_catalog import compile_activated_ability_catalog
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Skeleton Shard', 'Heartwood Shard', 'Pearl Shard', 'Granite Shard')
 COLORS = ('B', 'G', 'W', 'R')
@@ -38,18 +32,13 @@ class AlternativeActivationManaTests(unittest.TestCase):
     actions = controls.CompoundDamageRuntimeTests.actions
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='alternative-activation.sqlite3',
         sources=('bound-effect-program-cards.json', 'alternative-activation-cost-cards.json'),
         deck_name='Alternative activation costs',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def action(self, session, source):
         current = session.state.cards[source.object_id]

@@ -90,6 +90,8 @@ from ..semantic_runtime.mana_casting_09_runtime import (
     legal_opponents,
     resolve_x_value,
 )
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b2_45_choices ===
@@ -603,10 +605,8 @@ class ZaffaiMagecraftChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_24_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_24_version for Zaffai, Thunder Conductor"
-            )
+        require_choice_version(effect, 'p2_b4_24_version',
+                               'Unsupported p2_b4_24_version for Zaffai, Thunder Conductor')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -681,10 +681,8 @@ class ZaffaiMagecraftChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_24_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_24_version for Zaffai, Thunder Conductor"
-            )
+        require_choice_version(effect, 'p2_b4_24_version',
+                               'Unsupported p2_b4_24_version for Zaffai, Thunder Conductor')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         raw_mv = effect.get("_spell_mana_value", effect.get("spell_mana_value", 0))
@@ -754,10 +752,8 @@ class NikoChapter1ChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_24_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter I)"
-            )
+        require_choice_version(effect, 'p2_b4_24_version',
+                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter I)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -808,10 +804,8 @@ class NikoChapter2ChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_24_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter II)"
-            )
+        require_choice_version(effect, 'p2_b4_24_version',
+                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter II)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -867,10 +861,8 @@ class NikoChapter3ChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_24_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)"
-            )
+        require_choice_version(effect, 'p2_b4_24_version',
+                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -909,10 +901,8 @@ class NikoChapter3ChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_24_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)"
-            )
+        require_choice_version(effect, 'p2_b4_24_version',
+                               'Unsupported p2_b4_24_version for Niko Defies Destiny (Chapter III)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         candidates = set(legal_graveyard_foretell_cards(context, actor))
@@ -1015,10 +1005,7 @@ class AlaniaDivergentStormChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opponents = legal_opponents(host_or_query, controller)
         if not opponents:
             return automatic_preparation(
@@ -1059,10 +1046,7 @@ class AlaniaDivergentStormChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         ctx = getattr(item, "context", None) or {}
         original_spell_ref = str(
             effect.get("original_spell_ref") or ctx.get("original_spell_ref") or ""
@@ -1127,10 +1111,7 @@ class AlaniaNewTargetsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_targets = effect.get("legal_new_targets") or ()
         legal_targets = tuple(str(t) for t in raw_targets if isinstance(t, str) and t)
         if not legal_targets:
@@ -1164,10 +1145,7 @@ class AlaniaNewTargetsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opponent_seat = str(effect.get("opponent_seat") or "")
         original_spell_ref = str(effect.get("original_spell_ref") or "")
         original_spell_label = str(effect.get("original_spell_label") or "")
@@ -1209,10 +1187,7 @@ class BlackSunsTwilightChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_x_value(item, effect)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
@@ -1255,10 +1230,7 @@ class BlackSunsTwilightChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_x_value(item, effect)
         target_ref = _extract_optional_ref(response, "target_creature_ref")
         if target_ref:
@@ -1310,10 +1282,7 @@ class BlackSunsTwilightReanimateChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_x_value(item, effect)
         gy_candidates = legal_graveyard_reanimate_candidates(
             host_or_query, controller, x_val
@@ -1360,10 +1329,7 @@ class BlackSunsTwilightReanimateChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_x_value(item, effect)
         target_ref = str(effect.get("target_creature_ref") or "")
         reanimate_ref = _extract_single_ref(response, "reanimate_card_ref")

@@ -49,13 +49,7 @@ from ..semantic_runtime.combat_triggers_protection_sizzling_runtime import (
     top_library_card,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.combat_triggers_08_runtime import (
@@ -83,6 +77,7 @@ from ..semantic_runtime.combat_triggers_08_runtime import (
 )
 from .semantic_choice_helpers_01 import shared_extract_str_01e289f5 as _extract_str
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_3b3656ea as _extract_str_tuple
+from .model import legal_refs_choice_context
 
 
 # === p2_b2_39_choices ===
@@ -1335,13 +1330,8 @@ class ChongAndLilyNomadsSagaTargetsChoiceHandler:
                 maximum=len(legal_sagas),
                 optional=True,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": CHONG_AND_LILY_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal_sagas,
-                }
+            public_context=legal_refs_choice_context(
+                CHONG_AND_LILY_NAME, source_ref, actor, legal_sagas,
             ),
         )
         return SemanticChoicePreparation(

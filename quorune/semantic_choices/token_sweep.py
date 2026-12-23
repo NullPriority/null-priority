@@ -12,8 +12,7 @@ from ..rules.announced_token_sweep import TOKEN_SWEEP_ORDER_FIELD, TOKEN_SWEEP_R
 from ..semantic_runtime.intents import DestroyPermanentSetIntent
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

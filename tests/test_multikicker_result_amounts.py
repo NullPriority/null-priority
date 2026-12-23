@@ -7,15 +7,10 @@ import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.multikicker_model import FixedManaMultikickerSpec, MULTIKICKER_FIELD
 from quorune.multikicker_result_amounts import MULTIKICKER_AMOUNT_CAPABILITY, resolve_multikicker_amount
 from quorune.oracle_ir import compile_oracle_card
@@ -24,8 +19,8 @@ from quorune.query_effect_amount_model import PublicQueryAmountError
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Spell Contortion', 'Deathforge Shaman', 'Wolfbriar Elemental',
          'Lightkeeper of Emeria')
@@ -91,18 +86,13 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
     action = controls.CompoundDamageRuntimeTests.action
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='multikicker-results.sqlite3',
         sources=('bound-effect-program-cards.json', 'multikicker-result-cards.json'),
         deck_name='Linked Multikicker results',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast_multikicker(self, session, source, count, *, targets=()):
         source = session.state.cards[source.object_id]
@@ -114,8 +104,7 @@ class MultikickerResultRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def resolve_object(self, session, object_id):
         for _ in range(48):

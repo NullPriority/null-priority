@@ -1,4 +1,5 @@
 """Normal command, targeting, and replay witnesses for a revealed creature result."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
@@ -80,15 +81,13 @@ class RevealUntilReflexiveTests(unittest.TestCase):
         command = {'action_id': offer['id'], 'pay': 'auto'}
         self.assertFalse(offer.get('target_schema'))
         self.rejected(game, 'B', command)
-        result = game.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', command)
         parent, = game.state.stack
         self.assertEqual([], parent.targets)
         return parent.ref
 
     def choose(self, game, target):
-        result = game.act('pilot:A', {'action_id': 'choose', 'targets': [target.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'targets': [target.ref]})
 
     def test_original_counter_uses_the_stopping_card_after_public_partition_and_private_target_choice(self):
         game, cards, spell, enemy, target, offer = self.prepare([
@@ -167,8 +166,7 @@ class RevealUntilReflexiveTests(unittest.TestCase):
         self.assertEqual('semantic.target', self.native.resolve(self, game).kind)
         self.choose(game, target)
         child, = game.state.stack
-        result = game.act('pilot:A', {'action_id': 'pass'})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'pass'})
         offers = game.packet('pilot:B', full=True)['decision']['ctx']['legal']['actions']
         response = next(offer for offer in offers if offer.get('card') == 'whistle-response')
         result = game.act('pilot:B', {'action_id': response['id'], 'pay': 'auto', 'targets': [child.ref]})

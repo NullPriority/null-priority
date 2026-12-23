@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,6 +18,7 @@ from quorune.targets import TargetGroup
 from quorune.zone_object_state import face_down_exile_viewers
 import test_stack_rules as stack
 import test_exile_rules as exile
+from native_database_fixture import native_database_teardown
 
 
 class ZoneBoundaryTests(unittest.TestCase):
@@ -24,9 +26,7 @@ class ZoneBoundaryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def game(self, seed: int, players: int = 4) -> CommanderSession:
         return make_rules_fixture_session(
@@ -150,8 +150,7 @@ class ZoneBoundaryTests(unittest.TestCase):
             self.assertIn(actor, game.engine.active_seats)
             passed.append(actor)
             self.assertEqual([lower], state.stack)
-            result = game.act("pilot:" + actor, {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"a": "pass"})
         self.assertCountEqual("ACD", passed)
         self.assertFalse(state.stack)
         self.assertEqual("battlefield", state.cards[lower.card_object_id].zone)
@@ -293,8 +292,7 @@ class ZoneBoundaryTests(unittest.TestCase):
             self.assertEqual(2, state.players["C"].mana_pool["G"])
             self.assertFalse(state.stack)
             self.assertEqual(actor, state.priority_player)
-            result = game.act("pilot:" + actor, {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"a": "pass"})
         self.assertEqual(("combat", "beginning_combat"), (state.phase, state.step))
         self.assertFalse(state.stack)
         self.assertFalse(any(any(p.mana_pool.values()) for p in state.players.values()))
@@ -457,8 +455,7 @@ class ZoneBoundaryTests(unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
 
         check({"A"})
-        result = game.act("pilot:A", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "concede", "confirm_concede": True})
         self.assertNotIn("A", game.engine.active_seats)
         check(set())
         self.verify_replay(game, 1)

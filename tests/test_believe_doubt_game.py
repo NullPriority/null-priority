@@ -1,22 +1,17 @@
 """Normal action witnesses for paired death and owner-return branches."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_faction_entry_trigger as faction
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_return import OWNED_RETURN_DRAW
 from quorune.semantic_choices.controlled_return import complete_controlled_return
-from scripts.build_test_database import build_fixture_database
 
 
 NAME = "Phenomenon Investigators"
@@ -26,15 +21,13 @@ ORACLE = "cc9088c4-6f6b-4a1a-90f1-794eb1e938c6"
 class PairedEntryGames(InheritedNativeFixture, unittest.TestCase):
     commit_faction = faction.FactionEntryTriggerTests.commit_faction
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="paired-entry.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "priority23-cards.json",
         ),
         deck_name="Paired entry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def enter(self, game, choice):
@@ -71,13 +64,11 @@ class PairedEntryGames(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
         count = len(game.state.players["A"].draw_history)
         declined = self.replay(game, load=True)
-        result = declined.act("pilot:A", {"action_id": "choose", "objects": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, declined.act, "pilot:A", {"action_id": "choose", "objects": []})
         self.assertEqual(count, len(declined.state.players["A"].draw_history))
         self.assertEqual("battlefield", declined.state.cards[owned.object_id].zone)
         self.replay(declined, load=True)
-        result = game.act("pilot:A", {"action_id": "choose", "objects": [owned.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [owned.ref]})
         self.assertIn(owned.object_id, game.state.players["A"].zones["hand"])
         self.assertEqual("battlefield", game.state.cards[borrowed.object_id].zone)
         self.assertEqual(count + 1, len(game.state.players["A"].draw_history), "missing payment draw")

@@ -37,6 +37,7 @@ from quorune.semantic_runtime.color_set_mana_abilities import (
     color_set_mana_specs_from_descriptors,
 )
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 MOX_TEXT = (
@@ -855,11 +856,7 @@ class ColorSetManaRuntimeTests(unittest.TestCase):
             {"a": "activate", "source": bloom.ref, "ability": ability.ability_id},
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "color-set-mana-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "color-set-mana-replay")
 
 
 

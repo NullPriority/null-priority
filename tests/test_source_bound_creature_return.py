@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.source_bound_delayed_return import SOURCE_BOUND_NEXT_END_STEP
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -46,10 +47,7 @@ class SourceBoundCreatureReturnTests(InheritedNativeFixture, unittest.TestCase):
         )], path)
         cls.use_database(path, "Generic Bound Commander", "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def game_with_death(self, seed, *, blink=False, exile=False):
         game = self.session(seed)

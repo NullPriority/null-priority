@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
@@ -12,15 +10,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import validate_committed_attacking_exile_search
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import PublicZoneMoveSetSpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.public_exile_result_model import ATTACKING_EXILE_SEARCH_CAPABILITY, PublicExileFollowup
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -44,8 +38,7 @@ class AttackingCreatureExileOptionalSearchTests(InheritedNativeFixture, unittest
         scenario.prepare_checkpoint(self, game, mana={"G": 3, "W": 2, "C": 7})
 
     def act_ok(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def shuffles(self, game):
         return {seat: player.stats.get("shuffle_count", 0) for seat, player in game.state.players.items()}

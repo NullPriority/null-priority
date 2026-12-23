@@ -12,8 +12,7 @@ from ..rules.distinct_sacrifices import (
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

@@ -14,7 +14,6 @@ from ..semantic_runtime.ally_forced_attack_and_player_board_ping import (
     resolve_fury_target_kind,
 )
 from .model import (
-    AutoContinue,
     FrozenMap,
     ScalarChoice,
     SemanticChoiceCompletion,

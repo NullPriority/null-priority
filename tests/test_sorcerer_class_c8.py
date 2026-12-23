@@ -108,8 +108,7 @@ class SorcererClassC8Tests(InheritedNativeFixture,unittest.TestCase):
         for viewer in ("pilot:B", "pilot:C", "pilot:D", "spectator"):
             self.assertNotIn(private.ref, json.dumps(game.packet(viewer, full=True)))
         self.assertEqual(2, sum(restricted_mana(game.state.players["A"])[RESTRICTION].values()))
-        result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
         self.assertEqual(1, len(game.state.stack))
         self.assertFalse(restricted_mana(game.state.players["A"]))
         self.assertFalse(any(game.state.players["A"].mana_pool.values()))

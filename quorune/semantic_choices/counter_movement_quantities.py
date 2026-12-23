@@ -7,8 +7,7 @@ from ..fixed_counter_movement_model import (
 from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.counter_movement_intent import MoveCounterSetIntent, counter_set_controllers_match
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

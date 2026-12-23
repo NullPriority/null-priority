@@ -45,7 +45,6 @@ from ..semantic_runtime.bounce_exile_murdock_pick_runtime import (
     legal_street_justice_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

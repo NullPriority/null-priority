@@ -1,8 +1,6 @@
 """CR 702.143a-b and 702.170a-b. Exercise current staging and identity boundaries."""
 
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -22,6 +20,7 @@ from quorune.rules.staged_cast_lifecycles import (
     reveal_foretold_cards,
 )
 from quorune.state_based_execution import commit_game_win
+from common import assert_saved_fixture_replay
 
 
 class StagingBoundaries(unittest.TestCase):
@@ -179,9 +178,5 @@ class StagingBoundaries(unittest.TestCase):
         self.assertEqual("exile", card.zone)
         self.assertEqual(set(engine.seats), set(card.known_to))
         self.assertEqual(0, sum(engine.state.players["A"].mana_pool.values()))
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "plot-replay"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "plot-replay")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])

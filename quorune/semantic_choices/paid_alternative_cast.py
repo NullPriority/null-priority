@@ -5,8 +5,7 @@ from ..paid_alternative_cast_model import (
 from ..rules.paid_alternative_cast_facts import validate_paid_alternative_instruction
 from ..replacement.immutable import FrozenMap
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

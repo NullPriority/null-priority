@@ -10,8 +10,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.damage import damage_proposal, prepare_damage_batch, commit_prepared_damage_batch
 from quorune.engine import TURN_STEPS
 from quorune.model import CombatState
@@ -33,6 +31,7 @@ from quorune.continuous_effect_state import commit_continuous_effect
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 TEXT = 'If damage would be dealt to this creature, prevent that damage. Remove a +1/+1 counter from this creature.'
@@ -94,15 +93,9 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/token-entry-boundary-cards.json',
             ROOT/'tests/fixtures/fixed-counter-prevention-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Counter prevention', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter prevention')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def entrant(self, session, name='Phantom Nomad', count=2, *, seat='B'):
         card = self.add(session.engine, name, seat=seat, ref='counter-prevention-body')
@@ -204,9 +197,8 @@ class FixedCounterPreventionRuntimeTests(unittest.TestCase):
             attackers={attacker.object_id: 'B'}, defending_players=['B'])
         engine._begin_blocker_decisions()
         self.checkpoint(session)
-        accepted = session.act('pilot:B', {'action_id': 'block',
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', {'action_id': 'block',
             'blocks': {one.ref: attacker.ref, two.ref: attacker.ref}})
-        self.assertTrue(accepted.ok, accepted.summary)
         for _ in range(20):
             if session.state.pending_decision.kind == 'combat.damage':
                 break

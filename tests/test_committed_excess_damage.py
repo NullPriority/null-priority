@@ -15,6 +15,7 @@ from quorune.excess_damage import EXCESS_TRAMPLE_CAPABILITY, committed_recipient
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Overwhelming Victory"
@@ -34,10 +35,7 @@ class CommittedExcessDamageTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(command, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [command])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_exact_excess_instruction_rejects_wrong_target_or_result(self):
         card = self.db.lookup(CARD, fuzzy=False)

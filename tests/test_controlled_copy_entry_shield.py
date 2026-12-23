@@ -1,5 +1,6 @@
 
 """Native verification of shield counters tied to the selected copy's controller."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -72,11 +73,9 @@ class ControlledCopyEntryShieldTests(InheritedNativeFixture, unittest.TestCase):
     def _apply_choice(self, game, choice):
         command = {"action_id": "choose", "replacement": choice["id"]}
         previous = authoritative_state_hash(game.state)
-        denied = game.act("pilot:D", command)
-        self.assertFalse(denied.ok, denied.summary)
+        denied = scenario.rejected_action(self, game.act, "pilot:D", command)
         self.assertEqual(previous, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
 
     def _selected_option(self, options, target):

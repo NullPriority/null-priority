@@ -12,11 +12,8 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_exile_return_shapes import OWNED_CREATURE_END_STEP_RETURN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 
@@ -127,8 +124,7 @@ class OwnedCreatureModalReturnTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(game.act("pilot:B", choice).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    picked = game.act("pilot:A", choice)
-                    self.assertTrue(picked.ok, picked.summary)
+                    picked = scenario.accepted_action(self, game.act, "pilot:A", choice)
                     library = game.state.players["A"].zones["library"]
                     self.assertEqual((bottom, top), (game.state.cards[library[0]].ref, game.state.cards[library[-1]].ref))
                     self.assertEqual(40, game.state.players["A"].life)

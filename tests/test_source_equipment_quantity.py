@@ -11,29 +11,23 @@ pinned Kemba ruling uses the count immediately before the source left. An
 attached Equipment with a foreign controller counts, but an Aura does not.
 """
 
-from pathlib import Path
 from types import SimpleNamespace
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import (
     SOURCE_EQUIPMENT_COUNT_CAPABILITY, SOURCE_EQUIPMENT_COUNT_QUANTITY,
     PublicQueryAmountSpec,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_equipment_quantity import SOURCE_EQUIPMENT_CONTEXT
 from quorune.semantic_runtime.action_permissions import ANY_TURN_EQUIP_INSTANT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as compiler_fixture
 import test_compiled_reviewed_trigger_consumers as runtime_fixture
 import test_life_gain_prohibitions as private_fixture
 import test_source_attack_alone as stack_fixture
+from native_database_fixture import native_database_teardown
 
 
 class SourceEquipmentQuantityTests(unittest.TestCase):
@@ -53,18 +47,13 @@ class SourceEquipmentQuantityTests(unittest.TestCase):
     resolve_top = stack_fixture.SourceAttackAloneNativeTests.resolve_top
     private_replay = private_fixture.LifeGainProhibitionRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-equipment-quantity.sqlite3',
         sources=('bound-effect-program-cards.json', 'source-equipment-quantity-cards.json'),
         deck_name='Source Equipment quantity',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, card):
         return compile_oracle_card(card, capability_registry=self.registry, capability_profile="commander_review")
@@ -111,8 +100,7 @@ class SourceEquipmentQuantityTests(unittest.TestCase):
         command = {"action_id": offer["id"], "pay": "auto"}
         if target is not None:
             command["targets"] = [target.ref]
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def _equip_response(self, seed):
         session = self.session(seed)

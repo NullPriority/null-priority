@@ -11,6 +11,7 @@ from quorune.record import (
     authoritative_state_hash,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
 
 
 class ConcessionRuleTests(unittest.TestCase):
@@ -18,9 +19,7 @@ class ConcessionRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_duel(self):
         session = make_session(

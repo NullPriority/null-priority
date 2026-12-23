@@ -26,6 +26,7 @@ from quorune.semantic_runtime import (
     runtime_component_inventory,
 )
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 class AuthoritativeCheckpointSerializationTests(unittest.TestCase):
@@ -1344,9 +1345,7 @@ class GameRecordV3Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_format_provenance_rejects_field_drift_and_type_aliases(self):
         from quorune.model import GameConfig

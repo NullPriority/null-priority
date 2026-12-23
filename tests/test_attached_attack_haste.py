@@ -1,16 +1,12 @@
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_qualified_zone_event_queries import query_record
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.attached_attack_haste import (
@@ -21,7 +17,6 @@ from quorune.rules.attached_attack_haste import (
 )
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Instill Energy"
@@ -75,13 +70,11 @@ class AttachedAttackHasteNativeTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, session, seat, command):
         before = authoritative_state_hash(session.state)
-        result = session.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def accept(self, session, seat, command):
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def activation(self, session, source):
         source = session.state.cards[source.object_id]

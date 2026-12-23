@@ -25,6 +25,7 @@ from quorune.semantic_runtime.action_permissions import OpeningHandRevealPermiss
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_opening_hand_battlefield as battlefield
+from native_database_fixture import native_database_teardown
 
 
 TEXT='You may reveal this card from your opening hand. If you do, scry 3 at the beginning of your first upkeep.'
@@ -175,8 +176,7 @@ class OpeningRevealRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/targeted-graveyard-cast-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def action(self,session,label,actor='A'):
         decision=session.packet('pilot:'+actor,full=True)['decision']

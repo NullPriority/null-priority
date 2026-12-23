@@ -18,6 +18,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_turn_count_self_costs as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PaidColorEntryTests(unittest.TestCase):
@@ -38,13 +39,9 @@ class PaidColorEntryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'paid-color-entry.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/paid-color-entry-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Actual paid-color entry',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Actual paid-color entry')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_ardenvale_cast_counts_three_paid_white_and_enters_with_one_counter(self):
         session=self.session(747100);source=self.add(session.engine,'Ardenvale Paladin',zone='hand')
@@ -101,8 +98,7 @@ class PaidColorEntryTests(unittest.TestCase):
                         self.assertFalse(game.act("pilot:C", command).ok)
                         self.assertEqual(before, authoritative_state_hash(game.state))
                         game = self.replay(game, load=True)
-                        accepted = game.act("pilot:A", command)
-                        self.assertTrue(accepted.ok, accepted.summary)
+                        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                         decision = self.resolve(game)
                     if paid and result == "discard":
                         self.assertEqual(["B"], decision.actors)
@@ -140,8 +136,7 @@ class PaidColorEntryTests(unittest.TestCase):
                     self.assertEqual(2, len(rows))
                     game = self.replay(game, load=True)
                     command = {"action_id": "order", "triggers": [row["id"] for row in rows]}
-                    accepted = game.act("pilot:A", command)
-                    self.assertTrue(accepted.ok, accepted.summary)
+                    accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                     self.assertEqual("battlefield" if paid else "graveyard", game.state.cards[source.object_id].zone)
                     self.assertEqual(44 if index == 1 else 40, game.state.players["A"].life)

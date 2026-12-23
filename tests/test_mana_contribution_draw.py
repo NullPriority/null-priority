@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from common import ROOT, packet_without_decision_capability
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
@@ -19,7 +19,7 @@ from scripts.build_test_database import build_fixture_database
 
 
 class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="mana-contribution-draw.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -29,8 +29,6 @@ class ManaContributionDrawNativeTests(InheritedNativeFixture, unittest.TestCase)
             "state-based-destination-cards.json",
         ),
         deck_name="Mana contribution draw",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def start(self, seed, *, active="A", controller="A", pools, mana_sources=(), restricted_mana=None):

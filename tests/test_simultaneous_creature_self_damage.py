@@ -27,6 +27,7 @@ from quorune.rules.capabilities import capability_covered_mechanics, load_defaul
 from quorune.rules.creature_power_damage_capability_shapes import fixed_creature_power_damage_node_capabilities
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 SOLAR = "Solar Blaze"
@@ -445,11 +446,7 @@ class CreatedTokenFightNativeTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(part)
         path = folder / "created-token-fights.sqlite3"
         build_fixture_database(parts, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Created token fights", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 25),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Created token fights", land_count=25)
 
     def start(self, game):
         source = self.add(game.engine, "Ezuri's Predation", zone="hand", ref="predation-spell")

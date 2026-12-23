@@ -49,7 +49,6 @@ from ..semantic_runtime.general_effects_curator_deepfathom_runtime import (
     scan_discover_library,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -57,6 +56,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_scalar_str(response: Any, field_name: str) -> str:
@@ -84,8 +84,7 @@ class CuratorDiscoverAgainChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_key = curator_source_key(item, effect)
         turn_seq = int(
             effect.get("turn_sequence")
@@ -158,8 +157,7 @@ class CuratorDiscoverAgainChoiceHandler:
         decision = _extract_scalar_str(response, "discover_decision")
         if decision not in (CURATOR_DECISION_CAST, CURATOR_DECISION_HAND):
             raise SemanticChoiceError(f"Illegal discover decision: {decision!r}")
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         source_key = str(continuation.get("source_key") or source_ref)
         discover_value = max(0, int(continuation.get("discover_value", 0)))
         turn_seq = int(continuation.get("turn_sequence", _current_turn_sequence(host_or_query)))
@@ -189,8 +187,7 @@ class DeepfathomEchoExploreChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -274,8 +271,7 @@ class DeepfathomEchoExploreChoiceHandler:
         placement = _extract_scalar_str(response, "explore_placement")
         if placement not in (DEEPFATHOM_PLACEMENT_TOP, DEEPFATHOM_PLACEMENT_GRAVEYARD):
             raise SemanticChoiceError(f"Illegal explore placement: {placement!r}")
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         source_object_id = str(
             continuation.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -308,8 +304,7 @@ class DeepfathomEchoCopyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -365,8 +360,7 @@ class DeepfathomEchoCopyChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         target_ref = _extract_scalar_str(response, "copy_target_ref")
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         source_object_id = str(
             continuation.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )

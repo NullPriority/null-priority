@@ -1,22 +1,16 @@
 """The original spell uses one announced X and one same-target damage proposal."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.query_effect_amount_model import CastXAmountSpec, PublicQueryAmountError
 from quorune.record import authoritative_state_hash
 from quorune.resolution_conditions import validate_resolution_condition_instruction
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.query_effect_amounts import resolve_cast_x_amount
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -80,8 +74,7 @@ class PublicConditionAnnouncedXDamageBonusTests(InheritedNativeFixture, unittest
         response = {
             "action_id": offer["id"], "x": x, "targets": [target], "pay": "auto", "reserve": reserve or {},
         }
-        cast = game.act("pilot:A", response)
-        self.assertTrue(cast.ok, cast.summary)
+        cast = scenario.accepted_action(self, game.act, "pilot:A", response)
         self.assertEqual(x, game.state.stack[-1].x_value)
 
     def test_actual_zero_is_payable_and_positive_only_when_the_printed_condition_matches(self):

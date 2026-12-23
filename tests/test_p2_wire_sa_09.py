@@ -54,6 +54,7 @@ from quorune.rules.p2_sa_09 import (
     resolve_tpring_fight,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _DB_PATH = resolve_pinned_card_db()
 _REGISTRY_PATH = (
@@ -236,9 +237,7 @@ class RegisteredSacrificeSagaTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _advance_lore(self, game, saga, plan):
         self.cast(game, "A", plan)

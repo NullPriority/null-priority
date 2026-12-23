@@ -1,8 +1,7 @@
 from __future__ import annotations
 
-from pathlib import Path
+import scenario_protocol_fixture as scenario
 import random
-import tempfile
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -16,6 +15,8 @@ from quorune.record import (
 from quorune.semantics import SemanticProgram
 from quorune.targets import TargetGroup
 from quorune.util import stable_json
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class ObjectReferenceResolutionTests(unittest.TestCase):
@@ -134,9 +135,7 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -630,7 +629,7 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": action["id"],
@@ -639,19 +638,9 @@ class ObjectIdentityAndTokenLifecycleTests(unittest.TestCase):
                 "reason": "Sacrifice the token to exercise its lifecycle.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         token = self.card(engine, "B", "Replay Fodder")
         self.assertEqual("outside", token.zone)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "record"
-            session.save(record_dir)
-            replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "record")
 
     def test_nonbattlefield_token_is_not_a_card_target(self):
         engine = self.make_engine(1116)

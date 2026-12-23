@@ -15,6 +15,7 @@ from quorune.pilot import (
 )
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 class Seed20260730RegressionTests(unittest.TestCase):
@@ -30,9 +31,7 @@ class Seed20260730RegressionTests(unittest.TestCase):
             ).read_text(encoding="utf-8")
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session_from_exact_initial_state(self) -> CommanderSession:
         session = CommanderSession.create(

@@ -1,25 +1,22 @@
 """CR 509.3a/c: unqualified source block events, independent of blocker count."""
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 import test_bound_effect_programs as controls
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class SourceBlockPairRuntimeTests(unittest.TestCase):
@@ -30,18 +27,13 @@ class SourceBlockPairRuntimeTests(unittest.TestCase):
     resolve = controls.BoundEffectProgramRuntimeTests.resolve
     replay = controls.BoundEffectProgramRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='block-pair.sqlite3',
         sources=('bound-effect-program-cards.json', 'source-block-pair-cards.json'),
         deck_name='Block pair',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_block_pair_cards_have_complete_normal_admission(self):
         fixture = json.loads((ROOT / 'tests/fixtures/source-block-pair-cards.json').read_text(encoding='utf-8'))
@@ -85,11 +77,9 @@ class SourceBlockPairRuntimeTests(unittest.TestCase):
         self.assertEqual('combat.blockers', packet['decision']['kind'])
         command = {'a': 'block', 'blk': {blocker.ref: attacker.ref, extra.ref: attacker.ref}}
         before = authoritative_state_hash(session.state)
-        rejected = session.act('pilot:C', command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, session.act, 'pilot:C', command)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:B', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.assertEqual('combat.blockers', session.state.pending_decision.kind)
         self.assertEqual(['C'], session.state.pending_decision.actors)
         self.assertFalse(session.state.stack)
@@ -100,8 +90,7 @@ class SourceBlockPairRuntimeTests(unittest.TestCase):
             for owner in 'ABCD':
                 if owner != viewer:
                     self.assertNotIn(private[owner].ref, projected)
-        accepted = session.act('pilot:C', {'a': 'block', 'blk': {}})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:C', {'a': 'block', 'blk': {}})
         self.assertEqual(2, len(session.state.stack))
         self.assertIsNone(self.resolve(session))
         engine = session.engine

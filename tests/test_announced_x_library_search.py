@@ -4,23 +4,17 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.reviewed_overlay import shadowed_reviewed_counted_search_keys
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID, counted_search_bound_dependencies
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec, DECLARED_AMOUNT_CAPABILITY
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 
 
@@ -83,7 +77,7 @@ class AnnouncedXLibrarySearchModelTests(unittest.TestCase):
 
 
 class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='announced-x-library-search.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -95,8 +89,6 @@ class AnnouncedXLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitte
             'untargeted-untap-cards.json',
         ),
         deck_name='Announced X search',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def prepare(self, session, **kwargs):

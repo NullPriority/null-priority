@@ -39,6 +39,7 @@ from quorune.state_based_execution import (
 )
 from quorune.targets import TargetGroup
 import quorune.token_creation as token_creation
+from native_database_fixture import native_database_teardown
 
 
 def _make_card(
@@ -160,9 +161,7 @@ class RulesRw303514Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(

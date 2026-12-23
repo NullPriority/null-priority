@@ -21,10 +21,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.compiler.activation_cost_modifier_templates import static_activation_cost_modifier_handler
 from quorune.semantic_runtime.activation_costs import FixedActivationCostModifierHandler
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.capabilities import CapabilityRegistry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.oracle_ir import compile_oracle_card
@@ -32,6 +29,7 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 from quorune.rules.activation.pricing import LOWEST_COST, MINIMUM_COST
 import test_announced_activation_x as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ActivationCostModifierModelTests(unittest.TestCase):
@@ -407,12 +405,9 @@ class StaticActivationCostRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'static-cost.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/announced-x-activation-cards.json',ROOT/'tests/fixtures/static-activation-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Static costs',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Static costs', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_original_training_grounds_pays_one_for_x_three_and_retains_result(self):
         session=self.session(71501001);modifier=self.add(session.engine,'Training Grounds')

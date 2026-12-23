@@ -25,6 +25,7 @@ from quorune.rules.hero_exile_batch import (
 from quorune.zone_transitions import ZoneTransitionOwner
 from quorune.zone_trigger_events import ZoneChangeOccurrence, ZoneTriggerEventError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Hero of Bretagard"
@@ -56,10 +57,7 @@ class HeroOfBretagardTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_default_fails_closed_extended_exact_and_occurrence_validation(self):
         rec = self.db.lookup(CARD, fuzzy=False)

@@ -69,3 +69,51 @@ def native_database_setup(
         )
 
     return setUpClass
+
+
+def bound_native_database_setup(
+    *,
+    filename: str,
+    sources: tuple[str, ...],
+    deck_name: str,
+    land_count: int = 30,
+    cleanup_temporary: bool = False,
+    cleanup_database: bool = False,
+) -> classmethod:
+    """Build a native fixture with the shared Generic Bound commander and land."""
+    return native_database_setup(
+        filename=filename, sources=sources, deck_name=deck_name,
+        commander="Generic Bound Commander", land="Generic Bound Plains",
+        land_count=land_count, cleanup_temporary=cleanup_temporary,
+        cleanup_database=cleanup_database,
+    )
+
+
+def finish_bound_native_database(cls, path, *, deck_name: str, land_count: int = 30):
+    """Attach the database, registry and Generic Bound deck after a local build."""
+    finish_native_database(
+        cls, path, deck_name=deck_name,
+        commander="Generic Bound Commander", land="Generic Bound Plains",
+        land_count=land_count,
+    )
+
+
+def native_database_teardown(
+    *,
+    database_attributes: tuple[str, ...] = ("db",),
+    temporary_attribute: str | None = "temporary",
+) -> classmethod:
+    """Close fixture databases in order, then release the temporary directory.
+
+    A failed close stops teardown at that operation. Resource attributes are
+    resolved on the receiving class when reached, including for inherited or
+    borrowed teardown methods. Each fixture keeps its own named descriptor.
+    """
+    @classmethod
+    def tearDownClass(cls):
+        for attribute in database_attributes:
+            getattr(cls, attribute).close()
+        if temporary_attribute is not None:
+            getattr(cls, temporary_attribute).cleanup()
+
+    return tearDownClass

@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from copy import deepcopy
@@ -39,9 +40,8 @@ class PaidFaceTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         if manifested:
-            result = session.act("pilot:B", {"action_id": "cast:" + spell.ref,
+            result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": "cast:" + spell.ref,
                                  "pay": "manual", "payment": {"C": 1, "W": 1}})
-            self.assertTrue(result.ok, result.summary)
             f.resolve_spell_with_passes(session, spell)
         else:
             with inspection_telemetry_scope(engine.state):
@@ -90,8 +90,7 @@ class PaidFaceTests(unittest.TestCase):
         self.assertEqual(before, fixtures.authoritative_state_hash(engine.state))
         for seat in "ACD":
             self.assertNotIn(card.printed_name, json.dumps(session.packet("pilot:" + seat, full=True)))
-        result = session.act("pilot:B", response)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:B", response)
         self.assertFalse(engine.state.cards[card.object_id].face_down)
         bound.BoundEffectProgramRuntimeTests.replay(self, session, load=True)
 

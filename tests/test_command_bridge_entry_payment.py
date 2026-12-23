@@ -1,4 +1,5 @@
 """Command Bridge's optional entry tap through native play and exact replay."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -9,18 +10,16 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
-from quorune.carddb import CardDatabase
 from quorune.compiler.activated_tap_costs import fixed_tap_activation_cost_choice
 from quorune.compiler.fixed_effect_payment_templates import fixed_effect_payment_spec
 from quorune.compiler.source_maintenance_nodes import source_maintenance_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_effect_payment import ENTRY_PERMANENT_TAP_PAYMENT_VERSION, FixedEffectPaymentSpec
 from quorune.haste import is_summoning_sick
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.source_maintenance import SOURCE_MAINTENANCE_MECHANIC, entry_permanent_tap_runtime_dependencies
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class CommandBridgeEntryPaymentTests(InheritedNativeFixture, unittest.TestCase):
@@ -37,21 +36,14 @@ class CommandBridgeEntryPaymentTests(InheritedNativeFixture, unittest.TestCase):
         basic.write_text(json.dumps(basics), encoding="utf-8")
         database = local / "command-bridge.sqlite3"
         build_fixture_database([basic, fixtures / "command-bridge-entry-payment-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry payment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Entry payment")
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     @staticmethod

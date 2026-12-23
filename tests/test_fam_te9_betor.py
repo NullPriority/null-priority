@@ -23,6 +23,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -44,11 +45,7 @@ class FamTriggerEffectWave9BetorTests(InheritedNativeFixture, unittest.TestCase)
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_fam_te9_betor_compiles_exact_and_binds_strictly(self):
         record = self.pinned_db.lookup("Betor, Kin to All", fuzzy=False)

@@ -28,7 +28,6 @@ from ..semantic_runtime.empires_scaled_burn_and_soldier_token_swarm import (
     throne_token_count,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,

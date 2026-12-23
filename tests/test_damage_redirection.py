@@ -40,6 +40,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 class DamageRedirectionTests(DamageReplacementPipelineBase):
@@ -342,11 +343,7 @@ class DamageRedirectionTests(DamageReplacementPipelineBase):
         self.assertEqual(40, engine.state.players["B"].life)
         self.assertEqual(2, palisade.marked_damage)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "static-redirection-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "static-redirection-replay")
 
 class ChosenSourceShamanTests(InheritedNativeFixture, unittest.TestCase):
     @classmethod

@@ -1,4 +1,5 @@
 """Chosen-color casts use event-time colors and the existing public designation."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from pathlib import Path
@@ -12,6 +13,7 @@ from common import ROOT
 from quorune.compiler.chosen_color_event_bindings import chosen_color_event_binding_spec
 from quorune.rules.chosen_color_events import CHOSEN_COLOR_CAST_CAPABILITY, chosen_color_cast_dependencies
 from quorune.trigger_discovery import semantic_event_condition_matches
+from native_database_fixture import native_database_teardown
 
 
 class ChosenColorEventTests(unittest.TestCase):
@@ -112,10 +114,7 @@ class ChosenColorNativeTests(unittest.TestCase):
             DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
             ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime_helpers
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions
@@ -237,9 +236,8 @@ class ChosenColorNativeTests(unittest.TestCase):
                 self.assertEqual(['pilot:A'], list(session.pending_principals()))
                 context = session.packet('pilot:A', full=True)['decision']['ctx']
                 if decision.kind == 'trigger.order':
-                    result = session.act('pilot:A', {'action_id': 'order',
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order',
                         'triggers': [row['id'] for row in context['triggers']]})
-                    self.assertTrue(result.ok, result.summary)
                     continue
                 command = {'action_id': 'choose'}
                 if decision.kind == 'semantic.choice':
@@ -255,8 +253,7 @@ class ChosenColorNativeTests(unittest.TestCase):
                 before = authoritative_state_hash(session.state)
                 self.assertFalse(session.act('pilot:B', command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
-                result = session.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, 'pilot:A', command)
             elif session.state.stack:
                 self.assertTrue(session.act(session.pending_principals()[0], {'action_id': 'pass'}).ok)
             else:

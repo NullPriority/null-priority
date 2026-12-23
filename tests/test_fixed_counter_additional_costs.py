@@ -42,6 +42,7 @@ from quorune.replacement.model import COUNTER_REPLACEMENT_GENERATED_FIELD
 from quorune.replacement_effects import ReplacementEffectError
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -77,10 +78,7 @@ class FixedCounterAdditionalCostCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, text: str):
         return compile_oracle_card(
@@ -272,18 +270,13 @@ class CounterCostReplacementChainTests(unittest.TestCase):
     resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='counter-replacement-chain.sqlite3',
         sources=('bound-effect-program-cards.json', 'counter-prohibition-cards.json', 'counter-replacement-cards.json'),
         deck_name='Counter replacement chain',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_normal_admission(self, session, card):
         from quorune.card_programs import bind_card_program_runtime
@@ -380,10 +373,7 @@ class FixedCounterAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

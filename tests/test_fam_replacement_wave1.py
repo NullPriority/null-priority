@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -31,6 +32,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -63,9 +65,7 @@ class ReplacementFamilyWave1Tests(unittest.TestCase):
         cls.caps = load_default_capability_registry()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         return make_rules_fixture_session(
@@ -127,8 +127,7 @@ class ReplacementFamilyWave1Tests(unittest.TestCase):
                 chosen = row.get("id") or row.get("effect_id") if isinstance(row, dict) else row
                 break
         self.assertIsNotNone(chosen, f"Could not find replacement matching {needle!r} in {options!r}")
-        res = session.act(principal, {"action_id": "choose", "replacement": chosen})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, principal, {"action_id": "choose", "replacement": chosen})
 
     def _play_land_and_choose(self, session, land: CardInstance, *, choice_needle: str | None = None) -> None:
         res = session.act("pilot:A", {"action_id": f"play-land:{land.ref}"})
@@ -151,8 +150,7 @@ class ReplacementFamilyWave1Tests(unittest.TestCase):
                 else:
                     self._choose_replacement_containing(session, choice_needle or "without revealing")
             elif dec.kind == "semantic.choice":
-                pick = session.act("pilot:A", {"action_id": "choose", "option": "W"})
-                self.assertTrue(pick.ok, pick.summary)
+                pick = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "option": "W"})
             else:
                 self.fail(f"Unexpected decision kind: {dec.kind!r}")
 

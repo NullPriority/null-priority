@@ -4,8 +4,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.paired_token_creators import paired_token_inputs, paired_token_result
 from ..semantic_runtime.intents import RecordChoiceIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

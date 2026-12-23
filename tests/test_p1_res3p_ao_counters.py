@@ -25,6 +25,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Ao, the Dawn Sky"
@@ -57,10 +58,7 @@ class AoCreatureOrVehicleCounterTests(InheritedNativeFixture, unittest.TestCase)
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_mode_2_compiles_exact_and_trusted_with_existing_capabilities(self):
         base = self.db.lookup("Nightmare Unmaking", fuzzy=False)

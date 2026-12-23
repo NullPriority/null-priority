@@ -17,6 +17,7 @@ from quorune.schemes import Function, SchemeEngine, SchemeText
 from quorune.semantic_choices.attraction import AttractionAction, AttractionTable
 from quorune.session import ArchenemyCommanderPreparation
 from quorune.variant_setup import Profile, Seat, VariantSetup
+from native_database_fixture import native_database_teardown
 
 
 def _make_archenemy_host(db, decks, *, role: str = "C", seed: int = 50503,
@@ -51,9 +52,7 @@ class RulesB7W9Cr505AndAuditTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.deck_a, cls.deck_b = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b7w9_505_3_archenemy_precombat_main_sets_top_scheme_in_motion(self):
         decks = {"A": self.deck_a, "B": self.deck_b, "C": self.deck_a, "D": self.deck_b}

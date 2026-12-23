@@ -15,6 +15,7 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.program_generation import register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 def _registry_digest(registry: SemanticRegistry) -> str:
@@ -46,9 +47,7 @@ class RetireReviewedOracleIrPerfTests(unittest.TestCase):
         if not cls.records:
             raise AssertionError("Expected reviewed oracle records in test card database")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_perf_retire_register_generated_programs_reuses_compiled_oracle_ir(self):
         registry = SemanticRegistry()

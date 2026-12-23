@@ -30,7 +30,6 @@ from ..semantic_runtime.damage_removal_bane_boneyard_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -80,6 +79,7 @@ from ..semantic_runtime.damage_removal_corporeal_covetous_runtime import (
     _ordered_in_game_players,
     legal_controlled_creatures,
 )
+from .model import choice_source_binding
 
 
 # === p2_b4_31_choices ===
@@ -638,8 +638,7 @@ class WhirlwindDenialChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         remaining = _remaining_stack_refs(host_or_query, controller, source_ref, effect)
         if not remaining:
             return automatic_preparation(
@@ -700,8 +699,7 @@ class WhirlwindDenialChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         remaining = _remaining_stack_refs(host_or_query, controller, source_ref, effect)
         if not remaining:
             return SemanticChoiceCompletion()
@@ -756,8 +754,7 @@ class FlameSpillChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creatures = legal_battlefield_creatures(host_or_query)
         if not creatures:
             return automatic_preparation(
@@ -790,8 +787,7 @@ class FlameSpillChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_value(response, "target_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -914,10 +910,7 @@ class CorporealProjectionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         ctx = getattr(item, "context", None) or {}
         overloaded = effect.get("overloaded", ctx.get("overloaded", None))
 
@@ -1010,10 +1003,7 @@ class CorporealProjectionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _current_turn_sequence(host_or_query)
 
         if isinstance(request.choice, ObjectChoice):
@@ -1078,10 +1068,7 @@ class CorporealProjectionTargetChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         controlled = legal_controlled_creatures(host_or_query, controller)
         if not controlled:
             return automatic_preparation(
@@ -1129,10 +1116,7 @@ class CorporealProjectionTargetChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_creature_ref")
         legal = set(legal_controlled_creatures(host_or_query, controller))
         if target_ref not in legal:
@@ -1179,10 +1163,7 @@ class CovetousElegyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen_by_player = _decode_choices_by_player(effect.get("choices_by_player"))
         remaining = list(
             self._remaining_players(host_or_query, controller, chosen_by_player)
@@ -1257,10 +1238,7 @@ class CovetousElegyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         choosing_player = str(
             effect.get("choosing_player")
             or request.public_context.get("choosing_player")

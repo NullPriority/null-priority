@@ -21,7 +21,6 @@ from ..semantic_runtime.combat_triggers_12_runtime import (
     UnexplainedAbsenceExileCloakIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -461,6 +460,7 @@ P2_B3_25_CHOICE_HANDLERS: tuple[Any, ...] = ()
 
 # === p2_b5_06_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .model import legal_refs_choice_context
 
 
 def _extract_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -634,13 +634,8 @@ class CommonGoalChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(2, len(legal_own)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": COMMON_GOAL_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal_own,
-                }
+            public_context=legal_refs_choice_context(
+                COMMON_GOAL_NAME, source_ref, actor, legal_own,
             ),
         )
         return SemanticChoicePreparation(
@@ -1109,13 +1104,8 @@ class DathonTembaChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": DATHON_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                DATHON_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

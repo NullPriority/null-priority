@@ -14,7 +14,6 @@ from ..rules.ashling_the_limitless import (
     END_STEP_PAYMENT_OPERATION,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

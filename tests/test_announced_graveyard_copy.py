@@ -236,8 +236,7 @@ class AnnouncedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
             denied = game.act("pilot:A", {"action_id": "choose", "targets": [target.ref]})
             self.assertFalse(denied.ok, denied.summary)
             self.assertEqual(card_before, authoritative_state_hash(game.state))
-        changed = game.act("pilot:A", {"action_id": "choose", "targets": [other.ref]})
-        self.assertTrue(changed.ok, changed.summary)
+        changed = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [other.ref]})
         copied = game.state.stack[-1]
         self.assertEqual((2, source.object_id), (copied.x_value, copied.source_object_id))
         self.assertEqual(2, copied.context["target_schema_override"]["mana_value"])

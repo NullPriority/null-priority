@@ -24,6 +24,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 TEXT = ("Return target legendary creature card from your graveyard to the battlefield. "
@@ -109,18 +110,13 @@ class ReanimationFollowupNativeTests(unittest.TestCase):
     assert_closed = actions.SelfPublicZoneRuntimeTests.assert_closed
     native_until = turns.RingNativeActionTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='reanimation-followup.sqlite3',
         sources=('bound-effect-program-cards.json', 'reanimation-followup-cards.json', 'shared-type-return.json'),
         deck_name='Linked return witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def until(self, session, predicate):
         for _ in range(6):

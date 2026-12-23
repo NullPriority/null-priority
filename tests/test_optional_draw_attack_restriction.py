@@ -13,20 +13,17 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import effective_maximum_hand_size
 from quorune.next_turn_attack_restriction_model import (
     ATTACK_RESTRICTION_CAPABILITY, ATTACK_RESTRICTION_OPERATION, ResolvedNextTurnAttackRestriction,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
 class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='optional-draw-attack-restriction.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -41,8 +38,6 @@ class OptionalDrawAttackRestrictionTests(InheritedNativeFixture, unittest.TestCa
             'draw-step-exempt-multiplier-cards.json',
         ),
         deck_name='Optional draw attack restriction',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _tempt_game(self, seed, *, replacements=False):
@@ -559,11 +554,7 @@ class ApnapCounterAttackTruceTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "counter-placement-event-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("APNAP counter payment", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="APNAP counter payment")
 
     def begin_upkeep(self, game, source):
         from quorune.engine import TURN_STEPS

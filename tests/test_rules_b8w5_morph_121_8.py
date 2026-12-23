@@ -38,6 +38,7 @@ from quorune.rules.casting.commit import (
 from quorune.rules.casting.model import CastProposalError, CastProposalRequest
 from quorune.rules.casting.proposal import build_cast_proposal
 from quorune.zone_object_state import ZoneObjectStateError, mark_card_face_down_for_morph
+from native_database_fixture import native_database_teardown
 
 
 def _make_session(db, mishra, zimone, seed: int) -> CommanderSession:
@@ -339,9 +340,7 @@ class RulesB8W5ProcessDrawHold1218Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_live_cast_holds_drawn_card_face_down_until_completion_and_defers_reveal(self):
         session = _make_session(self.db, self.mishra, self.zimone, seed=121801)

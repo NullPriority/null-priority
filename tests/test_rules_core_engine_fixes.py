@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import keep_all, load_assets, make_session
 from quorune.record import checkpoint_envelope, replay_record
+from common import assert_saved_fixture_replay
 
 
 class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
@@ -260,11 +259,7 @@ class CoreEngineBattleProtectorApnapTests(unittest.TestCase):
         self.assertEqual("C", siege_b.battle_protector)
         self.assertIsNone(engine._repair_battle_protectors())
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "battle-protector-apnap-704-5y"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "battle-protector-apnap-704-5y")
 
     def test_core_704_5y_multiple_no_candidate_ineligible_sieges_move_simultaneously(self) -> None:
         _, engine = self._new_session(seed=704585, active_player="A")

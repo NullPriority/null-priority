@@ -15,7 +15,6 @@ from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 import test_fixed_reveal_additional_costs as reveal
 from quorune.carddb import CardDatabase, CardRecord
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -55,6 +54,8 @@ from quorune.trigger_processing import (
     enqueue_trigger_batch,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -484,11 +485,7 @@ class SuspendRuntimeTests(unittest.TestCase):
         current = session.state.cards[card.object_id]
         self.assertEqual(("exile", {"time": 1}), (current.zone, current.counters))
         self.assertFalse(session.state.stack)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "suspend-retry"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "suspend-retry")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_suspend_hidden_exile_does_not_disclose_or_trigger(self):
@@ -717,11 +714,7 @@ class SuspendRuntimeTests(unittest.TestCase):
                 result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": choice})
                 engine = session.engine
                 self.assertEqual("battlefield" if choice == "cast" else "exile", engine.state.cards[card.object_id].zone)
-                with tempfile.TemporaryDirectory() as directory:
-                    path = Path(directory) / "land-play"
-                    session.save(path)
-                    replay = replay_record(path, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "land-play")
                 self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
                 self.assertFalse(engine.state.stack)
                 other = self.add_card(session, name="Island", ref="SECOND", zone="exile")
@@ -1146,18 +1139,13 @@ class PrintedManaCostAuthorityTests(unittest.TestCase):
     resolve = reveal.FixedRevealCostRuntimeTests.resolve
     replay = reveal.FixedRevealCostRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='printed-prices.sqlite3',
         sources=('bound-effect-program-cards.json', 'suspend-cards.json'),
         deck_name='Printed price witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def offers(session):

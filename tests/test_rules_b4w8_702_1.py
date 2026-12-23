@@ -51,6 +51,7 @@ from quorune.rules.echo_capability_shapes import (
     fixed_mana_echo_node_capabilities,
 )
 from quorune.rules.keyword_meta import GrantedKeywordVariableSpec, KeywordMetaError
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -412,9 +413,7 @@ class GrantedFlashbackVariableTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_split_card_flashback_reevaluates_live_for_fire_and_ice(self):
         face_costs = {"Fire": "{1}{R}", "Ice": "{1}{U}"}

@@ -16,6 +16,7 @@ from quorune.compiler.nonmana_kicker import compile_nonmana_kicker
 from scripts.build_test_database import build_fixture_database
 import test_recipient_modifiers as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Phyrexian Scuta','Arctic Merfolk','Vicious Offering','Final Flourish','Stomped by the Foot',"Vayne's Treachery")
 
@@ -42,11 +43,9 @@ class NonmanaKickerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'nonmana-kicker.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/nonmana-kicker-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Optional nonmana prices',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Optional nonmana prices')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast(self,s,card,targets=(),*,kicked=False,seat='A',**extra):
         self.priority(s,seat);rows=s.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']

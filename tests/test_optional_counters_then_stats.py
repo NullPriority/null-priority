@@ -2,31 +2,23 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class OptionalCounterThenStatsTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="optional.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "optional-counters-then-stats.json",
         ),
         deck_name="Optional counters",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_no_announced_target_and_no_foreign_selector(self):

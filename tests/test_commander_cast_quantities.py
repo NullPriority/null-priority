@@ -24,6 +24,7 @@ from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectA
 from quorune.semantic_runtime.commander_cast_copies import COMMANDER_CAST_COPY_CAPABILITY, COMMANDER_CAST_COPY_KEY
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 NAMES = ["Commander's Insignia", 'Vanguard of the Restless', 'Captain Vargus Wrath', 'Jirina Kudro',
     'Jyoti, Moag Ancient', 'Empyrial Storm', 'Echo Storm', 'Fury Storm', 'Hatut Zeraze Strike Force']
@@ -148,8 +149,7 @@ class CommanderCastQuantityCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name) / 'commander-casts.sqlite3'
         build_fixture_database([FIXTURE], path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_nine_originals_have_complete_normal_admission_and_source_spans(self):
         from quorune.semantics import SemanticRegistry

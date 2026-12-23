@@ -46,6 +46,8 @@ from quorune.rules.capabilities import (
 )
 from quorune.semantic_runtime import prepare_zone_change_replacement_batch
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class IntrinsicEntryCounterTests(unittest.TestCase):
@@ -69,10 +71,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -519,11 +518,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         self.assertIn(walker.counters["loyalty"], {9, 10})
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "intrinsic-entry-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "intrinsic-entry-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_counter_child_tracks_a_later_destination_replacement(self):
@@ -769,11 +764,7 @@ class IntrinsicEntryCounterTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "token-entry-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "token-entry-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_token_entry_counter_owner_mutant_is_killed(self):

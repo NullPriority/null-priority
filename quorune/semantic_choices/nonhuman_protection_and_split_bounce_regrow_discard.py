@@ -37,12 +37,12 @@ from ..semantic_runtime.nonhuman_protection_and_split_bounce_regrow_discard impo
     is_rise_graveyard_target_legal,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation
+from .model import choice_source_binding
 
 
 def _optional_int(raw: Any) -> int | None:
@@ -81,12 +81,7 @@ class SpareFromEvilChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _optional_int(effect.get("turn_sequence"))
         granted_refs = creature_refs_controlled_by(host_or_query, controller)
 
@@ -155,12 +150,7 @@ class RiseBounceRegrowChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         targets = getattr(item, "targets", ()) or ()
         gy_ref = str(
             effect.get("graveyard_card_ref")
@@ -252,12 +242,7 @@ class FallRandomDiscardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         targets = getattr(item, "targets", ()) or ()
         target_player = str(
             effect.get("target_player")

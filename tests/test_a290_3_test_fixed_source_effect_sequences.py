@@ -8,6 +8,7 @@ from quorune.carddb import CardDatabase, CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -32,10 +33,7 @@ class FixedSourceEffectSequenceCompilerTests(unittest.TestCase):
         cls.loot = cls.db.lookup("Loot, the Pathfinder")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def record(
         self,

@@ -68,7 +68,6 @@ from ..semantic_runtime.combat_triggers_03_runtime import (
     owner_of_card_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -77,6 +76,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import legal_refs_choice_context
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -478,13 +478,8 @@ class ScoutTheCityLookAroundPickChoiceHandler:
                 minimum=0,
                 optional=True,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SCOUT_THE_CITY_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                SCOUT_THE_CITY_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -627,13 +622,8 @@ class ScoutTheCityBringDownChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SCOUT_THE_CITY_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                SCOUT_THE_CITY_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -832,13 +822,8 @@ class TrickstersStratagemChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TRICKSTERS_STRATAGEM_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                TRICKSTERS_STRATAGEM_NAME, source_ref, actor, legal,
             ),
         )
         cont: dict[str, Any] = {
@@ -1191,13 +1176,8 @@ class TrickstersStratagemConniveChoiceHandler:
                 minimum=0,
                 optional=True,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TRICKSTERS_STRATAGEM_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                TRICKSTERS_STRATAGEM_NAME, source_ref, actor, legal,
             ),
         )
         cont: dict[str, Any] = {

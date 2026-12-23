@@ -14,6 +14,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class CleanupStepRuleTests(unittest.TestCase):
@@ -21,9 +23,7 @@ class CleanupStepRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(
@@ -292,11 +292,7 @@ class CleanupStepRuleTests(unittest.TestCase):
         self.assertEqual("graveyard", state.cards[source.object_id].zone)
         self.assertEqual(["Combined cleanup witness"], [row.label for row in state.stack])
         self.assertEqual("A", state.priority_player)
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "cleanup-witness"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "cleanup-witness")
         self.assertEqual(1, replay["commands"])
         self.assertEqual(authoritative_state_hash(state), replay["final_state_hash"])
 

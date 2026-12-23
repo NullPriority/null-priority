@@ -26,6 +26,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.semantic_runtime.intents import CopyStackItemIntent
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def record(text):
@@ -117,14 +118,9 @@ class MiracleRuntimeTests(unittest.TestCase):
         path=Path(cls.temp.name)/'miracle.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/miracle-cards.json'],path)
-        cls.db=CardDatabase(path)
-        cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Miracle witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-                                DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Miracle witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def begin_original_draw(self,seed=70209401,*,name='Thunderous Wrath',a_mana=None,extras=()):
         session=self.session(seed);engine=session.engine

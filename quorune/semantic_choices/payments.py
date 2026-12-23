@@ -36,14 +36,12 @@ from .paid_effects import validated_paid_effects as _validated_paid_effects
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .cumulative_effect_cost_upkeep import place_upkeep_age, resolved_age_count, resolved_mana_price
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

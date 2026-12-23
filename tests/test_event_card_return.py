@@ -10,7 +10,7 @@ from unittest import mock
 
 from common import ROOT, keep_all
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_card_return import event_card_return_effect, event_card_return_intent
@@ -282,9 +282,7 @@ class EventCardReturnActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Event return deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed, *, seats='ABCD'):
         config = GameConfig(seed=seed, auto_pass_empty_priority=False)

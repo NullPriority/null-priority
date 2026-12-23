@@ -10,10 +10,7 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from scripts.build_test_database import build_fixture_database
 
@@ -24,6 +21,7 @@ from quorune.self_zone_move_followups import (
     decode_self_entry_followup, self_entry_followup_effect,
 )
 from quorune.rules.self_zone_move_followups import self_entry_followup_node_capabilities
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SelfGraveyardReturnFollowupModelTests(unittest.TestCase):
@@ -120,16 +118,9 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         path = Path(cls.temp.name)/'return-followups.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/self-graveyard-return-followups-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source return follow-ups', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source return follow-ups')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activation(self, session, source):
         self.priority(session, 'A')
@@ -141,8 +132,7 @@ class SelfGraveyardReturnFollowupNativeTests(InheritedNativeFixture, unittest.Te
         self.assertIsNotNone(offered)
         command = {'action_id': offered['id'], 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def test_both_originals_have_complete_normal_ability_and_source_admission(self):
         session = self.session(609301)

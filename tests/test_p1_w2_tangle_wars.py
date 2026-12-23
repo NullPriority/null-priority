@@ -32,6 +32,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.triggered_mana_model import LAND_MANA_TAP_EVENT
 from test_controller_creature_keyword_absence import register_card
 import test_next_player_untap_restrictions as untap_fixture
+from native_database_fixture import native_database_teardown
 
 
 PROFILE = "commander_review"
@@ -62,9 +63,7 @@ class P1W2TangleWarsTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _ready(self, game, source, *, active="A"):
         game.state.config.semantic_policy = "trusted_only"

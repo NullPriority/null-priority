@@ -231,8 +231,7 @@ class MeldIntegrityTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", choice).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        selected = game.act("pilot:A", choice)
-        self.assertTrue(selected.ok, selected.summary)
+        selected = scenario.accepted_action(self, game.act, "pilot:A", choice)
         self.assertEqual(["pilot:B"], list(game.pending_principals()))
         self.assertNotIn(partner.object_id, game.state.cards)
         game = self.replay(game, load=True)
@@ -240,8 +239,7 @@ class MeldIntegrityTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         for member in (partner, source):
             card = game.state.cards[member.object_id]

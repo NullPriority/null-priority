@@ -19,6 +19,7 @@ from scripts.build_test_database import build_fixture_database
 import test_temporary_cast_restrictions as controls
 import test_fixed_copy_type_exceptions as copy_controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ClassicFlashCastTests(unittest.TestCase):
@@ -44,11 +45,9 @@ class ClassicFlashCastTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
             ROOT/'tests/fixtures/classic-flash-cards.json',ROOT/'tests/fixtures/additional-conditional-modifier-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json',ROOT/'tests/fixtures/temporary-cast-restriction-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Classic instant permissions',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Classic instant permissions')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def offered_cast(self,session,source,payment,targets=(),**choices):
         self.priority(session,'A');matches=[r for r in self.offered(session,'A') if r['id']=='cast:'+source.ref]

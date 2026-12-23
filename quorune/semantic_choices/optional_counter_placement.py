@@ -8,13 +8,11 @@ from ..semantic_runtime import SemanticNodeError, default_semantic_interpreter
 from ..semantic_runtime.intents import IntentPlan
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

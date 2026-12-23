@@ -109,11 +109,9 @@ class OptionalSharedSourceTypeDrawTests(InheritedNativeFixture, unittest.TestCas
 
     def _choose(self, game, command):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:D", command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:D", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def _enter(self, game, titan):
         self.cast(game, "A", titan)

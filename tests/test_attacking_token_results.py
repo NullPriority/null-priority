@@ -227,6 +227,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class AttackingTokenResultNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -953,9 +954,7 @@ class AttackHistoryTokenTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_planeswalker_only_attack_creates_no_tokens(self):
         game = self.session(50830802)

@@ -33,6 +33,7 @@ import test_linked_exile_return as action_helpers
 import test_bound_effect_programs as bound_actions
 import test_resolution_public_conditions as combat_actions
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def scalar_record(text: str, *, type_line: str = "Creature — Goblin") -> CardRecord:
@@ -992,10 +993,7 @@ class ScalarEffectAmountActionTests(unittest.TestCase):
         cls.deck = DeckDefinition("Generic scalar",[DeckEntry("Generic Blink Commander",1,"commander"),
             DeckEntry("Generic Blink Plains",15)],["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def register(self, session):
         register_generated_programs(self.db,session.engine.semantics,
@@ -1252,16 +1250,9 @@ class EventPlayerSubjectActionTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
                                ROOT / 'tests/fixtures/linked-exile-return-cards.json',
                                ROOT / 'tests/fixtures/event-player-subject-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Generic Event Subject Deck',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Generic Event Subject Deck')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def trusted_binding(self, session, card):
         from quorune.card_programs.adapters import compile_best_available_card_program

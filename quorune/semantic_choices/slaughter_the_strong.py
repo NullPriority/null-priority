@@ -13,7 +13,6 @@ from ..rules.slaughter_the_strong import (
 )
 from .apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

@@ -2,7 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import json
@@ -10,15 +9,11 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.source_block_defender import source_block_defender_result
 from quorune.continuous_effect_model import Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from quorune.source_block_defender_model import SOURCE_BLOCK_DEFENDER_FIELD, SourceBlockDefenderSpec
 
 
@@ -81,15 +76,13 @@ class SourceBlockDefenderCompilerTests(unittest.TestCase):
 class SourceBlockDefenderNativeTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="source-block.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "source-block-defender-cards.json",
         ),
         deck_name="Source blocks",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def scene(self, seed, *, elder=False, blink=False):
@@ -114,8 +107,7 @@ class SourceBlockDefenderNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual(1, self.trigger_count(game, source))
         return game, source, private, spell
 

@@ -82,6 +82,28 @@ def shared_bind_controller_source_object_fields(
     return controller, source_ref, source_object_id, bound
 
 
+def shared_bind_actor_source_fields(
+    host: Any, item: Any, raw_effect: Mapping[str, Any],
+) -> tuple[dict[str, Any], str, str]:
+    """Copy an effect before binding its internal actor and source-object fields."""
+    bound = dict(raw_effect)
+    controller = str(bound.get("_actor") or getattr(item, "controller", "") or "")
+    bound["_actor"] = controller
+    source_ref = str(bound.get("_source_ref") or "")
+    if not source_ref:
+        source_oid = str(
+            getattr(item, "source_object_id", "")
+            or getattr(item, "card_object_id", "")
+            or ""
+        )
+        if source_oid:
+            card = shared_card_by_object_id_or_ref_457fd0d8(host, source_oid)
+            if card is not None:
+                source_ref = str(getattr(card, "ref", "") or "")
+    bound["_source_ref"] = source_ref
+    return bound, controller, source_ref
+
+
 def shared_card_is_creature_2def719e(host_or_query: Any, card: Any) -> bool:
     if card is None:
         return False

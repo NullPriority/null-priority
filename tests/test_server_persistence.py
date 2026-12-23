@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from concurrent.futures import ThreadPoolExecutor
 import json
 from pathlib import Path
@@ -770,8 +771,7 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(
                 ["pilot:B"], restored.session.pending_principals()
             )
-            replayed = restored.command(envelope, principal="pilot:A")
-            self.assertTrue(replayed.ok)
+            replayed = scenario.accepted_action_without_message(self, restored.command, envelope, principal="pilot:A")
             self.assertTrue(replayed.replayed)
             self.assertEqual(1, len(restored.session.commands))
 
@@ -810,8 +810,7 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(runtime, restored.session._verified_runtime_trust)
                 self.assertIsNot(restored.session._verified_runtime_trust, fresh._runtime_trust)
                 command = self.envelope(restored.session, command_id="verified-recovery-keep")
-                receipt = restored.command(command, principal="pilot:A")
-                self.assertTrue(receipt.ok, receipt.summary)
+                receipt = scenario.accepted_action(self, restored.command, command, principal="pilot:A")
                 fresh.save(restored)
             self.assertEqual(runtime, json.loads(manifest_path.read_bytes())["runtime_trust"])
             replay = replay_record(directory, self.db, verify=True)
@@ -1215,8 +1214,7 @@ class ServerPersistenceTests(unittest.IsolatedAsyncioTestCase):
             database = root / "server.sqlite3"
             repository = SqliteIdempotencyRepository(database)
             service = GameService(session, idempotency=repository)
-            receipt = service.command(envelope, principal="pilot:A")
-            self.assertTrue(receipt.ok)
+            receipt = scenario.accepted_action_without_message(self, service.command, envelope, principal="pilot:A")
             self.assertNotIn(envelope.capability.encode("utf-8"), database.read_bytes())
 
             persistence = DirectoryGamePersistence(root / "games")

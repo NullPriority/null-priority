@@ -29,7 +29,6 @@ from ..semantic_runtime.intents import (
 )
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue,
     LibraryPartitionChoice,
     ObjectChoice,
     OrderingChoice,

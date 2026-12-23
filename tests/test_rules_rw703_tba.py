@@ -14,6 +14,7 @@ real upstream gaps mirroring blocked CR 507.1, 508.1, 509.1, and 514.2.
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import tempfile
 import unittest
 from pathlib import Path
@@ -166,8 +167,7 @@ class RulesRw703TurnBasedActionTests(unittest.TestCase):
 
         choice = state.pending_decision.payload_by_actor["A"]["hand"][0]["id"]
         session.initial_checkpoint = checkpoint_envelope(state)
-        result = session.act("pilot:A", {"a": "discard", "cards": [choice]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"a": "discard", "cards": [choice]})
 
         # Creature died to the toughness-0 SBA after EOT boost expired.
         self.assertEqual("graveyard", state.cards[creature.object_id].zone)
@@ -335,8 +335,7 @@ class RulesRw703TurnBasedActionTests(unittest.TestCase):
         hand_before = len(state.players["A"].zones["hand"])
         session.initial_checkpoint = checkpoint_envelope(state)
         for seat in ("A", "B", "C", "D"):
-            res = session.act(f"pilot:{seat}", {"a": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"a": "pass"})
 
         self.assertEqual(("beginning", "draw"), (state.phase, state.step))
         self.assertEqual(0, state.players["A"].mana_pool.get("G", 0))
@@ -398,8 +397,7 @@ class RulesRw703TurnBasedActionTests(unittest.TestCase):
         self.assertEqual(before_atk, authoritative_state_hash(state))
         self.assertFalse(state.combat.attackers_declared)
 
-        ok_atk = session.act("pilot:A", {"a": "attack", "atk": {attacker.ref: "B"}})
-        self.assertTrue(ok_atk.ok, ok_atk.summary)
+        ok_atk = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {attacker.ref: "B"}})
         state = session.state
         self.assertEqual([], list(state.stack))
         self.assertTrue(state.cards[attacker.object_id].tapped)

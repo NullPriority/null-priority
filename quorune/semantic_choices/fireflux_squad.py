@@ -14,7 +14,6 @@ from ..semantic_runtime.fireflux_squad import (
     legal_fireflux_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

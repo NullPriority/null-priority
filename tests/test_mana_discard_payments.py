@@ -23,7 +23,6 @@ from quorune.record import authoritative_state_hash, checkpoint_envelope, replay
 from quorune.rules.fixed_effect_clause_shapes import fixed_effect_clause_sequence_node_capabilities
 from quorune.rules.fixed_effect_payment_shapes import fixed_payment_event_player_runtime_dependencies
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_effect_payment import (
     FixedEffectPaymentSpec,
     MANDATORY_DISCARD_PAYMENT_CAPABILITY,
@@ -36,6 +35,8 @@ from quorune.rules.turn_cast_grant_model import TURN_CAST_NONBATTLEFIELD_CAPABIL
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
+from common import assert_saved_fixture_replay
 
 NAMES=("Banon, the Returners' Leader",)
 
@@ -64,11 +65,9 @@ class ManaDiscardPaymentTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'mana-discard.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/mana-discard-payment-cards.json',ROOT/'tests/fixtures/fixed-resolution-payment-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Combined resolution payments',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Combined resolution payments')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def attack_choice(self,s,attacker):
         self.advance(s,lambda q:q.state.pending_decision.kind=='combat.attackers')
@@ -400,11 +399,7 @@ class PursueThePastTests(unittest.TestCase):
 
     def assert_replays(self, session):
         expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "pursue-record"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "pursue-record")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_current_normal_cast_declines_after_life_gain_and_replays(self):

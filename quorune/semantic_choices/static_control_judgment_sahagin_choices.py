@@ -35,7 +35,6 @@ from ..semantic_runtime.static_control_judgment_sahagin_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -43,6 +42,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -91,8 +92,7 @@ class JudgmentBoltChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_creature_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -105,13 +105,8 @@ class JudgmentBoltChoiceHandler:
                 field_name="target_creature_ref",
                 legal_values=targets,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": JUDGMENT_BOLT_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                JUDGMENT_BOLT_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -123,8 +118,7 @@ class JudgmentBoltChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_creature_ref")
         legal = set(legal_creature_targets(host_or_query))
         if target_ref not in legal:

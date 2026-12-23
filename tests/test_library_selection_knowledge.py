@@ -1,30 +1,23 @@
 """Library reordering preserves identities without exposing hidden positions."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-from pathlib import Path
 from dataclasses import replace
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_selection_knowledge_model import remainder_knowledge_viewers
 from quorune.model import GameConfig, GameState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hand_or_top_reveal import CAPABILITY, FIELD, reveal_program_dependencies
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as bound_witnesses
 
 
@@ -80,18 +73,13 @@ class LibrarySelectionKnowledgeNativeTests(unittest.TestCase):
     resolve = bound_witnesses.BoundEffectProgramRuntimeTests.resolve
     replay = bound_witnesses.BoundEffectProgramRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='library-knowledge.sqlite3',
         sources=('bound-effect-program-cards.json', 'library-selection-knowledge-cards.json'),
         deck_name='Library knowledge',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare_cast(self, name, library, *, current=True):
         session = self.session(679001)

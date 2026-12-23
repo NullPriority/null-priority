@@ -13,13 +13,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_vanishing_rules as vanishing_witness
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.card_programs.reviewed_overlay import shadowed_reviewed_multi_event_keys
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import StackItem
 from quorune.oracle_ir import compile_oracle_card
 from quorune.permissions import PermissionDenied
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import (
     DRAW_EXCEPT_FIRST_OWN_STEP_EVENT,
     FixedEventSubscriptionSet,
@@ -88,8 +85,7 @@ class OpponentCommittedDrawTests(InheritedNativeFixture, unittest.TestCase):
             self.accept(game, "A", {"action_id": "choose", "targets": [ref]})
 
     def accept(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def army(self, game):
         armies = [card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"

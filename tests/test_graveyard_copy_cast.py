@@ -12,8 +12,6 @@ from unittest.mock import patch
 import casualty_fixture as casualty
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discover_model import ExileCastProgress
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
@@ -28,6 +26,7 @@ from quorune.rules.graveyard_copy_cast_model import (
 from quorune.trigger_participation import WardSpec
 from quorune.rules.library_selection import LibrarySelectionObjectIdentity
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class GraveyardCopyCastCompilerTests(unittest.TestCase):
@@ -158,11 +157,7 @@ class GraveyardCopyCastRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             "cascade-cards.json", "state-based-destination-cards.json", "casualty-cards.json",
             "fixed-reveal-additional-cost-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Graveyard copy cast", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Graveyard copy cast")
 
     def prepare_linked_copy_witness(self, *, originals=("Lightning Bolt",)):
         from quorune.continuous_effect_model import ContinuousObjectIdentity

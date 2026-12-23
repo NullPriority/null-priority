@@ -3,8 +3,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 from typing import Mapping
 import unittest
 from unittest.mock import patch
@@ -12,9 +10,8 @@ from unittest.mock import patch
 from fixed_trigger_runtime_fixture import FixedTriggerRuntimeFixture
 from common import ROOT, pass_current
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_state import commit_continuous_effect
 from quorune.continuous_effects import (
     ContinuousEffect,
@@ -37,7 +34,6 @@ from quorune.compiler.fixed_counter_trigger_nodes import (
     FIXED_COUNTER_EVENT_TRIGGER_TEMPLATE_IDS,
     FIXED_TYPED_EVENT_EFFECT_TRIGGER_TEMPLATE_IDS,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.kicker import KICKER_CAST_OPTION_ID
 from quorune.impulse_access import temporary_play_permission_is_current
@@ -54,12 +50,9 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
-from quorune.rules.capabilities import (
-    load_default_capability_registry,
-)
 from quorune.semantic_runtime import LifeChangeIntent
 from quorune.zone_trigger_events import ZoneTransitionKind
-from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -412,11 +405,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         self.finish_replacements(session, "C")
         self.assertIn(source.counters.get("+1/+1"), {3, 4})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "player-result-counter-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "player-result-counter-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_player_result_event_dispatch_mutants_are_killed(self):
@@ -1104,11 +1093,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         self.assertFalse(engine.state.stack)
         self.assertEqual(before_life + 1, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-self-attack-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-self-attack-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_action_occurrences_share_typed_batch_owners(self):
@@ -1655,11 +1640,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             any(item.semantic_key == program.key for item in engine.state.stack)
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-public-action-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-public-action-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_attachment_attack_binding_uses_current_relation_and_ability(self):
@@ -1769,11 +1750,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 self.assertNotIn(source.logical_object_id, packet_text)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attachment-attack-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attachment-attack-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_equipped_attack_mill_composes_with_attachment_and_zone_owner(self):
@@ -1845,11 +1822,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         )
         self.assertEqual(attacker.object_id, equipment.attached_to)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attachment-attack-mill"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attachment-attack-mill")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_attachment_damage_and_death_bindings_use_current_and_lki_relations(
@@ -2232,11 +2205,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 self.assertNotIn(card.object_id, packet_text)
                 self.assertNotIn(card.logical_object_id, packet_text)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attack-batch-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attack-batch-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         negative_session = self.session(121082)
@@ -2920,11 +2889,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
         )
         self.assertEqual(tokens_before + 3, tokens_after)
         expected_hash = authoritative_state_hash(apnap_engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "damage-batch-apnap-replay"
-            apnap_session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, apnap_session, "damage-batch-apnap-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_any_target_activation_cost_triggers_impulse_access(self):
@@ -3044,11 +3009,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
                 self.assertNotIn(card.object_id, packet_text)
                 self.assertNotIn(card.logical_object_id, packet_text)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "discard-damage-impulse-trigger"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "discard-damage-impulse-trigger")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_source_land_entry_predicate_uses_committed_tapped_state(self):
@@ -3236,11 +3197,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
             attack_engine.state.players["A"].life,
         )
         expected_hash = authoritative_state_hash(attack_engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-multi-event-attack"
-            attack_session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, attack_session, "fixed-multi-event-attack")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         damage_session = self.session(121092)
@@ -3655,7 +3612,7 @@ class FixedCounterPlayerCastTriggerRuntimeTests(FixedTriggerRuntimeFixture, unit
 
 
 class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="qualified-sacrifices.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -3664,8 +3621,6 @@ class QualifiedSacrificeRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             "source-explore-cards.json",
         ),
         deck_name="Qualified sacrifices",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def token(self, engine, seat, name):

@@ -9,8 +9,7 @@ from ..rules.silver_exile_loyalty import (
 )
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

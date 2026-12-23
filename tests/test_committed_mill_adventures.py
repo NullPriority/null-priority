@@ -12,12 +12,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.cast_cost_modifiers import ADVENTURE_PERMANENT_COST_CAPABILITY, PublicCastCostModifierV2Spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_mill_cards import (
     MILL_ADVENTURES_TO_HAND_CAPABILITY,
     PUBLIC_MILLED_CARDS_CAPABILITY,

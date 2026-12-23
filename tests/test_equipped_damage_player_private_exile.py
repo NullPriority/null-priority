@@ -4,8 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -14,14 +12,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_self_public_zone_casting as self_zone
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_library_exile_model import DAMAGED_PLAYER_PRIVATE_TOP_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.private_opponent_top_exile import current_private_top_exile_permission
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Dream-Thief's Bandana"
@@ -158,8 +152,7 @@ class EquippedDamagePrivateExileTests(InheritedNativeFixture, unittest.TestCase)
         self.assert_only_equipment_controller_sees(game, top)
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "priority" and s.state.priority_player == "A")
-        result = game.act("pilot:A", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "concede", "confirm_concede": True})
         current = game.state.cards[top.object_id]
         self.assertEqual("exile", current.zone)
         self.assertTrue(current.face_down)

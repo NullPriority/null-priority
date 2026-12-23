@@ -8,6 +8,7 @@ from common import keep_all, load_assets, make_session, set_fixture_turn
 from quorune import CommanderSession, GameConfig
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, StackItem
+from native_database_fixture import native_database_teardown
 
 
 class CommanderDuelTurnStateTests(unittest.TestCase):
@@ -15,9 +16,7 @@ class CommanderDuelTurnStateTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_duel(self) -> CommanderSession:
         spire = DeckDefinition(
@@ -325,9 +324,7 @@ class BrowserGameplayRegressionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(

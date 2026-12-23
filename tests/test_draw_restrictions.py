@@ -26,6 +26,7 @@ from quorune.semantic_runtime import (
     current_draw_permission,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
 
 
 ORDER = ("A", "B", "C", "D")
@@ -183,9 +184,7 @@ class DrawRestrictionIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(

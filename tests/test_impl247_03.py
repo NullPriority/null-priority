@@ -1,4 +1,5 @@
 """CR 118.5 and 118.5a at activation commit."""
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -31,8 +32,7 @@ class ActivationModeTests(unittest.TestCase):
         card = self.add(game.engine, "Election Zero", zone="hand")
         action = self.ready(game, card, {})
         self.checkpoint(game)
-        result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
         current = game.state.cards[card.object_id]
@@ -44,8 +44,7 @@ class ActivationModeTests(unittest.TestCase):
                 self.reject(game, "A", {"action_id": ability, "pay": mode})
         self.assertFalse(game.state.stack)
         self.assertEqual(before, len(game.state.players["A"].zones["hand"]))
-        result = game.act("pilot:A", {"action_id": ability})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": ability})
         game = self.replay(game, load=True)
         self.assertEqual(["A"], [item.controller for item in game.state.stack])
         self.assertEqual(before, len(game.state.players["A"].zones["hand"]))

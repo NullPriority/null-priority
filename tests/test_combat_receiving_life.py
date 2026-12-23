@@ -6,23 +6,18 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.received_damage_model import RECEIVED_COMBAT_DAMAGE_EVENT, RECEIVED_DAMAGE_CAPABILITY
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.combat_receiving_life import (
     COMBAT_RECEIVING_LIFE_CONTEXT, CombatReceivingLifeReceipt,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Souls of the Faultless"
@@ -30,15 +25,13 @@ PROFILE = "commander_review"
 
 
 class CombatReceivingLifeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="combat-receiving-life.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "combat-receiving-life-cards.json",
         ),
         deck_name="Grouped combat receiving",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _record(self, game, name):

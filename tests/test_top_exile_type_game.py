@@ -8,14 +8,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_top_exile import TYPE_GRANT_CAPABILITY
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 NAME = "Aminatou's Augury"
 OID = "c9160997-0305-47f5-9a2f-77588d167da0"
@@ -41,11 +39,7 @@ class TopExileTypeGameTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, "cards": [*cards, source, partner], "rulings": []}), encoding="utf8")
         database = folder / "type-group.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Grouped permissions", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Grouped permissions")
 
     def compile_source(self, body):
         record = replace(self.db.by_oracle_id(OID), oracle_text=body)

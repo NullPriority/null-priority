@@ -7,10 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -91,12 +88,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "per-player-query-damage-cards.json",
             staged,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Earthbend", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                          DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"],
-        )
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Earthbend")
 
     def _ba_actions(self, game):
         self.priority(game, "A")
@@ -477,7 +469,7 @@ class EarthbendNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='linked-landfall.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -488,8 +480,6 @@ class LinkedLandfallPlayTests(InheritedNativeFixture, unittest.TestCase):
             'delayed-object-action-cards.json',
         ),
         deck_name='Public landfall exile',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _rows(self, game):

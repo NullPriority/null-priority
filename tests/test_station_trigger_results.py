@@ -10,6 +10,7 @@ from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.station import station_cost_choice
 from quorune.station_symbol_model import STATION_SYMBOL_HANDLER
+from native_database_fixture import native_database_teardown
 
 ENTERPRISE = "U.S.S. Enterprise-C, Time-Tossed"
 STARGAZER = "U.S.S. Stargazer, Here and There"
@@ -20,9 +21,7 @@ class StationTriggerResultsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setup_ship(self, ship, *, empty=False):
         deck = deepcopy(self.mishra)

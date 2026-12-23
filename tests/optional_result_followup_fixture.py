@@ -1,4 +1,5 @@
 """Shared native optional-composition actions; deliberately not a TestCase."""
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 import json
 from pathlib import Path
@@ -47,8 +48,7 @@ class OptionalResultFollowupFixture(fixtures.RecipientResultFixture):
         before = authoritative_state_hash(s.state)
         self.assertFalse(s.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
-        r = s.act('pilot:A', command)
-        self.assertTrue(r.ok, r.summary)
+        r = scenario.accepted_action(self, s.act, 'pilot:A', command)
 
     def cast_face(self, s, card, face, targets=()):
         self.priority(s, 'A')
@@ -87,6 +87,5 @@ class OptionalResultFollowupFixture(fixtures.RecipientResultFixture):
                 command = {'action_id': 'block', 'blocks': {}}
             else:
                 self.fail('Unexpected final-turn decision ' + decision.kind)
-            r = s.act(principal, command)
-            self.assertTrue(r.ok, r.summary)
+            r = scenario.accepted_action(self, s.act, principal, command)
         self.fail('Turn did not complete')

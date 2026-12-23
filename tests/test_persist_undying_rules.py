@@ -44,6 +44,7 @@ from quorune.semantic_choices.intent_replacement import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantic_runtime.intents import ZoneMoveIntent
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -71,10 +72,7 @@ class PersistUndyingCompilerTests(unittest.TestCase):
         cls.undying = cls.db.lookup("Young Wolf")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_effect_entry_counter_model_and_zone_intent_are_canonical(self):
         counter = EffectEntryCounter(
@@ -304,10 +302,7 @@ class PersistUndyingRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         if not isinstance(self.db, RuntimeCardFixture):

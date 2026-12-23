@@ -12,15 +12,13 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from unittest.mock import patch
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES = ('Constant Mists', 'Demonic Collusion', 'Flowstone Flood', 'Forbid', 'Pegasus Stampede',
     'Reaping the Rewards', 'Slaughter', 'Walk the Aeons')
@@ -49,15 +47,9 @@ class NonmanaBuybackCostTests(unittest.TestCase):
         path = Path(cls.temp.name)/'nonmana-buyback.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/nonmana-buyback-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Nonmana Buyback', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Nonmana Buyback')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def legal(self, session, seat='A'):
         return session.packet('pilot:'+seat, full=True)['decision']['ctx']['legal']['actions']

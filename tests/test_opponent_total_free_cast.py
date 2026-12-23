@@ -13,6 +13,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Each opponent exiles cards from the top of their library until they have exiled cards with total mana value '
       '5 or greater this way. Until end of turn, you may cast cards exiled this way without paying their mana costs.')
@@ -36,9 +37,7 @@ class OpponentTotalManaFreeCastTests(InheritedNativeFixture,unittest.TestCase):
         fixture=folder/'opponent-total-mana.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'opponent-total-mana.sqlite3'
         build_fixture_database([fixture, ROOT/'tests/fixtures/tashas-hideous-laughter-cards.json'], database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Separate opponent scans',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Separate opponent scans')
 
     def _top(self,game,seat,name,ref):
         return self.add(game.engine,name,seat=seat,zone='library',ref=ref)

@@ -59,12 +59,10 @@ class StaticStepSkipCompilerTests(unittest.TestCase):
 
 
 class StaticStepSkipNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='static-step-skips.sqlite3',
         sources=('bound-effect-program-cards.json', 'static-step-skip-cards.json'),
         deck_name='Static step skips',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=32,
     )
 

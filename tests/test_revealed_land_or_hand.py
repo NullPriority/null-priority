@@ -10,14 +10,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.one_revealed_card_placement import (
     OneRevealedCardPlacement, REVEALED_LAND_OR_HAND_CAPABILITY, REVEALED_LAND_OR_HAND_VERSION,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CARD = "Coiling Oracle"
@@ -41,11 +40,7 @@ class RevealedLandOrHandTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "coiling-oracle-placement-cards.json",
             maze_fixture,
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Revealed land or hand", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Revealed land or hand")
 
     def test_original_exact_version_and_removed_authority_fail_closed(self):
         def compile_with(registry):

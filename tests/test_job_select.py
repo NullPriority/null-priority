@@ -22,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 EXPECTED = {"Monk's Fist", "Paladin's Arms", "Bard's Bow", "Samurai's Katana",
@@ -80,18 +81,13 @@ class JobSelectRuntimeTests(unittest.TestCase):
     replay = controls.FixedCopyTypeExceptionRuntimeTests.replay
     assert_closed = controls.FixedCopyTypeExceptionRuntimeTests.assert_closed
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='job-select.sqlite3',
         sources=('bound-effect-program-cards.json', 'job-select-cards.json', 'ascend-city-blessing-cards.json'),
         deck_name='Job select',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_card_admission_and_unsupported_siblings_remain_distinct(self):
         fixture = json.loads((ROOT / 'tests/fixtures/job-select-cards.json').read_text(encoding='utf-8'))

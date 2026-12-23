@@ -1,30 +1,22 @@
 """Pirate triggers spend only the announced mode and its legal targets."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class PirateAttackModeChoicesTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="pirate-attack-mode-choice.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "pirate-attack-mode-choice-cards.json",
         ),
         deck_name="Pirate attack modes",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_breeches_chooses_each_mode_once_and_announces_only_its_target(self):
@@ -76,7 +68,6 @@ class PirateAttackModeChoicesTests(InheritedNativeFixture, unittest.TestCase):
                    and session.state.pending_decision.kind == "priority")
         self.priority(game, "A")
         ref = game.state.cards[exile_id].ref
-        played = game.act("pilot:A", {"action_id": f"play-land:{ref}"})
-        self.assertTrue(played.ok, played.summary)
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": f"play-land:{ref}"})
         self.assertEqual("battlefield", game.state.cards[exile_id].zone)
         self.replay(game, load=True)

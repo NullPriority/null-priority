@@ -12,13 +12,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.rules.combat_keyword_share import CAPABILITY, CONDITION, VERSION, combat_keyword_share_effect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -188,10 +185,9 @@ class CombatKeywordShareTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual({"flash", "flying", "hexproof from red"}, self.keywords(game, other))
         self.priority(game, "B")
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:B", {
+        rejected = scenario.rejected_action(self, game.act, "pilot:B", {
             "action_id": "cast:" + murder.ref, "targets": [recipient.ref], "pay": "auto",
         })
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for principal in ("pilot:A", "pilot:B", "pilot:C", "spectator"):
             self.assertNotIn(private.ref, json.dumps(game.packet(principal, full=True)))

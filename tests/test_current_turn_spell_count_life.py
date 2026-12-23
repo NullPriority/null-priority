@@ -125,8 +125,7 @@ class CurrentTurnSpellCountLifeTests(InheritedNativeFixture, unittest.TestCase):
                 and item.source_object_id == source.object_id]
 
     def _accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _activate(self, game, actor, source, target):
         self.priority(game, actor)

@@ -37,6 +37,7 @@ from quorune.target_numeric import (
     TargetNumericCharacteristicSpec,
     TargetNumericComparison,
 )
+from native_database_fixture import native_database_teardown
 
 
 class B1w10Cr608HjkTests(unittest.TestCase):
@@ -46,9 +47,7 @@ class B1w10Cr608HjkTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 2):
         session = make_session(

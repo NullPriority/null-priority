@@ -117,7 +117,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
@@ -370,15 +370,13 @@ class CurrentLifeAmountNativeTests(InheritedNativeFixture,unittest.TestCase):
 class CurrentLifeMillTests(InheritedNativeFixture, unittest.TestCase):
     original = "Space-Time Anomaly"
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="current-life-mill.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "current-life-mill-cards.json",
         ),
         deck_name="Live controller life Mill",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def cast_anomaly(self, game, spell, target):
@@ -416,8 +414,7 @@ class CurrentLifeMillTests(InheritedNativeFixture, unittest.TestCase):
         self.cast_for(game, "B", takeover, [represented])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        result = game.act("pilot:B", {"action_id": "choose"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose"})
         actual = game.state.stack[-1]
         self.assertEqual((represented, "B", ["D"]), (actual.ref, actual.controller, actual.targets))
         self.cast_for(game, "C", bolt, ["B"])

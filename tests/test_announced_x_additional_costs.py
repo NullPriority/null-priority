@@ -21,6 +21,7 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from scripts.build_test_database import build_fixture_database
 import test_scalar_mill_wording as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnnouncedAdditionalXModelTests(unittest.TestCase):
@@ -89,12 +90,9 @@ class AnnouncedAdditionalXRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'additional-x.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/announced-x-additional-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Additional X',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',20)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Additional X', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self,session):return session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
 

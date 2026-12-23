@@ -9,8 +9,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.continuous_effect_model import (
     ContinuousEffect, ContinuousEffectOrigin, ContinuousEffectDuration, ContinuousObjectIdentity,
     ContinuousOperation, ContinuousEffectError, Layer,
@@ -29,6 +27,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 TEXT = "Creatures your opponents control lose flying and can't have or gain flying."
@@ -144,15 +143,9 @@ class OpponentKeywordProhibitionRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/token-entry-boundary-cards.json',
             ROOT/'tests/fixtures/opponent-keyword-prohibition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Keyword denial', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Keyword denial')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast(self, session, spell, targets=()):
         self.reject(session, 'cast:'+spell.ref, 'D', targets=list(targets), pay='auto')

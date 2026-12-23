@@ -21,6 +21,7 @@ from quorune.compiler.cast_cost_modifier_templates import self_spell_cost_reduct
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.rules.casting.public_conditions import prospective_cost_condition_view
 from unittest.mock import patch
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='casting.cost.self_public_state_condition'
 
@@ -124,8 +125,7 @@ class SelfPublicCostNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Self public cost',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offered(self,session,source):
         return next((a for a in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions'] if a['id']=='cast:'+source.ref),None)

@@ -6,23 +6,17 @@ import scenario_protocol_fixture as scenario
 
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_spent_amounts import MANA_COLOR_AMOUNT_CAPABILITY, resolve_spent_mana_color_amount
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import ScalarAmountOrigin, ScalarEffectAmountSpec
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Painful Truths', 'Radiant Flames', 'Kaleidoscorch',
          'Infuse with the Elements', 'Brilliant Spectrum', "Roilmage's Trick")
@@ -66,18 +60,13 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
     action = controls.CompoundDamageRuntimeTests.action
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='mana-spent.sqlite3',
         sources=('bound-effect-program-cards.json', 'mana-color-result-cards.json'),
         deck_name='Spent-color witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def manual_cast(self, session, source, payment, *, targets=(), option=None):
         source = session.state.cards[source.object_id]
@@ -88,8 +77,7 @@ class ManaSpentAmountRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return next(item for item in session.state.stack if item.card_object_id == source.object_id)
 
     def test_original_spell_consumers_keep_nonempty_programs_and_whole_source_admission(self):

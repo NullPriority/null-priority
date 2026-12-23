@@ -18,6 +18,7 @@ from quorune.semantic_choices.intent_replacement import semantic_intent_identity
 from quorune.semantic_runtime.zone_move_intent import ZoneMoveIntent
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
@@ -45,10 +46,7 @@ class CloakLibraryEntryTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(commander, 1, "commander"), DeckEntry(basic, 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cloak(self, game, card):
         intent = ZoneMoveIntent(

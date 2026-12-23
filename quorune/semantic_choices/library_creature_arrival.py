@@ -9,8 +9,7 @@ from ..rules.library_creature_arrival import DEPENDENCIES, LAND_DEPENDENCIES, LA
 from ..semantic_runtime.intents import ZoneMoveIntent
 from ..semantic_runtime.zone_move_intent import GroupedLibraryLandReturnIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

@@ -118,9 +118,8 @@ class DeclaredAttackGroupCounterTests(InheritedNativeFixture, unittest.TestCase)
         scenario.prepare_checkpoint(self, game, mana={"C": 2, "G": 2, "W": 1})
         self.priority(game, "A")
         offered = self.action(game, "A", source)
-        played = game.act("pilot:A", {"action_id": offered["id"], "x": 2,
+        played = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "x": 2,
             "pay": "manual", "payment": {"C": 2, "G": 2, "W": 1}})
-        self.assertTrue(played.ok, played.summary)
         self.assertIsNone(self.resolve(game))
         self.assertFalse(game.state.cards[combat_white.object_id].tapped)
         self.assertEqual(3, game.state.cards[source.object_id].counters.get("+1/+1"))

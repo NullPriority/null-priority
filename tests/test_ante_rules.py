@@ -12,6 +12,7 @@ from quorune.engine import GameRuleError
 from quorune.model import GameConfig
 from quorune.record import authoritative_state_hash
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
 
 
 class _CardLookup:
@@ -47,9 +48,7 @@ class AnteRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_contract_traces_every_cr_407_rule(self):
         root = Path(__file__).resolve().parents[1]

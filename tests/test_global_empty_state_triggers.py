@@ -11,6 +11,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from inherited_composition_fixture import InheritedNativeFixture
 import test_target_recipient_results as recipients
 from quorune.cast_source_sacrifice_payment import CastSourceSacrificePaymentSpec,cast_source_sacrifice_spec,cast_source_sacrifice_runtime_dependencies
+from native_database_fixture import native_database_teardown
 
 class GlobalEmptyStateModelTests(unittest.TestCase):
     def test_global_codec_two_preserves_legacy_one_and_its_rejection_boundary(self):
@@ -108,8 +109,7 @@ class GlobalEmptyStateCompilerTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'global-empty-state-compiler.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/global-empty-state-trigger-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_original_closes_all_three_material_abilities_with_data_derived_minima(self):
         from quorune.oracle_ir import compile_oracle_card,register_generated_programs

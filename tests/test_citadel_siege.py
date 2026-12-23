@@ -45,6 +45,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.citadel_siege import CITADEL_SIEGE_CAPABILITY
 from quorune.rules.khans_dragons_faction import khans_dragons_runtime_dependencies
 from quorune.turn_step_owner import TURN_STEPS
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -106,9 +107,7 @@ class CitadelSiegeTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _with_fragment_registry(self):
         return patch(

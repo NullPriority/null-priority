@@ -2,28 +2,21 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.amass import FixedAmassSpec
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime.zones_and_attachments import _apply_attach
-from quorune.model import CardInstance
 from quorune.permanent_transform import transform_permanent
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.amass import (
     AMASS_COMPLETED,
     AmassCompletion,
     commit_amass_completion,
 )
 from quorune.tap_state import set_permanent_tapped, untap_permanent
-from scripts.build_test_database import build_fixture_database
 import test_bounded_hand_casts as hand_cast
 
 
@@ -35,21 +28,16 @@ SLICER_CARD = SLICER_FRONT + " // " + SLICER_BACK
 class RulesB14W2Tests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b14w2_rules.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "fixed-attachment-actions-cards.json",
         ),
         deck_name="Rules B14-w2",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b14w2_701_3b_attach_noop_for_illegal_same_and_non_attachment(self):
         game = self.session(7010302)
@@ -215,10 +203,7 @@ class RulesB14W2SlicerDelayedConversionTests(InheritedNativeFixture, unittest.Te
         deck_name="Slicer b14w2 delayed conversion",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_b14w2_701_28f_delayed_conversion_rejects_post_placement_change_and_replays(self):
         game = self.session(70128099)

@@ -13,14 +13,12 @@ from quorune.activation_condition_model import (
     PUBLIC_ACTIVATION_CAPABILITY, PUBLIC_ACTIVATION_FIELD, PublicActivationTiming,
     public_activation_descriptor, public_activation_program_timing,
 )
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.compiler.activated_ability_catalog import with_activated_ability_catalog
 from scripts.build_test_database import build_fixture_database
 import test_static_player_restrictions as controls
 import test_ability_label_composition as journeys
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Sai, Master Thopterist',"Gonti's Aether Heart")
 
@@ -45,11 +43,9 @@ class ActivationViewEquivalenceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'activation-views.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/activation-view-equivalence-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Owned activation views',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Owned activation views')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activation(self,s,source,*,costs=(),payment=None,seat='A',valid=True):
         self.priority(s,seat);row=next(r for r in self.actions(s,seat) if r['id'].startswith('activate:'+source.ref+':'))

@@ -74,15 +74,10 @@ from ..semantic_runtime.draw_library_caparocti_case_runtime import (
     preview_discover_scan,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import capability_choice_context
 
 
 # === p2_b1_19_choices ===
@@ -1218,13 +1213,8 @@ class CaseCrimsonPulseEtbChoiceHandler:
                 legal_refs=hand_refs,
                 zones=("hand",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": CASE_CRIMSON_PULSE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                CASE_CRIMSON_PULSE_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(

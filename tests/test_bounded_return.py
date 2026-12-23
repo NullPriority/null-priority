@@ -4,19 +4,15 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_granted_skulk import record
-from quorune.carddb import CardDatabase
 from quorune.compiler.controlled_return_templates import controlled_return_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_effect_payment import RETURN_PAYMENT_KIND, fixed_payment_payload_dependencies
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -27,7 +23,6 @@ from quorune.rules.controlled_return import (
     ControlledReturn,
     controlled_return_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 
 TWO_LANDS = "When this creature enters, return up to two lands you control to their owner's hand."
 
@@ -109,15 +104,13 @@ class BoundedReturnCompilerTests(unittest.TestCase):
 
 
 class BoundedReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="bounded-return.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "bounded-return-cards.json",
         ),
         deck_name="Bounded return",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_actual_kazandu_stomper_can_decline_or_return_two_to_their_owners(self):

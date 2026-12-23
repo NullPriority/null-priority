@@ -11,9 +11,7 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.entry_designation_templates import chosen_characteristics_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -25,6 +23,7 @@ import test_ascend_city_blessing as ascend_actions
 import test_bound_effect_programs as actions
 import test_fixed_tap_payments as tap_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'continuous.characteristics.conditional_chosen_designation'
@@ -123,16 +122,9 @@ class ConditionalChosenCharacteristicRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/ascend-city-blessing-cards.json',
             ROOT / 'tests/fixtures/conditional-chosen-characteristic-cards.json',
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional chosen witness', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional chosen witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_type(self, session, kind):
         self.resolve(session)

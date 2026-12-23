@@ -16,6 +16,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
@@ -33,10 +34,7 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -55,8 +53,7 @@ class FamTailP1AloneTests(InheritedNativeFixture, unittest.TestCase):
             if dec is None:
                 game.engine.pump()
                 continue
-            res = game.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, f"pilot:{dec.actors[0]}", {"action_id": "pass"})
         self.fail("Did not reach combat.attackers")
 
     def test_fam_tail_p1_alone_compile_exact_and_fail_closed(self):

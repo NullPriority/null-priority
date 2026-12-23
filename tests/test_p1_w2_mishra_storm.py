@@ -1,6 +1,7 @@
 """Live CommanderSession tests for P1-9: Mishra, Claimed by Gix and Redoubled Stormsinger."""
 
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -43,6 +44,7 @@ from quorune.rules.redoubled_stormsinger import (
 from quorune.semantic_choices.defaults import default_semantic_choice_registry
 from quorune.zone_transitions import ZoneTransitionOwner
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -72,9 +74,7 @@ class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register(self, engine, *card_names: str) -> None:
         engine.card_db = self.pinned_db
@@ -296,8 +296,7 @@ class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
 
         # Replay at the choice point and choose seat C!
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", {"action_id": "choose", "attacking": "C"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": "C"})
         self.assertIsNone(self._drain_stack(game))
 
         combined = game.state.cards[mishra.object_id]
@@ -363,13 +362,11 @@ class P19MishraAndStormsingerTests(InheritedNativeFixture, unittest.TestCase):
         self.assertIsNotNone(pending)
         self.assertEqual(("semantic.choice", ["A"]), (pending.kind, pending.actors))
         # Choose second Dragon Engine.
-        res1 = game.act("pilot:A", {"action_id": "choose", "partner": d2.ref})
-        self.assertTrue(res1.ok, res1.summary)
+        res1 = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "partner": d2.ref})
         # Now choose defending recipient D.
         pending2 = self._drain_stack(game)
         self.assertIsNotNone(pending2)
-        res2 = game.act("pilot:A", {"action_id": "choose", "attacking": "D"})
-        self.assertTrue(res2.ok, res2.summary)
+        res2 = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "attacking": "D"})
         self.assertIsNone(self._drain_stack(game))
         # d2 melded into Mishra; d1 remains on battlefield!
         self.assertNotIn(d2.object_id, game.state.cards)

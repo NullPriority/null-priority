@@ -49,6 +49,7 @@ from common import resolve_pinned_card_db
 from capability_registry_fixture import (
     without_capabilities_preserving_missing_dependencies,
 )
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -103,9 +104,7 @@ class P2WireSA05CompilerTests(unittest.TestCase):
         cls.base_registry = base
         cls.reg_with_caps = base
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_05_all_cards_exact_with_caps(self) -> None:
         expected = [

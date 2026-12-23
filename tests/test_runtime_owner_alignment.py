@@ -5,23 +5,17 @@ Expected gameplay comes from the pinned originals and CR 603.2d, 608.2,
 """
 import native_database_fixture as native_fixture
 import json
-import tempfile
 import unittest
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 
-from common import ROOT
 import test_delivery_composition_native as actions
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import _compile_best_available_card_program_from_ir
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Screeching Bat // Stalking Vampire', 'How to Start a Riot',
     'Return of the Wildspeaker', 'Gravity Well', 'Vandalblast', 'Wayward Swordtooth',
@@ -45,10 +39,7 @@ class RuntimeOwnerAlignmentTests(InheritedNativeFixture, unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def program(self, name):
         card = self.db.lookup(name, fuzzy=False)

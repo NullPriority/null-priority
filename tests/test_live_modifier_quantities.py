@@ -11,10 +11,7 @@ from pathlib import Path
 import tempfile
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
@@ -24,6 +21,7 @@ from quorune.characteristic_fragments import (CharacteristicQuantitySpec,Charact
 from quorune.dynamic_characteristics import query_characteristic_count
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class LiveModifierQuantityModelTests(unittest.TestCase):
@@ -287,12 +285,9 @@ class LiveModifierQuantityRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/counter-qualified-zone-cards.json',
             ROOT/'tests/fixtures/armor-commander-quantity.json',
             ROOT/'tests/fixtures/live-modifier-quantity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Live modifier quantities',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Live modifier quantities')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_live_modifier_originals_have_normal_admission(self):
         for index,name in enumerate(NAMES):

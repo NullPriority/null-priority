@@ -18,7 +18,6 @@ from ..semantic_runtime.modal_spells_death_displaced_runtime import (
     MODE_SACRIFICE,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -43,13 +42,7 @@ from ..semantic_runtime.modal_spells_02_runtime import (
     legal_players,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.modal_spells_lorehold_meteor_runtime import (

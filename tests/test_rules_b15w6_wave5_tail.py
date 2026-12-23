@@ -58,6 +58,7 @@ from quorune.semantic_runtime.cross_zone_type_additions import (
     CrossZoneTypeAdditionSpec,
 )
 from quorune.stack_target_change_model import StackSpellControlHistory
+from native_database_fixture import native_database_teardown
 
 
 class RulesB15w6Wave5TailTests(unittest.TestCase):
@@ -65,9 +66,7 @@ class RulesB15w6Wave5TailTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _move_creature_to_battlefield(self, session, seat="A"):
         for oid in session.state.players[seat].zones["library"]:

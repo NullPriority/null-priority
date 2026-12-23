@@ -14,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
@@ -36,10 +37,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
             helpers.DeckEntry(commander, 1, "commander"), helpers.DeckEntry("Generic Bound Plains", 30),
         ], [commander])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def attack(self, name, color, *, wrong=False):
         game = self.session(5083205)
@@ -81,8 +79,7 @@ class AttachedDefenderTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            accepted = game.act("pilot:B", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
             self.resolve(game)
         self.assertFalse(game.state.cards[first.object_id].tapped)
         self.replay(game, load=True)

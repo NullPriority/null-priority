@@ -5,8 +5,6 @@ import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -16,14 +14,11 @@ from test_qualified_zone_event_queries import query_record
 
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.modal_program_closure import is_closed_fixed_modal_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.event_counter_reference import EVENT_COUNTER_CONTEXT, EVENT_COUNTER_OBJECT
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 ORACLE_ID = "1e2ee630-9d37-4396-ae18-697c1a3a4e62"

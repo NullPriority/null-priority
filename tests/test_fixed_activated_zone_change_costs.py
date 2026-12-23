@@ -35,8 +35,9 @@ from quorune.rules.activation.commit import (
 )
 from quorune.rules.activation_costs import activation_choice_candidates
 from quorune.rules.capabilities import CapabilityRegistry
-from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -177,10 +178,7 @@ class FixedActivatedZoneChangeCostCompilerTests(unittest.TestCase):
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -739,10 +737,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1096,11 +1091,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         )
         self.assertEqual("battlefield", source.zone)
         self.assertTrue(engine.state.stack)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "selected-object-cost"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "selected-object-cost")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_selected_zone_cost_uses_current_effective_characteristics(self):
@@ -1271,11 +1262,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(engine.state.stack)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "source-sacrifice-replacement"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "source-sacrifice-replacement")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_selected_zone_cost_replacement_is_private_and_replays(self):
@@ -1318,11 +1305,7 @@ class FixedActivatedZoneChangeCostRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(engine.state.stack)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "selected-sacrifice-replacement"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "selected-sacrifice-replacement")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_b9w7_scrapheap_scrounger_exile_another_graveyard_creature_and_replay(self):

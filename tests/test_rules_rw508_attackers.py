@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Focused RW-508 tests for CR 508.1c/d attacker declaration fixes."""
 
 import tempfile
@@ -18,6 +19,7 @@ from quorune.model import CombatState
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.wars_toll_attack_rule import ConditionalAllOrNothingAttackGroup
+from native_database_fixture import native_database_teardown
 
 
 class RulesRW508AttackersTests(unittest.TestCase):
@@ -25,9 +27,7 @@ class RulesRW508AttackersTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -151,10 +151,9 @@ class RulesRW508AttackersTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         before = authoritative_state_hash(session.state)
 
-        rejected = session.act(
+        rejected = scenario.rejected_action(self, session.act,
             "pilot:A", {"a": "attack", "atk": {enchanted.ref: "B", bear_a.ref: "B"}}
         )
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
         pair = session.act("pilot:A", {"a": "attack", "atk": {bear_a.ref: "B", bear_b.ref: "B"}})
@@ -189,8 +188,7 @@ class RulesRW508AttackersTests(unittest.TestCase):
         )
         e_true._issue_attackers()
         s_true.initial_checkpoint = checkpoint_envelope(s_true.state)
-        solo = s_true.act("pilot:A", {"a": "attack", "atk": {shy_ok.ref: "B"}})
-        self.assertTrue(solo.ok, solo.summary)
+        solo = scenario.accepted_action(self, s_true.act, "pilot:A", {"a": "attack", "atk": {shy_ok.ref: "B"}})
         self.assertEqual({shy_ok.object_id}, set(s_true.state.combat.attackers))
         self._assert_replay(s_true)
 
@@ -227,8 +225,7 @@ class RulesRW508AttackersTests(unittest.TestCase):
 
         for illegal in ({}, {lone.ref: "B"}, {eager_a.ref: "B"}):
             with self.subTest(illegal=illegal):
-                res = session.act("pilot:A", {"a": "attack", "atk": illegal})
-                self.assertFalse(res.ok, res.summary)
+                res = scenario.rejected_action(self, session.act, "pilot:A", {"a": "attack", "atk": illegal})
                 self.assertEqual(before, authoritative_state_hash(session.state))
 
         both = session.act("pilot:A", {"a": "attack", "atk": {eager_a.ref: "B", eager_b.ref: "B"}})

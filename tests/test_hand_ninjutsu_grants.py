@@ -12,14 +12,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragment_primitives import AbilityFragmentError
 from quorune.ability_fragments import ability_fragment_from_dict
-from quorune.carddb import CardDatabase
 from quorune.combat_entry_activations import NINJUTSU_ACTIVATED_CAPABILITY, NINJUTSU_ACTIVATED_EVENT
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import HAND_NINJUTSU_GRANT_CAPABILITY
 from quorune.model import CombatState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
     FIXED_LIBRARY_SELECTION_MECHANIC,
@@ -28,6 +25,7 @@ from quorune.rules.library_selection_capability_shapes import (
     fixed_library_selection_node_capabilities,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
@@ -58,12 +56,7 @@ class HandNinjutsuGrantTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "hand-ninjutsu-grant-cards.json",
             fixtures / "private-fixed-top-take-or-graveyard-cards.json",
         ], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Hand ninjutsu witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Hand ninjutsu witness")
 
     def prepare_combat(self, game, assignments, *, blocked=(), before_blockers=False):
         self.prepare(game, mana={"U": 4, "B": 3, "C": 7})

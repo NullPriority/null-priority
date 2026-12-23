@@ -2,19 +2,12 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from public_state_action_support import PublicStateActionFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_agent_of_treachery_native as theft
 from test_reconcile261_06 import runtime
 
@@ -60,7 +53,7 @@ class ArtifactCostTests(PublicStateActionFixture, unittest.TestCase):
 
 
 class ResolutionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='resolution.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -71,8 +64,6 @@ class ResolutionTests(InheritedNativeFixture, unittest.TestCase):
             'fixed-three-controlled-permanent-spell-copies-cards.json',
         ),
         deck_name='Resolution',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_heartwood_rejects_blue_then_taps_once_for_red(self):

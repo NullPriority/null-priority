@@ -39,7 +39,6 @@ from ..semantic_runtime.static_control_battlefield_misthios_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -50,6 +49,8 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -99,8 +100,7 @@ class BattlefieldImprovisationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
             return automatic_preparation(
@@ -113,13 +113,8 @@ class BattlefieldImprovisationChoiceHandler:
                 legal_refs=creature_refs,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BATTLEFIELD_IMPROVISATION_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BATTLEFIELD_IMPROVISATION_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -131,8 +126,7 @@ class BattlefieldImprovisationChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -181,8 +175,7 @@ class BattlefieldImprovisationAttachChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         target_card = _card_by_object_id_or_ref(host_or_query, target_ref)
         if target_card is None or not is_creature_attacking(host_or_query, target_card):
@@ -223,8 +216,7 @@ class BattlefieldImprovisationAttachChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         selected = _extract_multi_refs(response, "equipment_refs")
         legal = set(legal_controlled_equipment(host_or_query, controller))
@@ -257,8 +249,7 @@ class MisthiossFuryChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
             return automatic_preparation(
@@ -271,13 +262,8 @@ class MisthiossFuryChoiceHandler:
                 legal_refs=creature_refs,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": MISTHIOSS_FURY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                MISTHIOSS_FURY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -289,8 +275,7 @@ class MisthiossFuryChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:

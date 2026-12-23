@@ -8,6 +8,7 @@ from quorune.model import StackItem
 from quorune.semantics import SemanticProgram
 
 from common import keep_all, load_assets, make_session, find_fixture_card
+from native_database_fixture import native_database_teardown
 
 
 class TriggeredAbilityRuleTests(unittest.TestCase):
@@ -15,9 +16,7 @@ class TriggeredAbilityRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(

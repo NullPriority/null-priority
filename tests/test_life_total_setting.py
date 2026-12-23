@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 
 from quorune.life_total_setting_model import LifeTotalValueSpec,plan_life_total_setting
+from native_database_fixture import native_database_teardown
 
 
 class LifeTotalSettingModelTests(unittest.TestCase):
@@ -236,8 +237,7 @@ class LifeTotalSettingNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Life-total setting',[
             DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from copy import deepcopy

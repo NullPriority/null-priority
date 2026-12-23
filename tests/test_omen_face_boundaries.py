@@ -136,8 +136,7 @@ class OmenFaceBoundaryTests(actions.OptionalResultFollowupFixture, unittest.Test
         self.cast_face(s, card, "Charring Bite", [target.ref])
         self.cast(s, "B", copier, [s.state.stack[-1].ref])
         self.assertEqual("semantic.choice", self.resolve(s).kind)
-        result = s.act("pilot:B", {"action_id": "choose", "targets": [other.ref]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:B", {"action_id": "choose", "targets": [other.ref]})
         s = self.replay(s, load=True)
         original, copy = s.state.stack[-2:]
         self.assertEqual(("spell", "spell_copy"), (original.kind, copy.kind))

@@ -22,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 RESTRICTION='mana-restriction-v1|spell.types_any=instant,sorcery'
@@ -121,8 +122,7 @@ class RestrictedManaGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Mana grant witness',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def granted_action(self,session,seat,card):
         return next(row for row in session.packet('pilot:'+seat,full=True)['decision']['ctx']['legal']['actions']
@@ -254,7 +254,7 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
     cast = RestrictedManaGrantNativeTests.cast
     replay = RestrictedManaGrantNativeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='exact-mana-pool-payment.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -265,14 +265,9 @@ class ExactManaPoolPaymentNativeTests(unittest.TestCase):
             'scoped-spell-mana-cards.json',
         ),
         deck_name='Exact mana pool payment witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_subtype_lists_and_type_qualified_mana_keep_the_exact_disjunction(self):
         from quorune.mana_restrictions import mana_restriction_allows, spell_mana_spend_context
@@ -459,7 +454,7 @@ class TypedManaSpendRuleTests(unittest.TestCase):
     replay = RestrictedManaGrantNativeTests.replay
     assert_closed = RestrictedManaGrantNativeTests.assert_closed
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='typed-mana-spend-rules.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -476,14 +471,9 @@ class TypedManaSpendRuleTests(unittest.TestCase):
             'fixed-resolution-mana-cards.json',
         ),
         deck_name='Typed mana spending',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def resolve_top(self, session):
         ref = session.state.stack[-1].ref
@@ -737,7 +727,7 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
     play_land = TypedManaSpendRuleTests.play_land
     produce = TypedManaSpendRuleTests.produce
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='paid-mana-haste.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -748,14 +738,9 @@ class PaidManaHasteAndLimitedChoiceTests(unittest.TestCase):
             'chosen-type-event-cards.json',
         ),
         deck_name='Paid mana haste',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def advance(self, session, predicate):
         for _ in range(100):

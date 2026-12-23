@@ -4,29 +4,20 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario_fixture
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discarded_card_cast import DISCARDED_CARD_CAST, discarded_card_cast_effects
-from scripts.build_test_database import build_fixture_database
 
 
 class DiscardedCardCastTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='discarded-card-cast.sqlite3',
         sources=('bound-effect-program-cards.json', 'targeted-graveyard-cast-cards.json'),
         deck_name='Resolving a discarded card',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _scene(self, seed, *, counters=3, selected="Lightning Bolt"):
@@ -52,8 +43,7 @@ class DiscardedCardCastTests(InheritedNativeFixture, unittest.TestCase):
         return session.packet(f"pilot:{seat}", full=True)["decision"]
 
     def _accept(self, session, **fields):
-        accepted = session.act("pilot:A", {"action_id": "choose", **fields})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario_fixture.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", **fields})
 
     def test_discarded_card_cast_requires_exact_damage_event_and_ordered_body(self):
         record = self.db.by_oracle_id("3bba3b36-f8d7-4fd6-892a-797226210b6e")

@@ -30,6 +30,7 @@ from quorune.rules.library_selection import LibrarySelectionObjectIdentity
 from quorune.semantic_choices.discover_cast import _decline
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -51,11 +52,7 @@ class FamTriggerEffectWave11RyanSinclairTests(InheritedNativeFixture, unittest.T
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
         self_pinned = self.pinned_db

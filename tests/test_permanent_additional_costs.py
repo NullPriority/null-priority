@@ -21,6 +21,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class PermanentAdditionalCostCompilerTests(unittest.TestCase):
@@ -131,9 +132,7 @@ class PermanentAdditionalCostActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Permanent price deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {s: deepcopy(self.deck) for s in 'ABCD'}, first_player='A', seed=seed,

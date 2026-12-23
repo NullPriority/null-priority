@@ -17,6 +17,7 @@ from quorune.rules.face_characteristic_values import (
     printed_face_mana_value,
 )
 from quorune.rules.symbol_mana_value import mana_value_of_cost
+from native_database_fixture import native_database_teardown
 
 
 class RulesCompendiumWave4Tests(unittest.TestCase):
@@ -24,9 +25,7 @@ class RulesCompendiumWave4Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_wave4_cr202_2_printed_colors_mono_multi_hybrid_phyrexian_and_colorless(self):
         # Positive: colorless (202.2b), mono, multicolor (202.2c), hybrid & Phyrexian (202.2d)

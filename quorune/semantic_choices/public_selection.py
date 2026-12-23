@@ -87,7 +87,6 @@ from ..semantic_runtime.intents import (
 from ..zone_trigger_events import ZoneTransitionKind
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ReferenceSetChoice,
     ScalarChoice,
@@ -95,7 +94,6 @@ from .model import (
     SemanticChoiceContinuation,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

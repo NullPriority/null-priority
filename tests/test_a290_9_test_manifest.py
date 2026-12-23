@@ -2,6 +2,7 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import unittest
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 
 class ManifestChoiceModelTests(unittest.TestCase):
@@ -88,10 +89,7 @@ class ManifestEntryOwnerTests(unittest.TestCase):
         cls.deck = DeckDefinition('Manifest', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witness
 

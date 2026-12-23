@@ -10,8 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune import scalar_effect_amount_model as amount_model
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import TOKEN_CREATION_FACT
 from quorune.query_effect_amount_model import PublicQueryAmountError
@@ -20,6 +18,7 @@ from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
 from quorune.turn_history import committed_token_count
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
+from native_database_fixture import finish_bound_native_database
 
 
 class NativeScalarCompilerPortWitnesses(unittest.TestCase):
@@ -90,10 +89,7 @@ class CommittedTokenScalarWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "rulings": []}), encoding="utf-8")
         database = folder / "committed-token-results.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Rooftop Muster", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Rooftop Muster")
 
     def test_counts_current_controller_creations_even_after_the_token_has_left(self):
         game = self.session(901101)

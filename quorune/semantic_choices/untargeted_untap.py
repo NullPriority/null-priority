@@ -9,8 +9,7 @@ from ..untargeted_untap_model import (
     FixedLandUntapChoiceSpec, UNTARGETED_UNTAP_OPERATION, UNTARGETED_UNTAP_CAPABILITY,
 )
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

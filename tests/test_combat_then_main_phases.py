@@ -10,16 +10,12 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.main_phase_combat_model import (
     CONTROLLED_ATTACKERS_CAPABILITY, SCHEDULE_FIELD, MainPhaseCombatInstruction,
     MainPhaseCombatSchedule, main_phase_combat_effect, main_phase_combat_instruction,
 )
 from quorune.model import GameState
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 NAME = "Overpowering Attack"
@@ -57,8 +53,7 @@ class CombatThenMainTests(InheritedNativeFixture, unittest.TestCase):
         return self.action(game, seat, game.state.cards[card.object_id])
 
     def act(self, game, seat="A", **command):
-        answer = game.act("pilot:" + seat, command)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def phases(self, game):
         labels = ("main", "beginning_combat", "untap", "end_step")

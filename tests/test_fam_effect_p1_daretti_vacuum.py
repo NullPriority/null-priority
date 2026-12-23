@@ -37,6 +37,7 @@ from quorune.semantic_runtime.multi_zone_artifact_copy import (
 )
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -252,10 +253,7 @@ class TwoP1DarettiVacuumRuntimeReplayTests(unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fameff_p1_daretti_ultimate_copies_graveyard_artifact_and_replays(self) -> None:
         session = self.session(740101)

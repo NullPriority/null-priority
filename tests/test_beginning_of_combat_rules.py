@@ -11,6 +11,7 @@ from quorune import CommanderEngine, GameConfig
 from quorune.engine import TURN_STEPS
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 class BeginningOfCombatRuleTests(unittest.TestCase):
@@ -18,9 +19,7 @@ class BeginningOfCombatRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(

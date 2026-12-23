@@ -24,6 +24,7 @@ from quorune.semantic_runtime.mass_sacrifice_reanimate_prior import (
 )
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -158,10 +159,7 @@ class BringerRuntimeReplayTests(unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_p1_bringer_cast_etb_sacrifices_others_returns_prior_gy_and_replays(self) -> None:
         session = self.session(740201)
@@ -175,8 +173,7 @@ class BringerRuntimeReplayTests(unittest.TestCase):
         self.assertTrue(br_binding["strict_capability_ready"], br_binding)
 
         cast_act = next(r for r in self.actions(session) if r["id"] == f"cast:{bringer.ref}")
-        res = session.act("pilot:A", {"action_id": cast_act["id"], "pay": "auto"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": cast_act["id"], "pay": "auto"})
         session = self.replay(session, load=True)
         # Resolve Bringer spell -> ETB enters stack; resolve ETB
         self.assertIsNone(self.resolve(session))

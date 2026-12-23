@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -60,6 +61,8 @@ from quorune.semantic_runtime.self_entry_counters import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -101,10 +104,7 @@ class FixedKeywordEntryCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fixed_keyword_entry_models_and_compiler_split_are_closed(self):
         expected = {
@@ -835,14 +835,13 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
             if decision is None or decision.kind != "replacement.order":
                 return
             _projected, options = self.replacement_options(session, seat)
-            result = session.act(
+            result = scenario.accepted_action(self, session.act,
                 f"pilot:{seat}",
                 {
                     "action_id": "choose",
                     "choices": {"replacement": options[0]},
                 },
             )
-            self.assertTrue(result.ok, result.summary)
         self.fail("Fixed keyword entry replacement ordering did not converge")
 
     def test_fixed_keyword_entries_use_quantity_replacement(self):
@@ -911,11 +910,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertEqual("C", card.controller)
         self.assertIn(card.counters.get("time"), {7, 8})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-keyword-entry-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-keyword-entry-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_stale_fixed_keyword_entry_choice_aborts_without_card_mutation(self):
@@ -1106,11 +1101,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertEqual("C", card.controller)
         self.assertIn(card.counters.get("charge"), {7, 8})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-self-entry-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-self-entry-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_stale_fixed_self_entry_aborts_without_card_mutation(self):
@@ -1810,11 +1801,10 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         )
         stale_session.engine.move_card(stale.object_id, "graveyard", log=False)
         _projected, stale_options = self.replacement_options(stale_session, "A")
-        stale_result = stale_session.act(
+        stale_result = scenario.rejected_action_without_message(self, stale_session.act,
             "pilot:A",
             {"action_id": "choose", "choices": {"replacement": stale_options[0]}},
         )
-        self.assertFalse(stale_result.ok)
         self.assertIn("Entry replacement no longer matches its original object", stale_result.summary)
         self.assertEqual("graveyard", stale.zone)
         self.assertFalse(stale.counters)
@@ -1859,11 +1849,7 @@ class FixedKeywordEntryRuntimeTests(unittest.TestCase):
         self.assertEqual("C", card.controller)
         self.assertIn(card.counters.get("+1/+1"), {7, 8})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "dynamic-entry-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "dynamic-entry-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_dynamic_entry_amount_mutants_are_killed(self):

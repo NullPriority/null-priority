@@ -125,8 +125,7 @@ class SpellCasterLandReturnTests(InheritedNativeFixture, unittest.TestCase):
         return game.act("pilot:" + seat, {"action_id": "choose", "cards": [land.ref]})
 
     def _accept(self, game, seat, land):
-        result = self._choose(game, seat, land)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self._choose, game, seat, land)
 
     def test_actual_response_triggers_choose_for_their_casters_and_survive_source_departure(self):
         game = self.session(76156670)

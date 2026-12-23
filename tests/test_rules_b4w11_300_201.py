@@ -39,11 +39,8 @@ from quorune.aura.runtime import (
     prepare_aura_entry,
     simple_aura_attachment_is_legal,
 )
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, PlayerState
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_references import (
     PUBLIC_ZONES,
     SourceReferenceError,

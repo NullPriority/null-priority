@@ -45,6 +45,7 @@ from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 PROFILE = "commander_duel"
 PINNED_DB = Path(
@@ -108,9 +109,7 @@ class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 99),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_own_turn_count_restriction_survives_flash_and_allows_opponent_turns(self):
         for active, count, flash, allowed in (
@@ -222,8 +221,7 @@ class AngelTimingTests(InheritedNativeFixture, unittest.TestCase):
                 action = next(r for r in actions if r["id"].startswith("activate:" + clue.ref + ":"))
                 command = {"action_id": action["id"], "pay": "auto"}
                 top = game.state.players["A"].zones["library"][-1]
-                paid = game.act("pilot:A", command)
-                self.assertTrue(paid.ok, paid.summary)
+                paid = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertNotIn(clue.object_id, game.state.players["A"].zones["battlefield"])
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act("pilot:A", command).ok)
@@ -243,9 +241,7 @@ class P2WireSa13Tests(unittest.TestCase):
         cls.base_registry = base
         cls.reg_with_caps = base
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _assert_card_exact_and_fail_closed(
         self,

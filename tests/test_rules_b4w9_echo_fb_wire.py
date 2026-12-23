@@ -62,6 +62,7 @@ from quorune.rules.echo_capability_shapes import (
 )
 from quorune.rules.target_graveyard_flashback import GRAVEYARD_FLASHBACK_STATS_FIELD
 from quorune.temporary_graveyard_escape import ResolvedGraveyardEscape
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -413,9 +414,7 @@ class B4w9GrantedFlashbackWiringTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b4w9_granted_flashback_live_quote_and_commit_on_think_twice_and_x_spell(self):
         session = make_rules_fixture_session(

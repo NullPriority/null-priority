@@ -122,8 +122,7 @@ class EntryOpponentsDestroyGameplayTests(__import__('inherited_composition_fixtu
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act('pilot:B', {'action_id': 'choose', 'pay': pay}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act('pilot:A', {'action_id': 'choose', 'pay': pay})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', {'action_id': 'choose', 'pay': pay})
                 if not pay:
                     self.assertFalse(any(item.context.get('reflexive_parent') == parent.ref for item in game.state.stack))
                 else:

@@ -34,7 +34,6 @@ from ..semantic_runtime.combat_triggers_10_runtime import (
     legal_grave_strength_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

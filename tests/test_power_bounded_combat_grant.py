@@ -131,13 +131,11 @@ class PowerBoundedCombatGrantTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, active=active, mana=mana)
 
     def submit(self, game, seat, command):
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def keywords(self, game, card):

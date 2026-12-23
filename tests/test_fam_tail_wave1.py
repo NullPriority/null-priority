@@ -18,6 +18,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.token_creation_capability_shapes import fixed_token_creation_node_capabilities
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
@@ -35,10 +36,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -128,8 +126,7 @@ class FamTailWave1Tests(InheritedNativeFixture, unittest.TestCase):
         prompt = self.resolve(game)
         self.assertIsNotNone(prompt)
         self.assertEqual("semantic.choice", prompt.kind)
-        res = game.act("pilot:A", {"action_id": "choose", "cards": [fodder.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [fodder.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[fodder.object_id].zone)
         zombies = [

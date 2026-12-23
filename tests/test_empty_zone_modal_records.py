@@ -6,18 +6,14 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash, semantics_fingerprint
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeReplacementSnapshot, ZoneReplacementError
 from quorune.semantics import SemanticProgram, SemanticRegistry
 from quorune.targets import available_modes, target_group_mappings
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class OrderedRegistryStorageTests(unittest.TestCase):
@@ -60,18 +56,13 @@ class EmptyZoneModalRecordTests(unittest.TestCase):
     settle = native.AbilitySourceCounterRuntimeTests.settle
     replay = native.AbilitySourceCounterRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='empty-zone-modal-records.sqlite3',
         sources=('bound-effect-program-cards.json', 'scryfall-exact-lists.json'),
         deck_name='Empty zone and modal record fixtures',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_empty_graveyard_exile_resolves_for_self_or_opponent_and_replays(self):
         for index, affected in enumerate("AB"):

@@ -2,9 +2,7 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
 import random
-import tempfile
 import unittest
 
 from quorune import replacement_effects
@@ -12,7 +10,6 @@ from quorune import replacement_effects
 from common import ROOT, keep_all, make_session, pass_current
 from property_budget import property_transitions
 from scripts.build_test_database import build_fixture_database
-from quorune.carddb import CardDatabase
 from quorune.damage import (
     commit_prepared_damage_batch,
     damage_proposal,
@@ -31,7 +28,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckLoader
 from quorune.engine import GameRuleError
 from quorune.damage_modifier_state import (
     DamageModifierDuration,
@@ -82,6 +78,7 @@ from damage_replacement_support import (
     prevention_descriptor,
     quantity_descriptor,
 )
+from common import assert_saved_fixture_replay
 
 
 class DamageReplacementModelTests(DamageReplacementPipelineBase):
@@ -453,11 +450,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         self.assertEqual(chosen.ref, shield.scope.source_ref)
         self.assertNotEqual("$target.0", shield.scope.source_ref)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "nested-target-prevention"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "nested-target-prevention")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         result = commit_prepared_damage_batch(
@@ -701,11 +694,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
             ),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "overlap-prevention-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "overlap-prevention-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         proposal = self.proposal(
             engine,
@@ -871,11 +860,7 @@ class DamageReplacementModelTests(DamageReplacementPipelineBase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "independent-prevention-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "independent-prevention-replay")
         self.assertEqual(3, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

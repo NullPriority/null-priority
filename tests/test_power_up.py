@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -15,12 +16,11 @@ from quorune.compiler.power_up_templates import fixed_power_up_ability
 from quorune.power_up_model import PowerUpSpec,power_up_reduction_options,reduce_power_up_requirements
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash, replay_record
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 from test_qualified_zone_event_queries import query_record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PowerUpCompilerTests(unittest.TestCase):
@@ -130,10 +130,8 @@ class PowerUpRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'power.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/power-up-cards.json',ROOT/'tests/fixtures/counter-placement-event-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Power-up witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Power-up witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -381,8 +379,7 @@ class PowerUpRuntimeTests(unittest.TestCase):
 
         # Declining the free activation must not count as having paid it.
         declined = self.replay(session, load=True)
-        passed = declined.act('pilot:A', {'action_id':'pass'})
-        self.assertTrue(passed.ok, passed.summary)
+        passed = scenario.accepted_action(self, declined.act, 'pilot:A', {'action_id':'pass'})
         self.assertTrue(available(declined))
         self.assertEqual([], declined.state.stack)
         self.assertEqual(0, declined.state.cards[source.object_id].counters.get('+1/+1', 0))
@@ -391,8 +388,7 @@ class PowerUpRuntimeTests(unittest.TestCase):
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertTrue(available())
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertFalse(available())
         self.assertEqual(pool, dict(session.state.players['A'].mana_pool))
         self.assertEqual(1, len(session.state.stack))

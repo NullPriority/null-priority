@@ -24,6 +24,7 @@ from quorune.target_controller_information import (
     TARGET_CONTROLLER_INFORMATION_CAPABILITY, occurrence_controller_reference,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class EventPlayerFixedDamageCompilerTests(unittest.TestCase):
@@ -166,8 +167,7 @@ class EventPlayerFixedDamageNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Event player damage',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_brallin_places_one_counter_and_deals_damage_to_each_opponent_per_discard(self):
         # CR 603.2 and 608.2c. The 2020-04-17 rulings specify one counter

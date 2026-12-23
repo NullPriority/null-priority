@@ -4,21 +4,14 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from scripts.build_test_database import build_fixture_database
 
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_designations import ENTRY_CONTROL_OPPONENT_CAPABILITY, LINKED_ENTRY_OPPONENT_FIELD
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.ordered_source_owner_hand_entry import CAPABILITY, FIELD
 
 
@@ -27,7 +20,7 @@ LAND = "Generic Bound Plains"
 
 
 class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='pendant.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -35,8 +28,6 @@ class PendantOfProsperityTests(InheritedNativeFixture, unittest.TestCase):
             'pendant-of-prosperity-cards.json',
         ),
         deck_name='Pendant opponents',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_original_two_compiler_owners_withdraw_independently(self):

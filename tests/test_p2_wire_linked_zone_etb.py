@@ -113,6 +113,7 @@ from quorune.rules.p2_linked_zone_etb import (
     resolve_opportunistic_dragon_etb,
 )
 from quorune.token_creation import create_tokens
+from native_database_fixture import native_database_teardown
 
 
 CANDIDATE_DB_PATH = resolve_pinned_card_db()
@@ -194,9 +195,7 @@ class P2WireLinkedZoneEtbCompilerTests(unittest.TestCase):
         cls.default_reg = load_default_capability_registry()
         cls.reg_with_caps = _load_temp_registry(include_caps=set(FRAGMENT_CAP_SPECS))
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_linked_zone_etb_all_cards_exact_with_caps(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)
@@ -301,9 +300,7 @@ class P2WireLinkedZoneEtbRulingsTests(unittest.TestCase):
         )
         cls.prepared_rules = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int = 20261219, *, players: int = 4):
         return make_rules_fixture_session(

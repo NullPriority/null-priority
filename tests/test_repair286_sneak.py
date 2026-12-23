@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -67,9 +68,8 @@ class CastingTests(unittest.TestCase):
         engine.pump()
         action = fx.cast_action(engine, spell)
         self.assertEqual(["sneak"], [opt["id"] for opt in action["cost_options"]])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto",
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto",
                                          "cost_option": "sneak", "return_cards": [payer.ref]})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("hand", payer.zone)
         fx.resolve_stack_with_passes(session)
         self.assertEqual(("battlefield", "B"), (spell.zone, spell.attacking))
@@ -88,9 +88,8 @@ class CastingTests(unittest.TestCase):
         self.assertIsNone(build_cast_offer(engine, "B", card).offer)
         action = fx.action(engine, card=card, action="cast")
         self.assertEqual(["foretell"], [opt["id"] for opt in action["cost_options"]])
-        result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto",
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto",
                                          "cost_option": "foretell"})
-        self.assertTrue(result.ok, result.summary)
         self.assertTrue(engine.state.stack[-1].context["was_foretold"])
         self.assertFalse(any(event.code == "card.foretell" for event in engine.state.events))
 
@@ -107,6 +106,5 @@ class CastingTests(unittest.TestCase):
         with patch.object(type(engine.turn_priority), "plot_origins", create=True, return_value=(grant,)):
             fx.prepare_main(session)
             action = fx.action(engine, card=card, action="stage_cast_lifecycle")
-            result = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
             self.assertEqual("exile", card.zone)

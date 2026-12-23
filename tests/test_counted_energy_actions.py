@@ -19,12 +19,10 @@ from scripts.build_test_database import build_fixture_database
 
 
 class CountedEnergyActionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='counted-energy.sqlite3',
         sources=('bound-effect-program-cards.json', 'counted-energy-cards.json'),
         deck_name='Counted energy originals',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=20,
         cleanup_temporary=True,
         cleanup_database=True,

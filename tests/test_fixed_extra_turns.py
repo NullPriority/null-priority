@@ -15,6 +15,7 @@ from quorune.carddb import CardRecord
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 def turn_record(text: str, *, type_line: str = "Sorcery") -> CardRecord:
@@ -168,10 +169,7 @@ class FixedExtraTurnRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Extra turns", [DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session

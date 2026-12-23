@@ -31,6 +31,8 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime import prepare_zone_change_replacement
 from quorune.semantic_runtime import typed_entry_life_payment_amount
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _record(text: str, *, name: str = "Typed Entry Fixture") -> CardRecord:
@@ -95,9 +97,7 @@ class TypedLandEntryCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_entry_state_family_lowers_to_capability_closed_programs(self):
         cases = (
@@ -1015,11 +1015,7 @@ class TypedLandEntryRuntimeTests(unittest.TestCase):
         )
         land = engine.state.cards[land.object_id]
         self.assertEqual("battlefield", land.zone)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-land-entry-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-land-entry-record")
         self.assertEqual(2, replay["commands"])
 
 
@@ -1037,8 +1033,7 @@ class RevealEntryRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/reveal-entry-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Reveal entry',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Witnesses
     session=_Witnesses.session
     add=_Witnesses.add
@@ -1239,11 +1234,7 @@ class ChosenBasicLandEntryTests(unittest.TestCase):
         self.choose(session, option["id"], seat)
 
     def replay_entry(self, session):
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "chosen-basic-land-entry"
-            session.save(directory)
-            result = replay_record(directory, self.db, verify=True)
-        self.assertTrue(result["ok"], result)
+        result = assert_saved_fixture_replay(self, session, "chosen-basic-land-entry")
         self.assertEqual(len(session.commands), result["commands"])
 
     def test_actual_basic_land_type_then_pay_and_native_mana_replay(self):

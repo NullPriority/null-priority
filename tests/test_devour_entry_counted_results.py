@@ -12,15 +12,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.devour import (
     DEVOUR_CAPABILITY, DEVOUR_ENTRY_RECEIPT_FIELD, DEVOUR_ENTRY_RESULT_CAPABILITY,
     DevourEntryAmount, DevourEntryReceipt, resolve_devour_entry_amount,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_devour as native_devour
@@ -195,8 +192,7 @@ class DevourEntryCountedResultsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {**command, "cards": [target_hand[0].ref, other.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(["graveyard", "graveyard", "hand"], [game.state.cards[c.object_id].zone for c in target_hand])
         self.assertEqual("hand", game.state.cards[other.object_id].zone)

@@ -2,18 +2,12 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_self_public_zone_casting as witnesses
+from native_database_fixture import native_database_teardown
 
 
 CARDS = (
@@ -32,18 +26,13 @@ class SavedDeckCardRulesTests(unittest.TestCase):
     cast = witnesses.SelfPublicZoneRuntimeTests.cast
     assert_closed = witnesses.SelfPublicZoneRuntimeTests.assert_closed
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='saved-deck-rules.sqlite3',
         sources=('bound-effect-program-cards.json', 'library-search-rules-cards.json', 'saved-deck-rules-cards.json'),
         deck_name='Saved deck rules',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = "trusted_only"

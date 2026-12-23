@@ -61,8 +61,7 @@ class QualifiedBlockPairNativeTests(InheritedNativeFixture,unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:B', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:B', command)
         self.until(session, lambda game: len(game.state.stack) == 2 and not game.state.pending_trigger_batches)
         self.assertFalse(session.state.cards[first.object_id].tapped)
         for item in session.state.stack:

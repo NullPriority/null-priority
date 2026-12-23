@@ -25,6 +25,7 @@ from quorune.semantics import SemanticRegistry
 from quorune.stack_resolution import bind_ability_resolution_ordinals
 from quorune.turn_step_owner import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -77,10 +78,7 @@ class FamTriggerEffectP1UrabraskTests(InheritedNativeFixture, unittest.TestCase)
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_urabrask_compiles_exact_and_binds_strictly(self):
         record = self.db.lookup("Urabrask, Heretic Praetor", fuzzy=False)

@@ -36,7 +36,6 @@ from ..semantic_runtime.combat_triggers_09_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -45,6 +44,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -86,8 +87,7 @@ class FeastOnTheFallenChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         last_turn_raw = effect.get("last_turn_sequence")
         last_turn_seq = (
             last_turn_raw
@@ -136,8 +136,7 @@ class FeastOnTheFallenChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         cur_turn = _current_turn_sequence(host_or_query)
         last_turn_raw = effect.get("last_turn_sequence")
         last_turn_seq = (
@@ -182,8 +181,7 @@ class RampagingGrowthChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         basic_refs = legal_basic_lands_in_library(host_or_query, controller)
         # Hidden-info rule: do NOT place unchosen library refs or counts in public_context.
         # Always offer decline so fail-to-find and empty-library searches still shuffle.
@@ -193,13 +191,8 @@ class RampagingGrowthChoiceHandler:
                 field_name="land_ref",
                 legal_values=(RAMPAGING_OPTION_DECLINE, *basic_refs),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": RAMPAGING_GROWTH_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                RAMPAGING_GROWTH_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -211,8 +204,7 @@ class RampagingGrowthChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         cur_turn = _current_turn_sequence(host_or_query)
         raw_choice = _extract_single_ref(response, "land_ref")
         if raw_choice == RAMPAGING_OPTION_DECLINE or raw_choice == "":

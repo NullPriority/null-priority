@@ -1,5 +1,6 @@
 """Exercise the tap/choice boundary with the shared linked-result fixture."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -37,11 +38,9 @@ class ExertTimingTests(unittest.TestCase):
 
         before = authoritative_state_hash(session.state)
         with patch.object(exert, "legal_exert_specs", effective_specs):
-            rejected = choose(unavailable)
-            self.assertFalse(rejected.ok, rejected.summary)
+            rejected = scenario.rejected_action(self, choose, unavailable)
             self.assertIn(source.ref, observed)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            accepted = choose(retained)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, choose, retained)
         self.assertEqual([retained], [item.semantic_key for item in session.state.stack])
         fixture.replay(session, load=True)

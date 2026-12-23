@@ -10,7 +10,6 @@ from ..replacement.immutable import FrozenMap
 from ..target_controller_information import TARGET_OWNER_INFORMATION_CAPABILITY
 from .model import (
     ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
 )
 from .model import requested_preparation
 

@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -43,6 +44,8 @@ from quorune.unleash import (
     unleash_entry_handler_descriptor,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -69,10 +72,7 @@ class UnleashCompilerAndModelTests(unittest.TestCase):
         cls.card = cls.db.lookup("Rakdos Cackler")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_unleash_lowers_to_two_source_spanned_typed_programs(self):
         ir = compile_oracle_card(
@@ -261,10 +261,7 @@ class UnleashRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -367,14 +364,13 @@ class UnleashRuntimeTests(unittest.TestCase):
         return decision, [option["id"] for option in decision["ctx"]["options"]]
 
     def choose(self, session, seat: str, selection: str):
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             f"pilot:{seat}",
             {
                 "action_id": "choose",
                 "choices": {"replacement": selection},
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
     def test_apply_or_decline_optional_entry_counter(self):
         for offset, apply_counter in enumerate((True, False)):
@@ -536,11 +532,10 @@ class UnleashRuntimeTests(unittest.TestCase):
             )
         )
         before = authoritative_state_hash(session.state)
-        rejected = session.act(
+        rejected = scenario.rejected_action_without_message(self, session.act,
             "pilot:C",
             {"a": "block", "blk": {blocker.ref: attacker.ref}},
         )
-        self.assertFalse(rejected.ok)
         self.assertIn("self_counter", rejected.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
@@ -574,11 +569,7 @@ class UnleashRuntimeTests(unittest.TestCase):
         self.assertEqual("battlefield", card.zone)
         self.assertEqual("C", card.controller)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "unleash-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "unleash-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_unleash_entry_runtime_mutation_is_killed(self):

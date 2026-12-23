@@ -8,17 +8,15 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.compiler.public_state_queries import fixed_characteristic_battlefield_query_subject
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_query import ObjectQueryResult, query_objects
 from quorune.object_query_union import RECEIVER_UNION_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 TEXT = 'Artifacts, creatures, enchantments, and lands you control'
@@ -69,16 +67,9 @@ class CardTypeReceiverUnionNativeTests(InheritedNativeFixture, unittest.TestCase
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'type-receivers.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Type receiver witnesses', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Type receiver witnesses', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_elspeth_original_is_closed_and_unrepresented_original_siblings_remain_material(self):
         semantics = SemanticRegistry()

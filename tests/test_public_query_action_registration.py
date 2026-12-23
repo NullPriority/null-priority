@@ -5,12 +5,11 @@ as the fixed effect whose canonical shape it refines. Two controlled creatures
 draw two cards, not one and not the opponent's creatures. Generic fixtures use
 actual offers, payment, current-trusted programs and pre-action exact replay.
 """
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from copy import deepcopy
 import json
-from pathlib import Path
 from types import SimpleNamespace
-import tempfile
 import unittest
 
 from common import ROOT
@@ -22,11 +21,8 @@ from quorune.permissions import CapabilityManager
 from quorune.model import CardInstance
 from quorune.compiler.fixed_target_effect_sequences import FixedSourceCharacteristicsTemplate
 from quorune.effect_runtime.objects_stack_and_tokens import _apply_source_characteristics_until_end_of_turn
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / "tests/fixtures/public-query-action-cards.json"
 
@@ -45,9 +41,7 @@ class PublicQueryRegistrationShapeTests(unittest.TestCase):
         sources=('public-query-action-cards.json',),
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def program(self, text):
         programs = generated_programs(self.db, quantity_card(text), trust_level="trusted",
@@ -116,19 +110,14 @@ class PublicQueryActionRegistrationTests(unittest.TestCase):
     resolve = helpers.BoundEffectProgramRuntimeTests.resolve
     replay = helpers.BoundEffectProgramRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='query-action.sqlite3',
         sources=('bound-effect-program-cards.json', 'public-query-action-cards.json'),
         deck_name='Generic Bound Deck',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=99,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_existing_query_draw_is_current_trusted_and_casts_with_exact_replay(self):
         session = self.session(232010); engine = session.engine
@@ -150,8 +139,7 @@ class PublicQueryActionRegistrationTests(unittest.TestCase):
         self.checkpoint(session)
         old_hand = set(engine.state.players["A"].zones["hand"])
         hand = len(engine.state.players["A"].zones["hand"])
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(hand + 1, len(engine.state.players["A"].zones["hand"]))
         self.assertEqual(0, engine.state.players["A"].mana_pool.get("G", 0))
@@ -171,8 +159,7 @@ class PublicQueryActionRegistrationTests(unittest.TestCase):
         self.add(engine, "Generic Bound Body", seat="B", ref="opponent-body")
         action = self.ready(session, source, {"C": 1})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.resolve(session)
         self.assertEqual(4, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(6, engine._numeric_stat(source.object_id, "toughness"))
@@ -226,8 +213,7 @@ class PublicQueryActionRegistrationTests(unittest.TestCase):
         source = self.add(engine, "Generic Count Zero")
         action = self.ready(session, source, {"C":1})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id":action["id"], "pay":"auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id":action["id"], "pay":"auto"})
         self.resolve(session)
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(0, engine.state.players["A"].mana_pool.get("C",0))

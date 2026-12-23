@@ -9,9 +9,7 @@ from pathlib import Path
 import tempfile
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
@@ -26,6 +24,8 @@ from quorune.compiler.defender_permission_templates import static_defender_permi
 from quorune.compiler.defender_permission_templates import temporary_defender_permission_template
 from quorune.semantic_runtime.conditional_continuous import ConditionalDefenderPermissionHandler
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 class DefenderPermissionCompilerTests(unittest.TestCase):
@@ -174,11 +174,9 @@ class DefenderPermissionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'defender.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/defender-permission-cards.json',ROOT/'tests/fixtures/static-characteristic-setting-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Defender permission witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Defender permission witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -517,7 +515,7 @@ class DefenderPermissionRuntimeTests(unittest.TestCase):
 
 
 class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="current-defender-rules.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -527,8 +525,6 @@ class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
             "entry-copy-cards.json",
         ),
         deck_name="Current Defender rules",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def activate(self, session, source, *, cost_cards=(), targets=()):
@@ -540,8 +536,7 @@ class CurrentDefenderRuleTests(InheritedNativeFixture, unittest.TestCase):
             command["cost_cards"] = [card.ref for card in cost_cards]
         if targets:
             command["targets"] = [card.ref for card in targets]
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
 
     def test_actual_wakestone_admits_a_later_controlled_defender_and_keeps_sickness(self):
         from quorune.card_programs import bind_semantic_program_runtime

@@ -40,7 +40,6 @@ from ..semantic_runtime.static_control_12_runtime import (
     was_metamorphose_target_tucked,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

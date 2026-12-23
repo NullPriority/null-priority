@@ -73,6 +73,7 @@ from quorune.state_based_execution import (
     prepare_state_based_pass,
 )
 from quorune.attachments import attach_objects
+from native_database_fixture import native_database_teardown
 
 
 def _obj_row(
@@ -143,9 +144,7 @@ class RulesRc5Core13Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, *, players: int = 2, seed: int = 70144):
         session = make_session(

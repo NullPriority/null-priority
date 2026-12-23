@@ -1,13 +1,12 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Focused live conformance tests for CR 702.85a resumable Cascade exile loops.
 
 All test method names use the globally unique ``test_b1f5w2_`` prefix.
 """
 
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -38,6 +37,7 @@ from quorune.replacement.ordering import (
     advance_replacement_batch,
 )
 import test_cascade_rules as cascade_cases
+from common import assert_saved_fixture_replay
 
 
 def _competing_exile_replacements(
@@ -235,8 +235,7 @@ class RulesB1F5W2CascadeResumableTests(unittest.TestCase):
             self.assertEqual(sol_ring.ref, engine.state.pending_decision.payload_by_actor["A"]["card"])
 
             # Declining cast bottoms only the actually-exiled cards; Portal stays in graveyard.
-            declined = session.act("pilot:A", {"action_id": "decline"})
-            self.assertTrue(declined.ok, declined.summary)
+            declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
             self.assertEqual("graveyard", engine.state.cards[portal.object_id].zone)
             self.assertEqual("library", engine.state.cards[island.object_id].zone)
             self.assertEqual("library", engine.state.cards[sol_ring.object_id].zone)
@@ -496,18 +495,13 @@ class RulesB1F5W2CascadeResumableTests(unittest.TestCase):
 
             chosen = session.act("pilot:A", {"action_id": "choose", "replacement": "repl:cascade-gy"})
             self.assertTrue(chosen.ok, chosen.summary)
-            declined = session.act("pilot:A", {"action_id": "decline"})
-            self.assertTrue(declined.ok, declined.summary)
+            declined = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
             expected_hash = authoritative_state_hash(engine.state)
             self.assertEqual("graveyard", engine.state.cards[portal.object_id].zone)
             self.assertEqual("library", engine.state.cards[island.object_id].zone)
             self.assertEqual("library", engine.state.cards[sol_ring.object_id].zone)
 
-            with tempfile.TemporaryDirectory() as directory:
-                record_dir = Path(directory) / "cascade-resumable-replay"
-                session.save(record_dir)
-                replay = replay_record(record_dir, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
+            replay = assert_saved_fixture_replay(self, session, "cascade-resumable-replay")
             self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

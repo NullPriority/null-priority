@@ -13,16 +13,13 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.cast_cost_modifiers import CHOSEN_TYPE_CAST_COST_CAPABILITY
 from quorune.compiler.chosen_type_cast_costs import chosen_type_spell_cost_handler
 from quorune.compiler import fixed_library_selection_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.designation_prevention import chosen_type_library_predicate
 from quorune.model import TurnEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     CHOSEN_TYPE_TOP_SELECTION_CAPABILITY as CAPABILITY,
     chosen_type_top_selection_effect,
@@ -30,6 +27,7 @@ from quorune.rules.library_selection_capability_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 HORN = "Herald's Horn"
@@ -66,11 +64,7 @@ class ChosenTypeTopCardTests(InheritedNativeFixture, unittest.TestCase):
             inputs.append(path)
         path = folder / "chosen-type-top.sqlite3"
         build_fixture_database(inputs, path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private Chosen Top", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Private Chosen Top")
 
     def test_exact_wire_distinguishes_creature_keep_and_card_optional_graveyard(self):
         for may_bury in (False, True):

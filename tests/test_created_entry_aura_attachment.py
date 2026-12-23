@@ -73,8 +73,7 @@ class CreatedEntryAuraAttachmentTests(InheritedNativeFixture, unittest.TestCase)
         return game, aura, target
 
     def act(self, game, seat, **choice):
-        response = game.act("pilot:" + seat, {"action_id": "choose", **choice})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **choice})
 
     def reject(self, game, seat, **choice):
         before = authoritative_state_hash(game.state)

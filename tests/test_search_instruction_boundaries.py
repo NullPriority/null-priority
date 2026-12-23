@@ -1,5 +1,6 @@
 """Private search resolution and the boundary of supported search zones."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 
@@ -22,8 +23,7 @@ class SearchInstructionTests(unittest.TestCase):
                 game = driver.session(70123140)
                 _, action = driver.prepare(game, "Tolaria West")
                 land = driver.add(game.engine, "Generic Bound Plains", zone="library", ref="zero-land")
-                result = game.act("pilot:A", {"action_id": action, "pay": "auto"})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, "pay": "auto"})
                 # Supply the two snapshot inputs to the search consumer. The
                 # producer's hidden-discard behavior is tested separately.
                 snapshot = game.state.stack[-1].context[TRANSMUTE_CONTEXT]
@@ -48,8 +48,7 @@ class SearchInstructionTests(unittest.TestCase):
                     self.assertFalse(game.act("pilot:A", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     command = {"action_id": "choose", "cards": []}
-                accepted = game.act("pilot:A", command)
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertEqual("hand" if defined else "library", game.state.cards[land.object_id].zone)
                 self.assertEqual(1, sum(e.code == "library.shuffle" for e in game.state.events))
                 driver.replay(game)

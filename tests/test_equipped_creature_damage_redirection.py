@@ -3,16 +3,12 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -22,20 +18,17 @@ from quorune.semantic_runtime.damage_replacements import (
     EQUIPPED_CREATURE_REDIRECTION_CAPABILITY, EQUIPPED_CREATURE_REDIRECTION_HANDLER_ID,
     StaticDamageRedirectionHandler,
 )
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
 class EquippedCreatureDamageRedirectionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="equipped-creature-damage-redirection.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "equipped-creature-damage-redirection-cards.json",
         ),
         deck_name="Equipped damage redirection",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def equip_and_lose_control(self, game, shield, equipped, theft):

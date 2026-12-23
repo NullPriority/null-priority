@@ -21,6 +21,8 @@ from quorune.rules.saga_chapter_grants import SAGA_CHAPTER_GRANT_CAPABILITY
 from quorune.saga_progression import advance_active_player_sagas
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 PINNED_CARDS = ROOT / "tests" / "fixtures" / "urza-saga-pinned-cards.json"
@@ -63,10 +65,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
             "Arcane Signet",
         )}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_printed_search_lowering_is_required_for_chapter_three(self):
         record = self.records["Urza's Saga"]
@@ -280,11 +279,7 @@ class UrzasSagaNativeWitnessTests(unittest.TestCase):
             and event.code in {"library.search", "library.shuffle", "stack.resolve"}
         ]
         self.assertEqual(["library.search", "library.shuffle", "stack.resolve"], codes)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "urza-saga-search"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "urza-saga-search")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_chapter_i_and_ii_grants_support_repeatable_paid_construct_creation(self):

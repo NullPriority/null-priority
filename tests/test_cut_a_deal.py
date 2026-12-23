@@ -7,20 +7,14 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.opponent_draw_result import OPPONENT_DRAW_CAPABILITY, OPPONENT_DRAW_RESULT_FIELD
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Cut a Deal"
@@ -28,7 +22,7 @@ PROFILE = "commander_review"
 
 
 class CutADealTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='cut-a-deal.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -38,8 +32,6 @@ class CutADealTests(InheritedNativeFixture, unittest.TestCase):
             'cut-a-deal-cards.json',
         ),
         deck_name='Opponent draw follow-up',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     @staticmethod
@@ -98,8 +90,7 @@ class CutADealTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:B", {"action_id": "choose", "choice": "forged"}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.settle(game)
                 expected = ["A", "D", "D", "C", "C"] if dredge else ["A", "B", "D", "D", "C", "C", "C"]
                 self.assertEqual(expected, committed_before_pause + self._draw_order(game, resume_after))

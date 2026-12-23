@@ -16,6 +16,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class TurnStructureRuleTests(unittest.TestCase):
@@ -23,9 +25,7 @@ class TurnStructureRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -202,11 +202,7 @@ class TurnStructureRuleTests(unittest.TestCase):
         self.assertFalse(any(state.players["B"].mana_pool.values()))
         self.assertEqual(("postcombat_main", "main", "A"), (state.phase, state.step, state.priority_player))
         self.assertFalse(state.stack)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "combat-expiry"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "combat-expiry")
         self.assertEqual(4, replay["commands"])
 
     def test_next_upkeep_boost_misses_current_upkeep_and_expires_before_triggers(self):

@@ -8,6 +8,7 @@ from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 def _bolt() -> CardRecord:
@@ -99,9 +100,7 @@ class CardProgramTrustTests(unittest.TestCase):
             trust_level="trusted",
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_designated_construction_fragment_binding(self):
         from unittest.mock import Mock

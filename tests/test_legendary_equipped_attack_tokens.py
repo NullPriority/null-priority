@@ -1,21 +1,15 @@
 """An equipped attack creates original Spirits with the attacker's live or last-known legendary status."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_damage_sources import LEGENDARY_ATTACK_TOKEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "And\u00faril, Flame of the West"
@@ -80,8 +74,7 @@ class LegendaryEquippedAttackTokenTests(InheritedNativeFixture, unittest.TestCas
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 else:
                     self.assertIsNone(pending)
                 spirits = [card for card in game.state.cards.values() if card.is_token

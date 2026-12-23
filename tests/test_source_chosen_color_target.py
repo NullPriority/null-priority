@@ -1,6 +1,4 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
@@ -8,17 +6,13 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.designation_prevention import DESIGNATION_INFORMATION_FIELD
 from quorune.entry_designations import CHOSEN_COLOR_TARGET_PREDICATE
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_color_target_shapes import (
     CHOSEN_COLOR_TARGET_CAPABILITY, TARGET_SCHEMA, chosen_color_target_runtime_dependencies,
 )
 from quorune.selection import targeting
-from scripts.build_test_database import build_fixture_database
 
 
 class SourceChosenColorTargetTests(InheritedNativeFixture, unittest.TestCase):
@@ -177,8 +171,7 @@ class SourceChosenColorTargetTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("replacement.order", decision.kind)
         options = game.packet("pilot:A", full=True)["decision"]["ctx"]["options"]
         option, = [item["id"] for item in options if item["id"].endswith(":" + paladin.ref) and not item.get("decline")]
-        result = game.act("pilot:A", {"action_id": "choose", "replacement": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "replacement": option})
         self.choose_color(game, "G")
         game = self.replay(game, load=True)
         current = game.state.cards[clone.object_id]

@@ -46,7 +46,6 @@ from ..semantic_runtime.static_control_08_runtime import (
     normalize_two_distinct_colors,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -71,6 +70,7 @@ LEGAL_TWO_COLOR_PAIRS: tuple[str, ...] = (
 
 
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_chosen_first as _extract_optional_ref
+from .model import require_choice_version
 
 
 def _extract_two_colors(response: Any) -> tuple[str, str]:
@@ -139,10 +139,8 @@ class KarmicJusticeChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_47_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_47_version for Karmic Justice"
-            )
+        require_choice_version(effect, 'p2_b4_47_version',
+                               'Unsupported p2_b4_47_version for Karmic Justice')
         actor = str(
             effect.get("player")
             or effect.get("_actor")
@@ -239,10 +237,8 @@ class KarmicJusticeChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_47_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_47_version for Karmic Justice"
-            )
+        require_choice_version(effect, 'p2_b4_47_version',
+                               'Unsupported p2_b4_47_version for Karmic Justice')
         actor = str(
             effect.get("player")
             or effect.get("_actor")
@@ -310,10 +306,8 @@ class SealOfTheGuildpactChooseColorsChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_47_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_47_version for Seal of the Guildpact"
-            )
+        require_choice_version(effect, 'p2_b4_47_version',
+                               'Unsupported p2_b4_47_version for Seal of the Guildpact')
         actor = str(
             effect.get("player")
             or effect.get("_actor")
@@ -378,10 +372,8 @@ class SealOfTheGuildpactChooseColorsChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_47_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_47_version for Seal of the Guildpact"
-            )
+        require_choice_version(effect, 'p2_b4_47_version',
+                               'Unsupported p2_b4_47_version for Seal of the Guildpact')
         actor = str(
             effect.get("player")
             or effect.get("_actor")
@@ -441,10 +433,8 @@ class SealOfTheGuildpactCostReductionChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_47_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_47_version for Seal of the Guildpact"
-            )
+        require_choice_version(effect, 'p2_b4_47_version',
+                               'Unsupported p2_b4_47_version for Seal of the Guildpact')
         actor = str(
             effect.get("player")
             or effect.get("_actor")

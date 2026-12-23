@@ -41,6 +41,7 @@ from quorune.rules.fixed_controller_effect_shapes import (
     fixed_life_node_capabilities,
 )
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 SEQUENCE_CAPABILITY = "resolution.effect_sequence.fixed_controller"
@@ -360,9 +361,7 @@ class FixedConniveRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Generic Connive Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests
@@ -1271,9 +1270,7 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(
         self,
@@ -1478,11 +1475,7 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
             )
             self.assertNotIn(expected[1], packet)
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-controller-sequence"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-controller-sequence")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_invalid_remaining_effect_rolls_back_the_choice_command(self):
@@ -1633,6 +1626,7 @@ class FixedControllerEffectSequenceRuntimeTests(unittest.TestCase):
 from common import ROOT
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class PaidConvokedConniveTests(InheritedNativeFixture, unittest.TestCase):

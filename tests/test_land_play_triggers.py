@@ -11,11 +11,8 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import fixed_public_action_event_binding_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import FixedEventSubscriptionSet, LAND_PLAY_EVENT
 from scripts.build_test_database import build_fixture_database
 
@@ -65,12 +62,10 @@ class LandPlayTriggerCompilerTests(unittest.TestCase):
 
 
 class LandPlayTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='land-play-triggers.sqlite3',
         sources=('bound-effect-program-cards.json', 'land-play-trigger-cards.json', 'color-cast-land-entry-cards.json'),
         deck_name='Land-play triggers',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=32,
     )
 
@@ -362,10 +357,7 @@ class LegendaryPlayCastDrawLifeNativeTests(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({**contents, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "legendary-play-cast.sqlite3"
         build_fixture_database([original, fixture, ROOT / "tests/fixtures/land-play-trigger-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original legendary public actions", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Original legendary public actions")
 
     def _run_land_and_cast(self, *, legendary_land):
         game = self.session(122821 + legendary_land)

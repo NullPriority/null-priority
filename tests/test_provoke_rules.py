@@ -17,6 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_paid_color_entry as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ProvokeTests(unittest.TestCase):
@@ -38,11 +39,9 @@ class ProvokeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'provoke.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/provoke-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Provoke combat',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Provoke combat')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def attack(self,session,attacks):
         self.advance(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.attackers')
@@ -109,8 +108,7 @@ class ProvokeTests(unittest.TestCase):
                     self.assertEqual('semantic.target', session.state.pending_decision.kind)
                     chosen = {'self': attacker.ref, 'tapped': blocker.ref, 'ready': blocker.ref}.get(choice)
                     command = {'action_id': 'choose', 'targets': [chosen] if chosen else []}
-                    result = session.act('pilot:A', command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', command)
                     self.assertIsNone(self.resolve(session))
                 self.assertEqual(choice == 'tapped', session.state.cards[blocker.object_id].tapped)
                 if choice in {'tapped', 'ready'}:
@@ -180,9 +178,8 @@ class ProvokeTests(unittest.TestCase):
         self.block(session,{target.ref:[attacker.ref]})
         if name=='Brontotherium':
             self.advance(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.damage')
-            result=session.act('pilot:A',{'action_id':'assign_damage','assignments':[
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'assign_damage','assignments':[
                 {'source':attacker.ref,'target':target.ref,'amount':2},{'source':attacker.ref,'target':'B','amount':3}]})
-            self.assertTrue(result.ok,result.summary)
         self.advance(session,lambda s:s.state.phase=='postcombat_main')
         source=session.state.cards[attacker.object_id];blocker=session.state.cards[target.object_id]
         if name=='Deftblade Elite':

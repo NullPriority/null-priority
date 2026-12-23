@@ -16,7 +16,6 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.activation_usage import commit_trigger_usage, trigger_usage_available
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -26,6 +25,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class LimitedEventTriggerCompilerTests(unittest.TestCase):
@@ -36,10 +36,7 @@ class LimitedEventTriggerCompilerTests(unittest.TestCase):
         build_fixture_database([ROOT / 'tests/fixtures/limited-event-triggers.json'], path)
         cls.db = CardDatabase(path)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_closed_limit_preserves_span_and_dependency(self):
         text='Whenever one or more +1/+1 counters are put on this creature, draw a card. This ability triggers only once each turn.'
@@ -152,10 +149,8 @@ class LimitedEventTriggerRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'limits.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/counter-placement-event-cards.json',ROOT/'tests/fixtures/limited-event-triggers.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Trigger limits',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Trigger limits')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -368,10 +363,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
             'discover-cards.json', 'event-spell-copy-cards.json', 'static-player-restriction-cards.json',
             'enchant-public-state-cards.json', 'fixed-mixed-zone-exile-cards.json',
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Optional trigger results', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Optional trigger results')
 
     def resolve_choice(self, session, operation='offer_optional_effect'):
         decision = self.resolve(session)
@@ -381,8 +373,7 @@ class OptionalResultTriggerRuntimeTests(InheritedNativeFixture, unittest.TestCas
         return decision.continuation['effect']
 
     def choose(self, session, **response):
-        result = session.act('pilot:A', {'action_id': 'choose', **response})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'choose', **response})
 
     def uses(self, session):
         return [event for event in session.state.turn_history.events if event.kind == OPTIONAL_RESULT_USED_HISTORY]

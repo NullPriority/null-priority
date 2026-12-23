@@ -6,8 +6,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.cast_source_spell_copy import source_cast_copy_effect
 from ..semantic_runtime.intents import CopyStackItemIntent
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

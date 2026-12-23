@@ -2,22 +2,16 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.characteristic_fragments import (
     CharacteristicFragmentError, CharacteristicQuantitySpec, PowerToughnessCalculation,
     QueryCharacteristicModifierSpec, QueryPowerToughnessDefinitionSpec,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -99,9 +93,8 @@ class LifeTotalDefiningPowerToughnessTests(InheritedNativeFixture, unittest.Test
         self.assertEqual((11, 11), self.stats(game, avatar))
         self.priority(game, "B")
         action = self.action(game, "B", fling)
-        cast = game.act("pilot:B", {"action_id": action["id"], "targets": ["C"],
+        cast = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": action["id"], "targets": ["C"],
                                     "sacrifice_cards": [avatar.ref], "pay": "auto"})
-        self.assertTrue(cast.ok, cast.summary)
         self.assertEqual("graveyard", game.state.cards[avatar.object_id].zone)
         self.assertEqual((18, 18), self.stats(game, avatar))
         self.assertEqual(1, self.trigger_count(game, avatar))

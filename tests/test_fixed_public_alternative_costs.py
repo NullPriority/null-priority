@@ -54,6 +54,8 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -567,10 +569,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = trusted_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -852,11 +851,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
                     "pay": "manual", "payment": {color: 1},
                 })
                 self.assertEqual(4, engine.state.players["A"].mana_pool[color])
-                with tempfile.TemporaryDirectory() as temporary:
-                    path = Path(temporary) / "combat-discount"
-                    session.save(path)
-                    replay = replay_record(path, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "combat-discount")
                 self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_stale_combat_history_rejects_discount_without_payment(self):
@@ -1051,11 +1046,7 @@ class FixedPublicAlternativeCostRuntimeTests(unittest.TestCase):
             self.assertNotIn(first.object_id, packet)
             self.assertNotIn(second.object_id, packet)
         expected = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "public-alternative-replay"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-alternative-replay")
         self.assertEqual(expected, replay["final_state_hash"])
 
 

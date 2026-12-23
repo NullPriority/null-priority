@@ -21,7 +21,6 @@ from ..semantic_runtime.upkeep_life_loss_token_and_color_anthem import (
     SanctifiedChargeIntent,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,

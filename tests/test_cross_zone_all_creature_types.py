@@ -2,26 +2,20 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.creature_subtypes import CREATURE_SUBTYPES
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.cross_zone_characteristics import prospective_cross_zone_spell_type_line
 from quorune.semantic_runtime.cross_zone_type_additions import (
     CROSS_ZONE_ALL_CREATURE_TYPES_CAPABILITY as CAPABILITY,
     CROSS_ZONE_TYPE_ADDITION_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -30,7 +24,7 @@ PROFILE = "commander_review"
 
 
 class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="all-creature-types.sqlite3",
         sources=(
             "activation-result-views-cards.json",
@@ -42,8 +36,6 @@ class CrossZoneAllCreatureTypesTests(InheritedNativeFixture, unittest.TestCase):
             "static-land-animation-cards.json",
         ),
         deck_name="Cross-zone creature types",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_original_requires_runtime_authority_for_the_exact_all_subtype_descriptor(self):

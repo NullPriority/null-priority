@@ -1,19 +1,13 @@
 """Spectral Deluge reads Islands and affected creature toughness at resolution."""
 
 import native_database_fixture as native_fixture
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.island_toughness_return import CAPABILITY, payload_dependencies
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Spectral Deluge"
@@ -21,18 +15,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class SpectralDelugeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='spectral-deluge.sqlite3',
         sources=('bound-effect-program-cards.json', 'spectral-deluge-cards.json'),
         deck_name='Spectral Deluge',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast_deluge(self, seed):
         game = self.session(seed)

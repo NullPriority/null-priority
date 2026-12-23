@@ -2,32 +2,24 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_return_choices import GraveyardReturnSelection, MANDATORY_CREATURE_BATTLEFIELD_RETURN_VERSION
-from scripts.build_test_database import build_fixture_database
 
 
 class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="mandatory.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "mandatory-mill-reanimation-cards.json",
         ),
         deck_name="Mandatory reanimation",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def choose(self, game, actor, **fields):
@@ -35,8 +27,7 @@ class MandatoryMillReanimationTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def test_selection_requires_one_current_creature_and_no_numeric_ceiling(self):
         source = self.db.lookup("Incarnation Technique")

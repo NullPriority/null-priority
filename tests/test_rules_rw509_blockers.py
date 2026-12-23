@@ -27,6 +27,7 @@ from quorune.rules.temporary_declaration_restrictions import (
 )
 from quorune.rules.block_prohibitions import block_prohibition_verdict
 from unittest.mock import patch
+from native_database_fixture import native_database_teardown
 
 
 def _tap_colorless_ability() -> dict:
@@ -47,9 +48,7 @@ class RulesRW509BlockerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 2):
         session = make_session(

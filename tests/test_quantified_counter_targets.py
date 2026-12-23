@@ -18,6 +18,7 @@ from quorune.compiler.quantified_counter_targets import quantified_counter_targe
 from scripts.build_test_database import build_fixture_database
 import test_any_number_targets as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=("Nature's Panoply",'Solidarity of Heroes','Vineshaper Mystic','Sweet-Gum Recluse')
 
@@ -45,11 +46,9 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
             ROOT / "tests/fixtures/quantified-counter-target-cards.json",
             ROOT / "tests/fixtures/counter-qualified-zone-cards.json",
         ], path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Counter sets',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Counter sets')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_complete_counter_templates_keep_predicates_quantities_and_fail_closed_boundaries(self):
         text='Choose any number of target creatures. Double the number of +1/+1 counters on each of them.'
@@ -168,8 +167,7 @@ class QuantifiedCounterTargetTests(unittest.TestCase):
                 command = {"action_id": "choose", "targets": targets}
                 self.reject(game, command, "pilot:B")
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 for card in (source, *own, foreign):
                     counters = game.state.cards[card.object_id].counters

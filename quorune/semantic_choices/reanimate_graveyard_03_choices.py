@@ -17,7 +17,6 @@ from ..semantic_runtime.reanimate_graveyard_01_runtime import (
     TrapTrespassersRevealAndApplyIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -51,13 +50,7 @@ from ..semantic_runtime.reanimate_graveyard_ghouls_hour_runtime import (
     graveyard_creature_refs,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.reanimate_graveyard_thassa_growth_runtime import (
@@ -903,6 +896,7 @@ P2_B4_09_CHOICE_HANDLERS = (
 
 # === p2_b7_30_choices ===
 from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .model import choice_source_binding
 
 
 def _extract_bool(response: Any, field_name: str) -> bool:
@@ -944,8 +938,7 @@ class ThassasInterventionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1056,8 +1049,7 @@ class ThassasInterventionChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1119,8 +1111,7 @@ class GrowthCycleChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1143,8 +1134,7 @@ class GrowthCycleChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1213,8 +1203,7 @@ class GruesomeMenagerieChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen_refs = _normalize_chosen_refs(effect.get("chosen_refs"))
         mv_step = int(effect.get("mv_step", 1) or 1)
 
@@ -1284,8 +1273,7 @@ class GruesomeMenagerieChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mv_step = int(effect.get("mv_step", 1) or 1)
         chosen_refs = _normalize_chosen_refs(effect.get("chosen_refs"))
         legal_refs = tuple(effect.get("legal_refs") or getattr(request.choice, "legal_refs", ()))
@@ -1339,8 +1327,7 @@ class EngulfTheShoreChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="engulf_the_shore_bounce_creatures",
             intent=EngulfTheShoreIntent(

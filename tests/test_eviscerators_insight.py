@@ -10,12 +10,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.flashback import FLASHBACK_CAST_ANNOTATION, FLASHBACK_CAST_OPTION_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 
 
@@ -77,8 +74,7 @@ class EvisceratorsInsightTests(InheritedNativeFixture, unittest.TestCase):
                 result = game.act("pilot:A", {**command, "sacrifice_cards": invalid})
                 self.assertFalse(result.ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
             self.assertEqual("graveyard", game.state.cards[price.object_id].zone)
             if mode == FLASHBACK_CAST_OPTION_ID:
                 self.assertIs(True, game.state.cards[spell.object_id].annotations[FLASHBACK_CAST_ANNOTATION])

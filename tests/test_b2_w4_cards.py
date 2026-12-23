@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ from quorune.rules.library_selection_capability_shapes import (
     validate_revealed_top_hand_life,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -160,10 +162,7 @@ class Batch2Wave4CardTests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")
@@ -291,14 +290,13 @@ class Batch2Wave4CardTests(unittest.TestCase):
             self.assertNotIn(ref, c_packet)
         self._assert_state_roundtrip(session)
 
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
                 "cards": {"hand": [top1.ref], "bottom": [top2.ref, top3.ref]},
             },
         )
-        self.assertTrue(res.ok, res.summary)
         self._drain_stack(session)
 
         self.assertEqual("battlefield", engine.state.cards[hussar.object_id].zone)
@@ -325,11 +323,10 @@ class Batch2Wave4CardTests(unittest.TestCase):
                     engine.state.cards[oid].ref
                     for oid in reversed(engine.state.players["A"].zones["library"][-3:])
                 ]
-                res = session.act(
+                res = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {"action_id": "choose", "cards": {"hand": [cands[0]], "bottom": cands[1:]}},
                 )
-                self.assertTrue(res.ok, res.summary)
             self._drain_stack(session)
             if not engine.state.stack:
                 break

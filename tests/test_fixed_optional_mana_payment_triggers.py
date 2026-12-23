@@ -37,6 +37,7 @@ from quorune.semantic_choices import (
 )
 from quorune.semantic_choices.payments import PAYMENT_CHOICE_HANDLERS
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
 
 
 def payment_record(
@@ -832,9 +833,7 @@ class FixedOptionalManaPaymentIntegrationTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_real_card_payment_is_private_commits_before_draw_and_replays(self):
         ir = compile_oracle_card(
@@ -915,11 +914,7 @@ class FixedOptionalManaPaymentIntegrationTests(unittest.TestCase):
             hand_before + 1,
             len(engine.state.players["B"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "lifecrafters-bestiary-payment"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "lifecrafters-bestiary-payment")
 
 
 class FixedResolutionPaymentActionTests(unittest.TestCase):
@@ -1051,9 +1046,7 @@ class FixedResolutionPaymentActionTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Generic payment deck',[DeckEntry('Generic Payment Commander',1,'commander'),DeckEntry('Generic Payment Plains',30)],['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from copy import deepcopy
@@ -1276,10 +1269,7 @@ class BoundEventPaymentRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 99),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -1597,6 +1587,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import SemanticChoiceError, SnapshotSemanticChoiceQuery
 from quorune.util import mana_cost_to_vector
+from common import assert_saved_fixture_replay
 
 
 class ControlledSubtypeDeathPaymentTests(unittest.TestCase):

@@ -5,15 +5,10 @@ import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import COPIABLE_ORACLE_FIELD
 from quorune.errors import GameRuleError
 from quorune.face_down_copy import (
@@ -21,14 +16,12 @@ from quorune.face_down_copy import (
 )
 from quorune.morph import MORPH_FACE_DOWN_ANNOTATION
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.composition_capture import capture_composition_object
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class FaceDownLayerTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='face-down-layers.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -37,8 +30,6 @@ class FaceDownLayerTests(InheritedNativeFixture, unittest.TestCase):
             'face-status-copy-cards.json',
         ),
         deck_name='Face-down layers',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _assert_plain(self, engine, card):
@@ -149,8 +140,7 @@ class FaceDownLayerTests(InheritedNativeFixture, unittest.TestCase):
         checkpoint = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(checkpoint, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         game = self.replay(game, load=True)
         current = game.state.cards[card.object_id]

@@ -45,7 +45,6 @@ from ..semantic_runtime.damage_removal_druidic_faerie_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -54,6 +53,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -111,8 +111,7 @@ class DruidicRitualMillChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=f"{DRUIDIC_RITUAL_NAME}: You may mill {DRUIDIC_RITUAL_MILL_COUNT} cards.",
             choice=ScalarChoice(
@@ -138,8 +137,7 @@ class DruidicRitualMillChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         choice = _extract_single_ref(response, "mill").lower()
         if choice not in (DRUIDIC_RITUAL_OPTION_YES, DRUIDIC_RITUAL_OPTION_NO):
             raise SemanticChoiceError(f"Illegal mill choice for Druidic Ritual: {choice}")
@@ -186,8 +184,7 @@ class DruidicRitualReturnCreatureChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creatures = legal_graveyard_cards_of_type(host_or_query, controller, "creature")
         if not creatures:
             return automatic_preparation(
@@ -221,8 +218,7 @@ class DruidicRitualReturnCreatureChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected = _extract_optional_ref(response, "creature_ref")
         if selected is None:
             return SemanticChoiceCompletion()
@@ -256,8 +252,7 @@ class DruidicRitualReturnLandChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         lands = legal_graveyard_cards_of_type(host_or_query, controller, "land")
         if not lands:
             return automatic_preparation(
@@ -291,8 +286,7 @@ class DruidicRitualReturnLandChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected = _extract_optional_ref(response, "land_ref")
         if selected is None:
             return SemanticChoiceCompletion()
@@ -326,8 +320,7 @@ class FaerieFencingChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = extract_x_value(item, effect)
         controlled_faerie = extract_controlled_faerie_on_cast(
             host_or_query, item, effect, controller
@@ -375,8 +368,7 @@ class FaerieFencingChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = extract_x_value(item, effect)
         controlled_faerie = extract_controlled_faerie_on_cast(
             host_or_query, item, effect, controller

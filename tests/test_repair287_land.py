@@ -79,9 +79,8 @@ class AnnouncementTests(InheritedNativeFixture, unittest.TestCase):
         # Inject only at the reviewed-component boundary. No real card gains admission.
         with patch.object(grants, "_current_grants", substitute):
             action = self.action(game, "A", spell)
-            result = game.act("pilot:A", {"action_id": action["id"], "targets": ["B"],
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "targets": ["B"],
                                          "sacrifice_cards": [source.ref], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
             self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
             self.assertEqual(1, len(self.cascade_occurrences(game, spell)))
             self.replay(game, load=True)

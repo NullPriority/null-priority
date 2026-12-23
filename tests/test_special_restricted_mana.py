@@ -1,40 +1,31 @@
 """CR 106.6, 116.2, 702.6. Check actual payment, including the post-load path."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.activation_mana_restriction_text import _mana_spend_restriction
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_restrictions import (
     ability_mana_spend_context, mana_restriction_allows, spell_mana_spend_context,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SpecialRestrictedManaTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="restricted.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "special-restricted-mana-cards.json",
         ),
         deck_name="Restricted",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def play(self, game, action, **fields):
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": action, **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action, **fields})
 
     def produce(self, game, source, **fields):
         card = game.state.cards[source.object_id]

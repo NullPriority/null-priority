@@ -14,6 +14,7 @@ import unittest
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.record import authoritative_state_hash
 from quorune.rules.library_selection import LibrarySelectionArrangement,LibrarySelectionObjectIdentity
+from native_database_fixture import native_database_teardown
 
 
 class LandCountLibraryNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -698,8 +699,7 @@ class BattlefieldLibraryNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Library entry',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,card):
         from quorune.card_programs import bind_card_program_runtime

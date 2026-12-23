@@ -61,8 +61,7 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(prior, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         return game
 
@@ -92,8 +91,7 @@ class VerityCircleTests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda state: state.state.pending_decision is not None
                    and state.state.pending_decision.kind == "combat.attackers")
         attackers = {"action_id": "attack", "attackers": {bear.ref: "C", vigilant.ref: "C"}}
-        result = game.act("pilot:B", attackers)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", attackers)
         self.assertTrue(game.state.cards[bear.object_id].tapped)
         self.assertFalse(game.state.cards[vigilant.object_id].tapped)
         self.assertEqual(0, self.trigger_count(game, circle))

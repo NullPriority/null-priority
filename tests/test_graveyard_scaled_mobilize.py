@@ -1,29 +1,21 @@
 """Mobilize reads the current creature-card graveyard as its attack resolves."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class GraveyardScaledMobilizeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="graveyard-scaled-mobilize.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "graveyard-scaled-mobilize-cards.json",
         ),
         deck_name="Graveyard Mobilize",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_avenger_uses_live_graveyard_creatures_and_sacrifices_the_actual_warriors(self):
@@ -59,9 +51,8 @@ class GraveyardScaledMobilizeTests(InheritedNativeFixture, unittest.TestCase):
                     refs = schema["legal_refs"]
                     self.assertEqual(2, len(refs))
                     game = self.replay(game, load=True)
-                    result = game.act("pilot:A", {"action_id": "choose",
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
                                                  "attacking": dict(zip(refs, ("B", "C"), strict=True))})
-                    self.assertTrue(result.ok, result.summary)
                     self.assertIsNone(self.resolve(game))
                     warriors = [card for card in game.state.cards.values() if card.is_token]
                     self.assertEqual(2, len(warriors))

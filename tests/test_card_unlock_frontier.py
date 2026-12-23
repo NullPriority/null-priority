@@ -28,6 +28,7 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticRegistry
 from scripts.update_card_unlock_frontier import _canonical_gzip
 from quorune.frontier_storage import pack_frontier_document, unpack_frontier_document
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -325,9 +326,7 @@ class CardUnlockFrontierTests(unittest.TestCase):
             limit=20,
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_limited_frontier_accounts_for_every_card_and_material_ability(self):
         report = self.report

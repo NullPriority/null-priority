@@ -10,13 +10,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as recipients
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.continuous_effect_model import ContinuousEffectRelation, ContinuousObjectIdentity, Layer
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
 from quorune.compiler.qualified_attached_settings import (
     attached_characteristics_handler, qualified_attached_characteristics_handler,
@@ -26,6 +23,7 @@ from quorune.semantic_runtime.qualified_attached_settings import (
     HANDLER, CAPABILITY, CREATURE_QUERY, VEHICLE_QUERY, QualifiedAttachedCharacteristicsHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 VEHICLE_TEXT = "As long as enchanted permanent is a Vehicle, it's a creature in addition to its other types."
 STAT_TEXT = 'As long as enchanted permanent is a creature, it gets -3/-0 and loses flying.'
@@ -128,15 +126,9 @@ class QualifiedAttachedSettingNativeTests(InheritedNativeFixture, unittest.TestC
         path = Path(cls.temp.name)/'qualified-attachment.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/qualified-attached-setting-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Qualified attachment settings', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Qualified attachment settings')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def creature(self, session, card):
         return 'creature' in session.engine._type_parts(

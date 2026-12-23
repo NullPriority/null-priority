@@ -68,6 +68,7 @@ from quorune.semantic_runtime import zone_replacements as sr_zone_replacements
 from quorune.semantic_runtime.entry_cost_preparation import expand_entry_land_sacrifices
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -187,9 +188,7 @@ class ReplacementFamilyWave6Tests(unittest.TestCase):
         cls.default_caps = load_default_capability_registry()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_repl6_entry_basic_land_sacrifice_expansion_and_decline(self) -> None:
         record = self.db.lookup("Kjeldoran Outpost")

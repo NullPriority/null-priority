@@ -11,15 +11,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.continuous_templates import attached_fixed_characteristics_handler
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 from test_attached_static_characteristics import attached_grant_record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AttachedPtRemovalCompilerTests(unittest.TestCase):
@@ -89,12 +88,9 @@ class AttachedPtRemovalRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'attached-removal.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/attached-pt-keyword-removal-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attached removal',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Attached removal')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_equip_preflight_requires_exact_trusted_keyword_line_cost_and_target_contract(self):
         AttachedPtRemovalCompilerTests._assert_equip_preflight_requires_exact_trusted_keyword_line_cost_and_target_contract(self)

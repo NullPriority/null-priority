@@ -32,7 +32,6 @@ from ..semantic_runtime.semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -45,6 +44,8 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _controls_zombie_after_bouncing(host_or_query: Any, controller: str, bounced_ref: str) -> bool:
@@ -96,8 +97,7 @@ class CompellingDeterrenceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         announced_ref = extract_single_target_ref(item, effect)
 
         if announced_ref:
@@ -198,13 +198,8 @@ class CompellingDeterrenceChoiceHandler:
                 legal_refs=legal_refs,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": COMPELLING_DETERRENCE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                COMPELLING_DETERRENCE_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -228,8 +223,7 @@ class CompellingDeterrenceChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         phase = str(effect.get("phase") or "target")
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = set(effect.get("legal_refs") or ())
 
         if phase == "discard":
@@ -287,8 +281,7 @@ class BounceDiscardOwnerCardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         owner_seat = str(effect.get("owner_seat") or controller)
         bounced_ref = str(effect.get("bounced_ref") or "")
         has_zombie = controller_controls_zombie(host_or_query, controller)
@@ -369,8 +362,7 @@ class BounceDiscardOwnerCardChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         owner_seat = str(effect.get("owner_seat") or request.public_context.get("owner_seat") or "")
         bounced_ref = str(effect.get("bounced_ref") or "")
         legal_refs = set(effect.get("legal_refs") or ())
@@ -412,8 +404,7 @@ class LilianasIndignationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = extract_x_value(item, effect)
         legal_seats = legal_target_player_seats(host_or_query)
         announced_seat = extract_target_player_seat(item, effect)
@@ -488,8 +479,7 @@ class LilianasIndignationChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = extract_x_value(item, effect)
         legal_seats = set(effect.get("legal_seats") or legal_target_player_seats(host_or_query))
         chosen_seat = _extract_str(response, "target_seat", "target_player", "value", "choice")

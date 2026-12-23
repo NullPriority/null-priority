@@ -31,6 +31,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.rules.chosen_counter_removal import chosen_counter_removal_node_capabilities
 from quorune.semantic_choices.chosen_counter_removal import ChosenCounterRemovalHandler
 from quorune.semantic_choices.model import SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 FIXTURE = ROOT / 'tests/fixtures/chosen-counter-removal-cards.json'
 CAPABILITY = 'counter.removal.chosen_kind'
@@ -195,18 +196,13 @@ class ChosenCounterRemovalRuntimeTests(combat.InheritedNativeFixture, unittest.T
     resolve = controls.AttachmentFollowupRuntimeTests.resolve
     replay = controls.AttachmentFollowupRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='chosen-counter.sqlite3',
         sources=('bound-effect-program-cards.json', 'chosen-counter-removal-cards.json'),
         deck_name='Chosen counter removal',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, name='Medicine Runner', *, zone='hand', counters=None, responses=()):
         session = self.session(seed)

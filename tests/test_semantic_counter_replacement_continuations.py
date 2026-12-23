@@ -24,6 +24,8 @@ from quorune.semantic_choices.counter_coordination import (
 from quorune.semantic_choices.model import SemanticChoiceError
 from quorune.semantics import SemanticProgram
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class SemanticCounterReplacementContinuationTests(unittest.TestCase):
@@ -47,10 +49,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -248,11 +247,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         expected_hash = authoritative_state_hash(session.engine.state)
         expected_counters = target.counters["+1/+1"]
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "semantic-counter-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "semantic-counter-replay")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertGreater(expected_counters, 1)
@@ -390,11 +385,7 @@ class SemanticCounterReplacementContinuationTests(unittest.TestCase):
         self.assertEqual(1, len(choice_events))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "semantic-life-replacement-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "semantic-life-replacement-replay")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

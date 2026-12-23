@@ -2,20 +2,13 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.shared_type_doors import ROOM_UNLOCKED_COUNT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_nonmodal_face_mana_value as room_cases
 
@@ -29,7 +22,7 @@ class UnlockedRoomCountTests(InheritedNativeFixture, unittest.TestCase):
     base_power = 2
     boosted_power = 4
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='unlocked-room-count.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -40,8 +33,6 @@ class UnlockedRoomCountTests(InheritedNativeFixture, unittest.TestCase):
             'unlocked-room-count-cards.json',
         ),
         deck_name='Public door count',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def power(self, game, observer):
@@ -76,8 +67,7 @@ class UnlockedRoomCountTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id": unlock["id"], "pay": "auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": unlock["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": unlock["id"], "pay": "auto"})
         self.resolve_room_abilities(game, "pilot:A")
         self.assertEqual(("Bottomless Pool", "Locker Room"),
                          game.state.cards[room.object_id].shared_type_doors.unlocked)

@@ -28,6 +28,7 @@ from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_fixed_copy_type_exceptions as copies
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-emerge-cards.json'
@@ -177,15 +178,9 @@ class FixedEmergeRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'emerge.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE,
             ROOT / 'tests/fixtures/conditional-flash-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Emerge witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Emerge witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_emerge_uses_sacrificed_mana_value_after_cost_increases_and_casts_normally(self):
         for name, generic in (('Autochthon Wurm', 0), ('Glass Golem', 1)):
@@ -633,7 +628,7 @@ PATRON = "Patron of the Kitsune"
 
 
 class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='offering.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -643,8 +638,6 @@ class OfferingNativeTests(InheritedNativeFixture, unittest.TestCase):
             'additional-conditional-modifier-cards.json',
         ),
         deck_name='Offering',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_patron_exact_source_and_offering_mana_reduction_boundaries(self):

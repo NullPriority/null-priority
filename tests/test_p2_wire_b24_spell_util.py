@@ -76,6 +76,7 @@ from quorune.rules.p2_b24_spell_util import (
     resolve_unexpectedly_absent,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -153,10 +154,7 @@ class P2WireB24SpellUtilTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         cls.reg_with_caps = _make_registry(cls._tmp_path)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def test_p2_wire_b24_spell_util_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)

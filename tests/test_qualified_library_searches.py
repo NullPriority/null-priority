@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Pinned CR 202.3/205/701.23: one exact, actor-private restrictive query."""
@@ -12,11 +13,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, finish_bound_native_database
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
@@ -164,12 +164,9 @@ class QualifiedLibrarySearchRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary = tempfile.TemporaryDirectory();path = Path(cls.temporary.name) / "qualified-library.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified search witnesses", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Qualified search witnesses")
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, name, choices, *, controls=()):
         session = self.session(seed);spell = self.add(session.engine, name, zone="hand")
@@ -325,8 +322,7 @@ class ArtifactManaOrBasicLandSearchTests(InheritedNativeFixture, unittest.TestCa
 
     def reject(self, game, command, *, seat="A"):
         before = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def activate_key(self, game, source):
@@ -335,8 +331,7 @@ class ArtifactManaOrBasicLandSearchTests(InheritedNativeFixture, unittest.TestCa
         self.reject(game, command, seat="B")
         self.reject(game, {**command, "payment": {}})
         self.reject(game, {**command, "targets": [source.ref]})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])
         item, = game.state.stack

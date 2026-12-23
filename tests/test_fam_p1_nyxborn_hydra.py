@@ -27,6 +27,7 @@ from quorune.replacement.immutable import FrozenMap
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, status: str = "trusted") -> CapabilityRegistry:
@@ -67,10 +68,7 @@ class FamP1NyxbornHydraTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
         game = self.session(seed)

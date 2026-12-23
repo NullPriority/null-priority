@@ -59,6 +59,7 @@ from quorune.rules.kellan_the_kid import (
 )
 from common import resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 PROFILE = "commander_review"
@@ -177,9 +178,7 @@ class PaidAttackCastTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_bilbo_preflight(self):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -223,8 +222,7 @@ class PaidAttackCastTests(InheritedNativeFixture, unittest.TestCase):
                 if selection:
                     option, = (row for row in options if row["card"] == cards[selection].ref)
                     command.update(choice="cast", cast={"card": option["card"], "cost_option": option["id"]})
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 for land in (island, plains):
                     self.assertEqual(selection == "Divination", game.state.cards[land.object_id].tapped)
@@ -254,9 +252,8 @@ class PaidAttackCastTests(InheritedNativeFixture, unittest.TestCase):
                 options = game.packet("pilot:A", full=True)["decision"]["ctx"]["cast_options"]
                 option, = (row for row in options if row["card"] == card.ref)
                 self.assertEqual("Bathe in Gold", option["face"])
-                result = game.act("pilot:A", {"action_id": "choose", "choice": "cast",
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": "cast",
                     "cast": {"card": card.ref, "cost_option": option["id"]}})
-                self.assertTrue(result.ok, result.summary)
                 self.assertTrue(game.state.cards[mountain.object_id].tapped)
                 if counter:
                     self.cast(game, "B", answer, [game.state.stack[-1].ref])
@@ -275,9 +272,7 @@ class BilboKellanExactWireTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def tearDown(self) -> None:
         clear_manual_p2_face_handlers()

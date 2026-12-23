@@ -31,8 +31,7 @@ from ..targeted_graveyard_cast_model import (
     OWNED_TRIGGER_CAST_FIELD, EXILE_INSTANT_SORCERY_ONLY, owned_trigger_cast_schema,
 )
 from .model import (
-    AutoContinue, CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

@@ -31,6 +31,7 @@ from quorune.rules.capabilities import (
 from quorune.semantics import SemanticRegistry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -70,10 +71,7 @@ class NumericOwnedGraveyardReturnRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Numeric return', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_numeric_graveyard_returns_share_target_legality_and_replay(self):
         from quorune.card_programs.adapters import compile_best_available_card_program
@@ -343,10 +341,7 @@ class TargetedReturnToHandCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Greaves")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, oracle_text: str, *, type_line: str = "Instant"):
         return compile_oracle_card(

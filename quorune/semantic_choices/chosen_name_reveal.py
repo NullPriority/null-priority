@@ -11,8 +11,7 @@ from ..semantic_runtime.intents import LibrarySelectionIntent, MoveObjectsSimult
 from ..semantic_runtime.intents import RecordChoiceIntent, RevealLibraryCardsIntent
 from ..util import normalize_card_name
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

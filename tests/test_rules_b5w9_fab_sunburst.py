@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -17,6 +18,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantic_runtime.sunburst import SunburstValue
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -60,9 +62,7 @@ class MultiFabricateCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_multiple_fabricate_instances_compile_independently_with_exact_spans(self):
         text = "Fabricate 1, fabricate 2"
@@ -158,9 +158,7 @@ class MultiFabricateRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_multiple_fabricate_triggers_stack_and_resolve_independently(self):
         session = make_session(
@@ -240,11 +238,10 @@ class MultiFabricateRuntimeTests(unittest.TestCase):
                 value["id"]
                 for value in decision.payload_by_actor["A"]["triggers"]
             ]
-            order_result = session.act(
+            order_result = scenario.accepted_action(self, session.act,
                 "pilot:A",
                 {"action_id": "order", "triggers": refs},
             )
-            self.assertTrue(order_result.ok, order_result.summary)
             keys = [item.semantic_key for item in engine.state.stack]
             self.assertEqual(2, len(keys))
             self.assertEqual(prog_keys, set(keys))
@@ -259,7 +256,7 @@ class MultiFabricateRuntimeTests(unittest.TestCase):
                 engine.state.pending_decision = None
                 engine.state.priority_player = None
                 engine._prepare_stack_resolution()
-                result = session.act(
+                result = scenario.accepted_action(self, session.act,
                     "pilot:A",
                     {
                         "action_id": "choose",
@@ -268,7 +265,6 @@ class MultiFabricateRuntimeTests(unittest.TestCase):
                         "reason": f"Resolve Fabricate trigger with {choice}.",
                     },
                 )
-                self.assertTrue(result.ok, result.summary)
 
             self.assertEqual(first_amount, apprentice.counters.get("+1/+1", 0))
             servos = [
@@ -288,9 +284,7 @@ class ModularSunburstOverlayTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.overlay = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_modular_sunburst_compiles_exact_with_overlay_registry(self):
         spec = ModularSpec(SunburstValue())

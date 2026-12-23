@@ -11,9 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.semantic_runtime.context import SemanticNodeError
@@ -34,6 +32,8 @@ from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
 import test_public_condition_surfaces as surfaces
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT='As long as you control a green or blue permanent, you may cast this spell as though it had flash.'
@@ -120,15 +120,9 @@ class ConditionalFlashRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'conditional-flash.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/conditional-flash-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conditional Flash', [DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conditional Flash')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_yeti_off_turn_cast_uses_current_green_permanent(self):
         session=self.session(60131001)
@@ -576,7 +570,7 @@ class OwnedOffBattlefieldFlashTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="commander-target-timing.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -586,8 +580,6 @@ class CommanderTargetTimingNativeTests(InheritedNativeFixture, unittest.TestCase
             "commander-target-timing-cards.json",
         ),
         deck_name="Commander-target timing",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     @staticmethod

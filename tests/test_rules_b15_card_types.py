@@ -2,17 +2,11 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 import test_event_spell_copy as native
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class B15CardTypeRulesTests(unittest.TestCase):
@@ -43,10 +37,7 @@ class B15CardTypeRulesTests(unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _offer(self, session, seat, card, action):
         self.priority(session, seat)
@@ -55,11 +46,10 @@ class B15CardTypeRulesTests(unittest.TestCase):
 
     def _refused_cast(self, game, seat, card, targets=()):
         before = authoritative_state_hash(game.state)
-        result = game.act(
+        result = scenario.rejected_action_without_message(self, game.act,
             f"pilot:{seat}",
             {"action_id": f"cast:{card.ref}", "pay": "auto", "targets": list(targets)},
         )
-        self.assertFalse(result.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_b15_artifact_cast_timing_stack_resolution_and_replay(self):

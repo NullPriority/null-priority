@@ -2,21 +2,15 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.targeted_control_set import TARGETED_CONTROL_SET_VERSION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -79,8 +73,7 @@ class AnnouncedTargetCreatureControlTests(InheritedNativeFixture, unittest.TestC
                 invalid = {**command, "cost_cards": [*price[:-1], target.ref]}
                 self.assertFalse(game.act("pilot:A", invalid).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                activation = game.act("pilot:A", command)
-                self.assertTrue(activation.ok, activation.summary)
+                activation = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertTrue(all(self.current(game, card).tapped for card in (source, *assistants)))
                 self.assertEqual("B", self.current(game, target).controller)
                 self.cast_for(game, "B", reply, [(target if remove_target else source).ref])

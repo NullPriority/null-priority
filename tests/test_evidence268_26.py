@@ -1,5 +1,6 @@
 "Selection, timing and starting-deck boundaries for late keywords."
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 import test_activated_companion as companion
@@ -22,8 +23,7 @@ class KeywordControls(unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def test_commander_counts_but_sideboard_does_not_for_zirda(self):
@@ -91,8 +91,7 @@ class KeywordControls(unittest.TestCase):
         ids = {row["id"] for row in actions}
         one, two = [f"activate:{card.ref}:ab1" for card in (first, second)]
         self.assertTrue({one, two} <= ids)
-        result = game.act("pilot:A", {"action_id": one, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": one, "pay": "auto"})
         self.assertEqual("A", game.state.priority_player)
         self.assertEqual(1, len(game.state.stack))
         self.assertEqual(3, sum(game.state.players["A"].mana_pool.values()))

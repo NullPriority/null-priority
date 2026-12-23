@@ -29,6 +29,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_self_cast_restrictions as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Diregraf Rebirth', 'Delightful Discovery', 'Inspired Fire')
@@ -55,16 +56,9 @@ class TurnCountSelfCostTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'turn-count-self-costs.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/turn-count-self-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public turn-count prices',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public turn-count prices')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def price(self, session, source):
         row = next(row for row in self.actions(session) if row['id'] == 'cast:' + source.ref)
@@ -88,8 +82,7 @@ class TurnCountSelfCostTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(1, session.state.players['A'].mana_pool['C'])
         session = self.replay(session, load=True)
         self.assertIsNone(self.resolve(session))

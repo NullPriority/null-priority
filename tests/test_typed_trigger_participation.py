@@ -19,6 +19,7 @@ from quorune.trigger_participation import TriggerMultiplierSpec,TriggerMultiplie
 from quorune.trigger_participation_query_model import trigger_participation_rule
 from quorune.rules.trigger_participation_queries import participation_rule_matches
 from quorune.rules.trigger_participation_runtime import typed_trigger_participations
+from native_database_fixture import native_database_teardown
 
 
 def card(ref='SOURCE',controller='A',zone='battlefield'):
@@ -436,8 +437,7 @@ class TypedTriggerParticipationNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Typed participation',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,s,c):
         from quorune.card_programs import bind_card_program_runtime
@@ -748,10 +748,9 @@ class PowerGatedDelneyNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", {"action_id": "block", "blocks": {big.ref: [low.ref]}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:B", {"action_id": "block", "blocks": {
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "block", "blocks": {
             big.ref: [high.ref], small.ref: [low.ref],
         }})
-        self.assertTrue(result.ok, result.summary)
         self.cast(game, "B", growth, [small.ref])
         self.assertIsNone(self.resolve(game))
         self.assertIn(small.object_id, game.state.combat.blockers[low.object_id])

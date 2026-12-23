@@ -12,8 +12,6 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, capability_dependencies_for_node, load_default_capability_registry
@@ -22,6 +20,7 @@ from test_granted_skulk import record
 import test_ascend_city_blessing as ascend_actions
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 LIFE_OWNER = 'life.loss.half_current_player'
@@ -126,15 +125,9 @@ class FractionalPlayerResultRuntimeTests(unittest.TestCase):
             ROOT / 'tests/fixtures/conditional-query-declaration-cards.json',
             ROOT / 'tests/fixtures/fractional-player-result-cards.json',
             ROOT / 'tests/fixtures/spell-draw-half-life.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fractional result witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fractional result witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose(self, session, actor, refs):
         result = scenario.accepted_action(self, session.act, 'pilot:' + actor, {'action_id': 'choose', 'cards': refs})
@@ -346,17 +339,9 @@ class HalfSacrificeSequenceRuntimeTests(unittest.TestCase):
             ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/half-sacrifice-sequence-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Half-sacrifice sequence", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Half-sacrifice sequence")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def _bodies(self, session, seat, count, prefix):
         return [self.add(session.engine, "Generic Bound Body", seat=seat, ref=f"{prefix}-{seat}-{i}")

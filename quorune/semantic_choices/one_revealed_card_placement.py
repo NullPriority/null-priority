@@ -13,8 +13,7 @@ from ..rules.one_revealed_card_placement import (
 from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
 from .fixed_library_selection import _current_library_top, _identity
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

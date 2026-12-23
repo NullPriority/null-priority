@@ -3,8 +3,6 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -12,12 +10,9 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_mutate_cast_native as mutate_witnesses
 from test_controller_creature_keyword_absence import register_card
 
@@ -443,8 +438,7 @@ class SelfGraveyardArrivalOwnerShuffleTests(InheritedNativeFixture, unittest.Tes
         trigger, = [item for item in arrivals if item.normalized_event_id == ARRIVAL]
         self.assertEqual((identity, "A"), (trigger.source_object_id, trigger.controller))
         game = self.replay(game, load=True)
-        chosen = game.act("pilot:A", {"action_id": "command"})
-        self.assertTrue(chosen.ok, chosen.summary)
+        chosen = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "command"})
         self.assertEqual("command", game.state.cards[identity].zone)
         self.assertEqual(before, self.shuffles(game))
         self.assertEqual(trigger.ref, game.state.stack[-1].ref)

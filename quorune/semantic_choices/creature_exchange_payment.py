@@ -8,8 +8,7 @@ from ..semantic_runtime.energy_payment import PayEnergyIntent
 from ..semantic_runtime.intents import ZoneMoveIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

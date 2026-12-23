@@ -157,6 +157,7 @@ class TargetRestrictionModelTests(unittest.TestCase):
 
 
 import test_fixed_reveal_additional_costs as reveal
+from native_database_fixture import native_database_teardown
 
 
 ORIGINAL_NAMES=("Gaea's Revenge", 'Fiendslayer Paladin', "Shanna, Sisay's Legacy", 'Thrun, Breaker of Silence', 'Spellbane Centaur', 'Artifact Ward', 'Bartel Runeaxe', "Suq'Ata Firewalker", 'Karplusan Strider', 'Dense Foliage', 'Ground Seal', 'Spectral Shield', 'Canopy Cover', 'Shielding Plax')
@@ -184,8 +185,7 @@ class TargetRestrictionRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Target restriction witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def actions(self,session,actor='A'):
         packet=session.packet('pilot:'+actor,full=True)

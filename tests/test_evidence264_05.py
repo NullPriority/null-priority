@@ -1,4 +1,5 @@
 """Player count, London redraw limits and departed combat recipients."""
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -46,8 +47,7 @@ class MultiplayerBoundaries(unittest.TestCase):
                                     auto_pass_empty_priority=False, mulligan_bottom_on_keep_version=1)
                 game = CommanderSession.create(self.db, decks, first_player="A", seed=800601, config=config)
                 for index, penalty in enumerate(penalties):
-                    result = game.act("pilot:A", {"a": "mulligan"})
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"a": "mulligan"})
                     if not index:
                         for seat in seats[1:]:
                             self.assertTrue(game.act("pilot:" + seat, {"a": "keep"}).ok)
@@ -63,8 +63,7 @@ class MultiplayerBoundaries(unittest.TestCase):
                 choice = game.packet("pilot:A", full=True)["decision"]
                 self.assertEqual(7, choice["ctx"]["count"])
                 refs = [card["id"] for card in choice["ctx"]["hand"]]
-                bottom = game.act("pilot:A", {"a": "bottom", "cs": refs})
-                self.assertTrue(bottom.ok, bottom.summary)
+                bottom = scenario.accepted_action(self, game.act, "pilot:A", {"a": "bottom", "cs": refs})
                 self.assertTrue(game.state.started)
                 with TemporaryDirectory() as tmp:
                     path = Path(tmp) / "redraw"

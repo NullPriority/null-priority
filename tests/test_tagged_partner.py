@@ -23,6 +23,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database, read_card_fixture
 import test_static_player_restrictions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown
 
 CAP='format.commander.pairing.tagged'
 NAMES=("April O'Neil, Live on the Scene",'Elmar, Ulvenwald Informant','Hargilde, Kindly Runechanter',
@@ -49,8 +50,7 @@ class TaggedPartnerTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/commander-pairing-cards.json',ROOT/'tests/fixtures/tagged-partner-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def registry_for(self,*names):
         registry=SemanticRegistry(include_builtin_packs=False)

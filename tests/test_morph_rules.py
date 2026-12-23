@@ -60,6 +60,8 @@ from quorune.semantic_runtime.morph import default_fixed_mana_morph_registry
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_processing import collect_ward_occurrences
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -310,10 +312,7 @@ class FixedManaMorphCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str, *, capabilities=None):
         return compile_oracle_card(
@@ -764,11 +763,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         self.assertEqual(1, card.counters.get("+1/+1", 0))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "megamorph-trigger-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "megamorph-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_actual_face_up_results_bind_to_the_turning_object(self):
@@ -901,11 +896,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertGreater(current.zone_timestamp,before_timestamp)
         self.assertGreater(current.counters.get("+1/+1", 0), 1)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "megamorph-replacement-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "megamorph-replacement-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_disguise_ward_uses_face_down_characteristics_only(self):
@@ -959,11 +950,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual(1, len(ward_items))
         self.assertEqual(2, ward_items[0].context["cost"]["GENERIC"])
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "disguise-ward-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "disguise-ward-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         revealed = self.session(70237011, players=2)
@@ -1174,11 +1161,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "morph-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "morph-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_face_down_static_source_is_inert_until_turned_face_up(self):
@@ -1396,11 +1379,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         packet = json.dumps(session.packet("pilot:D", full=True))
         self.assertEqual(not legacy, card.printed_name in packet)
         self.assertNotIn(hidden.ref, packet)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "face-down-hand-departure"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "face-down-hand-departure")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_turn_up_checks_stack_controller_and_stale_payment_before_committing(self):
@@ -1599,11 +1578,7 @@ class FixedManaMorphRuntimeTests(unittest.TestCase):
         self.assertEqual({"A", "C", "D"}, {grant.player for grant in session.state.scheduled_turn_skips})
         self.assertEqual(3, len(session.state.scheduled_turn_skips))
         self.assertTrue(all(grant.spec.boundary.value == "untap" for grant in session.state.scheduled_turn_skips))
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "brine-replay"
-            session.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "brine-replay")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
 

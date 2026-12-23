@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -115,8 +116,7 @@ class DispatchTests(unittest.TestCase):
         self.engine.state.players["A"].mana_pool["U"] = 2
         expected = self.advertised()
         self.engine._issue_priority("A")
-        result = self.session.act("pilot:A", {"action_id": expected["grant_id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.session.act, "pilot:A", {"action_id": expected["grant_id"]})
         self.assertTrue(self.grant.ignored(self.engine.state))
         self.assertEqual(0, self.engine.state.players["A"].mana_pool["U"])
 
@@ -132,8 +132,7 @@ class DispatchTests(unittest.TestCase):
         ))
         request = {"action_id": self.advertised()["grant_id"]}
         self.engine._issue_priority("A")
-        result = self.session.act("pilot:A", request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, self.session.act, "pilot:A", request)
         self.assertFalse(next(t for t in self.engine.state.delayed_triggers if t.trigger_id == "wait").active)
         self.assertFalse(self.session.act("pilot:A", request).ok)
 

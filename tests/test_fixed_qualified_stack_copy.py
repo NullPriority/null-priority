@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -145,8 +145,7 @@ class QualifiedStackCopyCompilerTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory(); path = Path(cls.temporary.name)/'qualified-copy.sqlite3'
         build_fixture_database(FIXTURES, path); cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_four_originals_have_normal_complete_admission_and_source_spans(self):
         from quorune.semantics import SemanticRegistry
@@ -1112,11 +1111,7 @@ class QualifiedNonmanaActivationNativeTests(InheritedNativeFixture, unittest.Tes
             ROOT / "tests/fixtures/activation-paid-result-slot-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Qualified activation witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Qualified activation witness")
 
     def activate_known_price(self, session, seat, source, *, sacrifice=False, reject_foreign=False):
         self.priority(session, seat)
@@ -1382,15 +1377,13 @@ class WeaverEnchantmentSourceCopyTests(InheritedNativeFixture, unittest.TestCase
 
 
 class RunicArmasaurNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="runic-armasaur.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "runic-armasaur-cards.json",
         ),
         deck_name="Opposing nonmana activation",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def activate(self, game, seat, source, *, mana=False, targets=()):
@@ -1479,12 +1472,10 @@ class RunicArmasaurNativeTests(InheritedNativeFixture, unittest.TestCase):
 class HarshMentorNativeTests(InheritedNativeFixture, unittest.TestCase):
     activate = RunicArmasaurNativeTests.activate
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='harsh-mentor.sqlite3',
         sources=('bound-effect-program-cards.json', 'runic-armasaur-cards.json', 'harsh-mentor-cards.json'),
         deck_name='Committed opposing activations',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_harsh_mentor_uses_pre_payment_source_types_and_the_committed_opponent(self):

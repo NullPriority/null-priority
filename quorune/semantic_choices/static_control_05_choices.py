@@ -31,7 +31,6 @@ from ..semantic_runtime.static_control_risky_squee_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -89,6 +88,8 @@ from ..semantic_runtime.static_control_bruenor_choose_runtime import (
     bruenor_first_equip_used_this_turn,
 )
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b3_58_choices ===
@@ -1092,8 +1093,7 @@ class BruenorEquipmentBonusChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1116,8 +1116,7 @@ class BruenorEquipmentBonusChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1146,8 +1145,7 @@ class BruenorFreeEquipChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1169,12 +1167,9 @@ class BruenorFreeEquipChoiceHandler:
                 field_name="choice",
                 legal_values=("use_free_equip", "pay_normal_cost"),
             ),
-            public_context=FrozenMap({
-                "card_name": BRUENOR_NAME,
-                "capability": self.capability,
-                "controller": controller,
-                "source_ref": source_ref,
-            }),
+            public_context=capability_choice_context(
+                BRUENOR_NAME, self.capability, controller, source_ref,
+            ),
         )
 
     def complete(
@@ -1185,8 +1180,7 @@ class BruenorFreeEquipChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1232,8 +1226,7 @@ class ChooseYourWeaponChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected_mode = effect.get("selected_mode")
         if isinstance(selected_mode, str) and selected_mode:
             legal_refs = self._targets_for_mode(host_or_query, selected_mode)
@@ -1291,8 +1284,7 @@ class ChooseYourWeaponChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         selected_mode = effect.get("selected_mode")
         if isinstance(selected_mode, str) and selected_mode:
             target_ref = _extract_single_ref(response, "target_ref")

@@ -13,12 +13,10 @@ from ..rules.legend_of_yangchen import (
 )
 from .apnap_commit import APNAP_OBJECT_COMMIT_OPERATION
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

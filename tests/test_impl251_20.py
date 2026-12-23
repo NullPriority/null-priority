@@ -10,20 +10,18 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_reflexive_payments as reflexive
-from quorune.carddb import CardDatabase
 from quorune.cycling_abilities import (
     CyclingAbilityError,
     CyclingActivation,
     compile_ordinary_cycling_ability,
     compile_typecycling_ability,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.activation.ability_kinds import activation_matches_cost_scope
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.cycling_abilities import cycling_specs_from_descriptors
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class CyclingDescriptorBindingTests(unittest.TestCase):
@@ -108,12 +106,7 @@ class CyclingObserverTests(InheritedNativeFixture, unittest.TestCase):
             "bound-effect-program-cards", "reflexive-payment-cards", "event-player-subject-cards",
             "paired-typecycling-cards", "ability-kind-cost-modifier-cards", "cycle-or-discard-event-cards",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cycling observer", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Cycling observer")
 
     def test_discounted_mountaincycling_triggers_cycle_only_observer_before_search(self):
         game = self.session(702_029_601)

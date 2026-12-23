@@ -29,7 +29,6 @@ from ..semantic_runtime.landfall_player_creature_burn_and_fling_smaller_ally imp
     primary_target_kind_and_controller,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -41,6 +40,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _optional_turn_sequence(raw: Any) -> int | None:
@@ -86,8 +86,7 @@ class SearingBlazeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         primary_target_ref = str(effect.get("primary_target_ref") or "")
         primary_target_kind = str(effect.get("primary_target_kind") or "")
         primary_controller_seat = str(effect.get("primary_controller_seat") or "")
@@ -332,8 +331,7 @@ class StoneGiantChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         had_target = bool(effect.get("had_target", True))
         target_illegal = bool(effect.get("target_illegal", False))
@@ -456,8 +454,7 @@ class StoneGiantDelayedDestroyChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         del host_or_query
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         trigger_turn = _optional_turn_sequence(effect.get("trigger_turn_sequence"))
         return automatic_preparation(

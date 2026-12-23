@@ -3,16 +3,12 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.compiler.program_generation import generated_programs
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_zone_moves import (
@@ -32,7 +28,6 @@ from quorune.rules.hand_size_power_exile import (
     instruction,
     payload_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
@@ -42,10 +37,7 @@ class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
         deck_name="P1 W18 Nightmare Unmaking fixture",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _assert_requires_capability(self, record, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -138,8 +130,7 @@ class NightmareUnmakingTests(InheritedNativeFixture, unittest.TestCase):
             bad = game.act("pilot:A", {**command, "modes": ["mode_1", "mode_2"]})
             self.assertFalse(bad.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_mode_1_exiles_creatures_with_power_greater_than_hand_size_and_replays(self):
         game = self.session(18180001)

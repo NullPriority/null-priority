@@ -7,6 +7,7 @@ import unittest
 from common import keep_all, load_assets, make_session
 from quorune.model import StackItem
 from quorune.rules.activation import activation_condition_status
+from native_database_fixture import native_database_teardown
 
 
 class ExactDeckInteractionFamilyTests(unittest.TestCase):
@@ -14,9 +15,7 @@ class ExactDeckInteractionFamilyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(

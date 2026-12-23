@@ -11,11 +11,9 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.compiler.unlock_frontier import analyze_card_unlocks
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -25,6 +23,7 @@ from high_risk_interaction_support import (
     CONDITIONAL_DRAW_STEP_REPLACEMENT, _observed_piece_ids, _record as boundary_witness_record,
 )
 import test_paid_entry_copy as paid_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class BatchInteractionRecoveryTests(unittest.TestCase):
@@ -47,15 +46,9 @@ class BatchInteractionRecoveryTests(unittest.TestCase):
             ROOT / 'tests/fixtures/attached-permanent-modifier-cards.json',
             ROOT / 'tests/fixtures/entry-color-composition-cards.json',
             ROOT / 'tests/fixtures/batch-interaction-recovery-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Batch interaction witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Batch interaction witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def priority(self, session, actor):
         for _ in range(128):

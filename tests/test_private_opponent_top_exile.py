@@ -9,18 +9,16 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_mutate_cast_native as mutate_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from test_controller_creature_keyword_absence import register_card
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.controller_private_top_exile_model import CONTROLLER_PRIVATE_TOP_EXILE_CAPABILITY
 from quorune.record import authoritative_state_hash
 from quorune.errors import GameRuleError
 from quorune.opponent_library_exile_model import PRIVATE_TOP_EXILE_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.private_opponent_top_exile import FIELD, current_private_top_exile_permission
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 PRIVATE_ADVENTURE = "Gandalf, Goblins' Bane // Flameshape"
@@ -37,11 +35,7 @@ class PrivateOpponentTopExileTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ("bound-effect-program-cards", "private-opponent-top-exile-cards",
                     "mutate-casting-cards", "attached-cast-restriction-cards", "activation-restriction-material-cards")
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Private opponent tops", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Private opponent tops")
 
     def top(self, game, name, seat, reference):
         card = self.add(game.engine, name, seat=seat, zone="library", ref=reference)

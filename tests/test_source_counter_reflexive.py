@@ -79,8 +79,7 @@ class SourceCounterReflexiveTests(InheritedNativeFixture, unittest.TestCase):
         return parent.ref
 
     def choose(self, game, refs):
-        result = game.act("pilot:A", {"action_id": "choose", "targets": list(refs)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": list(refs)})
         self.assertIsNone(self.resolve(game))
 
     def restrictions(self, game):

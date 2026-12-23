@@ -40,7 +40,6 @@ from ..semantic_runtime.static_control_13_runtime import (
     legal_tapped_creatures_on_battlefield,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

@@ -19,12 +19,10 @@ from scripts.build_test_database import build_fixture_database
 
 
 class EquippedMyriadTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='equipped-myriad.sqlite3',
         sources=('bound-effect-program-cards.json', 'equipped-myriad-cards.json'),
         deck_name='Equipped Myriad',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def myriad_grants(self, game, card):

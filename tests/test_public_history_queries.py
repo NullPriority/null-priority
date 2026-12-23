@@ -25,6 +25,7 @@ from scripts.build_test_database import build_fixture_database
 from quorune.public_history_query_model import NONTOKEN_CREATURE_ENTRY_HISTORY_CAPABILITY, current_nontoken_creature_entry_query
 from quorune.turn_history import reset_turn_history
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import native_database_teardown
 
 
 ENTRY_HISTORY_FOOD = "Gyome, Master Chef"
@@ -234,8 +235,7 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Public history',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_runtime_history_query_dependency_is_inferred_from_intervening_condition(self):
         from quorune.card_programs.binding import bind_semantic_program_runtime
@@ -334,8 +334,7 @@ class PublicHistoryQueryNativeTests(unittest.TestCase):
         command = {"action_id": "cast:" + card.ref, "targets": list(targets), "pay": "auto"}
         if payment is not None:
             command.update(pay="manual", payment=payment)
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def food_tokens(self, game):
         return tuple(card for card in game.state.cards.values() if card.is_token and card.zone == "battlefield"

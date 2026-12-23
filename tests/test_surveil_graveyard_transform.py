@@ -1,30 +1,22 @@
 import json
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_threshold_transform import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class SurveilGraveyardTransformTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="surveil-graveyard-transform.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "surveil-graveyard-transform-cards.json",
         ),
         deck_name="Search and transform",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def reach_search_upkeep(self, game, source):

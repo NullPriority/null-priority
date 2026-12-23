@@ -235,8 +235,7 @@ class CopyGrantInheritanceTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         for viewer in "ABD":
             self.assertNotIn(private.ref, json.dumps(session.packet("pilot:" + viewer, full=True)))
-        result = session.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", command)
         session = self.replay(session, load=True)
         self.resolve(session)
         self.assertEqual("hand", session.state.cards[clone.object_id].zone)

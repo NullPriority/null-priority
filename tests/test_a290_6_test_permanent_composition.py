@@ -2,6 +2,7 @@ import unittest
 from quorune.continuous_effect_model import ContinuousObjectIdentity as Identity
 from quorune.permanent_composition import MergePosition
 import test_permanent_composition as _fixtures
+from native_database_fixture import native_database_teardown
 
 
 class CompositionCaptureNativeTests(unittest.TestCase):
@@ -23,10 +24,7 @@ class CompositionCaptureNativeTests(unittest.TestCase):
         cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Composition capture', [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def physical_face_fixture(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as H

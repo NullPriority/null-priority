@@ -4,8 +4,6 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-import tempfile
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -15,8 +13,6 @@ from test_granted_skulk import record
 import test_hand_entry_followup as hand
 
 from quorune.banding_model import AttackBand
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CombatState
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -24,7 +20,7 @@ from quorune.rules.attacking_card_entry import (
     ATTACKING_CARD_ENTRY_CAPABILITY, AttackingEntryRecipient, commit_attacking_entry,
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 HAND = "You may put a Soldier creature card from your hand onto the battlefield tapped and attacking."
@@ -174,18 +170,13 @@ class AttackingCardEntryNativeTests(unittest.TestCase):
     native_until = hand.HandEntryFollowupNativeTests.native_until
     until = hand.HandEntryFollowupNativeTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='attacking-entry.sqlite3',
         sources=('bound-effect-program-cards.json', 'attacking-card-entry-cards.json'),
         deck_name='Attacking entry witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     cast = hand.HandEntryFollowupNativeTests.cast
 

@@ -17,14 +17,11 @@ from .created_token_counters import (
     _object_identity,
 )
 from .model import (
-    AutoContinue,
     IntentResultObjects,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

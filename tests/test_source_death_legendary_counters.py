@@ -11,11 +11,8 @@ import unittest
 from attachment_damage_fixture import AttachmentDamageFixture
 from common import ROOT
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.death_counter_shuffle import (
     DEATH_COUNTER_PLACEMENT_CAPABILITY, death_counter_placement_effects,
     death_counter_shuffle_dependencies, death_counter_shuffle_effects,

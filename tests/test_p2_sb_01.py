@@ -15,6 +15,8 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
@@ -124,29 +126,10 @@ def _build_session(db: CardDatabase, seed: int) -> tuple[CommanderSession, Capab
         for prog in sem.programs_for_oracle(oid)
         if prog.ability_id == "trigger:front:n3"
     }
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted  # type: ignore[method-assign]
+    p2_session.trust_program_keys(engine, target_keys)
     session = CommanderSession._from_opening(db, decks, engine)
     # Complete opening mulligans / setup into turn 1 priority for A if pending.
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
     return session, cap_reg
 
 

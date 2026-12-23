@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
@@ -12,14 +10,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.entrant_name_absence import (
     ENTRANT_NAME_ABSENCE_CAPABILITY, ENTRANT_NAME_ABSENCE_CONTEXT, entrant_name_absence_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -117,8 +111,7 @@ class EntrantNameAbsenceTests(InheritedNativeFixture, unittest.TestCase):
             self.priority(game, "A")
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             action, = (row for row in actions if row["id"] == "cast-morph:" + card.ref)
-            result = game.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
             self.assertIsNone(self.resolve(game))
             self.assertTrue(game.state.cards[card.object_id].face_down)
             self.assertEqual(initial + expected, self.draw_history(game))

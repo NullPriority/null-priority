@@ -5,8 +5,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 from hashlib import sha256
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -15,8 +13,6 @@ from native_database_fixture import native_database_setup
 import test_next_personal_turn_protection as prior_protection
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -28,7 +24,6 @@ from quorune.rules.next_personal_turn_protection import (
 from quorune.semantic_runtime.life_prohibitions import life_payment_prohibited
 from quorune.semantics import SemanticRegistry
 from quorune.source_entry_cast_information import SOURCE_ENTRY_CAST_CAPABILITY, source_entry_cast_condition
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "The One Ring"
@@ -189,8 +184,7 @@ class CastEntryPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         activation, = (row for row in actions if row["id"].startswith(f"activate:{ring.ref}:"))
         before_hand = set(game.state.players["A"].zones["hand"])
-        accepted = game.act("pilot:A", {"action_id": activation["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": activation["id"], "pay": "auto"})
         self.assertTrue(game.state.cards[ring.object_id].tapped)
         self.assertNotIn("burden", game.state.cards[ring.object_id].counters)
         self.assertIsNone(self.resolve(game))

@@ -1,7 +1,6 @@
 """CR 702.188a and 702.190a–b. Return payments and casting permission."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -17,6 +16,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from unittest.mock import patch
 from quorune.cast_timing import CastTimingPermission, commander_target_cast_requirement
 from quorune.rules.casting import lifecycle_costs, proposal
+from common import assert_saved_fixture_replay
 
 
 class PaidTimingTests(unittest.TestCase):
@@ -119,11 +119,7 @@ class PaidReturnRuntimeTests(unittest.TestCase):
         cls.prepared_rules_by_players = {}
 
     def assert_replay(self, session):
-        with TemporaryDirectory() as directory:
-            path = Path(directory) / "paid-return"
-            session.save(path)
-            receipt = replay_record(path, self.db, verify=True)
-        self.assertTrue(receipt["ok"], receipt)
+        receipt = assert_saved_fixture_replay(self, session, "paid-return")
         self.assertEqual(authoritative_state_hash(session.state), receipt["final_state_hash"])
 
     def deny(self, session, command):

@@ -1,32 +1,24 @@
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class TreasureAttackDamageTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="source-attack-treasure.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "smaug-treasure-damage-cards.json",
         ),
         deck_name="Controlled Treasure damage",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_original_treasure_count_requires_the_source_attack(self):

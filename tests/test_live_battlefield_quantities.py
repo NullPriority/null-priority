@@ -14,6 +14,7 @@ from test_public_query_effect_amounts import _query_amount_descriptors, query_am
 from quorune.live_battlefield_quantities import LiveBattlefieldQuantitySpec, current_live_battlefield_count
 from quorune.object_predicate import ObjectQuerySpec, PermanentStatePredicateSpec
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
+from native_database_fixture import native_database_teardown
 
 
 class LiveBattlefieldQuantityCompilerTests(unittest.TestCase):
@@ -183,10 +184,7 @@ class LiveBattlefieldQuantityActionTests(unittest.TestCase):
         cls.deck = DeckDefinition('Live quantities', [DeckEntry('Generic Bound Commander', 1, 'commander'),
             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session

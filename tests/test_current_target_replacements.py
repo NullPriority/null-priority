@@ -15,7 +15,6 @@ from common import ROOT
 from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -23,6 +22,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_attachment_followup_bindings as attachment_controls
 import test_bound_effect_programs as witnesses
+from native_database_fixture import native_database_teardown
 
 
 ADMITTED = ("Flare of Faith", "Regent's Authority", "Will of the All-Hunter",
@@ -152,17 +152,13 @@ class CurrentTargetReplacementRuntimeTests(unittest.TestCase):
     advance = attachment_controls.AttachmentFollowupRuntimeTests.advance
     until = attachment_controls.AttachmentFollowupRuntimeTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='target-replacements.sqlite3',
         sources=('bound-effect-program-cards.json', 'current-target-replacement-cards.json'),
         deck_name='Current replacement witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def setup_spell(self, seed, name, recipient, *, controls=(), response=None, night=None):
         session = self.session(seed)

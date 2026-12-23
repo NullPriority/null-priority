@@ -14,7 +14,6 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
 from quorune.ring_state import current_ring_state
 from quorune.rules.capabilities import load_default_capability_registry
@@ -144,8 +143,7 @@ class ZeroManaCastCounterTests(InheritedNativeFixture, unittest.TestCase):
         return next(item for item in game.state.stack if item.card_object_id == source.object_id)
 
     def _accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _activate(self, game, actor, source, targets=()):
         self.priority(game, actor)

@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,8 +10,6 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameState, TurnHistory
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
@@ -23,8 +19,6 @@ from quorune.public_history_query_model import (
     matching_public_history_events,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 BEAST = "Beast, Erudite Aerialist"
@@ -133,8 +127,7 @@ class TurnCounterPlacementHistoryTests(InheritedNativeFixture, unittest.TestCase
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:B", {**command, "targets": [untouched.ref]})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {**command, "targets": [untouched.ref]})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", self.live(game, untouched).zone)
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:A", full=True)))

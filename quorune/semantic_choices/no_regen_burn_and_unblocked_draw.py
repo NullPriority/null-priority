@@ -23,7 +23,6 @@ from ..semantic_runtime.no_regen_burn_and_unblocked_draw import (
     legal_any_target_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -36,6 +35,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -63,8 +63,7 @@ class IncinerateChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         had_target = bool(effect.get("had_target", True))
         target_illegal = bool(effect.get("target_illegal", False))
@@ -202,8 +201,7 @@ class OphidianChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         phase = str(effect.get("phase") or "")
         step = str(effect.get("step") or "")
         turn_seq_raw = effect.get("turn_sequence")

@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -31,7 +31,7 @@ from test_controller_creature_keyword_absence import register_card
 
 
 class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="optional-damage.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -42,8 +42,6 @@ class OptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
             "target-land-controller-choice-cards.json",
         ),
         deck_name="Optional source damage",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_actual_blazing_uses_the_new_creature_controller_even_if_the_accepted_damage_is_prevented(self):

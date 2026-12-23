@@ -39,6 +39,7 @@ from quorune.rules.p2_sa_03 import (
 )
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -411,9 +412,7 @@ class UpkeepShareTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Upkeep share", [DeckEntry(leader, 1, "commander"),
                                   DeckEntry("Plains", 30)], [leader])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_each_upkeep_locks_keywords_and_protection_until_cleanup(self):
         from quorune.ability_fragments import canonical_ability_fragments, protection_specs

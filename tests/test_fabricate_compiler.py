@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -17,6 +18,7 @@ from quorune.rules.capabilities import (
     CapabilityRegistry,
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -43,9 +45,7 @@ class FabricateCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_fabricate_keyword_lowers_to_source_spanned_capability_closed_trigger(
         self,
@@ -152,9 +152,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, *, players: int, seed: int):
         session = make_session(
@@ -216,7 +214,7 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
         self.assertFalse(engine._stabilize())
         self.assertEqual(program.key, engine.state.stack[-1].semantic_key)
         self.resolve_top(engine)
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": "choose",
@@ -225,8 +223,6 @@ class GeneratedFabricateRuntimeTests(unittest.TestCase):
                 "reason": "Choose the generated Fabricate counter result.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(1, apprentice.counters["+1/+1"])
         self.assertEqual(
             ORACLE_COMPILER_VERSION,

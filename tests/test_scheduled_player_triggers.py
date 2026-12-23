@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.rules.trigger_source_information import (
     TAPPED_DRAW_SOURCE_DAMAGE_CAPABILITY, tapped_draw_damage_condition,
 )
@@ -146,19 +146,14 @@ class ScheduledPlayerTriggerCompilerTests(unittest.TestCase):
 
 
 class AdditionalDrawStepRuntimeTests(unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='additional-draw.sqlite3',
         sources=('bound-effect-program-cards.json', 'additional-draw-step-cards.json'),
         deck_name='Additional draw',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=12,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
@@ -353,10 +348,8 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'scheduled.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/scheduled-player-triggers.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Scheduled player',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Scheduled player')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -572,7 +565,7 @@ class ScheduledPlayerTriggerRuntimeTests(unittest.TestCase):
 class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
     enter_draw_step = AdditionalDrawStepRuntimeTests.enter_draw_step
 
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="mana-vault.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -581,8 +574,6 @@ class ManaVaultTriggerTests(InheritedNativeFixture, unittest.TestCase):
             "announced-x-source-sacrifice-cards.json",
         ),
         deck_name="Source tap status on draw",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def vault(self, game, *, tapped=True, **other):

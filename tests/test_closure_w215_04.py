@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -206,8 +207,7 @@ class KeywordBoundaryTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(assign((blocker.ref, 2), (walker, 1), ("B", 3)).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = assign((blocker.ref, 2), (walker, 4))
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, assign, (blocker.ref, 2), (walker, 4))
         self.assertEqual(40, game.state.players["B"].life)
         self.assertFalse(any(card.ref == walker and card.zone == "battlefield"
                              for card in game.state.cards.values()))
@@ -231,8 +231,7 @@ class KeywordBoundaryTests(unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(pending, authoritative_state_hash(game.state))
         self.assertEqual(before, game.state.players["A"].stats.get("shuffle_count", 0))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(before + 1, game.state.players["A"].stats.get("shuffle_count", 0))
         self.assertEqual("graveyard", game.state.cards[source.object_id].zone)
         self.assertIn(selected, [game.state.cards[oid].ref for oid in game.state.players["A"].zones["hand"]])

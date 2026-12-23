@@ -36,6 +36,7 @@ from quorune.semantic_runtime.random_hand_look import (
 )
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -262,10 +263,7 @@ class ThreeP1RuntimeReplayTests(unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fameff_p1_generals_regalia_redirects_chosen_source_and_replays(self) -> None:
         session = self.session(740111)

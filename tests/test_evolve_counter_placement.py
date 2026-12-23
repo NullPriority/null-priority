@@ -35,6 +35,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -61,10 +63,7 @@ class EvolveCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Cloudfin Raptor")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_evolve_model_is_strict_and_compares_power_or_toughness(self):
         source = EvolveCharacteristics(
@@ -256,10 +255,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -933,11 +929,7 @@ class EvolveRuntimeTests(unittest.TestCase):
         expected_events = observed.copy()
         observed.clear()
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "evolve-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "evolve-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertEqual(expected_events, observed)
 

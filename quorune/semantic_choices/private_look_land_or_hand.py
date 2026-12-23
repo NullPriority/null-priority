@@ -7,8 +7,7 @@ from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelect
 from ..rules.private_look_land_or_hand import private_land_hand_continuation, validate_private_land_hand_start
 from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

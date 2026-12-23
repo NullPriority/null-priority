@@ -9,14 +9,12 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.resolution_conditions import resolution_condition_is_closed
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class GraveyardResolutionConditionTests(unittest.TestCase):
@@ -36,15 +34,9 @@ class GraveyardResolutionConditionTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'graveyard-resolution.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/graveyard-resolution-condition-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Graveyard conditions', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Graveyard conditions', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_four_originals_and_card_only_condition_keep_complete_admission(self):
         for name in ('Demoralize', 'Calculated Dismissal', 'Unholy Hunger', "Gideon's Phalanx"):

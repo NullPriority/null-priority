@@ -6,7 +6,6 @@ from ..rules.milled_permanent_battlefield import (
 )
 from .model import (
     ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
 )
 from .model import requested_preparation
 

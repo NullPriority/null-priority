@@ -11,7 +11,6 @@ from unittest import mock
 
 from common import ROOT
 from quorune.carddb import CardDatabase,CardRecord
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.model import CombatState
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
@@ -22,6 +21,7 @@ from quorune.semantics import SemanticProgram,SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_fixed_copy_type_exceptions as copies
 import test_attack_counter_triggers as attacks
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/copiable-entry-ability-grant-cards.json'
 
@@ -84,12 +84,9 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'copy-abilities.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Copiable abilities',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Copiable abilities')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def return_actions(self,session,card):
         return [row for row in session.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
@@ -126,8 +123,7 @@ class CopiableEntryAbilityRuntimeTests(unittest.TestCase):
         self.assertFalse(session.act('pilot:C',{'action_id':actions[0]['id'],'pay':'auto'}).ok)
         self.assertEqual(before,authoritative_state_hash(session.state))
         for viewer in 'ABD':self.assertNotIn(private.ref,json.dumps(session.packet('pilot:'+viewer,full=True)))
-        result=session.act('pilot:A',{'action_id':actions[0]['id'],'pay':'auto'})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':actions[0]['id'],'pay':'auto'})
         session=self.replay(session,load=True);self.resolve(session)
         self.assertEqual('hand',session.state.cards[clone.object_id].zone)
         self.assertNotIn('copy_overrides',session.state.cards[clone.object_id].annotations)

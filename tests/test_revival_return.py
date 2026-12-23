@@ -1,22 +1,16 @@
 """Native cast-only revival counters and one-shot next-end-step returns."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import CAST_REVIVAL_ENTRY_CAPABILITY
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.revival_return import CAPABILITY, COUNT_FIELD, VERSION_FIELD
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 
 
 class RevivalReturnTests(InheritedNativeFixture, unittest.TestCase):

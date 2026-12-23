@@ -19,6 +19,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Fact or Fiction"
@@ -35,7 +36,7 @@ TOP_NAMES = (
 
 
 class PublicLibraryPileFixture(InheritedNativeFixture):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='public-library-piles.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -47,14 +48,10 @@ class PublicLibraryPileFixture(InheritedNativeFixture):
             'targeted-spell-control-cards.json',
         ),
         deck_name='Public pile choices',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         cleanup_temporary=True,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def scene(self, seed, *, seats="ABCD", count=5, neighbor=False, spell_name=CARD):
         game = CommanderSession.create(

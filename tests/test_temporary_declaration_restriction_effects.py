@@ -42,6 +42,8 @@ from quorune.rules.temporary_declaration_restrictions import (
     commit_temporary_declaration_restriction,
     temporary_declaration_restriction,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class ActivatedTemporaryDeclarationRestrictionTemplateTests(unittest.TestCase):
@@ -154,9 +156,7 @@ class ActivatedTemporaryDeclarationRestrictionCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Thundersong Trumpeter")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, oracle_text: str, *, type_line: str = "Creature — Human"):
         record = replace(
@@ -309,9 +309,7 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(
         self,
@@ -414,11 +412,7 @@ class TemporaryDeclarationRestrictionRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "temporary-declaration-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "temporary-declaration-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_resolved_rule_survives_ability_removal_while_static_rule_does_not(
@@ -964,10 +958,7 @@ class QualifiedDeclarationRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Qualified declaration", [DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -1301,10 +1292,7 @@ class GroupDeclarationRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session

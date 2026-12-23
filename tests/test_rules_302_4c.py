@@ -17,6 +17,7 @@ from quorune.record import authoritative_state_hash
 from quorune.state_based_execution import (
     commit_state_based_zone_and_attachment_changes, permanent_sba_snapshots, prepare_state_based_pass,
 )
+from native_database_fixture import native_database_teardown
 
 
 class LiveCharacteristicTests(unittest.TestCase):
@@ -25,9 +26,7 @@ class LiveCharacteristicTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self):
         session = make_session(

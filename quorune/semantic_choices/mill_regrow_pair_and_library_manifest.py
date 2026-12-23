@@ -30,18 +30,17 @@ from ..semantic_runtime.mill_regrow_pair_and_library_manifest import (
     top_library_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _require_legal_single_ref(
@@ -97,8 +96,7 @@ class SuddenReclamationChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if not controller:
             raise SemanticChoiceError(f"{SUDDEN_RECLAMATION_NAME}: controller is required")
 
@@ -220,8 +218,7 @@ class SuddenReclamationChoiceHandler:
         continuation: Mapping[str, Any],
         response: Mapping[str, Any] | None,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         milled = bool(continuation.get("milled", False))
         creature_done = bool(continuation.get("creature_done", False))
         land_done = bool(continuation.get("land_done", False))
@@ -334,8 +331,7 @@ class WriteIntoBeingChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if not controller:
             raise SemanticChoiceError(f"{WRITE_INTO_BEING_NAME}: controller is required")
 
@@ -449,8 +445,7 @@ class WriteIntoBeingChoiceHandler:
         continuation: Mapping[str, Any],
         response: Mapping[str, Any] | None,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         looked_refs = tuple(str(r) for r in (continuation.get("looked_refs") or ()) if str(r))
 
         if not looked_refs:

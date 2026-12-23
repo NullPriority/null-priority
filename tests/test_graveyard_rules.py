@@ -32,6 +32,7 @@ from quorune.semantic_runtime.zone_replacements import (
     prepare_zone_change_replacement,
     prepare_zone_change_replacement_snapshot,
 )
+from common import assert_saved_fixture_replay
 
 
 class GraveyardRuleTests(unittest.TestCase):
@@ -742,11 +743,7 @@ class GraveyardRuleTests(unittest.TestCase):
             inspect.getsource(collect_zone_change_replacement_effects),
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "dauthi-replacement-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "dauthi-replacement-record")
         self.assertEqual(2, replay["commands"])
 
     def test_complete_legacy_registry_uses_pinned_zone_compatibility(self):
@@ -891,11 +888,7 @@ class GraveyardRuleTests(unittest.TestCase):
             {voidwalker.ref, copied_source_ref},
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "replacement-choice-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "replacement-choice-record")
         self.assertEqual(3, replay["commands"])
 
     def test_simultaneous_same_owner_order_is_still_caller_determined(self):

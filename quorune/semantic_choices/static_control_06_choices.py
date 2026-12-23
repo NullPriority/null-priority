@@ -825,6 +825,7 @@ P2_B3_57_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_39_choices ===
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .model import legal_refs_choice_context
 
 
 
@@ -1296,13 +1297,8 @@ class LeosGuidanceChoiceHandler:
                 maximum=min(LEOS_GUIDANCE_MAX_TARGETS, len(legal)),
                 optional=True,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": LEOS_GUIDANCE_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                LEOS_GUIDANCE_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

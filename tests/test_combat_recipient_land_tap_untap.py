@@ -2,19 +2,13 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -78,8 +72,7 @@ class CombatRecipientLandTapUntapTests(InheritedNativeFixture, unittest.TestCase
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:D", command).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def test_actual_same_recipient_group_taps_only_their_lands_then_untaps_ours(self):
         game, source, own, damaged, unrelated, creature = self.scene(70126051, ("Runeclaw Bear", "Runeclaw Bear"))

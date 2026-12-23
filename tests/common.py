@@ -223,6 +223,16 @@ def pass_fixture_stack(session):
             raise AssertionError(result.summary)
 
 
+
+def assert_saved_fixture_replay(test_case, session, label: str):
+    """Save a temporary record, close its directory, and check verified replay."""
+    with tempfile.TemporaryDirectory() as temporary:
+        record_dir = Path(temporary) / label
+        session.save(record_dir)
+        replay = replay_record(record_dir, test_case.db, verify=True)
+    test_case.assertTrue(replay["ok"], replay)
+    return replay
+
 def assert_fixture_replays(test_case, session, db, label: str) -> None:
     expected_hash = authoritative_state_hash(session.state)
     with tempfile.TemporaryDirectory() as temporary:

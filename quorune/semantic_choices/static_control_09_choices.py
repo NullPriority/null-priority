@@ -31,12 +31,7 @@ from ..semantic_runtime.static_control_02_runtime import (
     RAMIREZ_OP,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.static_control_07_runtime import (
     KAIMA_CAPABILITY,
@@ -569,10 +564,8 @@ class RecklessEndeavorChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation | AutoContinue:
-        if effect.get("p2_b4_16_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_16_version for Reckless Endeavor"
-            )
+        require_choice_version(effect, 'p2_b4_16_version',
+                               'Unsupported p2_b4_16_version for Reckless Endeavor')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         if not actor:
@@ -630,10 +623,8 @@ class RecklessEndeavorChoiceHandler:
         context: Any,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_16_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_16_version for Reckless Endeavor"
-            )
+        require_choice_version(effect, 'p2_b4_16_version',
+                               'Unsupported p2_b4_16_version for Reckless Endeavor')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         pair = _validate_die_pair(effect.get("_die_results"))
@@ -970,13 +961,8 @@ class NemesisTrapResolveChoiceHandler:
         request = SemanticChoiceRequest(
             prompt=f"Choose target attacking creature for {NEMESIS_TRAP_NAME}.",
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": NEMESIS_TRAP_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                NEMESIS_TRAP_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1058,10 +1044,8 @@ class NemesisTrapDelayedExileChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_59_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_59_version for Nemesis Trap delayed exile"
-            )
+        require_choice_version(effect, 'p2_b4_59_version',
+                               'Unsupported p2_b4_59_version for Nemesis Trap delayed exile')
         actor = _resolve_actor(effect, context)
         source_oid, _source_ref = _resolve_source_ids(effect, context)
         token_oid = str(effect.get("token_object_id") or "")
@@ -1220,6 +1204,9 @@ P2_B4_59_CHOICE_HANDLERS = (
 
 # === p2_b6_54_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context, legal_refs_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -1256,8 +1243,7 @@ class TriskaidekaphobiaChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=(
                 f"{TRISKAIDEKAPHOBIA_NAME}: Choose one — "
@@ -1268,13 +1254,8 @@ class TriskaidekaphobiaChoiceHandler:
                 field_name="mode",
                 legal_values=TRISKAIDEKAPHOBIA_MODES,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TRISKAIDEKAPHOBIA_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TRISKAIDEKAPHOBIA_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1286,8 +1267,7 @@ class TriskaidekaphobiaChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = _extract_scalar_value(response, "mode")
         if mode not in request.choice.legal_values:
             raise SemanticChoiceError(
@@ -1324,8 +1304,7 @@ class TawnossTinkeringChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_tawnoss_tinkering_targets(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -1339,13 +1318,8 @@ class TawnossTinkeringChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TAWNOSS_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TAWNOSS_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1357,8 +1331,7 @@ class TawnossTinkeringChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(

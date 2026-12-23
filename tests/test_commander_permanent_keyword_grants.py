@@ -4,14 +4,11 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
 import json
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import GameConfig
 from quorune.object_predicate import ObjectQuerySpec
@@ -23,9 +20,9 @@ from quorune.rules.commander_keyword_grants import (
 from quorune.semantic_runtime.commander_keyword_grants import CommanderKeywordGrantHandler
 from quorune.semantic_runtime.continuous_components import FixedQueryKeywordGrantHandler
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class CommanderPermanentGrantCompilerTests(unittest.TestCase):
@@ -158,8 +155,7 @@ class CommanderPermanentGrantRuntimeTests(unittest.TestCase):
         sources=('bound-effect-program-cards.json', 'commander-permanent-keyword-cards.json'),
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         names = {'A': 'Shorikai, Genesis Engine', 'B': 'Isamaru, Hound of Konda',

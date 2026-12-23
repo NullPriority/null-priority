@@ -1,4 +1,5 @@
 """Complete library alternatives retain public predicates and sealed cast choices."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -354,8 +355,7 @@ class PublicTakeOverrideNativeTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(game.act("pilot:A", wrong_count).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertTrue(all(game.state.cards[objects[ref]].zone == "hand" for ref in selected))
                 self.assertEqual([objects[ref] for ref in lower], game.state.players["A"].zones["library"][:len(lower)])
@@ -389,8 +389,7 @@ class PublicTakeOverrideNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertFalse(game.act("pilot:B", command).ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
                     game = self.replay(game, load=True)
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                     self.assertIsNone(self.resolve(game))
                     by_reference = {card.ref: card.object_id for card in top}
                     self.assertEqual([by_reference[ref] for ref in refs[1:][::-1]],

@@ -27,7 +27,6 @@ from ..semantic_runtime.semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -38,6 +37,7 @@ from .model import automatic_preparation, intent_completion, requested_preparati
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +65,7 @@ class AbzanBeastmasterChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="abzan_beastmaster_no_choice_required",
             intent=AbzanBeastmasterUpkeepDrawIntent(
@@ -134,8 +133,7 @@ class FoulRenewalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets_explicit = bool(effect.get("targets_explicit"))
         gy_decided = targets_explicit or ("graveyard_creature_ref" in effect)
         bf_decided = targets_explicit or ("battlefield_creature_ref" in effect)

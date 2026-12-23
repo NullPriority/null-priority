@@ -1,5 +1,6 @@
 """CR 115 and 608.2b through native command, event and resolution owners."""
 
+import scenario_protocol_fixture as scenario
 from unittest.mock import patch
 import unittest
 
@@ -21,8 +22,7 @@ class TargetBoundaries(unittest.TestCase):
 
     def denied(self, game, actor, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        response = game.act("pilot:" + actor, command)
-        self.assertFalse(response.ok, response.summary)
+        response = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def test_redirect_requires_an_actual_reselection_effect(self):
@@ -73,8 +73,7 @@ class TargetBoundaries(unittest.TestCase):
                 paid = {"action_id": (activate if cycle else cast)["id"], "pay": "auto"}
                 selection = {"targets": [target.ref]}
                 self.denied(game, "A", {**paid, **selection} if cycle else paid)
-                result = game.act("pilot:A", paid if cycle else {**paid, **selection})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", paid if cycle else {**paid, **selection})
                 if cycle:
                     self.assertEqual("semantic.target", f.resolve(game).kind)
                     f.choose(game, **selection)

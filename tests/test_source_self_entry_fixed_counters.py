@@ -12,9 +12,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
 from test_granted_skulk import record
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.self_zone_move import SelfZoneMoveError, SelfZoneMoveSpec, compile_self_zone_move
@@ -29,6 +27,7 @@ from quorune.activation_cost_modifiers import (
     ability_local_mana_reduction_from_dict, ability_local_reduction_origin_is_supported,
 )
 from quorune.compiler.activated_costs import parse_compiled_activation_line
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class SourceSelfEntryCounterModelTests(unittest.TestCase):
@@ -186,15 +185,9 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/tapped-entry-variants.json',
             ROOT/'tests/fixtures/source-self-entry-fixed-counter-cards.json', ROOT/'tests/fixtures/honored-dreyleader-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Source entry counters', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Source entry counters')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_tapped_and_with_counters_is_one_entry(self):
         for index, (name, counter) in enumerate((("Noble's Purse", "coin"), ("Sphere of the Suns", "charge"))):
@@ -233,8 +226,7 @@ class SourceSelfEntryCounterNativeTests(InheritedNativeFixture, unittest.TestCas
         offered, = [row for row in actions if row['id'].startswith('activate:'+source.ref+':')]
         command = {'action_id': offered['id'], 'targets': [], 'pay': 'auto'}
         self.reject(session, 'B', command)
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def test_dreyleader_counts_the_controlled_food_or_squirrel_union_once_per_other_object(self):
         for remove_another in (False, True):

@@ -23,7 +23,6 @@ from ..semantic_runtime.empty_hand_draw_replace_and_delayed_reanimate import (
     legal_graveyard_creature_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -36,6 +35,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 # ---------------------------------------------------------------------------
@@ -65,8 +65,7 @@ class BloodScrivenerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         draw_count = int(effect.get("draw_count", 1) or 1)
         order_raw = effect.get("replacement_order") or ()
         replacement_order = tuple(str(x) for x in order_raw if x)
@@ -122,8 +121,7 @@ class BloodScrivenerChoiceHandler:
         continuation: Mapping[str, Any],
         response: Mapping[str, Any] | None = None,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         draw_count = int(continuation.get("draw_count", 1) or 1)
         active_refs = tuple(str(x) for x in (continuation.get("active_refs") or ()))
         order = tuple(str(x) for x in (continuation.get("replacement_order") or ()))
@@ -177,8 +175,7 @@ class RescueFromTheUnderworldChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         sacrificed_ref = str(effect.get("sacrificed_ref") or "")
         sacrificed_zone = str(effect.get("sacrificed_zone") or "graveyard")
         sacrificed_is_token = bool(effect.get("sacrificed_is_token", False))
@@ -281,8 +278,7 @@ class RescueFromTheUnderworldChoiceHandler:
         continuation: Mapping[str, Any],
         response: Mapping[str, Any] | None = None,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation, item)
         sacrificed_ref = str(continuation.get("sacrificed_ref") or "")
         sacrificed_zone = str(continuation.get("sacrificed_zone") or "graveyard")
         sacrificed_is_token = bool(continuation.get("sacrificed_is_token", False))

@@ -241,8 +241,7 @@ class WardSacrificeTests(InheritedNativeFixture, unittest.TestCase):
         pending = self.resolve(game)
         if self.creature_death_trigger:
             self.assertEqual(("semantic.target", ["B"]), (pending.kind, pending.actors))
-            chosen = game.act("pilot:B", {"action_id": "choose", "targets": ["D"]})
-            self.assertTrue(chosen.ok, chosen.summary)
+            chosen = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "targets": ["D"]})
             self.assertIsNone(self.resolve(game))
             self.assertEqual(starting_life - 2, game.state.players["D"].life)
             self.assertEqual(ward_life + 2, game.state.players["B"].life)

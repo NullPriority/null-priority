@@ -23,7 +23,6 @@ from ..semantic_runtime.graveyard_regrow_power_burn_and_combat_mass_bounce impor
     legal_morgue_burst_damage_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -35,6 +34,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _extract_scalar_token(response: Any, field_name: str) -> str:
@@ -76,10 +76,7 @@ class MorgueBurstChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creature_refs = legal_morgue_burst_creature_targets(host_or_query, controller)
         damage_targets = legal_morgue_burst_damage_targets(host_or_query, controller)
         creature_set = frozenset(creature_refs)
@@ -218,14 +215,7 @@ class MorgueBurstChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            continuation_effect.get("controller")
-            or getattr(item, "controller", "")
-            or ""
-        )
-        source_ref = str(
-            continuation_effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         stage = str(continuation_effect.get("stage") or "creature").strip()
 
         if stage == "damage_target":
@@ -299,10 +289,7 @@ class RestoreThePeaceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="restore_the_peace_no_targets",
             intent=RestoreThePeaceIntent(

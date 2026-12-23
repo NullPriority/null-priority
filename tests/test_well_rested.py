@@ -1,30 +1,22 @@
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.well_rested_untap import CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class WellRestedTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="well-rested.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "well-rested-cards.json",
         ),
         deck_name="Well Rested",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def activate(self, game, freed, ability_id):

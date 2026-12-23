@@ -6,21 +6,16 @@ from hashlib import file_digest
 import json
 import os
 from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 from quorune.record import authoritative_state_hash, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import CONTROLLER_DAMAGE_RECEIVED_FACT
-from scripts.build_test_database import build_fixture_database
 
 
 ORIGINAL = "Simulacrum"
@@ -28,15 +23,13 @@ PROFILE = "commander_review"
 
 
 class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="simulacrum.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "simulacrum-turn-damage-cards.json",
         ),
         deck_name="Turn damage recovery",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _record(self, game, name):
@@ -71,8 +64,7 @@ class SimulacrumTests(InheritedNativeFixture, unittest.TestCase):
                 principal = game.pending_principals()[0]
                 decision = game.packet(principal, full=True)["decision"]["ctx"]
                 cards = [row["id"] for row in decision["hand"] if row["id"] != preserve_ref][:decision["count"]]
-                result = game.act(principal, {"action_id": "discard", "cards": cards})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, principal, {"action_id": "discard", "cards": cards})
 
     def test_actual_final_receipts_exclude_prevention_redirection_and_direct_life_loss(self):
         game = self.session(61127001)

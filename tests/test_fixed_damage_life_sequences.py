@@ -21,6 +21,7 @@ from quorune.compiler.fixed_damage_life_sequences import fixed_damage_life_claus
 from quorune.compiler.fixed_effect_clause_sequences import FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC
 from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database,compact_ci_fixture_paths
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='resolution.effect_sequence.fixed_clauses'
 NAMES=('Lavabelly Sliver','Fear of Lost Teeth','Ill-Gotten Inheritance','Snapdax, Apex of the Hunt',
@@ -95,8 +96,7 @@ class DamageLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Independent fixed life gain',[DeckEntry('Sliver Hivelord',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Sliver Hivelord'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self,name,before=None,*,zone='hand'):
         s=self.session(2021038+len(name));source=self.add(s.engine,name,zone=zone)

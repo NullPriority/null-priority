@@ -39,8 +39,7 @@ class SourceEntryAndAttackProliferateTests(InheritedNativeFixture, unittest.Test
     )
 
     def _act(self, game, *, actor="A", **command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _offer(self, game, *, actor="A"):
         self.assertEqual(("pilot:" + actor,), tuple(game.pending_principals()))
@@ -278,8 +277,7 @@ class SequentialProliferateReplayTests(InheritedNativeFixture, unittest.TestCase
         ], [cls.commander])
 
     def command(self, game, actor="A", **command):
-        result = game.act(f"pilot:{actor}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{actor}", command)
         return result
 
     def activation_offer(self, game, source):

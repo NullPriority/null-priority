@@ -14,8 +14,7 @@ from ..rules.resolving_cast_payments import resolving_price_requires_cast
 from ..semantic_runtime.zone_move_intent import ZoneMoveIntent
 from .bounded_hand_cast import _submitted_cast
 from .model import (
-    AutoContinue, CastOrDeclineChoice, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    CastOrDeclineChoice, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

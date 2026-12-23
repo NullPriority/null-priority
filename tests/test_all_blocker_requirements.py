@@ -22,6 +22,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class AllBlockerRequirementModelTests(unittest.TestCase):
@@ -177,8 +178,7 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Blocking requirements',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def blockers(self,session,attackers):
         self.until(session,lambda s:s.state.pending_decision is not None and s.state.pending_decision.kind=='combat.attackers')
@@ -238,10 +238,9 @@ class AllBlockerRequirementNativeTests(unittest.TestCase):
                 self.assertFalse(denied.ok, denied.summary)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertNotIn(hidden.ref, json.dumps(session.packet("pilot:B", full=True)))
-                committed = session.act("pilot:B", {
+                committed = scenario.accepted_action(self, session.act, "pilot:B", {
                     "action_id": "block", "blocks": {first.ref: current.ref, second.ref: current.ref},
                 })
-                self.assertTrue(committed.ok, committed.summary)
                 self.replay(session, load=True)
 
     def test_actual_lure_survives_recipient_ability_loss_and_requires_every_legal_blocker(self):

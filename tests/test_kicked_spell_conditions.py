@@ -23,6 +23,7 @@ from quorune.oracle_ir import _reviewed_effect_template
 from quorune.resolution_conditions import validate_resolution_condition_instruction
 from quorune.semantic_choices.resolution_condition import PublicResolutionConditionHandler
 from quorune.semantic_choices import SemanticChoiceContext, SnapshotSemanticChoiceQuery, SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 
 class KickedSpellConditionTests(unittest.TestCase):
@@ -100,9 +101,7 @@ class KickedSpellActionTests(unittest.TestCase):
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
         cls.deck = DeckDefinition('Kicked spell deck', [DeckEntry('Generic Payment Commander', 1, 'commander'), DeckEntry('Generic Payment Plains', 30)], ['Generic Payment Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {seat: deepcopy(self.deck) for seat in 'ABCD'}, first_player='A', seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))

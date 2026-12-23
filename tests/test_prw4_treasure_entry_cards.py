@@ -25,6 +25,7 @@ from quorune.source_entry_cast_information import (
     validate_source_entry_cast_condition,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 PROFILE = "commander_review"
@@ -102,10 +103,7 @@ class TreasureEntryCardTests(InheritedNativeFixture, TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _token(self, game, *, seat="A", gold=False):
         effect = gold_token_effect() if gold else treasure_token_effect(1)

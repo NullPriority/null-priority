@@ -56,6 +56,8 @@ from quorune.zone_trigger_events import (
     ZoneTransitionKind,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "madness-cards.json"
@@ -242,10 +244,7 @@ class MadnessRuntimeTests(unittest.TestCase):
         build_fixture_database((PAIRING_FIXTURE, FIXTURE), database)
         cls.db = CardDatabase(database)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @staticmethod
     def deck() -> DeckDefinition:
@@ -421,11 +420,7 @@ class MadnessRuntimeTests(unittest.TestCase):
         self.assertEqual("graveyard", card.zone)
         self.assertEqual(life_before + 3, session.state.players["A"].life)
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "madness-cast"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "madness-cast")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         declined = self.session(702_035_004)

@@ -1,5 +1,6 @@
 """A live Aura prevents face-up effects and the ordinary special action."""
 
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 import json
 import unittest
@@ -9,11 +10,8 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.face_up_admission import FACE_UP_ADMISSION_EVENT
 from scripts.build_test_database import build_fixture_database
 
@@ -69,8 +67,7 @@ class UnableToScreamTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
         face_down = f"cast-morph:{morph.ref}"
         self.assertIn(face_down, self._actions(game))
-        result = game.act("pilot:A", {"action_id": face_down, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": face_down, "pay": "auto"})
         self.settle(game)
         current = game.state.cards[morph.object_id]
         self.assertTrue(current.face_down)
@@ -95,8 +92,7 @@ class UnableToScreamTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[aura.object_id].zone)
         self.assertIn(turn_up, self._actions(game))
         red_before = game.state.players["A"].mana_pool["R"]
-        result = game.act("pilot:A", {"action_id": turn_up, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": turn_up, "pay": "auto"})
         self.assertFalse(game.state.cards[morph.object_id].face_down)
         self.assertLessEqual(game.state.players["A"].mana_pool.get("R", 0), red_before - 2)
         self.replay(game, load=True)

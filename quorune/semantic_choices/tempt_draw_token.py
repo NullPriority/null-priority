@@ -6,8 +6,7 @@ from ..rules.tempt_draw_token import (
     opponent_result_token_effect, token_result, validate_offer,
 )
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

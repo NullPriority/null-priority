@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 import tempfile
 import unittest
@@ -159,7 +160,7 @@ class DrawStepRuleTests(unittest.TestCase):
         self.assertIn("card.draw", events)
         self.assertNotIn("stack.trigger", events)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "order",
@@ -167,7 +168,6 @@ class DrawStepRuleTests(unittest.TestCase):
                 "reason": "Order the permanent and delayed triggers.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         sylvan_trigger, = (program for program in engine.semantics.programs_for_oracle(sylvan.oracle_id)
                             if program.event == "step.begin")
         self.assertEqual(
@@ -221,7 +221,7 @@ class DrawStepRuleTests(unittest.TestCase):
         )
         self.assertIsNone(engine.state.priority_player)
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -229,7 +229,6 @@ class DrawStepRuleTests(unittest.TestCase):
                 "reason": "Take the ordinary turn-based draw.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             hand_before + 1,
             len(engine.state.players["B"].zones["hand"]),

@@ -4,29 +4,24 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from optional_result_followup_fixture import OptionalResultFollowupFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
 from quorune.damage_death_exile_model import (
     DAMAGE_DEATH_EXILE_CAPABILITY, DAMAGE_DEATH_EXILE_FIELD, DamageDeathExileScope, ResolvedDamageDeathExile,
 )
 from quorune.declaration_rule_effects import continuous_journal_effect_from_dict
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules import damage_death_exile as owner
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.excess_damage_treasure import EXCESS_TREASURE_CAPABILITY, EXCESS_TREASURE_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 
 
@@ -84,7 +79,7 @@ class DamageDeathExileTests(unittest.TestCase):
 
 class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
     finish_turn = OptionalResultFollowupFixture.finish_turn
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="damage-death-exile.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -92,8 +87,6 @@ class DamageDeathExileNativeTests(InheritedNativeFixture, unittest.TestCase):
             "spikefield-hazard-cards.json",
         ),
         deck_name="Damage death exile",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=25,
     )
 

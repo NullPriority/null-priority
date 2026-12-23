@@ -36,6 +36,8 @@ from quorune.storm import STORM_SEMANTIC_KEY
 from quorune.selection.copy_targets import prepare_copy_targets
 from quorune.selection.targeting import TargetSelectionOwnerMixin
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -131,10 +133,7 @@ class StormCompilerTests(unittest.TestCase):
         fixture = json.loads(STORM_FIXTURE.read_text(encoding="utf-8"))
         cls.storm_names = tuple(card["name"] for card in fixture["cards"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_real_storm_cards_lower_typed_stack_trigger(self):
         self.assertEqual(33, len(self.storm_names))
@@ -343,10 +342,7 @@ class StormRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -572,11 +568,7 @@ class StormRuntimeTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "legacy-storm-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "legacy-storm-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_automatic_priority_drains_storm_burst_past_default_budget(self):
@@ -888,11 +880,7 @@ class StormRuntimeTests(unittest.TestCase):
         self.assertTrue(engine.state.cards[third.object_id].tapped)
         resolve_top()
         self.assertTrue(engine.state.cards[second.object_id].tapped)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "copy-command-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "copy-command-record")
         self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_generic_copy_owner_uses_the_same_pinned_target_assignment(self):
@@ -1076,11 +1064,7 @@ class StormRuntimeTests(unittest.TestCase):
             {"action_id": "choose", "copy_targets": [[second.ref]]},
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "storm-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "storm-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

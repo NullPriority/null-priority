@@ -16,13 +16,13 @@ from common import ROOT
 from quorune.ability_fragments import parse_protection_line, protection_specs
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Oversoul of Dusk', 'Elite Inquisitor')
@@ -50,15 +50,9 @@ class PrintedProtectionListTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'printed-protection-lists.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/protection-list-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Printed protection lists', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Printed protection lists')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def qualities(self, session, card):
         return tuple(s.quality if s.quality is not None else s.source_predicate.subtypes_all[0] for s in protection_specs(
@@ -77,8 +71,7 @@ class PrintedProtectionListTests(unittest.TestCase):
                 n <= payment.get(c, 0) for c, n in o['requirements'].items() if c != 'GENERIC')]
             self.assertEqual(1, len(options), options)
             command['cost_option'] = options[0]['id']
-        result = session.act('pilot:'+seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:'+seat, command)
 
     def test_complete_originals_bind_every_quality_and_preserve_sibling_keywords(self):
         for i, (name, qualities, keywords) in enumerate((

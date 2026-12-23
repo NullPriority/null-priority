@@ -8,10 +8,7 @@ import json,tempfile,unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.turn_cast_grant_model import (
     TURN_CAST_GRANT_HANDLER,TURN_CAST_EXILE_HANDLER,TURN_CAST_TAPPED_HANDLER,
     TURN_CAST_EXILE_CAPABILITY as EXILE,TURN_CAST_TAPPED_CAPABILITY as TAPPED,TurnCastGrantSpec,
@@ -20,6 +17,7 @@ from quorune.rules.cast_grant_riders import CAST_GRANT_RIDER_FIELD as FIELD,Cast
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Kess, Dissident Mage','Edgar, Master Machinist')
 
@@ -48,11 +46,9 @@ class TurnCastRiderTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'turn-riders.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/turn-cast-rider-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bound granted-cast followups',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Bound granted-cast followups')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def one_grant(self,s,spell):
         options=self.grants(s,spell);self.assertEqual(1,len(options),self.options(s,spell));return options[0]

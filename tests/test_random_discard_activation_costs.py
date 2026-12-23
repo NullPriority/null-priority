@@ -23,6 +23,7 @@ from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_energy_activation_costs as energy_actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class RandomDiscardActivationCompilerTests(unittest.TestCase):
@@ -117,12 +118,9 @@ class RandomDiscardActivationRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/event-player-subject-cards.json',
             ROOT/'tests/fixtures/fixed-resolution-payment-cards.json',
             ROOT/'tests/fixtures/random-discard-activation-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Random activation witness',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Random activation witness')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def random_action(self,session,source,amount,*,actor='A',required=True):
         rows=session.packet('pilot:'+actor,full=True)['decision']['ctx']['legal']['actions']

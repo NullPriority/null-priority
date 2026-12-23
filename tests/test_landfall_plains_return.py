@@ -1,4 +1,5 @@
 """Native targets, destination choices, and live or last-known land type."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
@@ -53,13 +54,11 @@ class LandfallPlainsReturnTests(InheritedNativeFixture, unittest.TestCase):
         self.checkpoint(game)
 
     def receive(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
 
     def play_land(self, game, land, seat="A"):

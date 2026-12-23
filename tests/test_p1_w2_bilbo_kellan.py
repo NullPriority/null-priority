@@ -52,6 +52,7 @@ from quorune.rules.kellan_the_kid import (
     resolve_kellan_choice,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -117,9 +118,7 @@ class NonhandPermanentCastTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_kellan_production_preflight(self):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -165,8 +164,7 @@ class NonhandPermanentCastTests(InheritedNativeFixture, unittest.TestCase):
                     command = {"action_id": "choose", "choice": "decline"}
                     if branch == "cast":
                         command.update(choice="cast", cast={"card": artifact.ref, "cost_option": option["id"]})
-                    result = game.act("pilot:A", command)
-                    self.assertTrue(result.ok, result.summary)
+                    result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 if branch != "cast":
                     self.assertEqual("semantic.choice", self.resolve(game).kind)
                     result = game.act("pilot:A", {"action_id": "choose", "card": land.ref})

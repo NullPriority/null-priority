@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Focused conformance tests for CR 702.44 (Sunburst), CR 702.33 (Kicker), and CR 702.62 (Suspend)."""
 
 from dataclasses import replace
@@ -39,6 +40,8 @@ from quorune.suspend import (
 )
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _b1f4_database(directory: str) -> CardDatabase:
@@ -119,10 +122,7 @@ class B1F4SunburstRulesTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -294,17 +294,12 @@ class B1F4SunburstRulesTests(unittest.TestCase):
                         seat = engine.state.priority_player
                         if seat is None:
                             break
-                        passed = session.act(f"pilot:{seat}", {"action_id": "pass"})
-                        self.assertTrue(passed.ok, passed.summary)
+                        passed = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"action_id": "pass"})
                 self.assertEqual("battlefield", card.zone)
                 self.assertEqual(expected_total, card.counters.get(counter, 0))
                 if index == 1:
                     expected_hash = authoritative_state_hash(engine.state)
-                    with tempfile.TemporaryDirectory() as tmp:
-                        directory = Path(tmp) / "b1f4-multi-sunburst"
-                        session.save(directory)
-                        replay = replay_record(directory, self.db, verify=True)
-                    self.assertTrue(replay["ok"], replay)
+                    replay = assert_saved_fixture_replay(self, session, "b1f4-multi-sunburst")
                     self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -400,10 +395,7 @@ class B1F4SuspendRulesTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -525,8 +517,7 @@ class B1F4SuspendRulesTests(unittest.TestCase):
 
         # Legal special action bypasses the stack even with no printed mana cost.
         stack_before = tuple(engine.state.stack)
-        result = session.act("pilot:A", {"action_id": offer.action_id, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer.action_id, "pay": "auto"})
         self.assertEqual("exile", bloom.zone)
         self.assertEqual(3, bloom.counters.get("time"))
         self.assertEqual(stack_before, tuple(engine.state.stack))

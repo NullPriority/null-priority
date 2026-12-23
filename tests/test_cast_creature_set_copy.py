@@ -1,6 +1,4 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
@@ -8,13 +6,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules import cast_creature_set_spell_copy as rules
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices import cast_creature_set_copy as choice
-from scripts.build_test_database import build_fixture_database
 
 
 class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -40,8 +34,7 @@ class CastCreatureSetCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertCountEqual(refs, schema["legal_refs"])
 
     def decide(self, game, actor, **fields):
-        result = game.act("pilot:" + actor, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, {"action_id": "choose", **fields})
 
     def copies(self, game):
         return [item for item in game.state.stack if item.kind == "spell_copy"]

@@ -7,12 +7,9 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT = ("At the beginning of combat on your turn, put a number of +1/+1 counters equal to Jenova's power "
         "on up to one other target creature. That creature becomes a Mutant in addition to its other types.\n"
@@ -39,9 +36,7 @@ class CombatSourcePowerSubtypeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf-8')
         database = folder/'combat-subtype-power.sqlite3'
         build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database); cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Combat and death power',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Combat and death power')
 
     def test_original_source_has_two_independent_owned_events(self):
         source=self.db.lookup('Jenova, Ancient Calamity',fuzzy=False)

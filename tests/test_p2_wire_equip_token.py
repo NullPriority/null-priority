@@ -46,6 +46,7 @@ from quorune.rules.p2_equip_token import (
     validate_family_equip_owners,
 )
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 REGISTRY_PATH = Path("quorune/rules/capability-registry.json")
@@ -157,9 +158,7 @@ class P2WireEquipTokenTests(unittest.TestCase):
         cls.base_reg = load_default_capability_registry()
         cls.reg_with_caps = _build_reg_with_caps(cls.base_reg)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_equip_token_handlers_discovered_for_all_six_cards(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source == "p2_wire_equip_token"]

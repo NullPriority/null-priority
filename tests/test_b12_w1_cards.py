@@ -20,6 +20,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.casting.proposal import build_cast_offer
 from quorune.turn_priority_owner import inspection_telemetry_scope
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _FIXTURE_CARDS = [
@@ -203,10 +204,7 @@ class Batch12Wave1CardTests(unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls._tmpdir.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='_tmpdir')
 
     def _assert_matches_pinned_if_available(self, name: str) -> None:
         pinned = os.environ.get("QUORUNE_PINNED_CARD_DB")

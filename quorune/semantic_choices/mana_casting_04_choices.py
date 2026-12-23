@@ -21,7 +21,6 @@ from ..semantic_runtime.mana_casting_01_runtime import (
     PERMANENT_TYPES,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -56,13 +55,7 @@ from ..semantic_runtime.mana_casting_03_runtime import (
     legal_shadow_of_the_enemy_targets,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
@@ -86,6 +79,9 @@ from ..semantic_runtime.mana_casting_sarkhan_settle_runtime import (
     _legal_controlled_planeswalker_refs,
     _resolve_target_creature_ref,
 )
+from .model import legal_refs_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b3_08_choices ===
@@ -766,10 +762,8 @@ class ShadowOfTheEnemyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_11_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_11_version for Shadow of the Enemy"
-            )
+        require_choice_version(effect, 'p2_b5_11_version',
+                               'Unsupported p2_b5_11_version for Shadow of the Enemy')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -858,10 +852,8 @@ class ShadowOfTheEnemyChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_11_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_11_version for Shadow of the Enemy"
-            )
+        require_choice_version(effect, 'p2_b5_11_version',
+                               'Unsupported p2_b5_11_version for Shadow of the Enemy')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -937,10 +929,8 @@ class GalionElvenkingsButlerChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_11_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_11_version for Galion, Elvenking's Butler"
-            )
+        require_choice_version(effect, 'p2_b5_11_version',
+                               "Unsupported p2_b5_11_version for Galion, Elvenking's Butler")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1002,13 +992,8 @@ class GalionElvenkingsButlerChoiceHandler:
         request = SemanticChoiceRequest(
             prompt=f"Choose up to one other target creature you control for {GALION_NAME}.",
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": GALION_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal_refs,
-                }
+            public_context=legal_refs_choice_context(
+                GALION_NAME, source_ref, actor, legal_refs,
             ),
         )
         return SemanticChoicePreparation(
@@ -1029,10 +1014,8 @@ class GalionElvenkingsButlerChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_11_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_11_version for Galion, Elvenking's Butler"
-            )
+        require_choice_version(effect, 'p2_b5_11_version',
+                               "Unsupported p2_b5_11_version for Galion, Elvenking's Butler")
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1103,8 +1086,7 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1151,8 +1133,7 @@ class SarkhansUnsealingPower4To6ChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1192,8 +1173,7 @@ class SarkhansUnsealingPower7PlusChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1217,8 +1197,7 @@ class SarkhansUnsealingPower7PlusChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1248,8 +1227,7 @@ class SettleTheScoreChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1306,8 +1284,7 @@ class SettleTheScoreChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")

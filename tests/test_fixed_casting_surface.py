@@ -57,6 +57,8 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -395,10 +397,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)
@@ -819,11 +818,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 json.dumps(session.packet(principal, full=True), sort_keys=True),
             )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "public-cost-modifier-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-cost-modifier-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertEqual("battlefield", source.zone)
 
@@ -1529,11 +1524,7 @@ class FixedCastingSurfaceRuntimeTests(unittest.TestCase):
                 json.dumps(session.packet(principal, full=True), sort_keys=True),
             )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-lifecycle-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-lifecycle-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

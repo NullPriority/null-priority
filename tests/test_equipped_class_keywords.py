@@ -1,5 +1,4 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
 
@@ -7,11 +6,7 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Blacksmith's Talent"
@@ -64,10 +59,9 @@ class EquippedClassKeywordsTests(InheritedNativeFixture, unittest.TestCase):
                   if card.is_token and card.printed_name == "Sword" and card.zone == "battlefield")
         self.priority(game, "A")
         ability, = (row for row in game.engine._activated_abilities(sword) if row.sorcery_speed)
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": f"activate:{sword.ref}:{ability.ability_id}", "targets": [body.ref], "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         self.resolve_top(game)
         self.assertEqual(body.object_id, game.state.cards[sword.object_id].attached_to)
         self.assertFalse(GRANTED.intersection(game.engine._combat_keywords(body)))
@@ -86,11 +80,10 @@ class EquippedClassKeywordsTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(GRANTED.intersection(game.engine._combat_keywords(other)))
         self.assertFalse(GRANTED.intersection(game.engine._combat_keywords(foreign)))
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
-        attachment = game.act("pilot:A", {"action_id": "choose", "targets": [
+        attachment = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": [
             {"group": "target_0", "ref": sword.ref},
             {"group": "target_1", "ref": body.ref},
         ]})
-        self.assertTrue(attachment.ok, attachment.summary)
         self.resolve_top(game)
         self.attack(game, [(body, "B"), (other, "C")])
         self.until(game, lambda current: current.state.players["B"].life == 34 and current.state.players["C"].life == 38)

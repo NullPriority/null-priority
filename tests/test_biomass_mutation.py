@@ -3,30 +3,21 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_gain_and_get_sets as gain_controls
 
 
 class BiomassMutationTests(InheritedNativeFixture, unittest.TestCase):
     advance = gain_controls.GainAndGetSetTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='biomass-mutation.sqlite3',
         sources=('bound-effect-program-cards.json', 'attached-protection-cards.json', 'biomass-mutation-cards.json'),
         deck_name='Base stats',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         cleanup_temporary=True,
         cleanup_database=True,
     )
@@ -77,8 +68,7 @@ class BiomassMutationTests(InheritedNativeFixture, unittest.TestCase):
         for invalid in ({**command, "x": True}, {**command, "x": 5}, {**command, "targets": [foreign.ref]}):
             self.assertFalse(game.act("pilot:A", invalid).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(4, game.state.stack[-1].x_value)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
         game = self.replay(game, load=True)

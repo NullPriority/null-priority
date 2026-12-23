@@ -27,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_ability_source_counter_targets as native
 import test_ability_label_composition as journeys
+from native_database_fixture import native_database_teardown
 
 
 class TriggeredGraveyardBattlefieldCompilerTests(unittest.TestCase):
@@ -242,18 +243,13 @@ class TriggeredGraveyardBattlefieldRuntimeTests(unittest.TestCase):
     private_replay = native.AbilitySourceCounterRuntimeTests.private_replay
     advance = journeys.AbilityLabelCompositionTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='triggered-graveyard-entry.sqlite3',
         sources=('bound-effect-program-cards.json', 'triggered-graveyard-battlefield-cards.json'),
         deck_name='Triggered graveyard entry',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def ready(self, session, *cards):
         for card in cards:

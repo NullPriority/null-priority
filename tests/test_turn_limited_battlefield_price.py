@@ -21,6 +21,7 @@ from quorune.shared_type_doors import SharedTypeDoors
 from scripts.build_test_database import build_fixture_database
 
 import test_global_alternative_costs as shared
+from native_database_fixture import native_database_teardown
 
 
 ORIGINALS = ("As Foretold", "Charred Foyer // Warped Space", "Darksteel Monolith")
@@ -87,10 +88,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
             DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_hand_life_scope_is_exact_and_preserves_other_life_selector(self):
         from quorune.compiler.global_alternative_cost_templates import turn_limited_global_alternative_cost_handler
@@ -132,8 +130,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         self.assertEqual(41, game.state.players["A"].life)
         self.assertEqual([], self.grant_options(game, bolt))
         unlock = witness.room_unlock_offer(self, game, game.state.cards[room.object_id], "Dark Gallery")
-        result = game.act("pilot:A", {"action_id": unlock["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": unlock["id"], "pay": "auto"})
         price, = self.grant_options(game, voice)
         self.assertEqual(2, price["additional_life"])
         command = {"action_id": "cast:" + voice.ref, "cost_option": price["id"],
@@ -160,8 +157,7 @@ class TurnLimitedBattlefieldPriceTests(unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana={"C": 5, "B": 2})
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         cast = next(row for row in actions if row.get("card") == room.ref and row.get("face") == "Dark Gallery")
-        result = game.act("pilot:A", {"action_id": cast["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": cast["id"], "pay": "auto"})
         rooms.NonmodalFaceManaValueRuntimeTests.resolve_room_abilities(self, game, "pilot:A")
         price, = self.grant_options(game, bolt)
         self.assertEqual(1, price["additional_life"])

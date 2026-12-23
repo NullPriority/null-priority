@@ -2,19 +2,13 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT, load_assets, make_rules_fixture_session
 from inherited_composition_fixture import InheritedNativeFixture
 import test_qualified_public_history as history
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_step_owner import TURN_STEPS
-from scripts.build_test_database import build_fixture_database
 
 
 class LivePassTests(unittest.TestCase):
@@ -70,7 +64,7 @@ class LivePassTests(unittest.TestCase):
 class DrawBoundaryTests(InheritedNativeFixture, unittest.TestCase):
     until = history.QualifiedPublicHistoryNativeTests.until
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='draw-boundary.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -78,8 +72,6 @@ class DrawBoundaryTests(InheritedNativeFixture, unittest.TestCase):
             'additional-draw-step-cards.json',
         ),
         deck_name='Draw boundary',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=32,
     )
 

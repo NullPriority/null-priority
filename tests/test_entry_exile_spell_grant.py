@@ -1,20 +1,13 @@
 """One opponent graveyard target becomes a paid spell permission for one turn."""
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-import tempfile
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class EntryExileSpellTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='entry-spell.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -22,8 +15,6 @@ class EntryExileSpellTests(InheritedNativeFixture, unittest.TestCase):
             'entry-exile-spell-grant-cards.json',
         ),
         deck_name='Entry',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_entry_exiles_only_opposing_spell_pays_colorless_and_exiles_again(self):

@@ -30,7 +30,6 @@ from ..semantic_runtime.damage_removal_lash_martyr_runtime import (
     _current_turn_sequence,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,

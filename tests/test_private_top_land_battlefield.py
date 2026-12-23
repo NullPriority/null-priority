@@ -2,19 +2,13 @@
 
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_battlefield_model import private_top_land_entry_effect
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -91,8 +85,7 @@ class PrivateTopLandBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:A", {**command, "choice": "put_onto_battlefield"}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         return game
 
@@ -107,8 +100,7 @@ class PrivateTopLandBattlefieldTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
         land, = [row for row in actions if row["id"].startswith(f"play-land:{hand.ref}")]
-        result = game.act("pilot:A", {"action_id": land["id"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": land["id"]})
         self.assertEqual("battlefield", game.state.cards[hand.object_id].zone)
         self.replay(game, load=True)
 

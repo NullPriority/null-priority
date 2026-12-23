@@ -25,6 +25,8 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantic_runtime import MillCardsIntent
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -129,10 +131,7 @@ class FixedMillCompilerTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fixed_mill_compiles_across_spell_trigger_and_activation(self):
         expected = {
@@ -416,10 +415,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -885,11 +881,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
             card for card in engine.state.cards.values() if card.ref == vehicle_ref
         )
         self.assertEqual(vehicle.object_id, aura.attached_to)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-aura-optional-mill"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-aura-optional-mill")
 
     def test_characteristic_target_and_triggered_mill_compose_on_one_object(self):
         session = self.session(7011716)
@@ -1052,11 +1044,7 @@ class FixedMillRuntimeTests(unittest.TestCase):
             self.assertIn(top_first[0].ref, serialized)
             self.assertIn(top_first[1].ref, serialized)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-mill-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-mill-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
@@ -1081,10 +1069,7 @@ class AllPlayerMillRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session
@@ -1280,10 +1265,7 @@ class HalfLibraryMillRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 20),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _act(self, session, seat, command):
         result = scenario.accepted_action(self, session.act, f"pilot:{seat}", command)

@@ -9,13 +9,11 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.unpaid_creature_entry import CAPABILITY, GROUP_FIELD, condition, condition_actual
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 SOURCE = "Satoru, the Infiltrator"
@@ -31,11 +29,7 @@ class UnpaidCreatureEntryTests(InheritedNativeFixture, unittest.TestCase):
             "plural-reanimation-cards", "activation-public-state-cards", "turn-cast-grant-cards",
         )
         build_fixture_database([ROOT / f"tests/fixtures/{name}.json" for name in fixtures], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Unpaid creature entries", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Unpaid creature entries")
 
     def test_actual_paid_and_zero_cast_tokens_and_simultaneous_returns_use_one_draw_and_replay(self):
         game = self.session(603427)
@@ -130,15 +124,13 @@ class GraveyardCreatureCopyTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(set(eligible), {row["id"] for row in options})
         before = authoritative_state_hash(game.state)
         command = {"action_id": "choose", "choice": chosen}
-        rejected = game.act("pilot:B", command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:B", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choice": "not-an-original-model"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
         previous = set(game.state.cards)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         new, = [card for oid, card in game.state.cards.items() if oid not in previous and card.is_token]
         return game, new
 

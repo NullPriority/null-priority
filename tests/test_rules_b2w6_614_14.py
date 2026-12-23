@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -166,8 +167,7 @@ class Cr614_14Wave6LiveTests(InheritedNativeFixture, unittest.TestCase):
             row["id"] for row in options
             if valgavoth.ref in row["id"] and not row["id"].startswith("decline:")
         ]
-        ok = game.act("pilot:C", {"action_id": "choose", "replacement": valgavoth_opt})
-        self.assertTrue(ok.ok, ok.summary)
+        ok = scenario.accepted_action(self, game.act, "pilot:C", {"action_id": "choose", "replacement": valgavoth_opt})
         self.assertIsNone(self.resolve(game))
 
         v_live = self._live(game, valgavoth)
@@ -263,8 +263,7 @@ class Cr614_14Wave6LiveTests(InheritedNativeFixture, unittest.TestCase):
         offered_ids = {row["id"] for row in game.state.pending_decision.payload_by_actor["A"]["objects"]}
         self.assertIn(bear_d.ref, offered_ids)
         self.assertNotIn(bear_v.ref, offered_ids)
-        choose = game.act("pilot:A", {"action_id": "choose", "objects": [bear_d.ref]})
-        self.assertTrue(choose.ok, choose.summary)
+        choose = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "objects": [bear_d.ref]})
         self.assertIn("A", self._live(game, bear_d).annotations.get(PERMISSIONS_FIELD, {}))
         self.assertNotIn(PERMISSIONS_FIELD, self._live(game, bear_v).annotations)
         self.replay(game, load=True)

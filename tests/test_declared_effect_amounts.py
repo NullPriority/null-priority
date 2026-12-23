@@ -31,7 +31,7 @@ from quorune.semantic_runtime.query_effect_amounts import resolve_public_query_a
 from common import ROOT
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 import test_bound_effect_programs as helpers
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
@@ -344,19 +344,14 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
     resolve = helpers.BoundEffectProgramRuntimeTests.resolve
     replay = helpers.BoundEffectProgramRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='declared-amounts.sqlite3',
         sources=('bound-effect-program-cards.json', 'declared-amount-cards.json'),
         deck_name='Generic Declared Amount Deck',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=99,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_real_announced_x_offer_payment_rollback_privacy_and_replay(self):
         session = self.session(234001)
@@ -587,15 +582,13 @@ class DeclaredEffectAmountActionTests(unittest.TestCase):
         self.replay(session,load=True)
 
 class HydroidKrasisCastAmountTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="hydroid-krasis.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "hydroid-krasis-cards.json",
         ),
         deck_name="Sealed cast X",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_rounded_cast_amount_requires_the_exact_original_trigger_and_ordered_leaves(self):

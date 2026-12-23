@@ -27,7 +27,6 @@ from ..semantic_runtime.entwine_land_animation_and_goblin_death_flip import (
     can_pay_two_red,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -38,6 +37,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
@@ -64,8 +64,7 @@ class RudeAwakeningChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         entwined = bool(effect.get("entwined", False))
         raw_turn = effect.get("turn_sequence")
         turn_seq = (
@@ -199,8 +198,7 @@ class SkirkDrillSergeantChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         dying_ref = str(effect.get("dying_ref") or "")
         mana_already_paid = bool(effect.get("mana_already_paid", False))
 

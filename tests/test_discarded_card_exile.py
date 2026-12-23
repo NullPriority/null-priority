@@ -24,6 +24,8 @@ from quorune.rules.discarded_card_exile import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 SOURCE_NAME = "Generic Discard Exile Fixture"
@@ -197,10 +199,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
             commanders=["Thrasios, Triton Hero"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         game = CommanderSession.create(
@@ -258,11 +257,7 @@ class DiscardedCardExileNativeTests(unittest.TestCase):
 
     def assert_replay(self, game):
         expected = authoritative_state_hash(game.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            path = Path(temporary) / "discard-exile"
-            game.save(path)
-            replay = replay_record(path, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, game, "discard-exile")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_occurring_discard_exiles_only_its_card_without_targeting_and_replays(self):

@@ -403,12 +403,10 @@ class RetainedColorTests(InheritedNativeFixture, unittest.TestCase):
     cases = (("Branch of Vitu-Ghazi", 2), ("Qo'noS Quartermaster", 1), ("Photon, Mighty Marvel", 2))
     reject = VariableResolutionManaNativeTests.reject
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='retained.sqlite3',
         sources=('bound-effect-program-cards.json', 'precons-wave2-cards.json'),
         deck_name='Retained mana',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def _trigger(self, name):

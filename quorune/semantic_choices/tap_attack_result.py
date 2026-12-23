@@ -9,8 +9,7 @@ from ..replacement.immutable import FrozenMap, thaw_value
 from ..rules.tap_attack_result import DEPENDENCIES, OPERATION, tap_attack_effect
 from ..semantic_runtime.intents import SetPermanentsTappedIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

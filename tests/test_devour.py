@@ -251,6 +251,7 @@ class DevourPreparationTests(unittest.TestCase):
 
 import test_fixed_reveal_additional_costs as reveal
 import test_fading_rules as fading
+from native_database_fixture import native_database_teardown
 
 
 class DevourRuntimeTests(unittest.TestCase):
@@ -287,8 +288,7 @@ class DevourRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(p);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Devour witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose_devour(self,session,refs,actor='A'):
         decision=session.state.pending_decision;self.assertIsNotNone(decision);self.assertEqual('replacement.order',decision.kind)

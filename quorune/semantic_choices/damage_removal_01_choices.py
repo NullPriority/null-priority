@@ -42,7 +42,6 @@ from ..semantic_runtime.damage_removal_08_runtime import (
     validate_counter_removals,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -71,7 +70,6 @@ from ..semantic_runtime.damage_removal_10_runtime import (
     player_hand_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -83,6 +81,8 @@ from .model import automatic_preparation, intent_completion
 
 # === p2_b5_42_choices ===
 from .semantic_choice_helpers_01 import shared_extract_str_tuple_recursive as _extract_str_tuple
+from .model import legal_refs_choice_context
+from .model import choice_source_binding
 
 
 def _extract_optional_str(response: Any, *field_names: str) -> str | None:
@@ -749,13 +749,8 @@ class HeartlessActDestroyChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": HEARTLESS_ACT_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                HEARTLESS_ACT_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1050,8 +1045,7 @@ class BurningTreeShamanChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         activating_player = str(effect.get("activating_player") or "")
         non_mana = is_non_mana_ability_activation(effect)
         if not non_mana:
@@ -1103,8 +1097,7 @@ class JaggedPoppetDealtDamageChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         damage_amount = _coerce_non_negative_int(effect.get("damage_amount", 0))
         hand_refs = player_hand_refs(host_or_query, controller)
 
@@ -1184,8 +1177,7 @@ class JaggedPoppetDealtDamageChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         damage_amount = _coerce_non_negative_int(effect.get("damage_amount", 0))
         legal_refs = tuple(effect.get("legal_refs") or player_hand_refs(host_or_query, controller))
         required = min(damage_amount, len(legal_refs))
@@ -1225,8 +1217,7 @@ class JaggedPoppetHellbentChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         damaged_player = str(effect.get("damaged_player") or "")
         damage_amount = _coerce_non_negative_int(effect.get("damage_amount", 0))
         is_combat_damage = bool(effect.get("is_combat_damage", True))
@@ -1337,8 +1328,7 @@ class JaggedPoppetHellbentChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         damaged_player = str(effect.get("damaged_player") or "")
         damage_amount = _coerce_non_negative_int(effect.get("damage_amount", 0))
         is_combat_damage = bool(effect.get("is_combat_damage", True))

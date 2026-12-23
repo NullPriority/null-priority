@@ -14,6 +14,7 @@ from quorune.record import (
     replay_record,
 )
 from quorune.turn_step_owner import TURN_STEPS
+from common import assert_saved_fixture_replay
 
 
 class InteractionKernelTests(unittest.TestCase):
@@ -588,11 +589,7 @@ class InteractionKernelTests(unittest.TestCase):
             )
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "four-player-active-pact-loss"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "four-player-active-pact-loss")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_pithing_needle_name_and_ability_suppression(self):

@@ -24,12 +24,10 @@ from ..semantic_runtime.nahiri_the_lithomancer import (
     hand_or_graveyard_equipment_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

@@ -32,6 +32,7 @@ from quorune.semantic_runtime.untap_steps import (
     STATIC_STEP_SKIP_HANDLER_ID,
 )
 from quorune.untap_step import plan_untap_step
+from native_database_fixture import native_database_teardown
 
 
 class _NoRulingsDatabase:
@@ -376,9 +377,7 @@ class UntapStepParticipationRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(

@@ -25,6 +25,7 @@ from quorune.scalar_effect_amounts import resolve_scalar_effect_amount
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class TargetHandCountModelTests(unittest.TestCase):
@@ -86,12 +87,9 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'target-hand.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/target-player-hand-count-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Target hand count',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Target hand count')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def private_hands(self,session):
         cards=[self.add(session.engine,'Generic Bound Growth',seat='B',zone='hand',ref='hand-count-b-'+str(i)) for i in range(3)]
@@ -210,8 +208,7 @@ class TargetHandCountRuntimeTests(unittest.TestCase):
         denied=session.act('pilot:A',{'action_id':'choose','targets':['D']})
         self.assertFalse(denied.ok);self.assertEqual(before,authoritative_state_hash(session.state))
         session=self.replay(session,load=True)
-        accepted=session.act('pilot:B',{'action_id':'choose','targets':['D']})
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:B',{'action_id':'choose','targets':['D']})
         copied=next(item for item in session.state.stack if item.kind=='spell_copy')
         self.assertEqual((['D'],'B'),(copied.targets,copied.controller))
         self.assertEqual(['B'],next(item for item in session.state.stack if item.ref==original.ref).targets)

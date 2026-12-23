@@ -8,8 +8,7 @@ from ..rules.entrant_x_reflexive import (
 )
 from ..semantic_runtime.intents import PayManaCostIntent
 from .model import (
-    OptionalVariableManaChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    OptionalVariableManaChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import requested_preparation
 

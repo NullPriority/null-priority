@@ -1,20 +1,14 @@
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import DISTINCT_QUALIFIED_SEARCH_CAPABILITY, FixedCountedLibrarySearchTemplate
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DistinctTownSearchTests(InheritedNativeFixture, unittest.TestCase):
@@ -73,9 +67,8 @@ class DistinctTownSearchTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
 
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", {"action_id": "choose",
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
                                               "search_cards": [basics[1].ref, town.ref] if find else []})
-                self.assertTrue(result.ok, result.summary)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
                 for card in (basics[1], town):

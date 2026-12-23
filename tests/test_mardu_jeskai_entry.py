@@ -100,8 +100,7 @@ class MarduJeskaiEntryTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertFalse(game.act("pilot:A", {"action_id": "choose", "choices": {"replacement": "Brotherhood"}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         card = game.state.cards[source.object_id]
         self.assertEqual(("battlefield", choice), (card.zone, card.annotations.get("chosen_faction")))
         return game

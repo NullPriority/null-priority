@@ -10,8 +10,7 @@ from ..rules.mill_paid_hand_return import (
 from ..semantic_runtime.intents import PayLifeIntent
 from .fixed_effect_payment import prepare_fixed_payment_cost, complete_fixed_payment_cost
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

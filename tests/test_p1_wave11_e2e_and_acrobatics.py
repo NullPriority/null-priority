@@ -37,6 +37,7 @@ from quorune.rules.laezels_acrobatics import (
 from quorune.rules.spreading_plague import CAPABILITY as SP_CAP, DEPENDENCIES as SP_DEPS
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -98,9 +99,7 @@ class Wave11FourPlayerE2EReplayTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 59),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_p1(self, engine, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)

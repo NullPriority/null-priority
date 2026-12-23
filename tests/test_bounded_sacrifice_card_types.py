@@ -3,23 +3,18 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.paid_activation_card_types import CAPABILITY, CONTEXT_FIELD
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, DEFAULT_CAPABILITY_REGISTRY, load_default_capability_registry
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
@@ -27,7 +22,7 @@ SOURCE = "Baba Lysaga, Night Witch"
 
 
 class BoundedSacrificeCardTypesTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="bounded-sacrifice.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -35,8 +30,6 @@ class BoundedSacrificeCardTypesTests(InheritedNativeFixture, unittest.TestCase):
             "fixed-qualified-stack-copy-cards.json",
         ),
         deck_name="Bounded sacrifice witness",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def game(self, seed, *, replacement=False, copy=False):

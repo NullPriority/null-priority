@@ -31,7 +31,6 @@ from ..semantic_runtime.upkeep_top_spell_cast_and_guildmage_spell_copy import (
     top_library_card,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -40,6 +39,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -151,8 +151,7 @@ class GalvanothUpkeepTopSpellChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         stage = str(effect.get("stage") or "look")
 
         top_card = top_library_card(host_or_query, controller)
@@ -454,8 +453,7 @@ class IzzetGuildmageCopySpellChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         req_type = str(effect.get("required_spell_type") or "instant").casefold()
         if req_type not in IZZET_GUILDMAGE_ALLOWED_TYPES:
             raise SemanticChoiceError(

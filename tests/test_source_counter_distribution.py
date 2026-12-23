@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,16 +10,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.choice_forms import build_action_form
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_counter_distribution import (
     SOURCE_COUNTER_DISTRIBUTION_CAPABILITY, source_counter_distribution_effect,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -43,13 +37,11 @@ class SourceCounterDistributionTests(InheritedNativeFixture, unittest.TestCase):
 
     def reject(self, game, seat, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + seat, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def submit(self, game, seat, **choices):
-        action = game.act("pilot:" + seat, {"action_id": "choose", **choices})
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **choices})
 
     def counts(self, game, *cards):
         return tuple(game.state.cards[card.object_id].counters.get("+1/+1", 0) for card in cards)

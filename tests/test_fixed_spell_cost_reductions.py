@@ -65,6 +65,7 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantics import SemanticRegistry
 from quorune.zone_trigger_events import ZoneTransitionKind
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -103,12 +104,7 @@ class CavernHoardDragonTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "event-damage-source-cards.json",
             fixtures / "cavern-hoard-dragon-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cavern-Hoard Dragon", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Cavern-Hoard Dragon")
 
     def add_artifacts(self, game, counts):
         return {
@@ -1013,11 +1009,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         )
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "public-cast-cost-vector-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-cast-cost-vector-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         party_session = self.session(601_520_012)
@@ -1526,11 +1518,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         self.assertEqual("stack", engine.state.cards[spell_id].zone)
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "party-assignment-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "party-assignment-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_any_opponent_graveyard_threshold_is_not_combined_across_opponents(
@@ -1639,11 +1627,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "public-cost-history-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-cost-history-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_cost_quantities_use_current_characteristic_boundary(self):
@@ -1817,11 +1801,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         self.assertEqual(2, engine.state.players["B"].mana_pool.get("C", 0))
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "any-opponent-zero-basic-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "any-opponent-zero-basic-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_combined_opponents_threshold_still_aggregates_when_oracle_wording_requires_it(
@@ -2029,11 +2009,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         result = scenario.accepted_action(self, session.act, "pilot:B", {"action_id": action["id"]})
         self.resolve_stack_with_passes(session)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "self-cost-reduction-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "self-cost-reduction-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_self_reduction_compiler_and_runtime_mutants_are_killed(self):
@@ -2235,11 +2211,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
             )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "fixed-spell-cost-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-spell-cost-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_compiler_and_runtime_reduction_mutants_are_killed(self):
@@ -2300,11 +2272,7 @@ class FixedSpellCostReductionRuntimeTests(unittest.TestCase):
         session.decisions.clear()
 
     def _replay_chosen_cost(self, session):
-        with tempfile.TemporaryDirectory() as directory:
-            path = Path(directory) / "chosen-cost"
-            session.save(path)
-            proof = replay_record(path, self.db, verify=True)
-        self.assertTrue(proof["ok"], proof)
+        proof = assert_saved_fixture_replay(self, session, "chosen-cost")
         self.assertEqual(authoritative_state_hash(session.state), proof["final_state_hash"])
 
     def _cast_chosen_type_provider(self, session, source, *, seat, choice, mana):

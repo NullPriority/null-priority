@@ -11,6 +11,7 @@ from quorune.semantic_runtime.action_permissions import (
     hold_library_tops, library_top_visibility, LibraryTopVisibility,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from native_database_fixture import native_database_teardown
 
 
 class ZoneRepairs(unittest.TestCase):
@@ -18,9 +19,7 @@ class ZoneRepairs(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.left, cls.right = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self):
         session = make_session(self.db, self.left, self.right, players=2, seed=274401)

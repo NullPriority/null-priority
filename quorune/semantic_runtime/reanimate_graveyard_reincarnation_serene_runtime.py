@@ -159,6 +159,7 @@ def _move_card_to_battlefield_under_controller(
 
 
 from .semantic_runtime_helpers_03 import shared_effective_power_raw_723e71c6 as _effective_power_raw
+from .semantic_runtime_helpers_03 import shared_bind_actor_source_fields
 
 
 def serene_master_power_override(
@@ -515,26 +516,7 @@ def bind_p2_b4_54_effect(
     if raw_effect.get("p2_b4_54_version") != 1:
         raise SemanticNodeError(f"Unsupported p2_b4_54_version for {op}")
 
-    bound = dict(raw_effect)
-    controller = str(
-        bound.get("_actor")
-        or getattr(item, "controller", "")
-        or ""
-    )
-    bound["_actor"] = controller
-
-    source_ref = str(bound.get("_source_ref") or "")
-    if not source_ref:
-        source_oid = str(
-            getattr(item, "source_object_id", "")
-            or getattr(item, "card_object_id", "")
-            or ""
-        )
-        if source_oid:
-            card = _card_by_object_id_or_ref(host, source_oid)
-            if card is not None:
-                source_ref = str(getattr(card, "ref", "") or "")
-    bound["_source_ref"] = source_ref
+    bound, controller, source_ref = shared_bind_actor_source_fields(host, item, raw_effect)
 
     item_ctx = getattr(item, "context", None)
     if isinstance(item_ctx, Mapping):

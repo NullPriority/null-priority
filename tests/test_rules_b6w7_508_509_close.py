@@ -18,6 +18,7 @@ from quorune.model import CombatState
 from quorune.record import authoritative_state_hash
 from quorune.rules.variant_spec import Attack, Variant, VariantSpec
 from quorune.zone_object_state import mark_library_card_exiled_face_down
+from native_database_fixture import native_database_teardown
 
 
 class RulesB6W7CloseTests(unittest.TestCase):
@@ -25,9 +26,7 @@ class RulesB6W7CloseTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 4):
         session = make_session(

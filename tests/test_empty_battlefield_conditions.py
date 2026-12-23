@@ -13,6 +13,7 @@ from quorune.continuous_conditions import FixedPublicStateConditionSpec,FixedPub
 from quorune.characteristic_fragments import CharacteristicQuantityScope
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 FIXTURE=ROOT/'tests/fixtures/empty-battlefield-condition-cards.json'
 
 class EmptyBattlefieldConditionModelTests(unittest.TestCase):
@@ -35,8 +36,7 @@ class EmptyBattlefieldConditionCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'empty-board.sqlite3'
         build_fixture_database([FIXTURE],path);cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
     def test_actual_original_has_complete_normal_admission_and_both_material_triggers(self):
         from quorune.semantics import SemanticRegistry
         from quorune.card_programs.adapters import compile_best_available_card_program

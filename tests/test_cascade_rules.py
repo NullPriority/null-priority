@@ -26,6 +26,8 @@ from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database, read_card_fixture
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -124,10 +126,7 @@ class CascadeCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Maelstrom Colossus")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_cascade_keyword_lowers_each_instance_with_precise_spans(self):
         record = self.db.lookup("Apex Devastator")
@@ -258,10 +257,7 @@ class CascadeRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -521,11 +517,7 @@ class CascadeRuntimeTests(unittest.TestCase):
                     self.assertNotIn(trigger.ref, [item.ref for item in engine.state.stack])
                     self.assertEqual("library", engine.state.cards[equal.object_id].zone)
                     self.assertNotIn(island.object_id, engine.state.players["A"].zones["library"])
-                    with tempfile.TemporaryDirectory() as directory:
-                        record_dir = Path(directory) / "land-window"
-                        session.save(record_dir)
-                        replay = replay_record(record_dir, self.db, verify=True)
-                    self.assertTrue(replay["ok"], replay)
+                    replay = assert_saved_fixture_replay(self, session, "land-window")
                     self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
     def test_cascade_four_checks_both_mana_values_and_seeded_bottom(self):
@@ -605,11 +597,7 @@ class CascadeRuntimeTests(unittest.TestCase):
             self.assertEqual("hand", engine.state.cards[island.object_id].zone)
             self.assertEqual({equal.object_id, hit.object_id}, set(engine.state.players["A"].zones["library"][:2]))
             self.assertEqual(1, sum(event.code == "cascade.resolve" for event in engine.state.events))
-            with tempfile.TemporaryDirectory() as directory:
-                record_dir = Path(directory) / "cascade-action"
-                session.save(record_dir)
-                replay = replay_record(record_dir, self.db, verify=True)
-            self.assertTrue(replay["ok"], replay)
+            replay = assert_saved_fixture_replay(self, session, "cascade-action")
             self.assertGreaterEqual(replay["commands"], 2)
             self.assertEqual(authoritative_state_hash(engine.state), replay["final_state_hash"])
 
@@ -1066,16 +1054,12 @@ class CascadeRuntimeTests(unittest.TestCase):
 
         result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "decline"})
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "cascade-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "cascade-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 
 class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='battlefield-cascade-grants.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -1087,8 +1071,6 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
             'paid-sacrifice-creature-stat-cards.json',
         ),
         deck_name='Battlefield Cascade',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def cascade_occurrences(self, session, card):
@@ -1296,7 +1278,7 @@ class BattlefieldCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
 class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
     cascade_occurrences = BattlefieldCascadeGrantTests.cascade_occurrences
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='temporary-cast-cascade.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -1309,8 +1291,6 @@ class TemporaryCastCascadeGrantTests(InheritedNativeFixture, unittest.TestCase):
             'scryfall-exact-lists.json',
         ),
         deck_name='Temporary Cascade',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def activate(self, session, source, *, cost_cards=(), ability_id=None):
@@ -1522,12 +1502,7 @@ class AsCastManaValueRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             fixture_root / "scryfall-exact-lists.json",
             fixture_root / "cast-mana-value-sum-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("As-cast values", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="As-cast values")
 
     def prepare_tempest(self, seed):
         game = self.session(seed)

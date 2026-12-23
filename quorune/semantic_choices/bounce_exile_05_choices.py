@@ -28,7 +28,6 @@ from ..semantic_runtime.bounce_exile_vivien_zndrsplt_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -83,7 +82,6 @@ from ..semantic_runtime.bounce_exile_01_runtime import (
     agonizing_remorse_candidates,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -587,8 +585,7 @@ class SparkOfCreativityChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_battlefield_creatures(host_or_query)
         if not legal_refs:
             return automatic_preparation(
@@ -602,13 +599,8 @@ class SparkOfCreativityChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SPARK_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SPARK_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -620,8 +612,7 @@ class SparkOfCreativityChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_value(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -667,8 +658,7 @@ class SparkOfCreativityDecisionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         exiled_ref = str(effect.get("exiled_ref") or "")
         mana_value = effect.get("mana_value")
@@ -731,8 +721,7 @@ class SparkOfCreativityDecisionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         exiled_ref = str(effect.get("exiled_ref") or "")
         mana_value = max(0, int(effect.get("mana_value", 0) or 0))
@@ -769,8 +758,7 @@ class TragicLessonDrawChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="draw_two_cards",
             intent=TragicLessonDrawIntent(
@@ -806,8 +794,7 @@ class TragicLessonChooseHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         lands = legal_controlled_lands(host_or_query, controller)
         hand = legal_hand_cards(host_or_query, controller)
         if not lands:
@@ -862,8 +849,7 @@ class TragicLessonChooseHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if isinstance(request.choice, ObjectChoice):
             card_ref = _extract_single_value(response, "card_ref")
             if card_ref not in request.choice.legal_refs:
@@ -916,8 +902,7 @@ class TragicLessonReturnLandChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         lands = legal_controlled_lands(host_or_query, controller)
         if not lands:
             return automatic_preparation(
@@ -931,13 +916,8 @@ class TragicLessonReturnLandChoiceHandler:
                 legal_refs=lands,
                 maximum=min(1, len(lands)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TRAGIC_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TRAGIC_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -949,8 +929,7 @@ class TragicLessonReturnLandChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         land_ref = _extract_single_value(response, "land_ref")
         if land_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -980,8 +959,7 @@ class TragicLessonDiscardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         hand = legal_hand_cards(host_or_query, controller)
         if not hand:
             return automatic_preparation(
@@ -995,13 +973,8 @@ class TragicLessonDiscardChoiceHandler:
                 legal_refs=hand,
                 maximum=min(1, len(hand)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TRAGIC_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TRAGIC_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1013,8 +986,7 @@ class TragicLessonDiscardChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         card_ref = _extract_single_value(response, "card_ref")
         if card_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -1041,6 +1013,8 @@ P2_B6_53_CHOICE_HANDLERS = (
 
 # === p2_b7_20_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
@@ -1062,8 +1036,7 @@ class SerpentOfYawningDepthsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         intent = SerpentOfYawningDepthsStaticIntent(
             controller=controller,
             source_ref=source_ref,
@@ -1108,8 +1081,7 @@ class AgonizingRemorseChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_opponent = str(effect.get("target_opponent") or "")
         if not target_opponent:
             raise SemanticChoiceError(
@@ -1183,8 +1155,7 @@ class AgonizingRemorseChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_opponent = str(effect.get("target_opponent") or "")
         chosen_ref = _extract_single_ref(response, "chosen_ref")
         if chosen_ref not in request.choice.legal_refs:

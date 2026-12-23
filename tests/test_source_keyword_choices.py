@@ -8,24 +8,20 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.source_keyword_choices import CAPABILITY, source_keyword_choice_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.source_keyword_choice_shapes import source_keyword_choice_capabilities
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
 import test_quantified_target_keywords as combat_controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Butcher of the Horde', 'Assassin Initiate', 'Shifting Ceratops',
          'Veteran Warleader', 'Lunar Avenger', 'Argivian Avenger')
@@ -51,18 +47,13 @@ class SourceKeywordChoiceTests(unittest.TestCase):
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
     advance = combat_controls.QuantifiedTargetKeywordRuntimeTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-choices.sqlite3',
         sources=('bound-effect-program-cards.json', 'source-keyword-choice-cards.json'),
         deck_name='Source keyword choice',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def action(self, session, source):
         current = session.state.cards[source.object_id]

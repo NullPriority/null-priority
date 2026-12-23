@@ -11,13 +11,11 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_characteristic_settings import fixed_characteristic_setting_handler
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.fixed_characteristic_settings import FixedCharacteristicSettingsHandler
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class StaticKeywordRemovalCompilerTests(unittest.TestCase):
@@ -57,12 +55,9 @@ class StaticKeywordRemovalRuntimeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'static-removal.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/static-keyword-removal-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Static keyword removal',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Static keyword removal')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_sphere_removes_current_flying_and_later_jump_restores_it(self):
         session=self.session(730101)

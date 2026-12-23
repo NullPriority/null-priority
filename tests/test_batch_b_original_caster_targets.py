@@ -11,11 +11,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class OriginalCasterTargetWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -40,10 +38,7 @@ class OriginalCasterTargetWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "cast-seat.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original Observatory", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Original Observatory")
 
     def _first(self, seed, actor):
         game = self.session(seed)
@@ -54,8 +49,7 @@ class OriginalCasterTargetWitnesses(InheritedNativeFixture, unittest.TestCase):
             self.assert_closed(game, card)
         scenario.prepare_checkpoint(self, game, actor=actor, active=actor, mana={"C": 2, "U": 2})
         request = {"action_id": f"cast:{first.ref}", "x": 2, "pay": "auto"}
-        result = game.act("pilot:" + actor, request)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, request)
         self.until(game, lambda current: current.state.pending_decision.kind == "semantic.target")
         return game, source, second
 

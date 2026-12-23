@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -1772,7 +1773,7 @@ class PermissionProjectionTests(unittest.TestCase):
         service = GameService(session)
         cap = session.engine.permissions.capability_for("pilot:A")
         decision = session.state.pending_decision
-        bad = service.command(
+        bad = scenario.rejected_action_without_message(self, service.command,
             CommandEnvelope(
                 PROTOCOL_VERSION,
                 "wrong",
@@ -1785,8 +1786,7 @@ class PermissionProjectionTests(unittest.TestCase):
             ),
             principal="pilot:A",
         )
-        self.assertFalse(bad.ok)
-        good = service.command(
+        good = scenario.accepted_action_without_message(self, service.command,
             CommandEnvelope(
                 PROTOCOL_VERSION,
                 session.state.game_id,
@@ -1799,7 +1799,6 @@ class PermissionProjectionTests(unittest.TestCase):
             ),
             principal="pilot:A",
         )
-        self.assertTrue(good.ok)
 
     def test_save_and_load_preserves_cursor_and_state(self):
         session = make_session(self.db, self.mishra, self.zimone, seed=28, prepared_rules_by_players=self._prepared_rules_by_players)

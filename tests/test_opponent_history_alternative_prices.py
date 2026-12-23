@@ -133,9 +133,8 @@ class OpponentHistoryAlternativePriceTests(InheritedNativeFixture, unittest.Test
         action_id = "cast:" + card.ref
         self.assertNotIn(action_id, {row["id"] for row in self._actions(game, "A")})
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:A", {"action_id": action_id, "targets": targets,
+        rejected = scenario.rejected_action(self, game.act, "pilot:A", {"action_id": action_id, "targets": targets,
                                         "cost_option": "plain-alternative-ab1", "pay": "auto"})
-        self.assertFalse(rejected.ok, rejected.summary)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _alternative(self, game, card, expected):

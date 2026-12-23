@@ -25,6 +25,7 @@ from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.fixed_payment_groups import WHOLE_DISCARD_SACRIFICE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown
 
 
 class WholeZoneCastingTests(unittest.TestCase):
@@ -60,10 +61,7 @@ class WholeZoneCastingTests(unittest.TestCase):
             DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry(cls.basic, 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def clear_opening_hand(self, game):
         for oid in tuple(game.state.players["A"].zones["hand"]):

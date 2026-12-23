@@ -13,17 +13,14 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.counter_permission import (
     CounterPermissionSnapshot,
     CounterProhibitionRule,
     FixedCounterProhibitionSpec,
 )
 from quorune.counter_permission_events import counter_event_is_prohibited
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import EffectEntryCounter
 from quorune.replacement_effects import AffectedObject, ReplaceableEvent
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.counter_permissions import (
     collect_counter_permissions,
     copied_entry_counter_permissions,
@@ -36,6 +33,7 @@ from quorune.semantic_runtime.zone_replacements import (
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 import test_life_gain_prohibitions as controls
+from native_database_fixture import native_database_teardown
 
 
 SELF_PROHIBITION_CARDS = ("Melira's Keepers", "Tatterkite")
@@ -81,10 +79,7 @@ class B9w5RulesTests(unittest.TestCase):
             land='Generic Bound Plains',
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_b9w5_cr113_6i_entering_object_self_prohibition_positive_negative_and_replay(self):
         """CR 113.6i: An object's own 'can't have counters put on it' functions

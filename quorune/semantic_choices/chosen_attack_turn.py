@@ -6,8 +6,7 @@ from ..chosen_attack_turn_model import CAPABILITY, CHOOSE, COMMIT
 from ..continuous_effect_model import ContinuousObjectIdentity
 from ..replacement.immutable import FrozenMap
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

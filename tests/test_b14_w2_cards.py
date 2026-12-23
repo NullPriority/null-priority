@@ -28,6 +28,7 @@ from quorune.rules.occurrence_object_results import block_counterpart_zone_capab
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 WAVE2_CARDS = ("Bereavement", "Alaborn Zealot")
@@ -50,11 +51,7 @@ class Batch14Wave2Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_b14w2_cards_compile_exact_and_bind_strictly(self):
         for name in WAVE2_CARDS:

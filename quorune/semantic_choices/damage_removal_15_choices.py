@@ -23,7 +23,6 @@ from ..semantic_runtime.damage_removal_goblin_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -78,12 +77,7 @@ from ..semantic_runtime.damage_removal_talon_coalborn_runtime import (
     talon_of_pain_charge_counters,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.damage_removal_voltage_banishing_runtime import (
     BANISHING_SLASH_CAPABILITY,
@@ -106,7 +100,6 @@ from ..semantic_runtime.damage_removal_voltage_banishing_runtime import (
     resolve_additional_cost_flag,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -115,6 +108,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b3_54_choices ===
@@ -1036,13 +1031,8 @@ class CoalbornEntityChoiceHandler:
                 field_name="target",
                 legal_values=targets,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": COALBORN_ENTITY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                COALBORN_ENTITY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1123,8 +1113,7 @@ class VoltageSurgeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_voltage_surge_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -1137,13 +1126,8 @@ class VoltageSurgeChoiceHandler:
                 legal_refs=targets,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": VOLTAGE_SURGE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                VOLTAGE_SURGE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1155,8 +1139,7 @@ class VoltageSurgeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_voltage_surge_targets(host_or_query))
         if target_ref not in legal:
@@ -1210,8 +1193,7 @@ class VoltageSurgeSacrificeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         artifacts = legal_controlled_artifacts(host_or_query, controller)
         if not artifacts:
@@ -1249,8 +1231,7 @@ class VoltageSurgeSacrificeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         raw_choice = _extract_single_ref(response, "artifact_ref")
         if raw_choice == VOLTAGE_SURGE_OPTION_DECLINE or raw_choice == "":
@@ -1291,8 +1272,7 @@ class BanishingSlashChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_banishing_slash_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -1309,13 +1289,8 @@ class BanishingSlashChoiceHandler:
                 field_name="target_ref",
                 legal_values=(BANISHING_SLASH_OPTION_DECLINE, *targets),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": BANISHING_SLASH_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                BANISHING_SLASH_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1327,8 +1302,7 @@ class BanishingSlashChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_choice = _extract_single_ref(response, "target_ref")
         if raw_choice == BANISHING_SLASH_OPTION_DECLINE or raw_choice == "":
             return intent_completion(

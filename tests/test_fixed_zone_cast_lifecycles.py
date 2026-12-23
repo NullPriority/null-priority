@@ -46,6 +46,7 @@ from quorune.rules.staged_cast_lifecycles import (
     commit_staged_cast_lifecycle,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 LIFECYCLE_FIXTURE = ROOT / "tests" / "fixtures" / "fixed-zone-cast-lifecycles.json"
@@ -60,10 +61,7 @@ class FixedZoneCastLifecycleCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_five_fixed_zone_cast_lifecycles_compile_through_shared_owner(self):
         expected = {
@@ -339,11 +337,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         self.resolve_stack(session)
         self.assertEqual("battlefield", card.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "foretell-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "foretell-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_plot_uses_both_special_action_and_later_cast_timing(self):
@@ -697,11 +691,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         self.resolve_stack(session)
         self.assertEqual("exile", source.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "jump-start-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "jump-start-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_rebound_schedules_identity_pinned_optional_free_cast(self):
@@ -748,11 +738,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
         self.resolve_stack(session)
         self.assertEqual("graveyard", source.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "rebound-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "rebound-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_rebound_competing_exile_choices_checkpoint_and_replay(self):
@@ -1139,6 +1125,7 @@ class FixedZoneCastLifecycleRuntimeTests(unittest.TestCase):
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class ControllerPlotCostReductionTests(InheritedNativeFixture, unittest.TestCase):

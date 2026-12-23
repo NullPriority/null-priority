@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -12,14 +10,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.entry_designations import ENTRY_DESIGNATION_CAPABILITY, linked_opponent_upkeep_condition
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.maximum_hand_size import effective_maximum_hand_size
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -88,8 +82,7 @@ class LinkedEntryOpponentHandRulesTests(InheritedNativeFixture, unittest.TestCas
         invalid = options[seat].rsplit(":", 1)[0] + ":A"
         self.assertFalse(game.act("pilot:A", {**command, "choices": {"replacement": invalid}}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         self.assertEqual("battlefield", game.state.cards[card.object_id].zone)
 

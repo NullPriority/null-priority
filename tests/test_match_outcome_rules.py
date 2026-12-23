@@ -35,12 +35,10 @@ class TargetPlayerGameLossTests(InheritedNativeFixture, unittest.TestCase):
     card_name = "Door to Nothingness"
     price = dict.fromkeys("WUBRG", 2)
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='target-player-game-loss.sqlite3',
         sources=('bound-effect-program-cards.json', 'target-player-game-loss-cards.json'),
         deck_name='Target player game loss',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_target_player_loss_is_closed_and_keeps_the_exact_printed_cost(self):
@@ -764,12 +762,10 @@ class OwnedOpponentQuantityTests(InheritedNativeFixture, unittest.TestCase):
     original = "Zedruu the Greathearted"
     begin_upkeep = MatchOutcomeRulesTests.begin_upkeep
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='owned-opponent-quantity.sqlite3',
         sources=('bound-effect-program-cards.json', 'owned-opponent-battlefield-quantity-cards.json'),
         deck_name='Owned opponent quantities',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def source_trigger(self, game, original):

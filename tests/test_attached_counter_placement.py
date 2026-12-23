@@ -51,6 +51,8 @@ from quorune.rules.capabilities import (
 from quorune.rules import node_capability_shapes
 from quorune.semantic_runtime.values import resolve_semantic_value
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = (
@@ -347,9 +349,7 @@ class AttachedCounterCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Sol Ring")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text: str, *, type_line: str):
         return compile_oracle_card(
@@ -565,10 +565,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
             cls.temporary.name
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_card(
         self,
@@ -668,11 +665,7 @@ class AttachedCounterRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session, *, expected_commands: int | None = None):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attached-counter-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attached-counter-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         if expected_commands is not None:
             self.assertEqual(expected_commands, replay["commands"])

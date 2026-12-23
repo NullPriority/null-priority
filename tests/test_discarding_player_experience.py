@@ -18,6 +18,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.experience_results import EXPERIENCE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Azula, Ruthless Firebender"
@@ -364,10 +365,7 @@ class DiscardingPlayerExperienceTests(InheritedNativeFixture, unittest.TestCase)
         cls.deck = DeckDefinition("Discard and experience", [DeckEntry(cmd, 1, "commander"),
             DeckEntry("Generic Bound Plains", 30)], [cmd])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_exact_experience_results_require_distinct_discarders_and_original_power_shape(self):
         record = self.db.lookup(CARD, fuzzy=False)

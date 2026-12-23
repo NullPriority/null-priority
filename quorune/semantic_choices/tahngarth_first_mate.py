@@ -20,7 +20,6 @@ from ..semantic_runtime.tahngarth_first_mate import (
     tahngarth_intervening_if_holds,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

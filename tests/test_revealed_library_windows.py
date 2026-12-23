@@ -10,24 +10,17 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_selection_capability_shapes import (
     FIXED_LIBRARY_SELECTION_CAPABILITY,
     REVEALED_TOP_RANDOM_BOTTOM_VERSION,
     fixed_library_selection_node_capabilities,
 )
 from quorune.scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 HARBINGER = "Garruk's Harbinger"
@@ -41,12 +34,10 @@ OBSERVERS = ("pilot:B", "pilot:C", "pilot:D", "spectator")
 
 
 class RevealedLibraryWindowTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='revealed-library-windows.sqlite3',
         sources=('bound-effect-program-cards.json', 'revealed-library-window-cards.json'),
         deck_name='Private library window',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_compiler_rejects_unbound_amount_wrong_recipient_and_changed_disposition(self):

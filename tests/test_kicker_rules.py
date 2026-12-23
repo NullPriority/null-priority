@@ -44,6 +44,8 @@ from quorune.semantic_runtime.kicker import (
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -134,10 +136,7 @@ class FixedKickerCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.registry_value = read_capability_registry_document(REGISTRY_PATH)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str = "Kavu Titan", *, capabilities=None):
         return compile_oracle_card(
@@ -254,10 +253,7 @@ class FixedKickerRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -371,11 +367,7 @@ class FixedKickerRuntimeTests(unittest.TestCase):
             self.assertNotIn(card.object_id, packet)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            game_dir = Path(temporary) / "kicker-replay"
-            session.save(game_dir)
-            replay = replay_record(game_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "kicker-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_normal_cast_omits_kicked_entry_results(self):

@@ -6,16 +6,14 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.saga_lifecycle import FINAL_SAGA_CHAPTER_RESOLVED_EVENT
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FinalSagaChapterNativeTests(unittest.TestCase):
@@ -24,10 +22,7 @@ class FinalSagaChapterNativeTests(unittest.TestCase):
         sources=('bound-effect-program-cards.json', 'final-saga-chapter-pinned-cards.json'),
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def start(self, seats="AB"):
         deck = DeckDefinition("Final chapter native witness", [

@@ -1,4 +1,5 @@
 """Complete P1 Oft-Nabbed Goat: opponents-only steal + LKI -1/-1 counter death draw/drain."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from contextlib import contextmanager
@@ -19,6 +20,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.minus_counter_death import CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(default_registry):
@@ -78,10 +80,7 @@ class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestC
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @contextmanager
     def _using_extended(self):
@@ -153,8 +152,7 @@ class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestC
                 self.prepare(game, actor=seat, active=seat, mana={"C": 1})
                 offer = self._offer_for(game, seat, goat)
                 self.assertIsNotNone(offer, seat)
-                res = game.act(f"pilot:{seat}", {"action_id": offer["id"]})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": offer["id"]})
                 expected_counters += 1
                 self.resolve(game)
             if game.state.cards[goat.object_id].zone == "battlefield":
@@ -170,8 +168,7 @@ class FamTailP1OftNabbedGoatCompleteTests(InheritedNativeFixture, unittest.TestC
                 self.checkpoint(game)
                 offer = self._offer_for(game, final_seat, goat)
                 self.assertIsNotNone(offer, final_seat)
-                res = game.act(f"pilot:{final_seat}", {"action_id": offer["id"]})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, game.act, f"pilot:{final_seat}", {"action_id": offer["id"]})
                 expected_counters += 1
                 self.resolve(game)
             self.assertEqual("graveyard", game.state.cards[goat.object_id].zone)

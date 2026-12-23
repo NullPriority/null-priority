@@ -124,8 +124,7 @@ class PaidStackTests(InheritedNativeFixture, TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         ability, = game.state.stack
         self.assertEqual(("activated_ability", "A", source.object_id),
                          (ability.kind, ability.controller, ability.source_object_id))

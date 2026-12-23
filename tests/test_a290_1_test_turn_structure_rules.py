@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import test_turn_structure_rules as fixture
 import json
-import tempfile
 import unittest
 from pathlib import Path
 from quorune.record import checkpoint_envelope, replay_record
+from common import assert_saved_fixture_replay
 
 
 class TurnStructureRuleTests(unittest.TestCase):
@@ -48,14 +49,12 @@ class TurnStructureRuleTests(unittest.TestCase):
         before = state.event_sequence
 
         for seat in ("A", "B", "C"):
-            result = session.act(f"pilot:{seat}", {"a": "pass"})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, session.act, f"pilot:{seat}", {"a": "pass"})
             self.assertEqual("upkeep", state.step)
             self.assertEqual(2, state.players["B"].mana_pool["U"])
             self.assertEqual(hands["A"], state.players["A"].zones["hand"])
 
-        result = session.act("pilot:D", {"a": "pass"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:D", {"a": "pass"})
         self.assertEqual(("beginning", "draw"), (state.phase, state.step))
         self.assertEqual("A", state.priority_player)
         self.assertFalse(state.stack)
@@ -71,9 +70,5 @@ class TurnStructureRuleTests(unittest.TestCase):
                 "mana.empty", "step.begin", "card.draw", "stack.cast", "stack.trigger",
             }],
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "upkeep-draw"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "upkeep-draw")
         self.assertEqual(4, replay["commands"])

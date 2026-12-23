@@ -14,13 +14,11 @@ from quorune.toughness_assignment_model import ToughnessAssignmentSpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.combat_damage_snapshot import CombatDamageParticipant,CombatDamageSnapshot,CombatAttackRelationship,CombatBlockRelationship,CombatDamageRecipient
 from quorune.combat_damage_assignment import build_combat_damage_assignment_proposal
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_as_unblocked_assignment as assignment_witnesses
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ToughnessAssignmentCompilerTests(unittest.TestCase):
@@ -87,10 +85,8 @@ class ToughnessAssignmentRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'toughness.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/toughness-assignment-cards.json',ROOT/'tests/fixtures/defender-permission-cards.json',ROOT/'tests/fixtures/static-characteristic-setting-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Toughness witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Toughness witness')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready

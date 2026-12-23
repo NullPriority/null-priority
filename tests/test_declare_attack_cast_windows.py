@@ -15,12 +15,11 @@ from quorune.rules.capabilities import load_default_capability_registry
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from scripts.build_test_database import build_fixture_database
 from quorune.declare_attack_cast_model import (
     DeclaredPlayerAttackFact, DeclareAttackCastSpec, declare_attack_cast_version,
 )
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class DeclareAttackCastWindowModelTests(unittest.TestCase):
@@ -218,13 +217,9 @@ class DeclareAttackCastWindowNativeTests(InheritedNativeFixture, unittest.TestCa
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/combat-color-removal.json',
             ROOT / 'tests/fixtures/declare-attack-cast-window-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Declared-attack cast windows',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Declared-attack cast windows')
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, name):
         s = self.session(508200 + len(name))

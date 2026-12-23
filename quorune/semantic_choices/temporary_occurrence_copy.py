@@ -9,8 +9,7 @@ from ..rules.temporary_occurrence_copy import (
 )
 from ..rules.temporary_copy_subject import copy_subject_object_reference
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

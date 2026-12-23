@@ -33,13 +33,11 @@ from ..semantic_runtime.defending_hand_sneak_attack import (
     ZaraSneakAttackEntryIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

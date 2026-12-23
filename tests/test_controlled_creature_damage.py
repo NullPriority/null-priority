@@ -82,8 +82,7 @@ class ControlledCreatureDamageTests(InheritedNativeFixture, unittest.TestCase):
         self.reject(s, "B", command)
         for bad in ({"targets": []}, {"targets": [victim.ref]}, {"targets": [target, other.ref]}, {"x": 2}):
             self.reject(s, "A", {**command, **bad})
-        result = s.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, s.act, "pilot:A", command)
         self.assertEqual(x, s.state.stack[-1].x_value)
         if remove:
             self.cast(s, "C", answer, targets=[target])

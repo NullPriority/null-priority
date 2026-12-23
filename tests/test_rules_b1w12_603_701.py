@@ -5,6 +5,7 @@ Every test method uses a globally unique `test_b1w12_*` name.
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import json
 from pathlib import Path
 import tempfile
@@ -20,6 +21,7 @@ from quorune.rules.sacrifice_battlefield_return import SacrificedCardArrival
 from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind, normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown
 
 
 class B1w12TriggerAndPlayTests(unittest.TestCase):
@@ -28,9 +30,7 @@ class B1w12TriggerAndPlayTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -297,8 +297,7 @@ class B1w12TriggerAndPlayTests(unittest.TestCase):
         land_session.initial_checkpoint = checkpoint_envelope(land_session.state)
         land_session.commands.clear()
         land_session.decisions.clear()
-        res = land_session.act("pilot:A", {"action_id": play_id})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, land_session.act, "pilot:A", {"action_id": play_id})
         self.assertEqual("battlefield", land_session.state.cards[top_land.object_id].zone)
         self.assertFalse(land_session.state.stack)
         self.assertEqual(0, land_session.state.players["A"].land_plays_remaining)
@@ -337,8 +336,7 @@ class B1w12TriggerAndPlayTests(unittest.TestCase):
         self.assertFalse(spell_session.act("pilot:A", {"action_id": wrong_land_id}).ok)
         self.assertEqual(before_spell, authoritative_state_hash(spell_session.state))
 
-        spell_res = spell_session.act("pilot:A", {"action_id": cast_id, "pay": "auto"})
-        self.assertTrue(spell_res.ok, spell_res.summary)
+        spell_res = scenario.accepted_action(self, spell_session.act, "pilot:A", {"action_id": cast_id, "pay": "auto"})
         self.assertEqual("stack", spell_session.state.cards[top_spell.object_id].zone)
         self.assertEqual(1, len(spell_session.state.stack))
         # Land quota is NOT consumed by casting a spell.

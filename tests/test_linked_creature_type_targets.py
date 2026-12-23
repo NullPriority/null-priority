@@ -26,6 +26,7 @@ from quorune.rules.chosen_type_target_shapes import (
 )
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 BOON = "Kindred Boon"
@@ -61,11 +62,7 @@ class LinkedCreatureTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
             parts.append(path)
         database = folder / "linked-creature-type-targets.sqlite3"
         build_fixture_database(parts, database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Linked Creature Target", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Linked Creature Target")
 
     def test_originals_bind_complete_and_reject_missing_target_scope_authority(self):
         for name in (BOON, RUBBLE):

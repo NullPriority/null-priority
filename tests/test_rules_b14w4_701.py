@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import unittest
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.compiler.amass_templates import (
     AMASSED_ARMY_RESULT_REF,
     AmassedArmyResultBinding,
@@ -19,7 +16,6 @@ from quorune.compiler.self_counter_keyword_actions import (
     zero_monstrosity_effect_template,
 )
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.destruction import (
     DestructionCause,
     DestructionDisposition,
@@ -45,7 +41,6 @@ from quorune.regeneration import (
 )
 from quorune.replacement.immutable import FrozenMap
 from quorune.replacement.ordering import ReplacementChoiceRequired
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.context import (
     SemanticChoiceContext,
     SnapshotSemanticChoiceQuery,
@@ -54,24 +49,18 @@ from quorune.semantic_choices.self_counter_keyword_actions import (
     FixedSelfCounterKeywordActionHandler,
 )
 from quorune.semantic_runtime import BecomeMonstrousIntent
-from scripts.build_test_database import build_fixture_database
 
 
 class RulesB14W4KeywordActionsTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b14w4_rules.sqlite3",
         sources=("bound-effect-program-cards.json",),
         deck_name="Rules B14-w4",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _effective_with_keyword(self, engine, target, keyword, *, static_source=None):
         original = engine._effective_card_data

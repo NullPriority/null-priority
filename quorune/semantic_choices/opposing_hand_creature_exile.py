@@ -10,8 +10,7 @@ from ..rules.opposing_hand_creature_exile import (
 )
 from ..semantic_runtime.zone_move_intent import OpposingHandCreatureExileIntent
 from .model import (
-    AutoContinue, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

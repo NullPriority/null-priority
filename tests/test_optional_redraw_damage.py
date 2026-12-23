@@ -1,20 +1,14 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.native_rules import native
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.optional_whole_hand_redraw import DAMAGE_CAPABILITY, TABLE_REDRAW_THEN_DAMAGE_VERSION
-from scripts.build_test_database import build_fixture_database
 
 
 class OptionalRedrawDamageTests(InheritedNativeFixture, unittest.TestCase):
@@ -64,8 +58,7 @@ class OptionalRedrawDamageTests(InheritedNativeFixture, unittest.TestCase):
             self.assertEqual(before, authoritative_state_hash(game.state))
             if seat == "D":
                 game = self.replay(game, load=True)
-            result = game.act("pilot:" + seat, command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         for seat in ("A", "D"):
             order = self.resolve(game)
             self.assertEqual(("semantic.choice", [seat]), (order.kind, order.actors))

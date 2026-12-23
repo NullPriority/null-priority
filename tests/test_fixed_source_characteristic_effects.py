@@ -13,7 +13,7 @@ from common import reset_rules_fixture_session_with_empty_stack
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.fixed_target_effect_sequences import (
     FIXED_SOURCE_CHARACTERISTIC_MECHANIC,
@@ -734,10 +734,7 @@ class AnimationSubtypeActionTests(unittest.TestCase):
             ["Generic Subtype Review Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         from quorune.model import GameConfig
@@ -1631,15 +1628,9 @@ class TemporarySourceKeywordRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "temporary-source-keywords.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/temporary-source-keyword-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Temporary source keywords", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Temporary source keywords", land_count=99)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -1715,15 +1706,13 @@ class TemporarySourceKeywordRuntimeTests(unittest.TestCase):
 
 
 class ChosenCreatureTypeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="temporary-creature-types.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "temporary-source-keyword-cards.json",
         ),
         deck_name="Temporary creature type",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=24,
     )
 
@@ -2066,12 +2055,10 @@ class FixedBaseSubtypeNativeTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class IndefiniteAnimationNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='indefinite-source-animation.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-source-characteristic-effects.json'),
         deck_name='Indefinite animation',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=24,
     )
 

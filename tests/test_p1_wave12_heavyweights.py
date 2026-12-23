@@ -46,6 +46,7 @@ from quorune.semantic_choices.hostile_negotiations import HostileNegotiationsCho
 from quorune.semantic_choices.model import SemanticChoiceContinuation, SemanticChoiceError, SemanticChoiceFrame
 from quorune.semantic_choices.slaughter_the_strong import SlaughterTheStrongChoiceHandler
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -135,9 +136,7 @@ class MassReturnNativeTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_production_authority_and_exact_target_guard(self):
         from dataclasses import replace
@@ -216,9 +215,7 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 59),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _register_card(self, engine, name: str):
         record = self.pinned_db.lookup(name, fuzzy=False)
@@ -393,8 +390,7 @@ class Wave12HeavyweightsTests(InheritedNativeFixture, unittest.TestCase):
             if seat == "C":
                 game = self.replay(game, load=True)
             keep = [] if seat == "D" else refs[:2]
-            result = game.act("pilot:" + seat, {"action_id": "choose", "keep": keep})
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", "keep": keep})
             prior.append({"player": seat, "keep": keep})
             sacrificed.update(set(refs) - set(keep))
         self.assertIsNone(self.resolve(game))
@@ -544,9 +540,7 @@ class OpponentLibrarySplitTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _start(self, name, mana, count):
         from quorune.preflight import semantic_preflight

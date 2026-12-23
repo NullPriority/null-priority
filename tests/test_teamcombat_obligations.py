@@ -9,6 +9,7 @@ from quorune.errors import GameRuleError
 from quorune.record import authoritative_state_hash
 from quorune.rules.block_declaration import validate_block_assignments
 from quorune.rules.team_combat import TeamCombat
+from native_database_fixture import native_database_teardown
 
 
 class TeamCombatObligations(unittest.TestCase):
@@ -16,9 +17,7 @@ class TeamCombatObligations(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def setUp(self):
         self.session = make_session(self.db, self.mishra, self.zimone, seed=80510)

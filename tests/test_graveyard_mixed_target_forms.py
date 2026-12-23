@@ -8,15 +8,13 @@ import unittest
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from quorune.compiler.return_to_hand_templates import targeted_own_graveyard_return_to_hand_effect_template
 from quorune.graveyard_target_unions import mixed_graveyard_target,mixed_graveyard_target_from_schema
 from quorune.rules.graveyard_card_targets import OwnGraveyardCardTargetSpec
 from quorune.targets import target_plan
+from native_database_fixture import finish_bound_native_database
 
 
 class GraveyardMixedFormModelTests(unittest.TestCase):
@@ -82,9 +80,7 @@ class GraveyardMixedFormNativeTests(InheritedNativeFixture,unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'graveyard-mixed.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/graveyard-mixed-target-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Mixed graveyard',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Mixed graveyard')
 
     def choose_target(self,session,selected,excluded=()):
         self.assertEqual('semantic.target',session.state.pending_decision.kind)

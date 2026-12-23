@@ -39,7 +39,6 @@ from ..semantic_runtime.damage_removal_fire_necrotic_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -48,6 +47,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -91,8 +92,7 @@ class FireProphecyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
             return automatic_preparation(
@@ -125,8 +125,7 @@ class FireProphecyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -166,8 +165,7 @@ class FireProphecyRummageChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         hand_refs = legal_hand_cards(host_or_query, controller)
         if not hand_refs:
             return automatic_preparation(
@@ -180,13 +178,8 @@ class FireProphecyRummageChoiceHandler:
                 field_name="hand_card_ref",
                 legal_values=(FIRE_PROPHECY_OPTION_DECLINE, *hand_refs),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": FIRE_PROPHECY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                FIRE_PROPHECY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -198,8 +191,7 @@ class FireProphecyRummageChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_choice = _extract_single_ref(response, "hand_card_ref")
         if raw_choice == FIRE_PROPHECY_OPTION_DECLINE or raw_choice == "":
             return intent_completion(
@@ -236,8 +228,7 @@ class NecroticWoundChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         creature_refs = legal_battlefield_creatures(host_or_query)
         if not creature_refs:
             return automatic_preparation(
@@ -251,13 +242,8 @@ class NecroticWoundChoiceHandler:
                 legal_refs=creature_refs,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": NECROTIC_WOUND_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                NECROTIC_WOUND_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -269,8 +255,7 @@ class NecroticWoundChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:

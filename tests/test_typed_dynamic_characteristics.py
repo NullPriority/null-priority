@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -36,6 +37,8 @@ from quorune.semantic_runtime.continuous_components import (
     default_continuous_effect_component_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 CONDITIONAL_HANDLER = "ability.static.conditional-keyword.v1"
@@ -655,9 +658,7 @@ class TypedDynamicCharacteristicRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -909,7 +910,7 @@ class TypedDynamicCharacteristicRuntimeTests(unittest.TestCase):
         session.initial_checkpoint = checkpoint_envelope(session.state)
         session.commands.clear()
         session.decisions.clear()
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:D",
             {
                 "action_id": "concede",
@@ -918,13 +919,8 @@ class TypedDynamicCharacteristicRuntimeTests(unittest.TestCase):
                 "reason": "Record a command after the typed fragment checkpoint.",
             },
         )
-        self.assertTrue(result.ok, result.summary)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-dynamic-characteristics"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-dynamic-characteristics")
 
 
 class KindredSubtypeQuantityCompilerTests(unittest.TestCase):
@@ -986,10 +982,7 @@ class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session
@@ -1026,8 +1019,7 @@ class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
         denied = session.act("pilot:B", {"action_id": action["id"], "pay": "auto"})
         self.assertFalse(denied.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertEqual(2, engine._numeric_stat(source.object_id, "power"))
         self.assertEqual(3, engine._numeric_stat(modifier.object_id, "power"))
         self.assertEqual(7, engine._numeric_stat(modifier.object_id, "toughness"))
@@ -1074,8 +1066,7 @@ class KindredSubtypeQuantityRuntimeTests(unittest.TestCase):
         spell = self.add(engine, "Wirewood Pride", zone="hand")
         action = self.ready(session, priest, {})
         self.checkpoint(session)
-        accepted = session.act("pilot:A", {"action_id": action["id"], "pay": "auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": action["id"], "pay": "auto"})
         self.assertTrue(session.state.cards[priest.object_id].tapped)
         self.assertEqual(2, session.state.players["A"].mana_pool.get("G", 0))
         actions = session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

@@ -5,6 +5,7 @@ from tests.test_discover_rules import (
     InheritedNativeFixture,
     unittest,
 )
+from native_database_fixture import native_database_teardown
 
 
 class DiscoverNativeTests(unittest.TestCase):
@@ -29,8 +30,7 @@ class DiscoverNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Discover',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def closed(self,card):
         from quorune.card_programs import bind_card_program_runtime

@@ -26,7 +26,6 @@ from ..semantic_runtime.combat_damage_draw_and_upkeep_top_land import (
     top_library_card_for,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -38,6 +37,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _extract_ref_tuple(response: Any, field_name: str) -> tuple[str, ...]:
@@ -114,8 +114,7 @@ class WarriorsLessonChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq_raw = effect.get("turn_sequence")
         turn_seq = (
             int(turn_seq_raw)
@@ -271,8 +270,7 @@ class IntoTheWildsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         active_player = str(effect.get("active_player") or "")
         turn_seq_raw = effect.get("turn_sequence")
         turn_seq = (

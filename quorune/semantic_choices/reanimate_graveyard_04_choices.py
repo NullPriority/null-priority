@@ -25,7 +25,6 @@ from ..semantic_runtime.reanimate_graveyard_miraculous_ob_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -56,6 +55,8 @@ from ..semantic_runtime.reanimate_graveyard_03_runtime import (
 
 # === p2_b6_46_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
@@ -73,12 +74,7 @@ class MiraculousRecoveryChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_own_graveyard_creatures(host_or_query, controller)
         if not targets:
             return automatic_preparation(
@@ -93,13 +89,8 @@ class MiraculousRecoveryChoiceHandler:
                 maximum=min(1, len(targets)),
                 controller_relation="self",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": MIRACULOUS_RECOVERY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                MIRACULOUS_RECOVERY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -111,12 +102,7 @@ class MiraculousRecoveryChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_own_graveyard_creatures(host_or_query, controller))
         if target_ref not in legal:
@@ -146,12 +132,7 @@ class ObNixilissCrueltyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_battlefield_creatures(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -165,13 +146,8 @@ class ObNixilissCrueltyChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(1, len(targets)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": OB_NIXILISS_CRUELTY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                OB_NIXILISS_CRUELTY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -183,12 +159,7 @@ class ObNixilissCrueltyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_battlefield_creatures(host_or_query))
         if target_ref not in legal:
@@ -284,8 +255,7 @@ class WizardsSpellbookChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(
             effect.get("target_ref") or effect.get("target_card_ref") or ""
         )
@@ -376,8 +346,7 @@ class WizardsSpellbookChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         roll = int(effect.get("_d20_roll", 1))
         chosen = _extract_ref_tuple(response, "cast_copy_refs")
@@ -423,8 +392,7 @@ class OblivionsHungerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(
             effect.get("target_ref") or effect.get("target_creature_ref") or ""
         )

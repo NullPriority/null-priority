@@ -48,6 +48,7 @@ from quorune.rules.unbound_flourishing import (
 )
 from quorune.semantic_runtime import default_semantic_interpreter
 from quorune.semantics import SemanticProgram, VALID_EFFECT_OPERATIONS
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -607,9 +608,7 @@ class MemoryCombatTests(InheritedNativeFixture, unittest.TestCase):
         cls.deck = DeckDefinition("Combat", [DeckEntry("Isamaru, Hound of Konda", 1, "commander"),
                                              DeckEntry("Plains", 99)], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def rejected(self, game, actor, **payload):
         before = authoritative_state_hash(game.state)
@@ -677,8 +676,7 @@ class MemoryCombatTests(InheritedNativeFixture, unittest.TestCase):
                 else:
                     cmd = ({"action_id": "choose", "choice": "decline"} if mode == "decline"
                            else {"action_id": "choose", "choice": "cast", "cast": {}})
-            result = game.act(actor, cmd)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, actor, cmd)
         else:
             self.fail("Combat did not finish")
         paid = mode not in {"skip-evidence", "insufficient"}

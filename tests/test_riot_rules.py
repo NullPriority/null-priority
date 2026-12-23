@@ -50,6 +50,8 @@ from quorune.semantic_runtime.zone_replacement_model import (
 )
 from quorune.semantic_runtime import zone_replacements
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -76,10 +78,7 @@ class RiotCompilerAndModelTests(unittest.TestCase):
         cls.card = cls.db.lookup("Zhur-Taa Goblin")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_riot_lowers_to_linked_source_spanned_programs(self):
         ir = compile_oracle_card(
@@ -247,10 +246,7 @@ class RiotRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -553,11 +549,7 @@ class RiotRuntimeTests(unittest.TestCase):
         self.assertEqual("C", card.controller)
         self.assertTrue(has_effective_haste(engine, card))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "riot-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "riot-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_riot_commit_failure_rolls_back_without_mutation(self):

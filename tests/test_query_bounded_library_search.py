@@ -119,7 +119,6 @@ class QueryBoundSearchModelTests(unittest.TestCase):
 
 
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry,CapabilityRegistry
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -130,6 +129,7 @@ from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as compiler_controls
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 CANDIDATES=('Boundless Realms','Harvest Season',"Jaheira's Respite",'Kyoshi Island Plaza','Prismatic Undercurrents')
 
@@ -200,10 +200,8 @@ class QueryBoundSearchRuntimeTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'query-search.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE,
                                 ROOT/'tests/fixtures/precons-wave1-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Bounded basic search',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Bounded basic search')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def world(self,name,seed,lands=3,*,controls=()):
         s=self.start(seed);spell=self.add(s.engine,name,zone='hand')
         own=[self.add(s.engine,'Forest',ref='query-controlled-'+str(i)) for i in range(lands)]

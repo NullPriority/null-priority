@@ -9,15 +9,13 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import freeze_value, thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.room_unlock import build_room_unlock_offers
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.shared_type_doors import SharedTypeDoors
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class RoomUnlockDiscountWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -47,10 +45,7 @@ class RoomUnlockDiscountWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         path = folder / "cooperage.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Door Accountant", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Door Accountant")
 
     def _world(self, undo, *, count, foreign=True):
         game = self.session(901110 + count + undo)

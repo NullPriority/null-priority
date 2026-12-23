@@ -21,6 +21,7 @@ from quorune.rules import opponent_land_prefix as rules
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -42,11 +43,7 @@ class FamTriggerEffectWave6MirkoVoskTests(InheritedNativeFixture, unittest.TestC
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_fam_te6_mirko_vosk_compiles_exact_and_binds_strictly(self):
         record = self.pinned_db.lookup("Mirko Vosk, Mind Drinker", fuzzy=False)

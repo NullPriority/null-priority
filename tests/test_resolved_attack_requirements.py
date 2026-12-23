@@ -18,6 +18,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from unittest.mock import patch
 import test_recipient_control as seat_actions
+from native_database_fixture import native_database_teardown
 
 ORIGINALS = ('Into the Fray', 'Basandra, Battle Seraph', 'Heckling Fiends',
     "Imps' Taunt", 'Rage Nimbus', 'Boiling Blood')
@@ -31,8 +32,7 @@ class ResolvedAttackRequirementCompilerTests(unittest.TestCase):
         build_fixture_database(ROOT / 'tests/fixtures/resolved-attack-requirement-cards.json', path)
         cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, record):
         return compile_oracle_card(record, capability_registry=self.registry,
@@ -60,16 +60,13 @@ class ResolvedAttackRequirementNativeTests(InheritedNativeFixture, unittest.Test
     reject = seat_actions.RecipientControlNativeTests.reject
     finish = seat_actions.RecipientControlNativeTests.finish
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='attack-native.sqlite3',
         sources=('bound-effect-program-cards.json', 'resolved-attack-requirement-cards.json'),
         deck_name='Resolved attack requirements',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls): cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def scene(self, name='Boiling Blood', *, tax=False, pacifism=False, haste=False, splice=False):
         s = self.session(508611 + len(name) + tax + pacifism)
@@ -305,11 +302,7 @@ class ChosenAttackTurnTests(InheritedNativeFixture, unittest.TestCase):
             fixtures / "own-combat-entwine-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chosen attack turn", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Chosen attack turn")
 
     def assert_rejected(self, game, actor, command):
         before = authoritative_state_hash(game.state)

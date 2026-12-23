@@ -66,11 +66,10 @@ class GraveyardCastReplacementTests(InheritedNativeFixture, unittest.TestCase):
                    if row["id"] == FLASHBACK_CAST_OPTION_ID) if flashback else (
                        row for row in offer["cost_options"] if row.get("permission_source")
                    )
-        accepted = game.act("pilot:A", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "from": "graveyard", "cost_option": option["id"],
             "pay": "auto", "targets": list(targets),
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         self.assertEqual("graveyard", game.state.stack[-1].context["cast_origin"])
         return game.state.stack[-1].ref
 

@@ -25,6 +25,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-conspire-cards.json'
@@ -265,15 +266,9 @@ class FixedConspireRuntimeTests(unittest.TestCase):
             oracle_text='Chromatic Trail deals 3 damage to any target.\nConspire')
         witness.write_text(json.dumps({'schema_version': 1, 'cards': [row, dual]}), encoding='utf-8')
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE, witness], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Conspire witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Conspire witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def conspire_option(self, session, source, *, cost_base=None):
         for _ in range(16):

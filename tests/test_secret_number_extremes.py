@@ -29,12 +29,10 @@ REVEAL = "semantic.secret_numbers.revealed"
 
 
 class SecretNumberExtremesTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='secret-numbers.sqlite3',
         sources=('bound-effect-program-cards.json', 'secret-number-extremes-cards.json'),
         deck_name='Private number choices',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_compile_the_complete_source_relative_instruction_and_fail_closed(self):

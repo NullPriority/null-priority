@@ -9,13 +9,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.replacement import CreateAffectedObjectCounter
 from quorune.replacement.operations import SetField
 from quorune.replacement_effects import ReplacementClass, ReplacementEffect
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime import zone_replacements
 from scripts.build_test_database import build_fixture_database
 
@@ -198,8 +195,7 @@ class GraveBetrayalNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertEqual("command", self.current(game, commander).zone)
         for token in tokens:
             self.assertNotIn(token.object_id, game.state.players["B"].zones["graveyard"])

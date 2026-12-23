@@ -22,6 +22,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.composite_grants import COMPOSITE_GRANT_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 TOXIC='All lands have "{T}: Add one mana of any color" and lose all other abilities.'
@@ -258,8 +259,7 @@ class CompositeQuotedGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Composite grants',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_actual_toxicrene_replaces_intrinsic_mana_and_restores_it_after_departure(self):
         session=self.session(613616001)

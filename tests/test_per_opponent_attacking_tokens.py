@@ -735,8 +735,7 @@ class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.resolve_top(game)
 
     def act_ok(self, game, actor, action):
-        result = game.act("pilot:" + actor, action)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, action)
 
     def reject(self, game, actor, action):
         from quorune.projection import StateProjector
@@ -744,8 +743,7 @@ class AinokStrikeLeaderNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         views = {seat: StateProjector(self.db, game.state)._snapshot("pilot:" + seat) for seat in "ABCD"}
-        rejected = game.act("pilot:" + actor, action)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, action)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for seat, view in views.items():
             self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + seat))

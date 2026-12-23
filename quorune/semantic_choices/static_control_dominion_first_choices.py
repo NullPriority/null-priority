@@ -34,7 +34,6 @@ from ..semantic_runtime.static_control_dominion_first_runtime import (
     top_library_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -42,6 +41,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import legal_refs_choice_context
+from .model import require_choice_version
 
 
 def _extract_optional_ref(response: Any, field_name: str = "target_ref") -> str:
@@ -117,10 +118,8 @@ class DominionSaboteurChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_07_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_07_version for Dominion Saboteur"
-            )
+        require_choice_version(effect, 'p2_b5_07_version',
+                               'Unsupported p2_b5_07_version for Dominion Saboteur')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -185,13 +184,8 @@ class DominionSaboteurChoiceHandler:
                 "artifact or creature on the battlefield (except it isn't legendary)."
             ),
             choice=choice,
-            public_context=FrozenMap(
-                {
-                    "card_name": DOMINION_SABOTEUR_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal_refs,
-                }
+            public_context=legal_refs_choice_context(
+                DOMINION_SABOTEUR_NAME, source_ref, actor, legal_refs,
             ),
         )
         return SemanticChoicePreparation(
@@ -212,10 +206,8 @@ class DominionSaboteurChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_07_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_07_version for Dominion Saboteur"
-            )
+        require_choice_version(effect, 'p2_b5_07_version',
+                               'Unsupported p2_b5_07_version for Dominion Saboteur')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -292,10 +284,8 @@ class FirstContactChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_07_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_07_version for First Contact"
-            )
+        require_choice_version(effect, 'p2_b5_07_version',
+                               'Unsupported p2_b5_07_version for First Contact')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -408,10 +398,8 @@ class FirstContactChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_07_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_07_version for First Contact"
-            )
+        require_choice_version(effect, 'p2_b5_07_version',
+                               'Unsupported p2_b5_07_version for First Contact')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)

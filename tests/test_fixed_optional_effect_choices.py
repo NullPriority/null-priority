@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
@@ -31,6 +32,8 @@ from quorune.semantic_choices import (
 )
 from quorune.semantic_choices.optional_effect import OptionalEffectHandler
 from quorune.semantics import SemanticProgram
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def optional_record(
@@ -547,9 +550,7 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_optional_effect_choice_is_controller_scoped_atomic_private_and_replays(
         self,
@@ -617,7 +618,7 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
         session.commands.clear()
         session.decisions.clear()
 
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": "choose",
@@ -625,17 +626,11 @@ class FixedOptionalEffectIntegrationTests(unittest.TestCase):
                 "reason": "Apply the represented optional effect.",
             },
         )
-
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(
             before + 1,
             len(engine.state.players["B"].zones["hand"]),
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-optional-effect-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-optional-effect-replay")
 
 
 class OptionalSourceAnimationAndDamageNativeTests(unittest.TestCase):

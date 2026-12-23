@@ -17,6 +17,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_protection_exceptions as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ChosenAuraProtectionTests(unittest.TestCase):
@@ -38,11 +39,9 @@ class ChosenAuraProtectionTests(unittest.TestCase):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'chosen-protection.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/attached-protection-cards.json',
                                 ROOT/'tests/fixtures/chosen-aura-protection-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Chosen Aura protection',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Chosen Aura protection')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def choose(self,session,color):
         self.assertEqual('replacement.order',self.resolve(session).kind)
@@ -230,10 +229,7 @@ class BenevolentBlessingTests(unittest.TestCase):
             DeckEntry(leader, 1, "commander"), DeckEntry("Generic Bound Plains", 30),
         ], [leader])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def attach_for_setup(self, game, attachment, body):
         from quorune.attachments import attach_objects

@@ -80,6 +80,7 @@ from quorune.semantic_runtime.zone_replacement_model import (
     ZoneChangeSubjectSnapshot,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def card_record(
@@ -3033,15 +3034,9 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
         path = Path(cls.temporary.name) / "targeted-owner-library.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
             ROOT / "tests/fixtures/targeted-owner-library-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Owner library", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Owner library", land_count=99)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -3552,12 +3547,10 @@ class TargetedOwnerLibraryRuntimeTests(unittest.TestCase):
 
 
 class EventLibraryDepartureNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='departed-library.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-public-zone-move-cards.json'),
         deck_name='Departed library moves',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=14,
     )
 
@@ -3631,12 +3624,10 @@ if __name__ == "__main__":
 
 
 class StonespeakerCrystalNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='stonespeaker-crystal.sqlite3',
         sources=('bound-effect-program-cards.json', 'stonespeaker-crystal-cards.json'),
         deck_name='Selected graveyards',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_stonespeaker_pays_once_exiles_legal_selected_graveyards_and_draws_if_resolved(self):
@@ -3713,11 +3704,7 @@ class NonhistoricNonlandReturnTests(InheritedNativeFixture, unittest.TestCase):
         fixtures = ROOT / "tests/fixtures"
         build_fixture_database([fixtures / "bound-effect-program-cards.json",
                                 fixtures / "fixed-public-zone-move-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Nonhistoric return", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Nonhistoric return")
 
     def save_replay(self, game, name):
         from hashlib import file_digest

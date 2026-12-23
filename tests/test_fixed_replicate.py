@@ -18,7 +18,6 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.replicate_model import FixedManaReplicateSpec, REPLICATE_CAPABILITY
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.util import mana_cost_to_vector
@@ -26,6 +25,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/fixed-replicate-cards.json'
@@ -110,15 +110,9 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
         cls.temp = tempfile.TemporaryDirectory()
         path = Path(cls.temp.name) / 'replicate.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Replicate witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Replicate witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def replicated_cast(self, session, source, count, targets=(), *, cost_base=None, **payment):
         for _ in range(16):
@@ -223,9 +217,8 @@ class FixedReplicateRuntimeTests(unittest.TestCase):
                     self.reject(session, 'cast:' + source.ref, replicate_count=1, cost_option='without_mana_cost', pay='auto')
                     self.replicated_cast(session, source, count, cost_base='without_mana_cost')
                 else:
-                    result = session.act('pilot:A', {'action_id': 'cast:' + source.ref,
+                    result = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'cast:' + source.ref,
                         'cost_option': 'without_mana_cost', 'replicate_count': 0, 'pay': 'auto'})
-                    self.assertTrue(result.ok, result.summary)
                     self.assertEqual(1, len(session.state.stack))
                 self.assertEqual(0, sum(session.state.players['A'].mana_pool.values()))
                 session = self.replay(session, load=True)

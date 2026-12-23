@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.util import normalize_mana_bundle
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
@@ -45,10 +46,7 @@ class HandArtifactRevealManaTests(InheritedNativeFixture, unittest.TestCase):
         )], path)
         cls.use_database(path, "Generic Bound Commander", "Generic Bound Plains")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offer(self, game, card, action):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]

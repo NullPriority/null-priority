@@ -106,8 +106,7 @@ class ActivationPaidSuspectedDrawTests(InheritedNativeFixture, unittest.TestCase
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertFalse(game.act("pilot:A", {**command, "cost_objects": [source.ref]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[paid.object_id].zone)
         self.assertIsNone(game.state.cards[paid.object_id].suspected_at)
         fact = game.state.stack[-1].context[ACTIVATION_PAID_SUBTYPE_CONTEXT]

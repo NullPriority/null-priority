@@ -30,7 +30,7 @@ REVEAL = {"library.top.reveal", "library.reveal"}
 
 
 class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='owner-shuffle-top.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -39,8 +39,6 @@ class TargetOwnerShuffleTopNativeTests(InheritedNativeFixture, unittest.TestCase
             'target-owner-shuffle-top-cards.json',
         ),
         deck_name='Target owner shuffle witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         cleanup_temporary=True,
         cleanup_database=True,
     )

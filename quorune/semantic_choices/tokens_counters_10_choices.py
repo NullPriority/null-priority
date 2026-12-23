@@ -16,7 +16,6 @@ from ..semantic_runtime.tokens_counters_07_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -39,13 +38,7 @@ from ..semantic_runtime.tokens_counters_curious_decoy_runtime import (
     legal_opponents,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_extract_selected_refs_0afef171 as _extract_selected_refs
@@ -279,10 +272,8 @@ class CuriousHerdChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_27_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_27_version for Curious Herd"
-            )
+        require_choice_version(effect, 'p2_b4_27_version',
+                               'Unsupported p2_b4_27_version for Curious Herd')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         opponents = legal_opponents(context, actor)
@@ -361,10 +352,8 @@ class CuriousHerdChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_27_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_27_version for Curious Herd"
-            )
+        require_choice_version(effect, 'p2_b4_27_version',
+                               'Unsupported p2_b4_27_version for Curious Herd')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         selected = _extract_selected_player(response, "target_opponent")
@@ -426,10 +415,8 @@ class DecoyGambitChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_27_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_27_version for Decoy Gambit"
-            )
+        require_choice_version(effect, 'p2_b4_27_version',
+                               'Unsupported p2_b4_27_version for Decoy Gambit')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         draw_choices = _normalize_draw_choices(effect.get("controller_draw_choices"))
@@ -520,10 +507,8 @@ class DecoyGambitChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_27_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_27_version for Decoy Gambit"
-            )
+        require_choice_version(effect, 'p2_b4_27_version',
+                               'Unsupported p2_b4_27_version for Decoy Gambit')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         draw_choices = _normalize_draw_choices(effect.get("controller_draw_choices"))
@@ -576,6 +561,9 @@ def _extract_scalar(response: Any, field_name: str) -> str:
 
 
 from .semantic_choice_helpers_01 import shared_extract_multi_refs_with_decline as _extract_multi_refs
+from .model import capability_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # ---------------------------------------------------------------------------
@@ -642,8 +630,7 @@ class AxgardArtisanChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -694,8 +681,7 @@ class OracleOfTragedyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=f"{ORACLE_OF_TRAGEDY_NAME}: Choose one mode.",
             choice=ScalarChoice(
@@ -721,8 +707,7 @@ class OracleOfTragedyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = _extract_scalar(response, "mode")
         if mode not in ORACLE_LEGAL_MODES:
             raise SemanticChoiceError(
@@ -773,8 +758,7 @@ class OracleOfTragedyDiscardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         hand_refs = legal_hand_cards(host_or_query, controller)
         if not hand_refs:
             return automatic_preparation(
@@ -788,13 +772,8 @@ class OracleOfTragedyDiscardChoiceHandler:
                 legal_refs=hand_refs,
                 maximum=min(1, len(hand_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ORACLE_OF_TRAGEDY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ORACLE_OF_TRAGEDY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -806,8 +785,7 @@ class OracleOfTragedyDiscardChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         refs = _extract_multi_refs(response, "card_ref")
         if len(refs) != 1 or refs[0] not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -837,8 +815,7 @@ class OracleOfTragedyShuffleChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_graveyard_mv3_cards(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -856,13 +833,8 @@ class OracleOfTragedyShuffleChoiceHandler:
                 minimum=0,
                 maximum=min(ORACLE_MAX_SHUFFLE_TARGETS, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ORACLE_OF_TRAGEDY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ORACLE_OF_TRAGEDY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -874,8 +846,7 @@ class OracleOfTragedyShuffleChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         refs = _extract_multi_refs(response, "card_refs")
         if len(refs) > ORACLE_MAX_SHUFFLE_TARGETS:
             raise SemanticChoiceError(
@@ -942,8 +913,7 @@ class BloodForBonesCostChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         prebound = str(effect.get("sacrifice_ref") or "")
         legal_refs = legal_sacrifice_creature_refs(host_or_query, controller)
 
@@ -996,8 +966,7 @@ class BloodForBonesCostChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         sac_ref = _extract_selected_ref(response, "sacrifice_ref", BLOOD_FOR_BONES_NAME)
         legal_refs = request.choice.legal_refs
         if sac_ref not in legal_refs:
@@ -1032,8 +1001,7 @@ class BloodForBonesChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         phase = str(effect.get("phase") or BLOOD_FOR_BONES_PHASE_REANIMATE)
 
         if phase == BLOOD_FOR_BONES_PHASE_RAISE_DEAD:
@@ -1123,8 +1091,7 @@ class BloodForBonesChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         phase = str(effect.get("phase") or BLOOD_FOR_BONES_PHASE_REANIMATE)
 
         if phase == BLOOD_FOR_BONES_PHASE_RAISE_DEAD:
@@ -1197,8 +1164,7 @@ class CombineGuildmageEtbCounterChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return automatic_preparation(
             reason="combine_guildmage_etb_bonus_applied",
             intent=CombineGuildmageEtbCounterIntent(
@@ -1241,8 +1207,7 @@ class CombineGuildmageMoveCounterChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         from_ref = str(effect.get("from_ref") or "")
         to_ref = str(effect.get("to_ref") or "")
         from_card = _card_by_ref(host_or_query, from_ref)

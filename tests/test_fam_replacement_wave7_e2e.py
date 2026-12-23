@@ -42,6 +42,7 @@ from quorune.rules.turn_controlled_graveyard_exile_return import (
 from quorune.semantic_runtime import zone_replacements as sr_zone_replacements
 from quorune.semantic_runtime.zone_replacement_model import ZoneChangeSubjectSnapshot
 from quorune.zone_trigger_events import ZoneTransitionKind
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -134,9 +135,7 @@ class ReplacementFamilyWave7E2ETests(unittest.TestCase):
         cls.ext_caps = _extended_caps()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         s = make_rules_fixture_session(

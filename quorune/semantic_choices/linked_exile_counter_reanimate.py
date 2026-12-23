@@ -9,12 +9,9 @@ from ..rules.linked_exile_counter_reanimate import (
     COMMIT_FIELD,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

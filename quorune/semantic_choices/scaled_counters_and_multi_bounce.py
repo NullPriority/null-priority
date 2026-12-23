@@ -28,7 +28,6 @@ from ..semantic_runtime.scaled_counters_and_multi_bounce import (
     legal_player_seats,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -41,6 +40,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import capability_choice_context
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -292,13 +292,8 @@ class RoilingWatersChoiceHandler:
                 minimum=0,
                 maximum=min(ROILING_WATERS_MAX_BOUNCE, len(legal_bounce)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ROILING_WATERS_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ROILING_WATERS_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(

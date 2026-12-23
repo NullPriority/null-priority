@@ -21,6 +21,7 @@ from quorune.turn_history import all_event_kinds_occurred_this_turn
 from quorune.turn_history_model import TurnHistory, TurnHistoryEvent
 from quorune.zone_trigger_events import normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown
 
 
 class Rw603TriggerRuleTests(unittest.TestCase):
@@ -29,9 +30,7 @@ class Rw603TriggerRuleTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int, *, players: int = 2):
         session = make_session(

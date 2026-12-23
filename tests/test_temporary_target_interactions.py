@@ -49,6 +49,7 @@ from quorune.rules.temporary_target_interaction_shapes import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE_PATH = ROOT / "tests/fixtures/temporary-target-interaction-cards.json"
@@ -276,13 +277,9 @@ class PublicProtectionGrantRuntimeTests(unittest.TestCase):
         path=Path(cls.temporary.name)/'public-protection.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/public-protection-grant-cards.json',FIXTURE_PATH],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Generic Protection Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Generic Protection Deck')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
     add=_Actions.add
@@ -396,10 +393,7 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
         cls.zimone = loader.load(ROOT / "examples/zimone-and-dina.txt", commander="Zimone and Dina")
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = make_session(self.db, self.mishra, self.zimone, players=4, seed=seed)
@@ -674,12 +668,10 @@ class TemporaryTargetInteractionRuntimeTests(unittest.TestCase):
 
 
 class FixedTargetColorTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='fixed-target-color.sqlite3',
         sources=('bound-effect-program-cards.json', 'temporary-target-interaction-cards.json'),
         deck_name='Fixed color witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def activate(self, session, source, ability, target):
@@ -981,11 +973,7 @@ class CardTypeProtectionNativeTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({"schema_version": 1, "cards": cards}), encoding="utf-8")
         path = directory / "marshglass.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Marshglass", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Marshglass")
 
     def _offer(self, game, source):
         self.priority(game, "A")

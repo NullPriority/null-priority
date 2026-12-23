@@ -1,5 +1,6 @@
 """CR 111.10 battlefield observations and rejected actions, November 2026."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 
 from quorune.compiler.token_templates import fixed_token_creation_effect_template
@@ -22,13 +23,11 @@ class PredefinedTokenEvidence(unittest.TestCase):
     resolve = _Fixture.resolve
 
     def accept(self, session, **command):
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
 
     def deny(self, session, **command):
         before = authoritative_state_hash(session.state)
-        result = session.act('pilot:A', command)
-        self.assertFalse(result.ok)
+        result = scenario.rejected_action_without_message(self, session.act, 'pilot:A', command)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def offers(self, session):

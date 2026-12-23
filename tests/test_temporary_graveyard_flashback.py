@@ -11,13 +11,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.flashback import FLASHBACK_CAST_ANNOTATION, FLASHBACK_CAST_OPTION_ID
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.target_graveyard_flashback import (
     DEPENDENCIES, GRAVEYARD_FLASHBACK_CAPABILITY, GRAVEYARD_FLASHBACK_STATS_FIELD, INSTRUCTION, TARGET_SCHEMA,
     target_graveyard_flashback_runtime_dependencies, validate_target_graveyard_flashback_effect,
@@ -112,8 +109,7 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         command = {"action_id": action["id"], "cost_option": selected["id"], "targets": list(targets), "pay": "auto"}
         if x is not None:
             command["x"] = x
-        result = game.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
         self.assertTrue(game.state.cards[card.object_id].annotations.get(FLASHBACK_CAST_ANNOTATION))
         return selected
 
@@ -313,9 +309,8 @@ class TemporaryGraveyardFlashbackTests(InheritedNativeFixture, unittest.TestCase
         self.assertEqual("Tear", offered["face"])
         option, = (option for option in offered["cost_options"] if option["id"].startswith("granted-flashback:"))
         self.assertEqual({"W": 1}, {key: value for key, value in option["requirements"].items() if value})
-        result = game.act("pilot:A", {"action_id": offered["id"], "face": "Tear",
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "face": "Tear",
                           "cost_option": option["id"], "targets": [enchantment.ref], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("Tear", game.state.cards[split.object_id].active_face)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))

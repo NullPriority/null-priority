@@ -24,6 +24,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.rules.token_creation_capability_shapes import token_definition_payload_dependencies
+from native_database_fixture import native_database_teardown
 
 
 def _keyword_card(keyword: str, oracle_text: str, suffix: int) -> CardRecord:
@@ -48,9 +49,7 @@ class AttackKeywordCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_decayed_fixed_definition_requires_both_abilities(self):
         production = token_templates.fixed_token_creation_effect_template(

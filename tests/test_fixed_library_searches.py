@@ -35,6 +35,8 @@ from quorune.rules.library_search_capability_shapes import (
     FIXED_TYPE_TO_HAND_SEARCH_CAPABILITY_ID,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def card_record(
@@ -587,10 +589,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
         cls.revealed_search = cls.db.lookup("Revealed Artifact Search Fixture")
         cls.private_search = cls.db.lookup("Private Artifact Search Fixture")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -731,11 +730,7 @@ class FixedLibrarySearchRuntimeTests(unittest.TestCase):
             json.dumps(session.packet("pilot:A", full=True)),
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-search-changeling"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-search-changeling")
 
         failed = self.session(701_230_004)
         failed_program = self.search_program(failed, self.moggcatcher)

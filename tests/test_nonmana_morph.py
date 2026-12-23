@@ -12,8 +12,6 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.nonmana_morph_model import FixedNonmanaMorphSpec, FixedMorphObjectCost, MorphObjectCostKind
@@ -25,6 +23,7 @@ from quorune.card_programs import bind_card_program_runtime
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE = ROOT / 'tests/fixtures/nonmana-morph-cards.json'
@@ -100,15 +99,9 @@ class FixedNonmanaMorphRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'nonmana-morph.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/fixed-resolution-payment-cards.json', FIXTURE], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Nonmana Morph witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Nonmana Morph witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def prepare(self, session, **kwargs):
         session.state.config.semantic_policy = 'trusted_only'

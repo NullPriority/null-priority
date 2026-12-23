@@ -17,6 +17,7 @@ from quorune.oracle_ir import compile_oracle_card
 from scripts.build_test_database import build_fixture_database
 import test_provoke_rules as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class QualifiedHexproofTests(unittest.TestCase):
@@ -57,11 +58,9 @@ class QualifiedHexproofTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'qualified-hexproof.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/qualified-hexproof-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Qualified Hexproof',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Qualified Hexproof')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_black_opponent_spell_is_rejected_while_blue_spell_still_resolves(self):
         session=self.session(750100);target=self.add(session.engine,'Knight of Grace')
@@ -176,16 +175,14 @@ class QualifiedHexproofTests(unittest.TestCase):
         self.assertIn(target.ref, tap["target_schema"]["legal_refs"])
         before = authoritative_state_hash(game.state)
         for pilot, action in (("pilot:B", bounce), ("pilot:D", tap)):
-            rejected = game.act(pilot, {
+            rejected = scenario.rejected_action_without_message(self, game.act, pilot, {
                 "action_id": action["id"], "targets": [target.ref], "pay": "auto",
             })
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
 
-        accepted = game.act("pilot:B", {
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {
             "action_id": tap["id"], "targets": [target.ref], "pay": "auto",
         })
-        self.assertTrue(accepted.ok, accepted.summary)
         game = self.replay(game, load=True)
         self.assertIsNone(self.resolve(game))
         current = game.state.cards[target.object_id]

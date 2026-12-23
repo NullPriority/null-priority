@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT, keep_all, load_assets, make_session
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.attachments import (
     AttachmentRelationError,
     attach_objects,
@@ -19,7 +17,6 @@ from quorune.attachments import (
     fortify_abilities_from_lines,
     fortify_attachment_allowed,
 )
-from quorune.carddb import CardDatabase
 from quorune.compiler.explore_templates import (
     ExploreExplorerEntry,
     SimultaneousExploreCoordinator,
@@ -37,7 +34,6 @@ from quorune.compiler.surveil_templates import (
     targeted_surveil_effect_template,
 )
 from quorune.counter_placement import CounterPlacementRequest, place_counters
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import CardInstance, StackItem
 from quorune.object_query import ObjectQueryResult
@@ -51,7 +47,6 @@ from quorune.permanent_designations import (
 )
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import FrozenMap, thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.library_surveillance import (
     SurveilArrangement,
     SurveilError,
@@ -92,9 +87,7 @@ from quorune.semantic_runtime import (
     ProliferateIntent,
     ProliferateSubject,
 )
-from quorune.semantics import SemanticProgram
 from quorune.team import TeamLedger
-from scripts.build_test_database import build_fixture_database
 
 
 def _make_object_row(
@@ -200,21 +193,16 @@ def _continuation(
 class RulesB4w12Cr701SweepTests(InheritedNativeFixture, unittest.TestCase):
     register_fixture_cards_on_add = False
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="b4w12_rules.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "fixed-attachment-actions-cards.json",
         ),
         deck_name="Rules B4-w12",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session4(self, seed: int):
         session = make_session(

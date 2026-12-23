@@ -35,6 +35,8 @@ from quorune.storm import (
     validated_storm_trigger,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 WARDEN_STATIC = (
@@ -135,10 +137,7 @@ class B7w10StationRulesTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -341,11 +340,7 @@ class B7w10StationRulesTests(unittest.TestCase):
         self._pass_until(session, lambda: not engine.state.stack)
         self.assertEqual({"charge": 10}, source.counters)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "b7w10-station-doubled"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "b7w10-station-doubled")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_b7w10_station_cost_creature_phasing_uses_pinned_lki_or_fails_closed(self) -> None:
@@ -396,10 +391,7 @@ class B7w10StormRulesTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _session(self, seed: int, *, players: int = 4):
         session = make_session(

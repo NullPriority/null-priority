@@ -4,16 +4,12 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from quorune import apply_json_patch, view_hash
 from quorune.abilities import ActivatedAbility
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.land_play_mana_model import LAND_PLAY_MANA_CAPABILITY, LandPlayManaOutput
 from quorune.mana_ability_runtime import _land_ability_colors
@@ -24,9 +20,9 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.mana_abilities import fixed_mana_specs_from_descriptors
 from quorune.turn_history import land_played_this_turn, reset_turn_history
 from quorune.turn_history_model import LAND_PLAY_HISTORY_EVENT, TurnHistory, TurnHistoryEvent
-from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_reflexive_payments as witnesses
+from native_database_fixture import native_database_teardown
 
 
 PRINTED = "{T}: Add {U}. If you played a land this turn, add {B} instead."
@@ -103,7 +99,7 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
     resolve = helper.resolve
     replay = helper.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='land-play-mana.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -111,15 +107,10 @@ class LandPlayManaRuntimeTests(unittest.TestCase):
             'incubation-druid-mana-cards.json',
         ),
         deck_name='Land-play mana witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=24,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def river(self, game):
         source = self.add(game.engine, "River of Tears", seat="B", zone="exile", ref="river-source")

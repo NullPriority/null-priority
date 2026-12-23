@@ -15,6 +15,7 @@ from quorune.drawing import (
     validate_prepared_draw,
 )
 from quorune.replacement import PreventDraw, ReplacementClass, ReplacementEffect
+from native_database_fixture import native_database_teardown
 
 
 class DrawBoundaryTests(unittest.TestCase):
@@ -22,9 +23,7 @@ class DrawBoundaryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     session_without_replacements = fixtures.DrawResultCoordinatorTests.session_without_replacements
     install_real_result_doubler = fixtures.DrawResultCoordinatorTests.install_real_result_doubler

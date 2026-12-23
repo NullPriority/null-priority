@@ -109,8 +109,7 @@ class OpponentDiscardResultTests(InheritedNativeFixture, unittest.TestCase):
         game.state.config.semantic_policy = "trusted_only"
         action = self.ready(game,spell,{"R":1,"C":2})
         self.checkpoint(game)
-        result = game.act("pilot:A",{"action_id":action["id"],"pay":"auto"})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario_fixture.accepted_action(self, game.act, "pilot:A",{"action_id":action["id"],"pay":"auto"})
         self.resolve_top(game)
         self.assertFalse(any(item.source_object_id==card.object_id for item in game.state.stack))
         self.assertEqual("graveyard",game.state.cards[card.object_id].zone)

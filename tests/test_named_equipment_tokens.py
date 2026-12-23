@@ -1,4 +1,5 @@
 """CR 111.3, 201.5a, 301.5 and 702.6a: intrinsic Equipment token programs."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -152,8 +153,7 @@ class NamedEquipmentNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertIn(creature.ref,offered['target_schema']['legal_refs'])
         self.reject(s,'D',command)
         before=sum(s.state.players[token.controller].mana_pool.values())
-        accepted=s.act('pilot:'+token.controller,command)
-        self.assertTrue(accepted.ok,accepted.summary)
+        accepted = scenario.accepted_action(self, s.act, 'pilot:'+token.controller,command)
         self.assertEqual(ability.mana['GENERIC'],before-sum(s.state.players[token.controller].mana_pool.values()))
         self.replay(s,load=True)
         self.assertIsNone(self.resolve(s))
@@ -214,8 +214,7 @@ class NamedEquipmentNativeTests(InheritedNativeFixture,unittest.TestCase):
         self.assertIn(decision.kind,('semantic.target','trigger.target'),[item.to_dict() for item in s.state.stack])
         self.reject(s,'A',{'action_id':'choose','targets':[foreign.ref]})
         self.reject(s,'D',{'action_id':'choose','targets':[target.ref]})
-        result=s.act('pilot:A',{'action_id':'choose','targets':[target.ref]})
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, s.act, 'pilot:A',{'action_id':'choose','targets':[target.ref]})
         self.assertIsNone(self.resolve(s))
         self.assertTrue(s.state.cards[target.object_id].tapped)
         self.assertFalse(s.state.cards[foreign.object_id].tapped)

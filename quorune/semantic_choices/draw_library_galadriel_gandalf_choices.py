@@ -29,13 +29,11 @@ from ..semantic_runtime.draw_library_05_runtime import (
 )
 from ..semantic_runtime.ring_intent import BeginRingTemptationIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

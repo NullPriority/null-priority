@@ -6,12 +6,10 @@ from pathlib import Path
 from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 TEXT=('Flying\nWhenever Ultron attacks, he connives. (Draw a card, then discard a card. If you discarded a nonland card, '
       'put a +1/+1 counter on this creature.)\nWhenever a creature you control connives, you may pay {1}. '
@@ -32,9 +30,7 @@ class ControlledConniveTriggerTests(InheritedNativeFixture,unittest.TestCase):
         cards.extend((source,row(1,'Connive Nonland','Instant','{1}',1,'You gain 1 life.'),))
         fixture=folder/'controlled-connive.json';fixture.write_text(json.dumps({**base,'cards':cards,'rulings':[]}),encoding='utf8')
         database=folder/'controlled-connive.sqlite3';build_fixture_database([fixture],database)
-        cls.db=CardDatabase(database);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Controlled Connive',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Controlled Connive')
 
     def test_original_attacking_connive_and_controlled_payment_are_independent(self):
         record=self.db.lookup('Ultron, Unlimited',fuzzy=False);opts={'capability_registry':self.registry,'capability_profile':'commander_review'}

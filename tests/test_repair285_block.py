@@ -1,3 +1,4 @@
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from unittest.mock import patch
@@ -53,16 +54,14 @@ class PaymentTests(InheritedNativeFixture, unittest.TestCase):
         blocks = {blocker.ref: attacker.ref}
         if double:
             blocks[pieces["extra"].ref] = attacker.ref
-        result = game.act("pilot:A", {"action_id": "block", "blocks": blocks})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "block", "blocks": blocks})
         self.assertEqual("combat.block_payment", game.state.pending_decision.kind)
         return game, pieces, blocker
 
     def test_payment_and_declaration_share_priority(self):
         game, pieces, blocker = self.offer()
         self.assertFalse(game.state.stack)
-        result = game.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": True})
         self.assertEqual([pieces["observer"].object_id, blocker.object_id],
                          [item.source_object_id for item in game.state.stack])
         self.assertFalse(game.state.pending_trigger_batches)
@@ -72,8 +71,7 @@ class PaymentTests(InheritedNativeFixture, unittest.TestCase):
         quote = game.state.pending_decision.payload_by_actor["B"]
         self.assertEqual(2, len(quote["costs"]))
         ZoneTransitionOwner(game.engine).move_card(pieces["tax"].object_id, "graveyard", reason="tax ends")
-        result = game.act("pilot:B", {"action_id": "choose", "pay": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": True})
         self.assertEqual({"block-cost-mana", "extra-land"}, {
             c.ref for c in game.state.cards.values() if c.controller == "B" and c.tapped
         })

@@ -7,6 +7,8 @@ Run target:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import copy
 from dataclasses import replace
 import hashlib
@@ -155,14 +157,7 @@ def _build_session(
 
     config = GameConfig(seed=seed)
     engine = CommanderEngine.create(db, decks, first_player="A", config=config, semantics=sem)
-    orig_trusted = engine.semantic_program_is_current_trusted
-
-    def _is_trusted(program):
-        if program is not None and program.key in target_keys:
-            return True
-        return orig_trusted(program)
-
-    engine.semantic_program_is_current_trusted = _is_trusted
+    p2_session.trust_program_keys(engine, target_keys)
     session = CommanderSession._from_opening(db, decks, engine)
     return session, trusted_reg
 

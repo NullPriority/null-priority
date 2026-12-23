@@ -1,21 +1,15 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.shared_type_doors import ROOM_DOOR_AMOUNT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_nonmodal_face_mana_value as room_cases
 
@@ -26,7 +20,7 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
     resolve_room_abilities = room_cases.NonmodalFaceManaValueRuntimeTests.resolve_room_abilities
     room = "Archive Corridor // Lantern Court"
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="room-token-size.sqlite",
         sources=(
             "bound-effect-program-cards.json",
@@ -34,8 +28,6 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
             "mirror-room-fractured-realm-cards.json",
         ),
         deck_name="Door count token witness",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def new_tokens(self, game):
@@ -55,8 +47,7 @@ class RoomDoorCountTokenTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", {"action_id":offer["id"],"pay":"auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id":offer["id"],"pay":"auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":offer["id"],"pay":"auto"})
         game = self.replay(game, load=True)
         self.resolve_room_abilities(game, "pilot:A")
         token, = self.new_tokens(game)

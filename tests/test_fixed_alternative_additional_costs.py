@@ -35,6 +35,8 @@ from quorune.rules.casting_additional_cost_groups import (
 )
 from quorune.rules.casting_additional_costs import AdditionalCostError
 from quorune.session import CommanderSession
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -243,10 +245,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -441,11 +440,7 @@ class FixedAlternativeAdditionalCostRuntimeTests(unittest.TestCase):
         self.assertEqual(37, engine.state.players["A"].life)
         self.assertEqual("stack", spell.zone)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-life-cast-cost-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-life-cast-cost-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_fixed_life_cost_stale_payment_rolls_back(self):

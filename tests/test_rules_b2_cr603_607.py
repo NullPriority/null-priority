@@ -35,6 +35,7 @@ from quorune.rules.enchanted_departure_return import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneChangeOccurrence
+from native_database_fixture import native_database_teardown
 
 
 def _move_with_chosen_name(test: unittest.TestCase, engine, card, name: str):
@@ -56,9 +57,7 @@ class B2CR603TriggerRuleTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)
@@ -212,9 +211,7 @@ class B2CR607LinkedAbilityTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b2_607_2d_independent_chosen_name_sources_stay_isolated(self) -> None:
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=607204)

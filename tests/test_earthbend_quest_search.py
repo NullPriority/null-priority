@@ -2,33 +2,23 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.target_source import TARGETING_SOURCE_CONTEXT
-from scripts.build_test_database import build_fixture_database
 
 
 class EarthbendQuestSearchTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='earthbend-quest-search.sqlite3',
         sources=('bound-effect-program-cards.json', 'earthbend-quest-search-cards.json'),
         deck_name='Earthbend and Landfall',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def verified_command(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def native_landfall(self, seed, *, counters, prevented=False, response=None):
         game = self.session(seed)

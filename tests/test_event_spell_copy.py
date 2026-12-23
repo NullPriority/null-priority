@@ -12,7 +12,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from test_qualified_zone_event_queries import query_record
 import test_activation_public_state as native
 from quorune.carddb import CardDatabase
@@ -384,8 +384,7 @@ class EventSpellCopyNativeTests(unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def finish(self,session):
         for _ in range(10):

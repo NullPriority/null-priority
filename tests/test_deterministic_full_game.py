@@ -15,6 +15,7 @@ from quorune import (
 from quorune.cli import _scripted_choice
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import replay_record
+from native_database_fixture import native_database_teardown
 
 
 class DeterministicFourPlayerSoakTests(unittest.TestCase):
@@ -22,9 +23,7 @@ class DeterministicFourPlayerSoakTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, _, _ = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     @staticmethod
     def _micro_pool() -> DeckDefinition:

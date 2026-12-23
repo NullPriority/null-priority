@@ -38,6 +38,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from scripts.work_selection_cohort_measurements import _bound_effect_program_measurement
+from native_database_fixture import native_database_teardown
 
 
 def query_record(text: str) -> CardRecord:
@@ -210,19 +211,14 @@ class QualifiedZoneEventCompilerTests(unittest.TestCase):
 
 
 class QualifiedZoneEventRuntimeTests(unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='qualified-zone.sqlite3',
         sources=('bound-effect-program-cards.json', 'qualified-zone-event-cards.json'),
         deck_name='Generic Query Deck',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=99,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     session = bound_witnesses.BoundEffectProgramRuntimeTests.session
     add = bound_witnesses.BoundEffectProgramRuntimeTests.add

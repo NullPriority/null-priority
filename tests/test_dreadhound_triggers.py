@@ -18,6 +18,7 @@ from quorune.rules.event_subscriptions import (
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_discovery import semantic_event_condition_matches
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -28,9 +29,7 @@ class DreadhoundTriggerTests(unittest.TestCase):
         cls.db = CardDatabase(PINNED_DB)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_dreadhound_compiles_exact_and_binds_strictly(self):
         record = self.db.lookup("Dreadhound", fuzzy=False)

@@ -3,8 +3,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -17,11 +15,7 @@ from quorune.rules.aggregated_arrival_counters import (
     matched_arrival_identities,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 PROFILE = "commander_review"
@@ -30,7 +24,7 @@ FIXTURES = ROOT / "tests" / "fixtures"
 
 
 class ControlledTokenArrivalCounterTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='matched-token-arrival.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -41,8 +35,6 @@ class ControlledTokenArrivalCounterTests(InheritedNativeFixture, unittest.TestCa
             'controlled-token-arrival-cards.json',
         ),
         deck_name='Matched token entries',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def original(self, game):

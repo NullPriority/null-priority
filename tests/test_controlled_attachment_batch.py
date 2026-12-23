@@ -20,12 +20,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 
 
 class ControlledAttachmentBatchNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='attachment-set.sqlite3',
         sources=('bound-effect-program-cards.json', 'controlled-attachment-batch-cards.json'),
         deck_name='Controlled attachment set witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def attach_fixture(self, session, card, target):

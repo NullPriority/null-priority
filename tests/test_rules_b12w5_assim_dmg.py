@@ -8,9 +8,7 @@ from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import GameRuleError
 from quorune.model import StackItem
 from quorune.phasing import commit_untap_phasing, phase_out_permanent, plan_untap_phasing
@@ -20,11 +18,11 @@ from quorune.rules.borg_assimilation import (
     assimilate_permanent,
     pair,
 )
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_snapshots import source_snapshot
 from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database, read_card_fixture
+from native_database_fixture import finish_bound_native_database
 
 BORG_TEXT = (
     "Affinity for artifact creatures\n"
@@ -148,13 +146,7 @@ class RulesB12W5AssimilationAndDamageTests(InheritedNativeFixture, unittest.Test
         fixture.write_text(json.dumps({**base, "cards": cards, "rulings": []}), encoding="utf8")
         db = folder / "b12w5.sqlite3"
         build_fixture_database([fixture], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B12w5",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, db, deck_name="B12w5")
 
     @classmethod
     def tearDownClass(cls) -> None:

@@ -12,6 +12,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_ability_source_counter_targets as native
+from native_database_fixture import native_database_teardown
 
 
 class CompiledReviewedSpellConsumerTests(unittest.TestCase):
@@ -27,18 +28,13 @@ class CompiledReviewedSpellConsumerTests(unittest.TestCase):
     settle = native.AbilitySourceCounterRuntimeTests.settle
     replay = native.AbilitySourceCounterRuntimeTests.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='compiled-reviewed-spells.sqlite3',
         sources=('bound-effect-program-cards.json', 'compiled-reviewed-spell-cards.json'),
         deck_name='Compiled reviewed spells',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def cast(self, session, source, targets=(), *, seat="A", **choices):
         self.priority(session, seat)

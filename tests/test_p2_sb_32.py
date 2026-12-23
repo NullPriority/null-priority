@@ -23,6 +23,8 @@ Covers:
 
 from __future__ import annotations
 
+from tests import p2_session_fixture as p2_session
+
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
@@ -81,6 +83,7 @@ from quorune.semantic_runtime.tokens_counters_01_runtime import (
 from quorune.semantics import SemanticRegistry
 from quorune.session import CommanderSession
 from quorune.turn_history import record_creature_attack_history
+from native_database_fixture import native_database_teardown
 
 _ROOT = Path(__file__).resolve().parents[1]
 _REGISTRY_PATH = _ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -106,19 +109,7 @@ def _build_session(db: CardDatabase, seed: int = 20261220) -> tuple[CommanderSes
     register_current_fixture_programs(db, sem, records, capability_registry=default_reg)
     engine = CommanderEngine.create(db, decks, first_player="A", config=GameConfig(seed=seed), semantics=sem)
     session = CommanderSession._from_opening(db, decks, engine)
-    for _ in range(16):
-        dec = session.state.pending_decision
-        if dec is None or dec.kind == "priority":
-            break
-        principals = session.pending_principals()
-        if not principals:
-            break
-        if dec.kind == "mulligan.declare":
-            res = session.act(principals[0], {"action_id": "keep"})
-        else:
-            break
-        if not res.ok:
-            break
+    p2_session.finish_declared_mulligans(session)
     return session, default_reg
 
 
@@ -266,9 +257,7 @@ class RegisteredDoctorTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_fenric_cast_announces_targets_before_each_chapter(self):
         game = self.session(70302133)

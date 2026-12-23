@@ -22,6 +22,7 @@ from quorune.record import authoritative_state_hash,checkpoint_state
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.untap_restraint_model import AttachedUntapRestraintSpec,UNTAP_RESTRAINT_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 ABSOLUTE="Enchanted creature loses all abilities and can't become untapped."
@@ -130,8 +131,7 @@ class AttachedUntapRestraintNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Attached untap',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def twiddle(self,session,spell,target):
         self.cast(session,'B',spell,[target.ref])

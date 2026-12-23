@@ -12,8 +12,6 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY
 from quorune.record import authoritative_state_hash
@@ -23,6 +21,7 @@ from test_qualified_zone_event_queries import query_record
 from test_controller_creature_keyword_absence import register_card
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class OptionalDrawDiscardCompilerTests(unittest.TestCase):
@@ -52,10 +51,8 @@ class OptionalDrawDiscardRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'optional-sequence.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/optional-draw-discard-sequences.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Optional draw discard',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Optional draw discard')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -149,7 +146,7 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
     PROFILE = "commander_review"
     SOURCE = "Moon-Circuit Hacker"
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='entry-exempt-draw-discard.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -159,8 +156,6 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
             'committed-damage-dealer-optional-draw-cards.json',
         ),
         deck_name='Entry-exempt draw and discard',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_whole_hacker_binds_its_exact_damage_source_and_fixed_private_instructions(self):
@@ -267,8 +262,7 @@ class EntryExemptDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, original, dredger
 
     def accept(self, game, seat, command):
-        result = game.act(f"pilot:{seat}", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", command)
 
     def apply_draw(self, game, hand):
         pending = self.resolve(game)

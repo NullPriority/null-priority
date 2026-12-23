@@ -18,7 +18,6 @@ from ..semantic_runtime.combat_triggers_otherworldly_lunar_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -44,12 +43,7 @@ from ..semantic_runtime.combat_triggers_15_runtime import (
     TriarchStalkerRelayIntent,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.combat_triggers_05_runtime import (
     MOKU_CAPABILITY,
@@ -80,7 +74,6 @@ from ..semantic_runtime.combat_triggers_12_runtime import (
     is_battalion_met,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
     SemanticChoiceRequest,
@@ -110,7 +103,6 @@ from ..semantic_runtime.combat_triggers_storm_foray_runtime import (
     predict_amassed_army_power,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -135,6 +127,8 @@ from ..semantic_runtime.combat_triggers_goblin_interpret_runtime import (
     InterpretTheSignsScryIntent,
     _library_top_refs,
 )
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b2_41_choices ===
@@ -602,13 +596,8 @@ class MokuMeanderingDrummerChoiceHandler:
                 field_name="pay_generic_1",
                 legal_values=(MOKU_OPTION_PAY, MOKU_OPTION_DECLINE),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": MOKU_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                MOKU_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -929,8 +918,7 @@ class StormTheSeedcoreChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = legal_controlled_creatures(host_or_query, controller)
         if not own_refs:
             return automatic_preparation(
@@ -969,8 +957,7 @@ class StormTheSeedcoreChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         allocations = _parse_counter_allocations(response)
         legal = set(legal_controlled_creatures(host_or_query, controller))
         for ref, _ in allocations:
@@ -1002,8 +989,7 @@ class ForayOfOrcsAmassChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         armies = legal_controlled_armies(host_or_query, controller)
         if not armies:
             return prepare_choice_request(effect,
@@ -1049,8 +1035,7 @@ class ForayOfOrcsAmassChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_choice = _extract_single_ref(response, "army_ref")
         armies = set(legal_controlled_armies(host_or_query, controller))
         if raw_choice == FORAY_CREATE_ARMY_OPTION:
@@ -1104,8 +1089,7 @@ class ForayOfOrcsDamageChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         opp_refs = legal_opponent_creatures(host_or_query, controller)
         if not opp_refs:
             return automatic_preparation(
@@ -1148,8 +1132,7 @@ class ForayOfOrcsDamageChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_opponent_creatures(host_or_query, controller))
         if target_ref not in legal:
@@ -1228,8 +1211,7 @@ class GoblinPsychopathCoinFlipHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1260,8 +1242,7 @@ class GoblinPsychopathCoinFlipHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1296,8 +1277,7 @@ class InterpretTheSignsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         top_refs = _library_top_refs(host_or_query, controller, INTERPRET_SCRY_COUNT)
         if not top_refs:
             return automatic_preparation(
@@ -1331,8 +1311,7 @@ class InterpretTheSignsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = request.choice.legal_refs
         bottom_refs = _extract_multi_refs(response, "bottom_refs")
         if len(set(bottom_refs)) != len(bottom_refs):

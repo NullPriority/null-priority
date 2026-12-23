@@ -1,4 +1,5 @@
 """Completed creature exploration is distinct from reveal, counters and new objects."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
@@ -17,6 +18,7 @@ from quorune.semantic_runtime.intents import ExploreCompletedIntent
 from quorune.semantic_runtime.context import SemanticSourceContext
 import quorune.semantic_runtime.explore as owner
 from test_explore_rules import _context, _row
+from native_database_fixture import native_database_teardown
 
 
 class ExploreEventOwnerTests(unittest.TestCase):
@@ -201,10 +203,7 @@ class ExploreEventNativeTests(unittest.TestCase):
         cls.deck = DeckDefinition('Explore completion observers',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_crime import CrimeNativeTests as _crime
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _actions
@@ -227,8 +226,7 @@ class ExploreEventNativeTests(unittest.TestCase):
         for _ in range(40):
             if not any(item.ref == top for item in session.state.stack):return
             self.assertEqual('priority',session.state.pending_decision.kind)
-            result = session.act(session.pending_principals()[0],{'action_id':'pass'})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, session.pending_principals()[0],{'action_id':'pass'})
         self.fail('Explore witness top did not resolve')
 
     def settle(self,session,*,target=None):
@@ -251,8 +249,7 @@ class ExploreEventNativeTests(unittest.TestCase):
                 command = {'action_id':'choose','targets':[target]}
             elif decision.kind == 'semantic.choice':return session
             else:self.fail('Unexpected explore event decision '+decision.kind)
-            result = session.act(principal,command)
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, principal,command)
         self.fail('Explore observer results did not settle')
 
     def observers(self,session):

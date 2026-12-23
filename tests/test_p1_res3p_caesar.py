@@ -21,6 +21,7 @@ from quorune.reflexive_trigger_model import (
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Caesar, Legion's Emperor"
@@ -52,10 +53,7 @@ class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_default_fails_closed_extended_exact_and_model_validation(self):
         rec = self.db.lookup(CARD, fuzzy=False)
@@ -133,8 +131,7 @@ class CaesarLegionsEmperorTests(InheritedNativeFixture, unittest.TestCase):
         self.assertNotIn(caesar.ref, choice_schema["legal_refs"])
 
         # Sacrifice Grizzly Bears -> queues reflexive choose-two modal trigger.
-        res = game.act("pilot:A", {"action_id": "choose", "cards": [fodder.ref]})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "cards": [fodder.ref]})
         self.assertEqual("graveyard", game.state.cards[fodder.object_id].zone)
 
         # Next decision: choose two modes (mode_1: two 1/1 Soldier tokens + mode_3: damage = token count to B).

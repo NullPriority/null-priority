@@ -23,7 +23,6 @@ from ..semantic_runtime.charge_counter_spell_burn_and_zenith_exile_shuffle impor
     legal_any_target_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,

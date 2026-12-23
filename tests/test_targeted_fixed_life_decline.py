@@ -64,10 +64,9 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
         self.priority(game, "A")
         offer = self.action(game, "A", game.state.cards[source.object_id])
         option = offer["cost_options"][0]["id"]
-        result = game.act("pilot:A", {
+        result = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": ["B"], "cost_option": option, "pay": "auto",
         })
-        self.assertTrue(result.ok, result.summary)
         decision = self.resolve(game)
         self.assertIsNotNone(decision)
         self.assertEqual("semantic.choice", decision.kind)
@@ -75,8 +74,7 @@ class TargetedFixedLifeDeclineTests(InheritedNativeFixture, unittest.TestCase):
         return game, hand
 
     def choose(self, game, *, pay):
-        result = game.act("pilot:B", {"action_id": "choose", "pay": pay})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "pay": pay})
         self.assertFalse(game.state.stack)
 
     def test_paid_target_keeps_hand_and_replays_after_loading(self):

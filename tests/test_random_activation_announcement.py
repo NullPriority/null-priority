@@ -10,13 +10,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.random_activation_target import RANDOM_ACTIVATION_TARGET_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import finish_bound_native_database
 
 
 class RandomActivationAnnouncementTests(InheritedNativeFixture, unittest.TestCase):
@@ -30,12 +28,7 @@ class RandomActivationAnnouncementTests(InheritedNativeFixture, unittest.TestCas
             fixture_dir / "flagbearer-target-requirements-cards.json",
             fixture_dir / "random-activation-announcement-cards.json",
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Random activation witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Random activation witness")
 
     @classmethod
     def tearDownClass(cls):
@@ -66,8 +59,7 @@ class RandomActivationAnnouncementTests(InheritedNativeFixture, unittest.TestCas
         self.assertFalse(game.act("pilot:A", {"action_id":action["id"], "targets":[flag.ref], "pay":"auto"}).ok)
         self.assertFalse(game.act("pilot:D", {"action_id":action["id"], "pay":"auto"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:A", {"action_id":action["id"], "pay":"auto"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":action["id"], "pay":"auto"})
         activated, = [item for item in game.state.stack if item.kind == "activated_ability"]
         self.assertEqual([flag.ref], activated.targets, "server announces the required target")
         ward, = [item for item in game.state.stack if item.semantic_key == "builtin:ward"]
@@ -77,8 +69,7 @@ class RandomActivationAnnouncementTests(InheritedNativeFixture, unittest.TestCas
         self.assertNotIn(private.ref, json.dumps(game.packet("pilot:D", full=True)))
         self.assertEqual("semantic.choice", self.resolve(game).kind)
         game = self.replay(game, load=True)
-        paid = game.act("pilot:A", {"action_id":"choose", "pay":True})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id":"choose", "pay":True})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("graveyard", game.state.cards[flag.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool["C"])

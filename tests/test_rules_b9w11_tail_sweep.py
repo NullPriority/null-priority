@@ -31,12 +31,9 @@ from unittest.mock import patch
 
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.carddb_characteristics import _copy_values
 from quorune.damage_source import DamageSourceSnapshot
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.damage_snapshots import source_snapshot
 from quorune.rules.enduring_story import has_story, synchronize_enduring_story
 from quorune.rules.source_references import (
@@ -46,6 +43,7 @@ from quorune.rules.source_references import (
 )
 from quorune.rules.stack_damage_sources import SOURCE_DAMAGE_CONTEXT
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class B9w11EnduringStory702195cTests(InheritedNativeFixture, unittest.TestCase):
@@ -103,16 +101,7 @@ class B9w11EnduringStory702195cTests(InheritedNativeFixture, unittest.TestCase):
         )
         database = folder / "b9w11-702-195c.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "B9w11 CR 702.195c",
-            [
-                DeckEntry("Generic Bound Commander", 1, "commander"),
-                DeckEntry("Generic Bound Plains", 30),
-            ],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, database, deck_name="B9w11 CR 702.195c")
 
     @classmethod
     def tearDownClass(cls) -> None:

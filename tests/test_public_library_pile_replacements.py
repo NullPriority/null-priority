@@ -141,8 +141,7 @@ class PublicLibraryPileReplacementTests(InheritedNativeFixture, unittest.TestCas
                     if ability.loyalty_delta == delta)
         command = {"action_id": f"activate:{source.ref}:{ability.ability_id}", "targets": list(targets)}
         self.reject(game, "B", command)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def dihada_choice(self, game):
         decision = game.state.pending_decision

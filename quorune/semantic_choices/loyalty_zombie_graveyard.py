@@ -26,7 +26,6 @@ from ..semantic_runtime.loyalty_zombie_graveyard import (
     legal_battlefield_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -37,6 +36,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _extract_announced_target_ref(item: Any, effect: Mapping[str, Any]) -> str:
@@ -82,8 +82,7 @@ class MillConditionalSubtypeDrainChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         del host_or_query
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mill_count = int(effect.get("mill_count", DEFAULT_MILL_COUNT))
         subtype = str(effect.get("subtype", DEFAULT_SUBTYPE) or DEFAULT_SUBTYPE).strip().lower()
         life_loss = int(effect.get("life_loss", DEFAULT_DRAIN_LIFE_LOSS))
@@ -140,8 +139,7 @@ class LoyaltySubtypeShrinkChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         subtype = str(effect.get("subtype", DEFAULT_SUBTYPE) or DEFAULT_SUBTYPE).strip().lower()
         loyalty_delta = int(effect.get("loyalty_delta", -2))
         legal_refs = legal_battlefield_creature_refs(host_or_query)
@@ -214,8 +212,7 @@ class LoyaltySubtypeShrinkChoiceHandler:
         response: Any,
     ) -> SemanticChoiceCompletion:
         del request
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         subtype = str(effect.get("subtype", DEFAULT_SUBTYPE) or DEFAULT_SUBTYPE).strip().lower()
         loyalty_delta = int(effect.get("loyalty_delta", -2))
         legal_refs = set(effect.get("legal_refs") or legal_battlefield_creature_refs(host_or_query))
@@ -260,8 +257,7 @@ class GrantTurnSubtypeGraveyardCastChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         del host_or_query
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         subtype = str(effect.get("subtype", DEFAULT_SUBTYPE) or DEFAULT_SUBTYPE).strip().lower()
         loyalty_delta = int(effect.get("loyalty_delta", -3))
         return automatic_preparation(

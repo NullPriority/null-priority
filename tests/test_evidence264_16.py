@@ -1,5 +1,6 @@
 """CR 113 and 115 regression witnesses for ordinary removal and announced targets."""
 
+import scenario_protocol_fixture as scenario
 import unittest
 from itertools import permutations
 
@@ -62,8 +63,7 @@ class AbilityAndTargetTests(unittest.TestCase):
                 for invalid in ([bodies[0].ref] * 2, [dead.ref], ["D"]):
                     f.reject(game, {**command, "targets": invalid})
                 chosen = [body.ref for body in bodies[:count]]
-                result = game.act("pilot:A", {**command, "targets": chosen})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {**command, "targets": chosen})
                 game = f.replay(game, load=True)
                 item, = game.state.stack
                 self.assertEqual(chosen, item.targets)
@@ -92,8 +92,7 @@ class AbilityAndTargetTests(unittest.TestCase):
         self.assertEqual((legal,), f._choice(game, "C"))
         for _ in range(2):
             before = authoritative_state_hash(game.state), len(game.commands)
-            result = game.act("pilot:C", {"action_id": "choose", "targets": [subject]})
-            self.assertFalse(result.ok, result.summary)
+            result = scenario.rejected_action(self, game.act, "pilot:C", {"action_id": "choose", "targets": [subject]})
             self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
             self.assertEqual([old], f._item(game, subject).targets)
             game = f.replay(game, load=True)

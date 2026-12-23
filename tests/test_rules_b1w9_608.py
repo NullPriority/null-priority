@@ -27,6 +27,7 @@ from quorune.semantic_choices.engine_coordination import (
     validate_untargeted_distribution,
 )
 from quorune.semantic_choices.model import DistributionChoice, SemanticChoiceError
+from native_database_fixture import native_database_teardown
 
 
 class B1w9Cr608Tests(unittest.TestCase):
@@ -36,9 +37,7 @@ class B1w9Cr608Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 3):
         session = make_session(

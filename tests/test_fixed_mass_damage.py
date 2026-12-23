@@ -3,8 +3,6 @@ from __future__ import annotations
 import copy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -51,6 +49,8 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.fixed_damage_set_handlers import (
     FixedDamageSetHandler,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _SnapshotQuery:
@@ -256,9 +256,7 @@ class FixedMassDamageCompilerTests(unittest.TestCase):
         cls.base = cls.db.lookup("Lightning Bolt")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, text, *, type_line="Sorcery"):
         return compile_oracle_card(
@@ -458,9 +456,7 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name, *, players, seed):
         deck = copy.deepcopy(self.mishra)
@@ -617,11 +613,7 @@ class FixedMassDamageRuntimeTests(unittest.TestCase):
         self.stage_spell(session, source, program)
         self.pass_stack(session)
         expected = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-mass-damage"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-mass-damage")
         self.assertEqual(expected, replay["final_state_hash"])
 
     def test_fixed_set_damage_projects_no_hidden_zone_cards(self):

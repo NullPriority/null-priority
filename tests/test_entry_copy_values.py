@@ -131,6 +131,7 @@ class EntryCopyValueModelTests(unittest.TestCase):
 
 
 import test_fixed_copy_type_exceptions as copies
+from native_database_fixture import native_database_teardown
 
 
 class EntryCopyValueCompilerBoundaryTests(unittest.TestCase):
@@ -218,8 +219,7 @@ class EntryCopyValueRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Copy values',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def start(self,seed,name,*,target_zone='battlefield',target_seat='A',target_name='Elvish Visionary'):
         s=self.session(seed);e=s.engine

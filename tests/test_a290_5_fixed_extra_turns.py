@@ -1,4 +1,5 @@
 """Recovered regression cases from test_fixed_extra_turns."""
+import scenario_protocol_fixture as scenario
 from tests.test_fixed_extra_turns import (
     InheritedNativeFixture,
     Path,
@@ -43,8 +44,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
 
     def reject(self, game, seat, command):
         initial = authoritative_state_hash(game.state)
-        result = game.act(f"pilot:{seat}", command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, f"pilot:{seat}", command)
         self.assertEqual(initial, authoritative_state_hash(game.state))
 
     def assert_private_view(self, game, seat, *, visible=(), hidden=()):
@@ -119,8 +119,7 @@ class CompensatedTurnControlNativeTests(InheritedNativeFixture, unittest.TestCas
         self.assertIn("pass", own.allowed_actions)
         self.assertIn("concede", own.allowed_actions)
         self.reject(game, "A", {"action_id": "pass"})
-        result = game.act("pilot:B", {"action_id": "pass"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "pass"})
         self.until(game, lambda s: s.state.active_player != "B")
         self.assertEqual("C", game.state.active_player)
         self.assert_private_view(game, "A", hidden=(private,))

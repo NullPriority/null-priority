@@ -3,21 +3,15 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.basic_land_types import BASIC_LAND_MANA
-from quorune.carddb import CardDatabase
 from quorune.compiler.token_templates import fixed_token_creation_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_basic_land_token import fixed_basic_land_token_payload_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 FIXTURE = ROOT / "tests/fixtures/fixed-basic-land-token-cards.json"
@@ -45,12 +39,10 @@ class FixedBasicLandTokenCompilerTests(unittest.TestCase):
 
 
 class FixedBasicLandTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='fixed-land-token.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-basic-land-token-cards.json'),
         deck_name='Fixed land token',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def assert_land_tokens(self, game, count):
@@ -80,8 +72,7 @@ class FixedBasicLandTokenNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assert_land_tokens(game, 1)
         self.assertEqual(4, game.state.cards[source.object_id].counters.get("time"))

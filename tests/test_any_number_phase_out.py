@@ -10,8 +10,6 @@ from unittest.mock import patch
 
 from common import ROOT
 import test_announced_phase_out as controls
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASE_OUT_ANY_NUMBER_SET_CAPABILITY
 from quorune.record import authoritative_state_hash
@@ -20,6 +18,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
@@ -51,16 +50,9 @@ class AnyNumberPhaseOutRuntimeTests(unittest.TestCase):
             "ability-source-counter-cards.json",
             "activation-view-equivalence-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Any-number phasing", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Any-number phasing")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_convoke_phases_only_controlled_nonlands_in_one_batch_and_replays(self):
         session = self.session(702_281)

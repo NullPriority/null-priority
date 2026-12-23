@@ -4,23 +4,17 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.discard_effect_origin import DISCARD_BATCH_EVENT
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.discarded_card_exile import (
     DISCARD_BATCH_TOKEN_CAPABILITY, discard_batch_token_effect, discarded_card_exile_runtime_dependencies,
 )
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Cryptcaller Chariot"
@@ -28,18 +22,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class DiscardBatchTokenCreationTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='discard-batch-tokens.sqlite3',
         sources=('bound-effect-program-cards.json', 'discard-batch-token-creation-cards.json'),
         deck_name='Discard batch tokens',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _discard_two(self, seed):
         game = self.session(seed)

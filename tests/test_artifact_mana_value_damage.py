@@ -60,8 +60,7 @@ class ArtifactDamageTests(unittest.TestCase):
                 for refs in ([foreign.ref], [bear.ref], [payment.ref, source.ref]):
                     self.reject(session, "A", {**cmd, "cost_objects": refs})
                 self.reject(session, "A", {**cmd, "targets": [foreign.ref]})
-                result = session.act("pilot:A", cmd)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:A", cmd)
                 self.assertEqual("graveyard", session.state.cards[paid.object_id].zone)
                 session = self.replay(session, load=True)
                 self.assertIsNone(self.resolve(session))

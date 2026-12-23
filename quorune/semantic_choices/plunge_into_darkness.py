@@ -22,7 +22,6 @@ from ..rules.plunge_into_darkness import (
     validate_sacrifice_selection,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

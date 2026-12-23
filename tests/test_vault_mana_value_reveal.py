@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -11,13 +9,9 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.colored_hand_reveal_model import MATCHED_MANA_REVEAL_CAPABILITY, MatchingManaValueHandRevealSpec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -92,8 +86,7 @@ class VaultManaValueRevealTests(InheritedNativeFixture, unittest.TestCase):
         for actor, invalid in proposals:
             self.assertFalse(game.act("pilot:"+actor,invalid).ok)
             self.assertEqual(before,authoritative_state_hash(game.state))
-        result = game.act("pilot:A",command)
-        self.assertTrue(result.ok,result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A",command)
         self.settle(game)
         count = sum(card.is_token and card.zone=="battlefield" and card.controller=="A"
                     and "treasure" in game.engine._type_parts(game.engine._effective_card_data(card)["type_line"])[1]

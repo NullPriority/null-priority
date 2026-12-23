@@ -1,4 +1,5 @@
 """Exercise real Saga placement, private zone choice, movement and replay."""
+import scenario_protocol_fixture as scenario
 from copy import deepcopy
 import json
 import unittest
@@ -9,6 +10,7 @@ from common import (
 )
 from quorune.engine import TURN_STEPS
 from quorune.record import authoritative_state_hash, checkpoint_envelope
+from native_database_fixture import native_database_teardown
 
 
 class OptionalOwnerDrawAndSubtypeEntryTests(unittest.TestCase):
@@ -16,9 +18,7 @@ class OptionalOwnerDrawAndSubtypeEntryTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.first, cls.second = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def game(self, *, spacecraft_zone):
         first, second = deepcopy(self.first), deepcopy(self.second)
@@ -39,8 +39,7 @@ class OptionalOwnerDrawAndSubtypeEntryTests(unittest.TestCase):
         game.state.players["A"].mana_pool.update(C=3, W=1, U=1)
         prepare_fixture_main_phase(game, "A")
         game.initial_checkpoint = checkpoint_envelope(game.state)
-        result = game.act("pilot:A", {"action_id": "cast:" + saga.ref, "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "cast:" + saga.ref, "pay": "auto"})
         self.until_decision(game, "semantic.target")
         return game, saga, ship, bear
 
@@ -53,8 +52,7 @@ class OptionalOwnerDrawAndSubtypeEntryTests(unittest.TestCase):
         self.fail("Expected " + kind)
 
     def choose(self, game, **answer):
-        result = game.act("pilot:A", {"action_id": "choose", **answer})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", **answer})
 
     def chapter_two(self, game, saga, ship):
         engine = game.engine

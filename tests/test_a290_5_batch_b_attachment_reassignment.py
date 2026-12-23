@@ -14,6 +14,7 @@ from tests.test_batch_b_attachment_reassignment import (
     load_default_capability_registry,
     unittest,
 )
+from native_database_fixture import finish_bound_native_database
 
 
 class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -37,10 +38,7 @@ class AttachmentReassignmentWitnesses(InheritedNativeFixture, unittest.TestCase)
         fixture.write_text(json.dumps({"schema_version": 1, "rulings": [], "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         database = folder / "attachment-reassignment.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Attachment moves", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Attachment moves")
 
     def test_equipment_cast_then_equip_cross_seat_guards_and_replay(self):
         game = self.session(906191)

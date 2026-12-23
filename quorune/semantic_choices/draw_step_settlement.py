@@ -9,13 +9,10 @@ from ..replacement.immutable import FrozenMap
 from ..rules.draw_step_drawing_settlement import DRAW_STEP_SETTLEMENT_VERSION_FIELD
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent, PayLifeIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

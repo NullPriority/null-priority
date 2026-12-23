@@ -28,6 +28,7 @@ from quorune.rules.mana_pool_payment import PoolManaUnit
 from quorune.turn_history import current_turn_history_events
 from scripts.build_test_database import build_fixture_database
 import test_blight
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class AssistRuntimeTests(unittest.TestCase):
@@ -50,15 +51,9 @@ class AssistRuntimeTests(unittest.TestCase):
             "fixed-self-cost-surface-cards.json", "state-based-destination-cards.json",
             "priced-mana-source-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Assist", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 16)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Assist", land_count=16)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _cast_offer(self, session, spell):
         context = session.packet("pilot:A", full=True)["decision"]["ctx"]

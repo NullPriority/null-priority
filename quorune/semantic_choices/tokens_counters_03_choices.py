@@ -31,7 +31,6 @@ from ..semantic_runtime.tokens_counters_04_runtime import (
 )
 from .bounded_hand_cast import _submitted_cast
 from .model import (
-    AutoContinue,
     CastOrDeclineChoice,
     ObjectChoice,
     ScalarChoice,
@@ -48,7 +47,6 @@ from ..semantic_runtime.tokens_counters_10_runtime import (
     WoodwurmAttackCommitIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -768,6 +766,7 @@ P2_B3_21_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b5_20_choices ===
 from .semantic_choice_helpers_01 import shared_extract_optional_ref_with_card_alias as _extract_optional_ref
+from .model import legal_refs_choice_context
 
 
 def _will_trigger_fourth_plan(
@@ -936,13 +935,8 @@ class ClaimTheKingdomLandfallChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": CLAIM_THE_KINGDOM_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                CLAIM_THE_KINGDOM_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1123,13 +1117,8 @@ class ClaimTheKingdomFourthPlanChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": CLAIM_THE_KINGDOM_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                CLAIM_THE_KINGDOM_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

@@ -60,6 +60,8 @@ from quorune.semantic_runtime.query_effect_amounts import resolve_public_query_a
 from quorune.semantic_runtime.values import resolve_semantic_value
 from quorune.trigger_processing import collect_trigger_items, enqueue_trigger_batch
 from scripts.build_test_database import _card_payload, build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -285,9 +287,7 @@ class PublicQueryEffectAmountCompilerTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, record: CardRecord):
         return compile_card_program(
@@ -736,9 +736,7 @@ class PublicQueryEffectAmountRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 4, assets=None):
         database, mishra, zimone = (self.db, self.mishra, self.zimone) if assets is None else assets
@@ -1458,10 +1456,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -1604,11 +1599,7 @@ class PublicQueryCharacteristicActionTests(unittest.TestCase):
         self.assertEqual(3, engine._numeric_stat(target.object_id, "toughness"))
         self.assertIn("vigilance", engine._combat_keywords(target))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-scaled-action"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-scaled-action")
         self.assertEqual(expected_hash, replay["final_state_hash"])
         self.assertGreater(expire_end_of_turn_continuous_effects(engine.state), 0)
         self.assertEqual(1, engine._numeric_stat(target.object_id, "power"))
@@ -1638,10 +1629,7 @@ class PublicCollectionQuantityActionTests(unittest.TestCase):
         cls.deck = DeckDefinition("Generic collection", [DeckEntry("Generic Blink Commander", 1, "commander"),
             DeckEntry("Generic Blink Plains", 15)], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def register(self, session):
         register_generated_programs(
@@ -1742,7 +1730,7 @@ class PublicCollectionQuantityActionTests(unittest.TestCase):
 
 
 class OptionalPublicCountTriggerNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='optional-public-count.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -1751,8 +1739,6 @@ class OptionalPublicCountTriggerNativeTests(InheritedNativeFixture, unittest.Tes
             'shared-creature-type-cards.json',
         ),
         deck_name='Optional public counts',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=14,
     )
 

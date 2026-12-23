@@ -40,7 +40,6 @@ from ..semantic_runtime.mana_casting_06_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -79,14 +78,10 @@ from ..semantic_runtime.mana_casting_tenacious_brazen_runtime import (
     count_controlled_artifacts,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
 
 
 # === p2_b5_54_choices ===
@@ -1251,13 +1246,8 @@ class TenaciousUnderdogBlitzDieChoiceHandler:
         return prepare_choice_request(effect,
             prompt=f"{TENACIOUS_UNDERDOG_NAME}: Resolve blitz death trigger (draw a card).",
             choice=ScalarChoice(field_name="decision", legal_values=(BRAZEN_BLADEMASTER_CHOICE_RESOLVE,)),
-            public_context=FrozenMap(
-                {
-                    "card_name": TENACIOUS_UNDERDOG_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TENACIOUS_UNDERDOG_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1298,13 +1288,8 @@ class TenaciousUnderdogBlitzSacChoiceHandler:
         return prepare_choice_request(effect,
             prompt=f"{TENACIOUS_UNDERDOG_NAME}: Resolve blitz end-step sacrifice trigger.",
             choice=ScalarChoice(field_name="decision", legal_values=(BRAZEN_BLADEMASTER_CHOICE_RESOLVE,)),
-            public_context=FrozenMap(
-                {
-                    "card_name": TENACIOUS_UNDERDOG_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TENACIOUS_UNDERDOG_NAME, self.capability, controller, source_ref,
             ),
         )
 

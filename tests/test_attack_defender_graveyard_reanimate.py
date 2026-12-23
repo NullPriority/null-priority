@@ -45,6 +45,7 @@ from quorune.semantic_runtime.attack_defender_graveyard_reanimate import (
     legal_defender_graveyard_creature_targets,
 )
 from quorune.semantic_runtime.creation_execution import execute_creation_intent
+from native_database_fixture import native_database_teardown
 
 RAKSHASA_DEBASER_ORACLE_ID = "db286eef-f0df-4f7c-8e06-957447166950"
 
@@ -230,9 +231,7 @@ class AttackDefenderGraveyardReanimateTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db = CardDatabase(_PINNED_DB)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_wire_spec_and_fragment_metadata(self) -> None:
         spec = json.loads(_WIRE_SPEC_PATH.read_text(encoding="utf-8"))

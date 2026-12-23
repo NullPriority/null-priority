@@ -14,6 +14,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_ability_label_composition as journeys
 import test_compiled_reviewed_spell_consumers as native
+from native_database_fixture import native_database_teardown
 
 
 class CompiledReviewedTriggerConsumerTests(unittest.TestCase):
@@ -31,18 +32,13 @@ class CompiledReviewedTriggerConsumerTests(unittest.TestCase):
     cast = native.CompiledReviewedSpellConsumerTests.cast
     advance = journeys.AbilityLabelCompositionTests.advance
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='compiled-reviewed-triggers.sqlite3',
         sources=('bound-effect-program-cards.json', 'compiled-reviewed-trigger-cards.json'),
         deck_name='Compiled reviewed triggers',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def ready(self, session, mana):
         session.state.players["A"].land_plays_remaining = 1

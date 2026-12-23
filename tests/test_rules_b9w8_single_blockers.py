@@ -17,6 +17,7 @@ from quorune.rules.influence import influence_at_turn_start
 from quorune.rules.variant_spec import Variant, VariantSpec, resolve_setup
 from quorune.target_source import TargetingSource
 from quorune.variant_setup import Card, Kind, Profile, Seat
+from native_database_fixture import native_database_teardown
 
 
 def _limited_range_planechase_position(
@@ -133,9 +134,7 @@ class RulesB9w8CopyCouldTargetTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.decks, cls.semantics = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(self.db, self.decks, self.semantics, seed=seed)

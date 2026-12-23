@@ -1,6 +1,4 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
@@ -9,18 +7,14 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime import characteristic_life_exchange as resolution
 from quorune.errors import GameRuleError
 from quorune.life_gain_permission import ALLOW_ALL_LIFE_GAIN, LifeGainPermissionSnapshot
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.characteristic_life_exchange import (
     CHARACTERISTIC_LIFE_EXCHANGE_CAPABILITY, CharacteristicLifeExchangeSpec,
     characteristic_life_exchange_program_dependencies, plan_characteristic_life_exchange,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class CharacteristicLifeExchangeTests(InheritedNativeFixture, unittest.TestCase):

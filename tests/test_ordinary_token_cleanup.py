@@ -444,8 +444,7 @@ class DecayedNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(session.act("pilot:A", illegal).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
         legal = {"action_id": "block", "blocks": {plain_ref: attacker.ref}}
-        result = session.act("pilot:A", legal)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", legal)
         self.until(session, lambda game: game.state.phase == "postcombat_main")
         self.assertEqual("graveyard", session.state.cards[attacker.object_id].zone)
         self.assertEqual("battlefield", session.state.cards[zombie.object_id].zone)

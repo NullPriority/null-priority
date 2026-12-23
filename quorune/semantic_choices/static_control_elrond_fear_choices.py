@@ -44,7 +44,6 @@ from ..semantic_runtime.static_control_elrond_fear_runtime import (
     resolve_x_value,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -53,6 +52,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import choice_source_binding
 
 
 def _extract_scalar(response: Any, field_name: str) -> str:
@@ -115,10 +115,7 @@ class ElrondScryChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _current_turn_sequence(host_or_query)
         prior_count = elrond_resolution_count(
             host_or_query, controller, source_ref, turn_sequence=turn_seq
@@ -186,10 +183,7 @@ class ElrondScryChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         placement = _extract_scalar(response, "scry_placement")
         if placement not in (ELROND_SCRY_TOP, ELROND_SCRY_BOTTOM):
@@ -239,10 +233,7 @@ class ElrondRingBearerChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         creatures = legal_battlefield_creatures(host_or_query, controller=controller)
         if not creatures:
@@ -289,10 +280,7 @@ class ElrondRingBearerChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         placement = str(effect.get("scry_placement") or ELROND_SCRY_TOP)
         bearer_ref = _extract_single_ref(response, "ring_bearer_ref")
@@ -333,10 +321,7 @@ class FearFireFoesChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_x_value(item, effect)
         turn_seq = _current_turn_sequence(host_or_query)
         creatures = legal_battlefield_creatures(host_or_query)
@@ -387,10 +372,7 @@ class FearFireFoesChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_val = resolve_x_value(item, effect)
         turn_seq = int(effect.get("turn_sequence") or _current_turn_sequence(host_or_query))
         target_ref = _extract_single_ref(response, "target_creature_ref")

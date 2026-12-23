@@ -47,6 +47,7 @@ from quorune.rules.p2_b39 import (
 from p2_wire_compiler_assertions import assert_wire_card_exact
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -147,9 +148,7 @@ class DragonCombatModesTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_parapet_thrasher_production_preflight(self):
         from quorune.deck import DeckDefinition, DeckEntry
@@ -243,8 +242,7 @@ class DragonCombatModesTests(InheritedNativeFixture, unittest.TestCase):
             self.assertFalse(game.act("pilot:A", {**command, "modes": ["mode_1"], "targets": [artifacts["A"].ref]}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
             game = self.replay(game, load=True)
-            result = game.act("pilot:A", command)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, "pilot:A", command)
             chosen[mode] = opponent
         self.assertEqual(3, self.trigger_count(game, source))
         self.assertIsNone(self.resolve(game))
@@ -261,8 +259,7 @@ class DragonCombatModesTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.until(game, lambda current: current.state.phase == "postcombat_main")
         self.priority(game, "A")
-        result = game.act("pilot:A", {"action_id": "play-land:" + land.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "play-land:" + land.ref})
         self.assertEqual("battlefield", game.state.cards[exile_id].zone)
         self.replay(game, load=True)
 
@@ -273,9 +270,7 @@ class P2WireB39CompilerTests(unittest.TestCase):
         cls.db = CardDatabase(_PINNED_DB)
         cls.reg_with_caps = _registry_with_fragment_caps()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_b39_handlers_discovered(self) -> None:
         handlers = discover_p2_face_handlers(refresh=True)

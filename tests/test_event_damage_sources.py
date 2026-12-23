@@ -25,12 +25,12 @@ from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_damage_sources import COMMANDER_COMBAT_DAMAGE_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_target_recipient_results as recipients
 import test_received_damage_events as receiving
+from native_database_fixture import native_database_teardown
 
 PANTHER = "Black Panther, Most Dangerous"
 RAPTORS = "Wrathful Raptors"
@@ -150,8 +150,7 @@ class EventDamageSourceCompilerTests(unittest.TestCase):
         sources=('event-damage-source-cards.json', 'targeted-receiving-damage-cards.json'),
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_originals_have_complete_normal_admission_and_source_spans(self):
         from quorune.semantics import SemanticRegistry
@@ -1016,7 +1015,7 @@ FIXTURES = ROOT / "tests/fixtures"
 
 
 class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='commander-combat-damage.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -1026,8 +1025,6 @@ class CommanderCombatDamageOtherOpponentsTests(InheritedNativeFixture, unittest.
             'commander-combat-damage-other-opponents-cards.json',
         ),
         deck_name='Commander combat damage',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_exact_untargeted_result_preserves_partner_and_requires_original_binding(self):

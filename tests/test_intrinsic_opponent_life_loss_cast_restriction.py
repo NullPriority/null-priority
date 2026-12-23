@@ -157,8 +157,7 @@ class IntrinsicOpponentLifeLossCastRestrictionTests(InheritedNativeFixture, unit
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
         game = self.replay(game, load=True)
-        committed = game.act("pilot:A", command)
-        self.assertTrue(committed.ok, committed.summary)
+        committed = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("battlefield", game.state.cards[source.object_id].zone)
 

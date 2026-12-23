@@ -29,6 +29,7 @@ from quorune.rules.paid_x_combination_mana import (
     validate_ability,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(default_registry):
@@ -93,10 +94,7 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _rockets_offer(self, game, rockets):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -256,8 +254,7 @@ class FamTailP1WizardsRocketsTests(InheritedNativeFixture, unittest.TestCase):
             hand_before = len(game.state.players["A"].zones["hand"])
             self.checkpoint(game)
 
-            res = self._activate_rockets(game, rockets, x=0, mana_output={})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, self._activate_rockets, game, rockets, x=0, mana_output={})
             self.assertEqual("graveyard", game.state.cards[rockets.object_id].zone)
             self.assertFalse(game.state.cards[land.object_id].tapped)
             self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))

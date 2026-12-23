@@ -11,6 +11,7 @@ from inherited_composition_fixture import InheritedNativeFixture
 from quorune.model import CardInstance,GameConfig,GameState
 from quorune.record_state_provenance import format_state_versions,validate_state_versions
 from quorune.token_copy_value_model import TOKEN_COPY_VALUE_VERSION_FIELD as FIELD,token_copy_value_version
+from native_database_fixture import native_database_teardown
 
 
 class TokenCopyValueVersionTests(unittest.TestCase):
@@ -106,8 +107,7 @@ class TokenCopyValueNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Copy-value witness',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_copy_exceptions_change_one_identity_field_at_a_time(self):
         from test_bound_effect_programs import BoundEffectProgramRuntimeTests as Helpers

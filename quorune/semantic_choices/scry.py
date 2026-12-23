@@ -21,7 +21,6 @@ from .context import (
 )
 from .library_and_hand import looked_library_card, prepare_private_library_partition
 from .model import (
-    AutoContinue,
     LibraryPartitionChoice,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,

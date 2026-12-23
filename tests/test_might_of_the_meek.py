@@ -1,31 +1,23 @@
 """Use one announced target and observe the controller's Mouse at resolution."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.rules.ferocious_keyword_append import SUBTYPE_PUMP_CANTRIP_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 class MightOfTheMeekTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="might-of-the-meek.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "might-of-the-meek-cards.json",
         ),
         deck_name="Might",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_might_uses_one_target_and_current_mouse_then_draws(self):

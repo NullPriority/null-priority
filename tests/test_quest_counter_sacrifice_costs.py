@@ -5,21 +5,15 @@ import scenario_protocol_fixture as scenario
 """CR 118.3/601.2h/602.2b: remove three counters and sacrifice the same source."""
 
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from quorune.abilities import parse_activated_abilities
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.preflight import card_semantic_status
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 NAMES = ('Soul Stair Expedition', 'Khalni Heart Expedition', 'Quest for the Gravelord',
          'Sunspring Expedition', 'Ior Ruin Expedition')
@@ -38,18 +32,13 @@ class QuestCounterSacrificeTests(unittest.TestCase):
     actions = controls.CompoundDamageRuntimeTests.actions
     private_replay = controls.CompoundDamageRuntimeTests.private_replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='quest-costs.sqlite3',
         sources=('bound-effect-program-cards.json', 'quest-counter-sacrifice-cards.json'),
         deck_name='Joined source cost witnesses',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def activation(self, session, source):
         current = session.state.cards[source.object_id]
@@ -60,8 +49,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual('graveyard', session.state.cards[source.object_id].zone)
         self.assertTrue(session.state.stack)
 
@@ -151,8 +139,7 @@ class QuestCounterSacrificeTests(unittest.TestCase):
         command = {'action_id': 'choose', 'choice': 'put'}
         self.assertFalse(session.act('pilot:B', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act('pilot:A', command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertIsNone(self.resolve(session))
         self.assertEqual(3, session.state.cards[source.object_id].counters.get('quest', 0))
         hand = len(session.state.players['A'].zones['hand'])

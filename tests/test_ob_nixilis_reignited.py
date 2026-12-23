@@ -1,5 +1,6 @@
 """An opponent owns, controls, and loses life to Ob Nixilis's draw emblem."""
 
+import scenario_protocol_fixture as scenario
 import json
 import unittest
 from dataclasses import replace
@@ -49,8 +50,7 @@ class ObNixilisReignitedTests(InheritedNativeFixture, unittest.TestCase):
             return
         self.assertEqual(["B"], decision.actors)
         refs = [item.ref for batch in game.state.pending_trigger_batches for item in batch.items]
-        result = game.act("pilot:B", {"action_id": "order", "triggers": refs})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "order", "triggers": refs})
 
     def test_ob_nixilis_gives_the_target_an_emblem_that_loses_life_for_any_players_draws(self):
         game = self.session(7183783)
@@ -67,8 +67,7 @@ class ObNixilisReignitedTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", {**command, "targets": ["A"]}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.settle(game)
         emblem, = (card for card in game.state.cards.values() if card.object_kind == "emblem")
         self.assertEqual(("B", "B", "command"), (emblem.owner, emblem.controller, emblem.zone))

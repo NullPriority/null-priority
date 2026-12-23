@@ -19,7 +19,6 @@ from quorune.counter_names import power_toughness_counter_modifier
 from quorune.errors import GameRuleError
 from quorune.mandatory_loop_model import LoopTrace
 from quorune.model import StackItem
-from quorune.record import authoritative_state_hash
 from quorune.rules.name_sticker_sheets import NAME_STICKER_SHEETS
 from quorune.rules.name_stickers import (
     ACCESS,
@@ -41,6 +40,7 @@ from quorune.rules.name_stickers import (
 from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.player_outcomes import SimultaneousResultHandler
 from quorune.turn_priority_model import apnap_participants
+from native_database_fixture import native_database_teardown
 
 
 class _DeckEntry(SimpleNamespace):
@@ -74,9 +74,7 @@ class RulesB11w2Wave5Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _move_permanent_to_battlefield(self, session, seat="A"):
         for oid in session.state.players[seat].zones["library"]:

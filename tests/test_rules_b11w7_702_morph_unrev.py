@@ -101,6 +101,7 @@ from test_rules_b14w9_morph_702_37 import (
     _warbreak_descriptor,
 )
 from test_rules_b7w3_gift_refs import _record as _gift_fixture_record
+from native_database_fixture import native_database_teardown
 
 
 class RulesB11w7KeywordMetaTests(unittest.TestCase):
@@ -111,9 +112,7 @@ class RulesB11w7KeywordMetaTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b11w7_702_1a_variable_cost_exclusion_across_fixed_activation_keywords(self) -> None:
         # Newly covered Outlast / Ninjutsu / Commander ninjutsu fixed costs.

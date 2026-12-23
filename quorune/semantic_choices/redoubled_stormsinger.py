@@ -14,12 +14,9 @@ from ..rules.redoubled_stormsinger import (
     OPERATION,
 )
 from .model import (
-    AutoContinue,
     DecisionMapChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 from .token_destination_plans import legal_attacking_destinations

@@ -19,17 +19,16 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_attached_prevention as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown
 
 NAMES=('Ghost, Spectral Saboteur','Jumbo Cactuar','Akawalli, the Seething Tower')
 
 
 class NamedCreatureCompositionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='named-creatures.sqlite3',
         sources=('bound-effect-program-cards.json', 'named-creature-compositions.json'),
         deck_name='Named sources',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def witness(self, seed, name, zone="battlefield"):
@@ -43,8 +42,7 @@ class NamedCreatureCompositionTests(InheritedNativeFixture, unittest.TestCase):
         scenario.prepare_checkpoint(self, game, mana=mana)
 
     def submit(self, game, **command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def activation(self, game, card):
         actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
@@ -283,12 +281,9 @@ class AbilityLabelCompositionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'ability-labels.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/ability-label-composition-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Ability label composition',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Ability label composition')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def advance(self,s,predicate):
         for _ in range(180):

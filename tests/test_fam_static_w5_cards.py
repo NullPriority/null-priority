@@ -23,6 +23,7 @@ from quorune.semantic_runtime.artifact_equipment_grants import (
     ArtifactEquipmentConversionHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _synthetic_registry(default_registry):
@@ -71,10 +72,7 @@ class FamilyStaticWave5Tests(unittest.TestCase):
         cls.default_registry = load_default_capability_registry()
         cls.synth_registry = _synthetic_registry(cls.default_registry)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fam_static_w5_all_four_equipment_cards_fail_closed_default_and_exact_with_cap(self):
         expected_cap_blocker = f"capability:missing:{ARTIFACT_EQUIPMENT_CONVERSION_CAPABILITY}"

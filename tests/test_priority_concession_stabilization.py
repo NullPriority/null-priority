@@ -1,22 +1,16 @@
 import scenario_protocol_fixture as scenario
 from contextlib import contextmanager
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.phasing import phase_out_permanent
 from quorune.player_result_events import PLAYER_LOST_GAME_EVENT
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.turn_priority_model import ELIMINATION_EVENT_VERSION_FIELD, read_elimination_event_version
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 
 class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.TestCase):
@@ -51,8 +45,7 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         return game, source, artist
 
     def concede_at_priority(self, game):
-        result = game.act("pilot:B", {"action_id": "concede", "confirm_concede": True})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "concede", "confirm_concede": True})
         self.assertFalse(game.state.players["B"].in_game)
 
     def test_actual_concession_stabilizes_the_zero_toughness_creature_before_priority(self):
@@ -74,8 +67,7 @@ class PriorityConcessionStabilizationTests(InheritedNativeFixture, unittest.Test
         self.assertEqual("B", game.state.priority_concession_resume_from)
         game = self.replay(game, load=True)
         self.assertEqual("B", game.state.priority_concession_resume_from)
-        result = game.act("pilot:A", {"action_id": "choose", "targets": ["C"]})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": ["C"]})
         self.assertEqual(1, self.trigger_count(game, artist))
         self.assertEqual(("priority", ["C"]), (game.state.pending_decision.kind, game.state.pending_decision.actors))
         self.assertIsNone(game.state.priority_concession_resume_from)

@@ -178,8 +178,7 @@ class CreatureCounterAlternativePriceTests(InheritedNativeFixture, unittest.Test
         return item
 
     def _choose(self, game, seat, **fields):
-        result = game.act("pilot:" + seat, {"action_id": "choose", **fields})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + seat, {"action_id": "choose", **fields})
 
     def _counter_facts(self, game):
         return [(fact.actor, fact.target, fact.object_incarnation)

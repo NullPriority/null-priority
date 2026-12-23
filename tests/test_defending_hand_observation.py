@@ -14,11 +14,8 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.hand_inspection import (
     DEFENDING_HAND_OBSERVATION_CAPABILITY as CAPABILITY,
     DEFENDING_HAND_OBSERVATION_VERSION_FIELD,

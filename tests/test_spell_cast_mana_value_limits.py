@@ -21,6 +21,7 @@ from quorune.replacement.immutable import thaw_value
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
+from native_database_fixture import native_database_teardown
 
 
 PROFILE = "commander_review"
@@ -329,9 +330,7 @@ class SourcePowerCastManaValueTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_original_has_exact_evolve_and_the_source_power_draw(self):
         from quorune.rules.spell_cast_events import SOURCE_POWER_CAST_CAPABILITY, source_power_cast_condition

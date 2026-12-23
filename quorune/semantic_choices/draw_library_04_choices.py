@@ -28,7 +28,6 @@ from ..semantic_runtime.draw_library_04_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -58,7 +57,6 @@ from ..semantic_runtime.draw_library_roku_stand_runtime import (
     legal_creature_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -940,6 +938,8 @@ P2_B5_46_CHOICE_HANDLERS = (
 
 # === p2_b7_05_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -997,8 +997,7 @@ class AetherGustChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_aether_gust_targets(host_or_query, source_ref=source_ref)
         if not legal_refs:
             return automatic_preparation(
@@ -1012,13 +1011,8 @@ class AetherGustChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": AETHER_GUST_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                AETHER_GUST_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1030,8 +1024,7 @@ class AetherGustChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         if target_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -1147,8 +1140,7 @@ class MastermindsAcquisitionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=(
                 f"{MASTERMINDS_ACQUISITION_NAME}: Choose one — "
@@ -1159,13 +1151,8 @@ class MastermindsAcquisitionChoiceHandler:
                 field_name="mode",
                 legal_values=MASTERMINDS_ACQUISITION_MODES,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": MASTERMINDS_ACQUISITION_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                MASTERMINDS_ACQUISITION_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1177,8 +1164,7 @@ class MastermindsAcquisitionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = _extract_scalar_value(response, "mode")
         if mode not in request.choice.legal_values:
             raise SemanticChoiceError(
@@ -1217,8 +1203,7 @@ class MastermindsAcquisitionSearchChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_masterminds_library_cards(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -1258,8 +1243,7 @@ class MastermindsAcquisitionSearchChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen_ref = _extract_optional_ref(response, "chosen_ref")
         if chosen_ref is not None and chosen_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -1294,8 +1278,7 @@ class MastermindsAcquisitionWishChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_masterminds_outside_cards(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -1334,8 +1317,7 @@ class MastermindsAcquisitionWishChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         chosen_ref = _extract_optional_ref(response, "chosen_ref")
         if chosen_ref is not None and chosen_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(

@@ -9,8 +9,7 @@ from ..cast_x_search_model import (
 from ..replacement.immutable import FrozenMap
 from ..rules.library_search_rules import library_graveyard_search_choices
 from .model import (
-    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import requested_preparation
 

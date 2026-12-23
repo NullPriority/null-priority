@@ -1,14 +1,7 @@
 """Original named-source combat results compose with existing rules owners."""
 import native_database_fixture as native_fixture
-from pathlib import Path
-import tempfile
 import unittest
-from common import ROOT
 import optional_result_followup_fixture as fixtures
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class NamedSourceResultTests(fixtures.OptionalResultFollowupFixture, unittest.TestCase):

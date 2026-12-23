@@ -27,6 +27,7 @@ from quorune.rules.announced_x_decayed_counters import (
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(base: CapabilityRegistry, *, demote: str | None = None) -> CapabilityRegistry:
@@ -86,10 +87,7 @@ class FamP1RotCurseRakshasaTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _extended_session(self, seed: int):
         game = self.session(seed)
@@ -172,11 +170,10 @@ class FamP1RotCurseRakshasaTests(InheritedNativeFixture, unittest.TestCase):
         self.assertEqual("graveyard", game.state.cards[rak.object_id].zone)
 
         # Activate X=2 exiling Rakshasa from graveyard -> puts decayed counter on both creatures!
-        ok = game.act(
+        ok = scenario.accepted_action(self, game.act,
             "pilot:A",
             {"action_id": renew["id"], "x": 2, "targets": [bears.ref, giant.ref], "pay": "auto"},
         )
-        self.assertTrue(ok.ok, ok.summary)
         self.assertEqual("exile", game.state.cards[rak.object_id].zone)
         self.assertEqual(0, game.state.players["A"].mana_pool.get("B", 0))
         self.assertEqual(0, game.state.players["A"].mana_pool.get("C", 0))

@@ -484,7 +484,7 @@ class PerPlayerQueryLifeNativeTests(InheritedNativeFixture,unittest.TestCase):
 
 
 class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='end-step-opponent-life-loss.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -492,8 +492,6 @@ class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCa
             'life-gain-prohibition-cards.json',
         ),
         deck_name='Current turn life loss',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def save_witness(self, game, case, *, load=False):
@@ -538,8 +536,7 @@ class EndStepOpponentLifeLossNativeTests(InheritedNativeFixture, unittest.TestCa
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act('pilot:' + seat, cmd).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act('pilot:A', cmd)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, 'pilot:A', cmd)
         self.assertEqual({card.object_id for card in sources}, {item.source_object_id for item in game.state.stack})
         self.assertEqual(len(sources), len(game.state.stack))
         for item in game.state.stack:

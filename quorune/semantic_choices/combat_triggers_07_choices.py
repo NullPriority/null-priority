@@ -20,7 +20,6 @@ from ..rules.p2_b1_w02 import (
 from ..semantic_runtime.intents import PayManaCostIntent
 from ..semantic_runtime.combat_triggers_14_runtime import HavocEaterEtbIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -39,7 +38,6 @@ from ..rules.p2_b1_w06 import (
 )
 from ..semantic_runtime.combat_triggers_01_runtime import MirkoEndStepReanimateIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -79,6 +77,7 @@ from ..semantic_runtime.combat_triggers_11_runtime import (
     legal_creatures_for_thwip,
     legal_hand_cards_for_actor,
 )
+from .model import legal_refs_choice_context
 
 
 # === p2_b1_w02_choices ===
@@ -986,13 +985,8 @@ class ThwipChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": THWIP_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                THWIP_NAME, source_ref, actor, legal,
             ),
         )
         continuation = {
@@ -1202,13 +1196,8 @@ class TimelineInquiryDiscardChoiceHandler:
                 zones=("hand",),
                 visibility="actor_private",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TIMELINE_INQUIRY_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                TIMELINE_INQUIRY_NAME, source_ref, actor, legal,
             ),
         )
         continuation = {

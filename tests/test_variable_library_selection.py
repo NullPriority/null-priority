@@ -16,6 +16,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from quorune.variable_library_selection_model import (
     ALL_LOOKED,fixed_selection_for_resolved_count,validate_variable_library_selection,
 )
+from native_database_fixture import native_database_teardown
 
 
 class VariableLibrarySelectionValueTests(unittest.TestCase):
@@ -159,8 +160,7 @@ class VariableLibrarySelectionNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Variable inspection',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def assert_closed(self,card):
         from quorune.card_programs import bind_card_program_runtime

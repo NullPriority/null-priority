@@ -1,27 +1,21 @@
 """One use of a filtered mana alternative and a targeted doubling chapter."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.next_spell_cost_model import next_eligible_free_spell_effect, validate_next_spell_cost_instruction
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.record import authoritative_state_hash
 from quorune.resolution_characteristic_model import CHARACTERISTIC_OPERATION
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_stat_multipliers import MultipliedStat, decode_fixed_stat_multiplier
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaNextEligibleFreeCastTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="saga-next-eligible-free-cast.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -29,8 +23,6 @@ class SagaNextEligibleFreeCastTests(InheritedNativeFixture, unittest.TestCase):
             "saga-next-eligible-free-cast-cards.json",
         ),
         deck_name="Saga filtered free cast",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_exact_mana_window_and_trample_doubling_reject_open_shapes(self):
@@ -99,10 +91,9 @@ class SagaNextEligibleFreeCastTests(InheritedNativeFixture, unittest.TestCase):
                 free, = (option for option in choices if option["id"].startswith("next-eligible-free:"))
                 selected = free["id"] if use_free else "normal"
                 before = sum(resumed.state.players["A"].mana_pool.values())
-                paid = resumed.act("pilot:A", {
+                paid = scenario.accepted_action(self, resumed.act, "pilot:A", {
                     "action_id": offer["id"], "cost_option": selected, "pay": "auto",
                 })
-                self.assertTrue(paid.ok, paid.summary)
                 self.assertEqual(before - (0 if use_free else 2), sum(resumed.state.players["A"].mana_pool.values()))
                 self.assertIsNone(self.resolve(resumed))
                 self.assertFalse(any(option["id"].startswith("next-eligible-free:")

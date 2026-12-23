@@ -6,17 +6,13 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import (
     DynamicEntryCounterAmountSpec, DynamicEntryCounterCalculation, PAID_GREEN_PAIRS_ENTRY_CAPABILITY,
 )
@@ -27,7 +23,6 @@ from quorune.source_entry_cast_information import (
     EntryCastInformation, PAID_WHITE_ENTRY_TARGET_CAPABILITY, SOURCE_ENTRY_CAST_INFORMATION_FIELD,
 )
 from quorune.spell_mana_counts import MANA_SPENT_COUNTS_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 import test_paid_color_entry as paid_controls
 
 
@@ -36,15 +31,13 @@ class ClayChampionTests(InheritedNativeFixture, unittest.TestCase):
     binding = paid_controls.PaidColorEntryTests.binding
     private_replay = paid_controls.PaidColorEntryTests.private_replay
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="clay-champion.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "paid-color-pair-entry-cards.json",
         ),
         deck_name="Clay Champion",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def prepare_clay(self, seed, payment, *, opponent_mana=None, removal=(), bring_back=False):

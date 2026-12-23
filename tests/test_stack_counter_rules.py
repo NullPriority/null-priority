@@ -13,7 +13,7 @@ from common import reset_rules_fixture_session
 from common import ROOT, keep_all, make_session, load_fixture_decks
 from common import assert_fixture_replays, pass_fixture_stack
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 import test_life_gain_prohibitions as native
 from quorune import stack_counter as stack_counter_module
 from quorune.carddb import CardDatabase
@@ -44,6 +44,8 @@ from quorune.stack_counter import (
 )
 from quorune.stack_resolution import trusted_generic_empty_resolution
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import bound_native_database_setup
+from native_database_fixture import finish_bound_native_database
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -65,10 +67,7 @@ class StackCounterRuleTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         mishra = copy.deepcopy(self.mishra)
@@ -777,18 +776,9 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
             fixtures / "intrinsic-empty-spell-resolution-cards.json",
             partial_fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "Intrinsic empty spell resolution",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="Intrinsic empty spell resolution")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_partial_intrinsic_spell_pauses_and_replays_authorized_arbitration(self):
         session = self.session(128608220)
@@ -928,7 +918,7 @@ class IntrinsicEmptySpellResolutionTests(unittest.TestCase):
 
 
 class NextCastCounterProtectionTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="next-cast-counter-protection.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -940,8 +930,6 @@ class NextCastCounterProtectionTests(InheritedNativeFixture, unittest.TestCase):
             "additional-conditional-modifier-cards.json",
         ),
         deck_name="Next-cast counter protection",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     @staticmethod

@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
@@ -27,6 +25,7 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 _ORACLE_TEXT = (
@@ -401,12 +400,7 @@ class PreventionImmediateSequencingTests(DamageReplacementPipelineBase):
         self.assertEqual(1, len(engine.state.damage_prevention_shields))
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record = Path(temporary) / "prevention-immediate-sequence"
-            session.save(record)
-            replay = replay_record(record, self.db, verify=True)
-
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prevention-immediate-sequence")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

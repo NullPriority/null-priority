@@ -12,13 +12,11 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import ProtectionQualityKind, ability_fragment_to_dict, parse_protection_line, protection_specs
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.protection import ProtectionSource, ProtectionVerdict, protection_verdict
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.replacement.immutable import freeze_value, thaw_value
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -39,10 +37,7 @@ class ColorlessProtectionWitnesses(InheritedNativeFixture, unittest.TestCase):
                                        "cards": [{**common, **row} for row in cards]}), encoding="utf-8")
         path = folder / "chroma-ward.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Spectrum Sentinel", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Spectrum Sentinel")
 
     def _begin(self, seed):
         game = self.session(seed)

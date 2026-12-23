@@ -1,4 +1,5 @@
 """Chainer's committed one-use casts and original-entry haste through exact replay."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from dataclasses import replace
 import json
@@ -8,16 +9,14 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.nonhand_cast_entry_haste import TEMPLATE as HASTE_TEMPLATE, entry_haste_program_dependencies
 from quorune.rules.resolved_graveyard_creature_cast import (
     STATS_FIELD, TEMPLATE as CAST_TEMPLATE, current_creature_cast_receipts, graveyard_creature_grant_dependencies,
 )
 from quorune.source_entry_cast_information import SOURCE_ENTRY_CAST_INFORMATION_FIELD
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CHAINER = "Chainer, Nightmare Adept"
@@ -48,25 +47,18 @@ class ChainerGraveyardHasteTests(InheritedNativeFixture, unittest.TestCase):
         db_path = local / "chainer.sqlite3"
         build_fixture_database([basics, fixtures / "chainer-graveyard-haste-cards.json",
                                 fixtures / "hofri-ghostforge-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Chainer native scope", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db_path, deck_name="Chainer native scope")
 
     @staticmethod
     def current(game, card):
         return game.state.cards[card.object_id]
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def begin(self, game, *, active="A", opposing_mana=None):

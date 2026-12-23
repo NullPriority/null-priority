@@ -24,7 +24,6 @@ from ..semantic_runtime.mana_casting_sixth_toymaker_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -44,12 +43,7 @@ from ..semantic_runtime.mana_casting_cryptek_epistolary_runtime import (
     EpistolaryLibrarianFreeCastIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from ..semantic_runtime.mana_casting_turtle_desperate_runtime import (
     DESPERATE_PLEA_ADDITIONAL_COST_CAPABILITY,
@@ -79,7 +73,6 @@ from ..semantic_runtime.mana_casting_turtle_desperate_runtime import (
     legal_graveyard_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -1022,6 +1015,8 @@ P2_B5_47_CHOICE_HANDLERS: tuple[Any, ...] = (
 
 # === p2_b7_19_choices ===
 from .semantic_choice_helpers_01 import shared_extract_single_ref_values as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_optional_ref(response: Any, field_name: str) -> str | None:
@@ -1067,8 +1062,7 @@ class ExperimentalOverloadChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_oid = str(
             effect.get("source_object_id")
             or getattr(item, "card_object_id", None)
@@ -1127,8 +1121,7 @@ class ExperimentalOverloadChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_oid = str(
             effect.get("source_object_id")
             or getattr(item, "card_object_id", None)
@@ -1168,8 +1161,7 @@ class PollywogSymbioteCostReductionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         spell_ref = str(effect.get("spell_ref") or "")
         spell_card = _card_by_ref(host_or_query, spell_ref) if spell_ref else None
         if "qualifying_spell" in effect:
@@ -1252,8 +1244,7 @@ class PollywogSymbioteLootChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         spell_ref = str(effect.get("spell_ref") or "")
         qualifying = self._is_qualifying(host_or_query, controller, effect)
         if not qualifying:
@@ -1300,8 +1291,7 @@ class PollywogSymbioteLootChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         spell_ref = str(effect.get("spell_ref") or "")
         next_effect = FrozenMap(
             {
@@ -1342,8 +1332,7 @@ class PollywogSymbioteDiscardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         hand_refs = legal_hand_refs(host_or_query, controller)
         if not hand_refs:
             return automatic_preparation(
@@ -1357,13 +1346,8 @@ class PollywogSymbioteDiscardChoiceHandler:
                 legal_refs=hand_refs,
                 maximum=min(1, len(hand_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": POLLYWOG_SYMBIOTE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                POLLYWOG_SYMBIOTE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1375,8 +1359,7 @@ class PollywogSymbioteDiscardChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         discard_ref = _extract_single_ref(response, "discard_ref")
         if discard_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(

@@ -1,29 +1,23 @@
 """Optional printed X retains one creature entry across a separate trigger."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
 from quorune.reflexive_trigger_model import QueueReflexiveTriggerIntent
 from quorune.replacement.immutable import FrozenMap
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.entrant_x_reflexive import (
     ENTRANT_X_COUNTER_CONTEXT, EnteredCreatureReceipt, bind_paid_entrant_counters, entrant_x_child,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaEntrantAnnouncedXReflexiveTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="saga-entrant-announced-x-reflexive.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -31,8 +25,6 @@ class SagaEntrantAnnouncedXReflexiveTests(InheritedNativeFixture, unittest.TestC
             "saga-entrant-announced-x-reflexive-cards.json",
         ),
         deck_name="Reflexive entrant",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_zero_requires_a_real_mana_receipt_and_rejects_untyped_or_missing_values(self):

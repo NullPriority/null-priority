@@ -22,6 +22,7 @@ from quorune.trigger_batches import (
     TriggerOccurrence,
 )
 from quorune.zone_transitions import ZoneTransitionOwner
+from native_database_fixture import native_database_teardown
 
 
 class B1w11Rules608And120Tests(unittest.TestCase):
@@ -31,9 +32,7 @@ class B1w11Rules608And120Tests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int, *, players: int = 3):
         session = make_session(

@@ -15,6 +15,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.casting_activation_metadata import (
     LOYALTY_COST_MODIFIER_EVENT,
 )
+from native_database_fixture import native_database_teardown
 
 
 class _NoRulingsDatabase:
@@ -29,9 +30,7 @@ class LoyaltyAbilityRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(

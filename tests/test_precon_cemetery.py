@@ -3,29 +3,22 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 import json
-import tempfile
 import unittest
 from dataclasses import replace
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.target_recipient_results import target_recipient_result_runtime_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 class CemeteryTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='cemetery.sqlite3',
         sources=('bound-effect-program-cards.json', 'precons-wave3-cards.json'),
         deck_name='Cemetery',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_owner_dependency(self):
@@ -63,8 +56,7 @@ class CemeteryTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:" + pilot, attempt).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("exile", game.state.cards[land.object_id].zone)
         self.assertEqual("battlefield", game.state.cards[bear.object_id].zone)
         program = game.engine.semantics.get(game.state.stack[-1].semantic_key)

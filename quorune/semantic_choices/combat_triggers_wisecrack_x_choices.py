@@ -30,7 +30,6 @@ from ..semantic_runtime.combat_triggers_02_runtime import (
     legal_creatures_on_battlefield,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -38,6 +37,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import legal_refs_choice_context
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -129,13 +129,8 @@ class WisecrackChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": WISECRACK_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                WISECRACK_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

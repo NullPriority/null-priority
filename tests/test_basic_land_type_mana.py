@@ -26,6 +26,8 @@ from quorune.semantic_runtime import (
     SemanticNodeError,
 )
 from quorune.util import stable_json
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 def _card(
@@ -203,10 +205,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             ],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int) -> CommanderSession:
         session = CommanderSession.create(
@@ -518,11 +517,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
             },
         )
         self.assertTrue(citadel.tapped)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "urborg-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "urborg-replay")
 
     def test_urborg_granted_black_mana_can_be_manually_undone(self):
         session = self.session(3056006)
@@ -592,11 +587,7 @@ class BasicLandTypeManaTests(unittest.TestCase):
         self.assertFalse(swamp.tapped)
         self.assertEqual(0, engine.state.players["A"].mana_pool["B"])
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mana-undo-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mana-undo-replay")
         self.assertEqual(2, replay["commands"])
 
 

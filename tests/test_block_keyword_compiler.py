@@ -18,6 +18,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
+from native_database_fixture import native_database_teardown
 
 
 def _keyword_card(
@@ -46,9 +47,7 @@ class BlockKeywordCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_closed_keyword_lowering_preserves_instances_and_values(self):
         lowering = lower_ability_keyword_fragments(

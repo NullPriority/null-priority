@@ -38,7 +38,6 @@ from ..semantic_runtime.combat_triggers_18_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -47,6 +46,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_single_ref(response: Any, field_name: str) -> str:
@@ -83,21 +84,15 @@ class TaintedIndulgenceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=f"{TAINTED_INDULGENCE_NAME}: Draw two cards.",
             choice=ScalarChoice(
                 field_name="action",
                 legal_values=("resolve",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TAINTED_INDULGENCE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TAINTED_INDULGENCE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -109,8 +104,7 @@ class TaintedIndulgenceChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         next_effect = FrozenMap(
             {
                 "op": TAINTED_INDULGENCE_DISCARD_OP,
@@ -148,8 +142,7 @@ class TaintedIndulgenceDiscardChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         distinct_mvs = distinct_graveyard_mana_values(host_or_query, controller)
         if len(distinct_mvs) >= TAINTED_INDULGENCE_MV_THRESHOLD:
             return automatic_preparation(
@@ -191,8 +184,7 @@ class TaintedIndulgenceDiscardChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         discard_ref = _extract_single_ref(response, "discard_ref")
         if discard_ref not in request.choice.legal_refs:
             raise SemanticChoiceError(
@@ -228,8 +220,7 @@ class TakeToTheStreetsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         return prepare_choice_request(effect,
             prompt=(
                 f"{TAKE_TO_THE_STREETS_NAME}: Creatures you control get +2/+2 until end of turn. "
@@ -239,13 +230,8 @@ class TakeToTheStreetsChoiceHandler:
                 field_name="action",
                 legal_values=("resolve",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TAKE_TO_THE_STREETS_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TAKE_TO_THE_STREETS_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -257,8 +243,7 @@ class TakeToTheStreetsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _current_turn_sequence(host_or_query)
         return intent_completion(
             intent=TakeToTheStreetsIntent(

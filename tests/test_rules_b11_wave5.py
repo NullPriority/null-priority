@@ -1,5 +1,6 @@
 """Focused Wave 5 conformance tests for worker B11 (CR 100-123 slice)."""
 
+import scenario_protocol_fixture as scenario
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -15,6 +16,7 @@ from quorune.keyword_counters import (
 )
 from quorune.model import CardInstance, GameConfig, StackItem
 from quorune.record import authoritative_state_hash, replay_record
+from native_database_fixture import native_database_teardown
 
 
 class RulesB11Wave5Tests(unittest.TestCase):
@@ -22,9 +24,7 @@ class RulesB11Wave5Tests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_b11_cr103_3_shuffle_randomizes_and_replays_deterministically(self):
         # Positive: same seed yields identical opening library order across sessions.
@@ -69,11 +69,9 @@ class RulesB11Wave5Tests(unittest.TestCase):
         self.assertFalse(s.act("pilot:B", {"a": "mulligan"}).ok)
         self.assertEqual(before, authoritative_state_hash(s.state))
         # Interaction: A declares mulligan and B/C/D keep; round resolves with A redrawing 7.
-        res = s.act("pilot:A", {"a": "mulligan"})
-        self.assertTrue(res.ok, res.summary)
+        res = scenario.accepted_action(self, s.act, "pilot:A", {"a": "mulligan"})
         for seat in "BCD":
-            keep_res = s.act(f"pilot:{seat}", {"a": "keep"})
-            self.assertTrue(keep_res.ok, keep_res.summary)
+            keep_res = scenario.accepted_action(self, s.act, f"pilot:{seat}", {"a": "keep"})
         self.assertEqual(7, len(s.state.players["A"].zones["hand"]))
         self.assertEqual(1, s.state.players["A"].mulligans_taken)
         self.assertEqual("kept", s.state.players["B"].mulligan_status)

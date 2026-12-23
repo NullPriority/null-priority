@@ -7,8 +7,7 @@ from ..compiler.villainous_choice import OPERATION, VillainousInstruction, Villa
 from ..replacement.immutable import FrozenMap
 from .context import round_checkpoint, require_private_checkpoint, round_answer, round_binding
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

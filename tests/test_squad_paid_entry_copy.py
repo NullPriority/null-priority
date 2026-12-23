@@ -12,14 +12,13 @@ import tempfile
 import unittest
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_paid_entry_copy as paid_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 CAPABILITY = 'casting.additional.squad_fixed_mana'
@@ -113,15 +112,9 @@ class SquadRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'squad.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/paid-entry-copy-cards.json', ROOT / 'tests/fixtures/squad-paid-entry-copy-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Squad witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Squad witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def drain(self, session):
         for _ in range(128):
@@ -148,8 +141,7 @@ class SquadRuntimeTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:C', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         return command
 
     def test_actual_sicarian_zero_one_two_and_six_payments_draw_for_each_entry(self):
@@ -227,9 +219,8 @@ class SquadRuntimeTests(unittest.TestCase):
         self.assertEqual('trigger.order', session.state.pending_decision.kind)
         identity = session.state.cards[source.object_id].logical_object_id
         packet = session.packet('pilot:A', full=True)['decision']
-        ordered = session.act('pilot:A', {'action_id': 'order',
+        ordered = scenario.accepted_action(self, session.act, 'pilot:A', {'action_id': 'order',
             'triggers': [row['id'] for row in packet['ctx']['triggers']]})
-        self.assertTrue(ordered.ok, ordered.summary)
         session = self.replay(session, load=True)
         self.cast(session, 'A', blink, [source.ref])
         self.drain(session)

@@ -16,6 +16,7 @@ from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import register_generated_programs, compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class TokenEntryActionReproductions(unittest.TestCase):
@@ -85,10 +86,7 @@ class TokenEntryActionReproductions(unittest.TestCase):
             DeckEntry("Generic Blink Plains", 15),
         ], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def register(self, session, names):
         registry = load_default_capability_registry()

@@ -100,13 +100,11 @@ class SharedPermanentTypeTargetTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, command, *, actor="A"):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + actor, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _accept(self, game, command, *, actor="A"):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _controllers(self, game, *cards):
         return tuple(game.state.cards[card.object_id].controller for card in cards)

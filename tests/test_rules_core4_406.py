@@ -25,6 +25,7 @@ from quorune.rules.exile_piles import (
     pending_post_payment_reveal,
     untag_card_from_exile_pile,
 )
+from native_database_fixture import native_database_teardown
 
 
 class RulesCore4ExileConformanceTests(unittest.TestCase):
@@ -32,9 +33,7 @@ class RulesCore4ExileConformanceTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_session(self, seed: int, *, players: int = 4):
         session = make_session(

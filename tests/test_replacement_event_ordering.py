@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from pathlib import Path
-import tempfile
 import unittest
 
 from damage_replacement_support import DamageReplacementPipelineBase
@@ -18,6 +16,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from common import assert_saved_fixture_replay
 
 
 class ReplacementEventOrderingTests(DamageReplacementPipelineBase):
@@ -182,11 +181,7 @@ class ReplacementEventOrderingTests(DamageReplacementPipelineBase):
         self.assertFalse(engine.state.damage_prevention_shields)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "combat-event-order"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "combat-event-order")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

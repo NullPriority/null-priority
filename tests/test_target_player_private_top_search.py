@@ -11,12 +11,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.opponent_library_exile import current_opponent_library_exile_play_permission
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.targeted_search_round import TARGET_PLAYER_CAPABILITY, target_player_search_schema
 from scripts.build_test_database import build_fixture_database
 
@@ -64,8 +61,7 @@ class TargetPlayerPrivateTutorTests(InheritedNativeFixture, unittest.TestCase):
         return game, source, found, swamps
 
     def accepts(self, game, seat, command):
-        response = game.act("pilot:" + seat, command)
-        self.assertTrue(response.ok, response.summary)
+        response = scenario_fixture.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def rejects(self, game, seat, command):
         before = authoritative_state_hash(game.state), len(game.commands)

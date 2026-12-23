@@ -11,8 +11,7 @@ from ..rules.library_selection import LibrarySelectionObjectIdentity
 from ..rules import opponent_nonland_permission as targeted_nonland
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from .model import (
-    AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

@@ -6,12 +6,10 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import ManaProvenanceError, add_mana, clear_step_mana, lose_all_unspent_mana, mana_provenance_lots
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.step_mana_retention import (
     BLACK_REPLACEMENT,
     COLORLESS_REPLACEMENT,
@@ -32,10 +30,7 @@ class FamTailP1ManaTests(InheritedNativeFixture, unittest.TestCase):
         deck_name="fam-tail-p1-mana fixture",
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fam_tail_p1_mana_ozai_and_omnath_compile_replacement_exact(self):
         cases = (

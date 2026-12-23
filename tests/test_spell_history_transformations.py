@@ -35,7 +35,6 @@ from quorune.day_night_model import (
     DAY_NIGHT_CAPABILITY_ID,
     NIGHTBOUND_TEMPLATE_ID,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.effect_runtime.objects_stack_and_tokens import _apply_transform
 from quorune.errors import GameRuleError
 from quorune.model import (
@@ -88,12 +87,10 @@ def focused_database(directory: str) -> CardDatabase:
 
 
 class DayboundSpellEntryTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='daybound-spell-entry.sqlite3',
         sources=('bound-effect-program-cards.json', 'spell-history-transformations-cards.json'),
         deck_name='Daybound spell entry',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_actual_daybound_spell_prepares_the_face_that_enters(self):

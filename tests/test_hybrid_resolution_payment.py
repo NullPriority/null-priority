@@ -4,8 +4,6 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,14 +13,12 @@ from test_granted_skulk import record
 import test_self_public_zone_casting as actions
 
 from quorune.activation_mana_cost import fixed_complex_activation_mana_options
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.fixed_effect_payment import FixedEffectPaymentSpec, fixed_payment_payload_dependencies
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.hybrid_resolution_payment import HYBRID_RESOLUTION_PAYMENT_CAPABILITY
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 TEXT = "Whenever this creature attacks, you may pay {W/B}{W/B}. If you do, draw a card."
@@ -111,18 +107,13 @@ class HybridResolutionPaymentNativeTests(unittest.TestCase):
     declare_attackers = attacking.AttackingCardEntryNativeTests.declare_attackers
     cast = actions.SelfPublicZoneRuntimeTests.cast
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='hybrid-resolution-payment.sqlite3',
         sources=('bound-effect-program-cards.json', 'hybrid-resolution-payment-cards.json'),
         deck_name='Hybrid payment witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def payable_option(self, session, expected):
         packet = session.packet("pilot:A", full=True)["decision"]
@@ -133,8 +124,7 @@ class HybridResolutionPaymentNativeTests(unittest.TestCase):
         return paid["id"]
 
     def choose(self, session, option):
-        result = session.act("pilot:A", {"action_id": "choose", "choice": option})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "choice": option})
 
     def test_alesha_pays_the_only_mixed_option_then_chooses_a_fresh_defender(self):
         session = self.session(107401)

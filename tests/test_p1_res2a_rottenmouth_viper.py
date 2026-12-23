@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 """Focused unit, fail-closed, and replay tests for Rottenmouth Viper (p1_res2 row 1)."""
@@ -159,8 +160,7 @@ class RottenmouthViperReplayTests(InheritedNativeFixture, unittest.TestCase):
                 legal = payload["legal_actions"][0]["choice_schema"]["legal_values"]
                 preferred = strategy.get(actor, "lose_life")
                 choice = preferred if preferred in legal else "lose_life"
-                res = session.act(principal, {"action_id": "choose", "choice": choice})
-                self.assertTrue(res.ok, res.summary)
+                res = scenario.accepted_action(self, session.act, principal, {"action_id": "choose", "choice": choice})
             elif decision.kind == "choice.apnap":
                 chosen_ref = (picks or {})[actor]
                 res = session.act(principal, {"action_id": "choose", "cards": [chosen_ref]})
@@ -194,13 +194,12 @@ class RottenmouthViperReplayTests(InheritedNativeFixture, unittest.TestCase):
         sac2 = next(opt for opt in cast_act["cost_options"] if opt["id"].endswith("+nonland-sacrifice-credit:2"))
         self.assertEqual(3, sac2["requirements"]["GENERIC"])
         self.assertEqual(1, sac2["requirements"]["B"])
-        res = session.act("pilot:A", {
+        res = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": cast_act["id"],
             "cost_option": sac2["id"],
             "sacrifice_cards": [bauble_a1.ref, bauble_a2.ref],
             "pay": "auto",
         })
-        self.assertTrue(res.ok, res.summary)
         self._drain_stack(
             session,
             {"B": "sacrifice", "C": "discard", "D": "lose_life"},

@@ -22,7 +22,6 @@ from ..semantic_runtime.static_control_01_runtime import (
     OverencumberedCombatTaxIntent,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -51,13 +50,7 @@ from ..semantic_runtime.static_control_gwafa_oath_runtime import (
     oath_of_druids_target_is_legal,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context

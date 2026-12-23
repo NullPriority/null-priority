@@ -2,12 +2,9 @@
 
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from types import SimpleNamespace
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.announced_counter_allocation import (
     ANNOUNCED_COUNTER_CAPABILITY,
@@ -19,16 +16,12 @@ from quorune.announced_counter_allocation import (
     announced_counter_target_schema,
     bind_announced_counter_allocation,
 )
-from quorune.carddb import CardDatabase
 from quorune.choice_forms import delegated_choice_fields
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaAnnouncedCounterAllocationTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='saga-counter-allocation.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -36,8 +29,6 @@ class SagaAnnouncedCounterAllocationTests(InheritedNativeFixture, unittest.TestC
             'saga-announced-counter-allocation-cards.json',
         ),
         deck_name='Saga announced shares',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_original_allocations_retain_slot_authority_after_a_target_is_lost(self):
@@ -150,11 +141,10 @@ class SagaAnnouncedCounterAllocationTests(InheritedNativeFixture, unittest.TestC
         for kept in (1, 2):
             with self.subTest(kept=kept):
                 resumed = self.replay(session, load=True)
-                accepted = resumed.act("pilot:A", {
+                accepted = scenario.accepted_action(self, resumed.act, "pilot:A", {
                     "action_id": "choose", "targets": [first.ref, second.ref],
                     "choices": {COUNTER_ALLOCATION_FIELD: {first.ref: kept, second.ref: 3 - kept}},
                 })
-                self.assertTrue(accepted.ok, accepted.summary)
                 for viewer in "ABCD":
                     public = resumed.packet(f"pilot:{viewer}", full=True)["state"]["stack"][0]
                     self.assertEqual(([first.ref, second.ref], [kept, 3 - kept]),

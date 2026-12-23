@@ -19,6 +19,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.attacking_card_entry import AttackingEntryRecipient
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ReselectionTests(unittest.TestCase):
@@ -42,15 +43,9 @@ class ReselectionTests(unittest.TestCase):
         path = Path(cls.temp.name) / "reselection.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json",
                                 ROOT / "tests/fixtures/precons-finish-cards.json"], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reselection", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Reselection")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_reselection_flash_rollback_and_replay(self):
         for option in ("C", "decline"):
@@ -151,9 +146,7 @@ class TargetedReselectionTests(unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_selected_attackers_only(self):
         for remove in (False, True):

@@ -52,6 +52,7 @@ from quorune.trigger_participation import (
     WardSpec,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 CI_DB_PATH = resolve_pinned_card_db()
@@ -453,13 +454,7 @@ class Rc3KickerRuntimeTests(InheritedNativeFixture, unittest.TestCase):
             ],
             path,
         )
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "RC3 Kicker",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, path, deck_name="RC3 Kicker")
 
     def test_rc3_702_33a_goblin_barrage_kicker_artifact_goblin_and_negative(self):
         modes = ("artifact", "goblin", "invalid_elf", "unkicked")

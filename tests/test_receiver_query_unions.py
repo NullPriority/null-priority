@@ -23,6 +23,7 @@ from quorune.object_query import ObjectQueryResult, query_objects
 from quorune.object_query_union import RECEIVER_UNION_CAPABILITY, bind_receiver_union_source
 from quorune.compiler.public_state_queries import fixed_characteristic_battlefield_query_subject
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class ReceiverQueryUnionModelTests(unittest.TestCase):
@@ -139,15 +140,9 @@ class ReceiverQueryUnionRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'receiver-unions.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/union-receiver-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Receiver union witnesses', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Receiver union witnesses')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast(self, s, card, targets=(), *, seat='A', payment=None):
         self.priority(s, seat)

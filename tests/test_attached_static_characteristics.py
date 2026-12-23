@@ -77,6 +77,8 @@ from quorune.semantic_runtime import (
 from quorune.semantics import SemanticProgram
 from quorune.trigger_participation import WardSpec
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -584,9 +586,7 @@ class AttachedContinuousCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, _, _ = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_compiler_lowers_fixed_attached_characteristic_families(self):
         fixtures = {
@@ -1058,9 +1058,7 @@ class AttachedStaticEngineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1795,10 +1793,7 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -2542,11 +2537,7 @@ class AttachedQuotedAbilityRuntimeTests(unittest.TestCase):
         self.assertFalse(engine.state.stack)
         self.assertEqual(life_before + 4, engine.state.players["A"].life)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "attached-grant-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "attached-grant-trigger-replay")
 
     def test_equipped_granted_mill_uses_activation_and_zone_owners(self):
         session = self.session(6131013)
@@ -2903,11 +2894,7 @@ class EquippedControllerLifeBaseTests(InheritedNativeFixture, unittest.TestCase)
         basics.write_text(json.dumps(base), encoding="utf-8")
         database = local / "attached-controller-life.sqlite3"
         build_fixture_database([basics, fixtures / "attached-controller-life-base-cards.json"], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Equipped live controller life", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Equipped live controller life")
 
     @staticmethod
     def current(game, card):

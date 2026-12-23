@@ -10,8 +10,7 @@ from ..replacement.immutable import FrozenMap
 from ..rules.convoked_connive import DEPENDENCIES, GROUPS, OPERATION, bound_connive_step, effects
 from .connive import next_subject, subject_groups
 from .model import (
-    AutoContinue, OrderingChoice, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice, ReferenceSetChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

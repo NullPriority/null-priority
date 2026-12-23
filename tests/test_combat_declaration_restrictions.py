@@ -65,6 +65,7 @@ from quorune.record import (
     checkpoint_envelope,
     replay_record,
 )
+from common import assert_saved_fixture_replay
 
 
 class DeclarationRestrictionWireEmitTests(unittest.TestCase):
@@ -886,11 +887,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
         self.assertEqual(before, authoritative_state_hash(session.state))
         session.initial_checkpoint = checkpoint_envelope(session.state)
         accepted = scenario.accepted_action(self, session.act, "pilot:A", {"a": "attack", "atk": {safe.ref: "C"}})
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "hand-size-declaration"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "hand-size-declaration")
         self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
 
     def test_numeric_power_block_restriction_uses_effective_power(self):
@@ -957,11 +954,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                     card.ref: attacker.ref for card in blockers[:expected]
                 }})
                 if expected == 1:
-                    with tempfile.TemporaryDirectory() as directory:
-                        record = Path(directory) / "power-limited-block-replay"
-                        session.save(record)
-                        replay = replay_record(record, self.db, verify=True)
-                    self.assertTrue(replay["ok"], replay)
+                    replay = assert_saved_fixture_replay(self, session, "power-limited-block-replay")
 
     def test_unblockable_and_blocker_stat_evasion_filter_domains(self):
         session = self.make_combat_session(509010905, players=2)
@@ -1556,11 +1549,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
                 accepted = scenario.accepted_action(self, session.act, "pilot:B", {
                     "a": "block", "blocks": {blocker.ref: chosen.ref},
                 })
-                with tempfile.TemporaryDirectory() as directory:
-                    record = Path(directory) / "defender-rank-replay"
-                    session.save(record)
-                    replay = replay_record(record, self.db, verify=True)
-                self.assertTrue(replay["ok"], replay)
+                replay = assert_saved_fixture_replay(self, session, "defender-rank-replay")
                 self.assertEqual(authoritative_state_hash(session.state), replay["final_state_hash"])
                 if third_leads:
                     self.creature(engine, "B", "New tie after blockers")
@@ -3107,11 +3096,7 @@ class CombatDeclarationRestrictionTests(unittest.TestCase):
             "pilot:A",
             {"a": "attack", "atk": {attacker.ref: "B"}},
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "public-condition-declaration"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-condition-declaration")
         self.assertEqual(
             authoritative_state_hash(session.state),
             replay["final_state_hash"],

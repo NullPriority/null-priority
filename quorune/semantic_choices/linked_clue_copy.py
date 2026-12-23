@@ -11,8 +11,7 @@ from ..rules.linked_clue_copy import (
 from ..rules.linked_exile_copy import linked_exile_copy_candidates
 from ..rules.temporary_copy_subject import copy_subject_object_reference
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

@@ -65,6 +65,8 @@ from quorune.semantic_choices.intent_replacement import (
 )
 from quorune.semantic_runtime.intents import CreateTokenIntent
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -108,8 +110,7 @@ class ExploitRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Generic Exploit Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
     add=_Actions.add
@@ -308,10 +309,7 @@ class FixedKeywordEventEffectCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_keyword_event_effect_contract_matrix_and_exclusions(self):
         cases = (
@@ -437,10 +435,7 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -1047,15 +1042,7 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         expected_soulshift_hash = authoritative_state_hash(
             soulshift_engine.state
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "fixed-keyword-soulshift"
-            soulshift_session.save(record_dir)
-            soulshift_replay = replay_record(
-                record_dir,
-                self.db,
-                verify=True,
-            )
-        self.assertTrue(soulshift_replay["ok"], soulshift_replay)
+        soulshift_replay = assert_saved_fixture_replay(self, soulshift_session, "fixed-keyword-soulshift")
         self.assertEqual(
             expected_soulshift_hash,
             soulshift_replay["final_state_hash"],
@@ -1134,11 +1121,7 @@ class FixedKeywordEventEffectRuntimeTests(unittest.TestCase):
         self.assertEqual(1, len({card.zone_timestamp for card in warriors}))
         self.assertEqual(4, len(engine.state.delayed_triggers))
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "mobilize-token-multiplier"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "mobilize-token-multiplier")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

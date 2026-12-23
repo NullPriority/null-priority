@@ -9,6 +9,7 @@ from quorune.carddb import CardDatabase
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 class NamedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
@@ -20,9 +21,7 @@ class NamedGraveyardCopyTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_optional_copy_preserves_name_and_adds_legendary_and_subtype(self):
         game = self.session(707242)

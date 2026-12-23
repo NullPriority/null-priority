@@ -161,9 +161,8 @@ class AttackDefenderCastProhibitionTests(InheritedNativeFixture, unittest.TestCa
         self.until(game, lambda s: s.state.pending_decision is not None
                    and s.state.pending_decision.kind == "cleanup.discard")
         cleanup = game.packet("pilot:A", full=True)["decision"]["ctx"]
-        discarded = game.act("pilot:A", {"a": "discard",
+        discarded = scenario.accepted_action(self, game.act, "pilot:A", {"a": "discard",
             "cards": [row["id"] for row in cleanup["hand"][:cleanup["count"]]]})
-        self.assertTrue(discarded.ok, discarded.summary)
         self.until(game, lambda s: s.state.active_player == "B" and s.state.phase == "precombat_main")
         self.assertFalse(any(isinstance(effect, ResolvedCastRestriction) for effect in game.state.continuous_effects))
         self.assertTrue(ids <= {row["id"] for row in self.offers(game, "B")})

@@ -11,9 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler.public_state_queries import fixed_public_state_condition
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import TurnHistory, TurnHistoryEvent
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import (
@@ -27,6 +25,7 @@ from quorune.turn_history import committed_token_count, prospective_cast_history
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_public_history_queries as history_controls
+from native_database_fixture import finish_bound_native_database
 
 
 _VOID = "a nonland permanent left the battlefield this turn or a spell was warped this turn"
@@ -108,12 +107,7 @@ class CommittedOccurrenceNativeTests(InheritedNativeFixture, unittest.TestCase):
             "committed-occurrence-history-cards",
         )
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Committed occurrences", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Committed occurrences")
 
     def _actions(self, session, seat="A"):
         return session.packet("pilot:" + seat, full=True)["decision"]["ctx"]["legal"]["actions"]

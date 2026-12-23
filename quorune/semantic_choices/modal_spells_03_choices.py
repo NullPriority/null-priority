@@ -48,13 +48,7 @@ from ..semantic_runtime.modal_spells_01_runtime import (
     collect_parnesse_opponents,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.modal_spells_splinter_study_runtime import (
@@ -82,6 +76,7 @@ from ..semantic_runtime.modal_spells_splinter_study_runtime import (
     legal_creatures_on_battlefield,
     legal_players_in_game,
 )
+from .model import legal_refs_choice_context
 
 
 # === p2_b2_11_choices ===
@@ -1207,13 +1202,8 @@ class StudyTheClassicsChoiceHandler:
                 legal_refs=legal,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": STUDY_CLASSICS_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                STUDY_CLASSICS_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(

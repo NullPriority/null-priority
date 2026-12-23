@@ -17,6 +17,7 @@ from quorune.engine import CommanderEngine, TURN_STEPS
 from quorune.record import checkpoint_envelope, replay_record
 from quorune.semantics import SemanticProgram
 from quorune.semantic_runtime import default_untap_step_component_registry
+from native_database_fixture import native_database_teardown
 
 
 class UntapStepRuleTests(unittest.TestCase):
@@ -686,10 +687,7 @@ class NextUntapOriginalAdmissionTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.registry = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def program(self, name):
         from quorune.card_programs.adapters import compile_best_available_card_program

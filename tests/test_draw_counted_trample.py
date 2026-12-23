@@ -1,5 +1,6 @@
 """A spell's committed draw is counted before its targeted temporary bonus."""
 
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
@@ -10,12 +11,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.drawing.restrictions import drawn_this_turn
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.scalar_effect_amount_model import SCALAR_AMOUNT_CAPABILITY, ScalarAmountOrigin, ScalarEffectAmountSpec
 from scripts.build_test_database import build_fixture_database
 
@@ -198,10 +196,9 @@ class DrawCountedTrampleTests(InheritedNativeFixture, unittest.TestCase):
                                    or getattr(s.state.pending_decision, "kind", None) == "cleanup.discard"))
         if game.state.turn_sequence == turn:
             ctx = game.packet("pilot:A", full=True)["decision"]["ctx"]
-            result = game.act("pilot:A", {
+            result = scenario.accepted_action(self, game.act, "pilot:A", {
                 "action_id": "discard", "cards": [card["id"] for card in ctx["hand"][:ctx["count"]]],
             })
-            self.assertTrue(result.ok, result.summary)
             self.until(game, lambda s: s.state.turn_sequence > turn)
         self.assertEqual(0, drawn_this_turn(game.engine, "A"))
         self.check_creature(game, target, power=2, trample=False)
@@ -224,8 +221,7 @@ class DrawCountedTrampleTests(InheritedNativeFixture, unittest.TestCase):
         self.assertFalse(game.act("pilot:B", command).ok)
         self.assertEqual(before, (authoritative_state_hash(game.state), len(game.commands)))
         self.check_creature(game, target, power=2, trample=False)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual("hand", self.current(game, dredger).zone)
         self.assertTrue(all(game.state.cards[oid].zone == "graveyard" for oid in top))

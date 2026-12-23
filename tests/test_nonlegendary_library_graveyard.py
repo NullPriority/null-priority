@@ -144,8 +144,7 @@ class NonlegendaryLibraryGraveyardTests(InheritedNativeFixture, unittest.TestCas
         player = game.state.players["A"]
         shuffles = player.stats.get("shuffle_count", 0)
         cursor = len(game.state.events)
-        response = game.act("pilot:A", {"action_id": "choose", "search_cards": refs})
-        self.assertTrue(response.ok, response.summary)
+        response = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": refs})
         self.assertEqual(shuffles + 1, game.state.players["A"].stats["shuffle_count"])
         result, shuffle = [row for row in game.state.events[cursor:] if row.code in {"library.search", "library.shuffle"}]
         self.assertEqual(("library.search", "library.shuffle"), (result.code, shuffle.code))

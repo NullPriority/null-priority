@@ -40,7 +40,6 @@ from ..semantic_runtime.mana_casting_requiting_magical_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -75,7 +74,6 @@ from ..semantic_runtime.mana_casting_05_runtime import (
     demilich_blue_cost_reduction,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -83,6 +81,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context, legal_refs_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b5_36_choices ===
@@ -630,13 +630,8 @@ class MagicalHackChoiceHandler:
                 legal_refs=legal,
                 zones=("stack", "battlefield"),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": MAGICAL_HACK_NAME,
-                    "source_ref": source_ref,
-                    "controller": actor,
-                    "legal_refs": legal,
-                }
+            public_context=legal_refs_choice_context(
+                MAGICAL_HACK_NAME, source_ref, actor, legal,
             ),
         )
         return SemanticChoicePreparation(
@@ -1046,8 +1041,7 @@ class DemilichCostReductionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         info = demilich_blue_cost_reduction(host_or_query, controller)
         return automatic_preparation(
             reason="static_cost_reduction",
@@ -1068,8 +1062,7 @@ class DemilichCostReductionChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         info = demilich_blue_cost_reduction(host_or_query, controller)
         return intent_completion(
             intent=DemilichCostReductionIntent(
@@ -1096,8 +1089,7 @@ class DemilichAttackChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_graveyard_instant_sorcery_refs(host_or_query, controller)
         if not legal_refs:
             return automatic_preparation(
@@ -1112,12 +1104,9 @@ class DemilichAttackChoiceHandler:
                 minimum=0,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap({
-                "card_name": DEMILICH_NAME,
-                "capability": self.capability,
-                "controller": controller,
-                "source_ref": source_ref,
-            }),
+            public_context=capability_choice_context(
+                DEMILICH_NAME, self.capability, controller, source_ref,
+            ),
         )
 
     def complete(
@@ -1128,8 +1117,7 @@ class DemilichAttackChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref", allow_empty=True)
         cast_copy = bool(response.get("cast_copy", False)) if isinstance(response, Mapping) else False
         if target_ref:
@@ -1162,8 +1150,7 @@ class DemilichGraveyardCastChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1205,8 +1192,7 @@ class DemilichGraveyardCastChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1251,8 +1237,7 @@ class DevouringTendrilsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         attacker_ref = str(effect.get("attacker_ref") or "")
         source_refs = _legal_tendrils_source_refs(host_or_query, controller)
         victim_refs = _legal_tendrils_victim_refs(host_or_query, controller)
@@ -1304,8 +1289,7 @@ class DevouringTendrilsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         existing_attacker = str(effect.get("attacker_ref") or "")
 
         if existing_attacker:

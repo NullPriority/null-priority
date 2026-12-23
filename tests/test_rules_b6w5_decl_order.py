@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 """Focused B6-w5 tests for CR 508.1g/h/j, 508.5a, and 509.1d/f typed helpers."""
 
 import tempfile
@@ -34,6 +35,7 @@ from quorune.rules.protected_attack_payments import (
     LockedDeclarationPayment,
     pay_locked_declaration,
 )
+from native_database_fixture import native_database_teardown
 
 
 def _tap_colorless_ability() -> dict:
@@ -258,9 +260,7 @@ class RulesB6W5LiveEngineTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _combat_session(self, seed: int, *, players: int = 2, step: str = "declare_attackers"):
         session = make_session(
@@ -459,16 +459,15 @@ class RulesB6W5LiveEngineTests(unittest.TestCase):
 
         before = authoritative_state_hash(session.state)
         # Missing mana payment rolls back block cleanly.
-        bad = session.act(
+        bad = scenario.rejected_action(self, session.act,
             "pilot:B",
             {"a": "block", "blocks": {blocker.ref: attacker.ref}, "pay": "manual", "mana": [], "payment": {}},
         )
-        self.assertFalse(bad.ok, bad.summary)
         self.assertEqual(before, authoritative_state_hash(session.state))
         self.assertFalse(engine.state.cards[land.object_id].tapped)
 
         # Valid payment commits with explicit declaration_payment_order and replays identically.
-        good = session.act(
+        good = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "a": "block",
@@ -479,7 +478,6 @@ class RulesB6W5LiveEngineTests(unittest.TestCase):
                 "declaration_payment_order": ["mana"],
             },
         )
-        self.assertTrue(good.ok, good.summary)
         receipt = next(e.details for e in reversed(session.state.events) if e.code == "combat.block")
         self.assertEqual(["mana"], receipt["declaration_payment_order"])
         self._assert_replay(session)
@@ -504,11 +502,10 @@ class RulesB6W5LiveEngineTests(unittest.TestCase):
 
         engine._issue_attackers()
         session.initial_checkpoint = checkpoint_envelope(session.state)
-        res = session.act(
+        res = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"a": "attack", "atk": {atk_b.ref: "B", atk_c.ref: walker.ref, atk_d.ref: battle.ref}},
         )
-        self.assertTrue(res.ok, res.summary)
 
         # Individual per-attacker binding matches _defending_player_for_attacker.
         bindings = resolve_attacker_defending_players(engine)

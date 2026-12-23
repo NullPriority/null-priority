@@ -53,6 +53,8 @@ from quorune.rules.activation.proposal import (
 )
 from quorune.rules.capabilities import CapabilityRegistry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -357,10 +359,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, *card_names: str, seed: int, players: int = 4):
         deck = copy.deepcopy(self.mishra)
@@ -925,11 +924,7 @@ class PublicActivationConditionRuntimeTests(unittest.TestCase):
             activation_condition_status(engine, "A", ability, source)[0],
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "public-activation-condition-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "public-activation-condition-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_public_activation_condition_mutants_are_killed(self):

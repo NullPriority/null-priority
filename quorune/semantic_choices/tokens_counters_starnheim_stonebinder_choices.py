@@ -33,11 +33,11 @@ from ..semantic_runtime.tokens_counters_18_runtime import (
     stonebinders_familiar_should_trigger,
 )
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoicePreparation,
 )
 from .model import automatic_preparation
+from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
@@ -61,8 +61,7 @@ class StarnheimUnleashedChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         was_foretold = starnheim_was_foretold(effect, item)
         x_value = starnheim_x_value(effect, item)
         token_count = starnheim_token_count(
@@ -115,8 +114,7 @@ class StonebindersFamiliarChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         raw_refs = effect.get("exiled_refs")
         exiled_refs = (
             tuple(str(r) for r in raw_refs)

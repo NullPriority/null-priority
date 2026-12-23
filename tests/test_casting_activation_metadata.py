@@ -1,8 +1,8 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from pathlib import Path
-import tempfile
 import unittest
 from unittest import mock
 
@@ -27,6 +27,8 @@ from quorune.semantic_runtime.casting_activation_metadata import (
     default_self_zone_cast_permission_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class _NoRulingsDatabase:
@@ -315,9 +317,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -410,7 +410,7 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
             crawler.ref,
             {action.get("card") for action in opposing_actions},
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:B",
             {
                 "action_id": cast["id"],
@@ -418,14 +418,9 @@ class SelfZoneCastPermissionRuntimeTests(unittest.TestCase):
                 "payment": {"B": 1},
             },
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual("stack", crawler.zone)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-self-zone-cast-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-self-zone-cast-replay")
 
 
 class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
@@ -434,9 +429,7 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -556,18 +549,13 @@ class LoyaltyCostModifierRuntimeTests(unittest.TestCase):
             if action.get("kind") == "activate"
             and action.get("source") == daretti.ref
         )
-        result = session.act(
+        result = scenario.accepted_action(self, session.act,
             "pilot:A",
             {"action_id": activation["id"]},
         )
-        self.assertTrue(result.ok, result.summary)
         self.assertEqual(before + 3, daretti.counters["loyalty"])
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "typed-loyalty-cost-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "typed-loyalty-cost-replay")
 
 
 if __name__ == "__main__":

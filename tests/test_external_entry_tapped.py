@@ -13,8 +13,6 @@ import unittest
 from unittest import mock
 
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.capabilities import CapabilityRegistry
@@ -31,6 +29,7 @@ from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
 from test_granted_skulk import record
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 FIXTURE=ROOT/'tests/fixtures/external-entry-tapped-cards.json'
@@ -115,12 +114,9 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/qualified-landwalk-cards.json',
             ROOT/'tests/fixtures/escaped-entry-counter-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('External entry',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='External entry')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_actual_kismet_cast_affects_every_opponent_but_not_its_controller(self):
         session=self.session(61400401);engine=session.engine
@@ -220,8 +216,7 @@ class ExternalEntryTappedRuntimeTests(unittest.TestCase):
         while session.state.pending_decision is not None and session.state.pending_decision.kind=='replacement.order':
             for viewer in 'BCD':self.assertIsNone(session.packet('pilot:'+viewer,full=True)['decision'])
             choice=session.packet('pilot:A',full=True)['decision']['ctx']['options'][0]['id']
-            result=session.act('pilot:A',{'action_id':'choose','replacement':choice})
-            self.assertTrue(result.ok,result.summary)
+            result = scenario.accepted_action(self, session.act, 'pilot:A',{'action_id':'choose','replacement':choice})
             self.resolve(session)
         creature=session.state.cards[creature.object_id]
         self.assertEqual('battlefield',creature.zone);self.assertTrue(creature.tapped)

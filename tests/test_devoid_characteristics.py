@@ -42,6 +42,8 @@ from quorune.semantic_runtime.ability_fragments import (
 )
 from quorune.semantic_runtime.context import SemanticNodeError
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 CAPABILITY_ID = "continuous.characteristics.devoid"
@@ -107,10 +109,7 @@ class DevoidCompilerTests(unittest.TestCase):
         cls.record = cls.db.lookup("Devoid Test Drone")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_ordinary_devoid_compiles_to_all_zone_characteristic_definition(self):
         ir = compile_oracle_card(
@@ -309,10 +308,7 @@ class DevoidRuntimeTests(unittest.TestCase):
         cls.record = cls.db.lookup("Devoid Test Drone")
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int):
         session = make_session(
@@ -669,11 +665,7 @@ class DevoidRuntimeTests(unittest.TestCase):
         )
         self.assertTrue(result.ok, result.summary)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "devoid-characteristics"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "devoid-characteristics")
 
 
 if __name__ == "__main__":

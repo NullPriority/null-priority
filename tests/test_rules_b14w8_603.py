@@ -22,6 +22,7 @@ from common import find_fixture_card, keep_all, load_assets, make_session
 from quorune.semantics import SemanticProgram
 from quorune.zone_trigger_events import ZoneTransitionKind, normalized_zone_trigger_events
 from tests.test_zone_trigger_events import occurrence
+from native_database_fixture import native_database_teardown
 
 
 class B14w8ZoneTriggerModelTests(unittest.TestCase):
@@ -103,9 +104,7 @@ class B14w8LiveZoneTriggerTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(self.db, self.mishra, self.zimone, players=2, seed=seed)

@@ -44,6 +44,8 @@ from quorune.rules.spell_cast_events import (
 from quorune.selection.storm import StormCompletionContext
 from quorune.storm import STORM_SEMANTIC_KEY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 FIXTURE_PATH = (
@@ -80,10 +82,7 @@ class AbilityWordEventTriggerCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str):
         return compile_oracle_card(
@@ -272,10 +271,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -930,11 +926,7 @@ class AbilityWordEventTriggerRuntimeTests(unittest.TestCase):
             self.assertNotIn(source.logical_object_id, projected)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "ability-word-event-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "ability-word-event-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

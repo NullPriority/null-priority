@@ -1,23 +1,17 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.compiler.live_battlefield_quantities import resolution_quantity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.live_battlefield_quantity_model import LiveBattlefieldQuantitySpec
 from quorune.object_predicate import ObjectQuerySpec
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import PublicQueryAmountSpec
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 
 
@@ -75,8 +69,7 @@ class HyldasCrownCountedDrawTests(InheritedNativeFixture, unittest.TestCase):
         rejected = game.act("pilot:A", {**command, "payment": {"C": 2}})
         self.assertFalse(rejected.ok)
         self.assertEqual(snapshot, authoritative_state_hash(game.state))
-        activated = game.act("pilot:A", command)
-        self.assertTrue(activated.ok, activated.summary)
+        activated = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[crown.object_id].zone)
         self.assertEqual([], game.state.stack[-1].targets)
         before_hand = set(game.state.players["A"].zones["hand"])

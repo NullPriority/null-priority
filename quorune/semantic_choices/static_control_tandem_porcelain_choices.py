@@ -36,7 +36,6 @@ from ..semantic_runtime.static_control_tandem_porcelain_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -47,6 +46,8 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_multi_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -92,8 +93,7 @@ class TandemTakedownChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = legal_own_creatures(host_or_query, controller)
         all_targets = legal_tandem_takedown_targets(host_or_query)
         if not all_targets:
@@ -114,13 +114,8 @@ class TandemTakedownChoiceHandler:
                 maximum=min(2, len(own_refs)),
                 controller_relation="self",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": TANDEM_TAKEDOWN_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                TANDEM_TAKEDOWN_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -132,8 +127,7 @@ class TandemTakedownChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = _extract_multi_refs(response, "own_creature_refs")
         if len(own_refs) > 2:
             raise SemanticChoiceError(
@@ -173,8 +167,7 @@ class TandemTakedownTargetChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = tuple(str(r) for r in (effect.get("own_creature_refs") or ()))
         candidates = legal_tandem_takedown_targets(host_or_query, excluded_refs=own_refs)
         if not candidates:
@@ -208,8 +201,7 @@ class TandemTakedownTargetChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = tuple(str(r) for r in (effect.get("own_creature_refs") or ()))
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_tandem_takedown_targets(host_or_query, excluded_refs=own_refs))
@@ -243,8 +235,7 @@ class PorcelainZealotChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         own_refs = legal_own_creatures(host_or_query, controller)
         if not own_refs:
             return automatic_preparation(
@@ -259,13 +250,8 @@ class PorcelainZealotChoiceHandler:
                 maximum=min(1, len(own_refs)),
                 controller_relation="self",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": PORCELAIN_ZEALOT_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                PORCELAIN_ZEALOT_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -277,8 +263,7 @@ class PorcelainZealotChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_own_creatures(host_or_query, controller))
         if target_ref not in legal:

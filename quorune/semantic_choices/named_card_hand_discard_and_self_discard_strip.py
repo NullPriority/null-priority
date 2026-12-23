@@ -34,7 +34,6 @@ from ..semantic_runtime.named_card_hand_discard_and_self_discard_strip import (
     nonland_hand_refs_for,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -47,6 +46,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _extract_ref_tuple(payload: Mapping[str, Any], field_name: str) -> tuple[str, ...]:
@@ -94,10 +94,7 @@ class CabalTherapyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         had_target = bool(effect.get("had_target", True))
         target_illegal = bool(effect.get("target_illegal", False))
@@ -330,10 +327,7 @@ class CabalTherapyFlashbackChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         exile_on_leave_stack = bool(effect.get("exile_on_leave_stack", True))
         legal_creatures = legal_creature_sacrifice_refs(host_or_query, controller)
 
@@ -444,10 +438,7 @@ class LastRitesChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         had_target = bool(effect.get("had_target", True))
         target_illegal = bool(effect.get("target_illegal", False))

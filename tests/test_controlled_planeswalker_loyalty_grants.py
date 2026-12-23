@@ -1,7 +1,5 @@
 """Native controlled planeswalker loyalty grants and a public counter-kind choice."""
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -9,16 +7,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.granted_activation_model import (
     CONTROLLED_PLANESWALKER_LOYALTY_GRANT_CAPABILITY, GrantedActivatedAbilitySpec,
 )
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_counter_placement import CAST_CHOSEN_COUNTER_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 
 
 SOURCE = "Ichormoon Gauntlet"

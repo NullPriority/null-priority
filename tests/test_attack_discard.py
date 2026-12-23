@@ -1,27 +1,18 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_to_player
-from quorune.carddb import CardDatabase
 from quorune.compiler.fixed_public_action_event_bindings import direct_player_attack_binding_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AttackDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='attacker.sqlite3',
         sources=('bound-effect-program-cards.json', 'curse-of-verbosity-cards.json', 'precons-wave4-cards.json'),
         deck_name='Attack',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_closed_attack(self):

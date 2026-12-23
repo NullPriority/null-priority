@@ -6,12 +6,9 @@ from ..rules.attack_reselection_batch import FIELD
 from ..rules.attacking_card_entry import AttackingEntryRecipient
 from .attack_reselection import _recipients
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 

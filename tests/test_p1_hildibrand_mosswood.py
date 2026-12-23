@@ -27,6 +27,7 @@ from quorune.semantic_runtime.graveyard_adventure import (
 )
 from scripts.build_test_database import build_fixture_database
 import test_compound_damage_recipients as controls
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 DEFAULT_REGISTRY = load_default_capability_registry()
@@ -209,10 +210,7 @@ class HildibrandMosswoodRuntimeReplayTests(unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_hildibrand_permission_lifecycle_and_expiry(self) -> None:
         from types import SimpleNamespace

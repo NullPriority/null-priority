@@ -38,6 +38,7 @@ from quorune.vanguard import Avatar, VanguardTable
 from quorune.zone_object_state import outside_entry_allowed
 from quorune.zone_transition_model import _validate_outside_entry
 from quorune.zone_trigger_events import ZoneTransitionKind
+from native_database_fixture import native_database_teardown
 
 
 class RulesCiaW6ApnapRestartTests(unittest.TestCase):
@@ -125,9 +126,7 @@ class RulesCiaW6CardsAndOwnershipTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_cia_w6_cr108_3b_outside_owner_precedence_and_fail_closed(self):
         # Positive: involved game (CR 108.3) > sideboard starter (CR 100.4) > legal owner.
@@ -235,9 +234,7 @@ class RulesCiaW6CommandZoneAbilitiesTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_cia_w6_cr113_6p_all_five_command_objects_function_in_command_zone(self):
         # 1. Emblem functions in the command zone owned and controlled by its creator.

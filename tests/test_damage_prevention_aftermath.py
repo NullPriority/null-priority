@@ -35,6 +35,7 @@ from quorune.record import (
 )
 from quorune.replacement import ReplaceableEvent
 from quorune.semantics import SemanticProgram
+from common import assert_saved_fixture_replay
 
 
 class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
@@ -388,11 +389,7 @@ class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
         self.assertEqual(40, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "prevention-damage-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prevention-damage-record")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
@@ -741,11 +738,7 @@ class DamagePreventionAftermathTests(DamageReplacementPipelineBase):
         self.assertEqual(41, engine.state.players["B"].life)
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "prevention-aftermath-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "prevention-aftermath-record")
         self.assertEqual(2, replay["commands"])
         self.assertEqual(expected_hash, replay["final_state_hash"])
 

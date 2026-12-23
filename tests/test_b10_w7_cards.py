@@ -26,6 +26,7 @@ from quorune.rules.target_announcements import TARGET_ANNOUNCEMENT_EVENT
 from quorune.semantics import SemanticRegistry
 from quorune.trigger_discovery import semantic_event_condition_matches
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 PINNED_DB = resolve_pinned_card_db()
 
@@ -47,11 +48,7 @@ class Batch10Wave7Tests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def test_ashenmoor_liege_compiles_exact_and_binds_strictly(self):
         record = self.pinned_db.lookup("Ashenmoor Liege", fuzzy=False)

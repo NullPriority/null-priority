@@ -1,8 +1,7 @@
 """Original public counter-kind selection and optional payment at committed placement."""
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -10,16 +9,12 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_counter_placement import (
     CHOSEN_COUNTER_PLACEMENT_CAPABILITY,
     chosen_counter_placement_effect,
     chosen_counter_placement_target_schema,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_fixed_one_counter_movement as movement_fixture
 
@@ -94,8 +89,7 @@ class ChosenCounterPlacementTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "counter_kind": name}
         self.reject(game, "B", command)
         self.reject(game, "A", {**command, "counter_kind": "unoffered"})
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_animation_module_places_the_chosen_player_counter_with_actor_rollback(self):
         game = self.session(76483001)
@@ -145,8 +139,7 @@ class ChosenCounterPlacementTests(InheritedNativeFixture, unittest.TestCase):
         command = {"action_id": "choose", "pay": True}
         self.reject(game, "C", command)
         game = self.replay(game, load=True)
-        paid = game.act("pilot:A", command)
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         servo, = (card for card in game.state.cards.values() if card.zone == "battlefield" and card.is_token)
         self.assertEqual(("Servo Token", "A"), (servo.printed_name, servo.controller))

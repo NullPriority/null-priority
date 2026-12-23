@@ -14,7 +14,7 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
 from quorune.compiler.token_templates import static_creature_token_definition_replacement_handler
 from quorune.creature_token_definition_replacement import (
@@ -262,7 +262,7 @@ class CreatureTokenDefinitionReplacementTests(InheritedNativeFixture, unittest.T
 
 
 class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="ojer-taq.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -271,8 +271,6 @@ class OjerTaqNativeTests(InheritedNativeFixture, unittest.TestCase):
             "ojer-taq-cards.json",
         ),
         deck_name="Creature tripling and transforming entry",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def actual_source(self, game, seat="A"):
@@ -489,7 +487,7 @@ GLOBAL_QUANTITY_TEXT = "If one or more tokens would be created, twice that many 
 
 
 class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="global-token-multiplier.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -501,8 +499,6 @@ class PrimalVigorNativeTests(InheritedNativeFixture, unittest.TestCase):
             "backup-cards.json",
         ),
         deck_name="Global token quantities",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def add_ojer(self, game):

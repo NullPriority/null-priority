@@ -110,13 +110,11 @@ class TemporaryCreatureCopySetTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, game, command, actor="A"):
         before = authoritative_state_hash(game.state)
-        rejected = game.act("pilot:" + actor, command)
-        self.assertFalse(rejected.ok, rejected.summary)
+        rejected = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _act(self, game, command, actor="A"):
-        action = game.act("pilot:" + actor, command)
-        self.assertTrue(action.ok, action.summary)
+        action = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def _pay(self, game, spell, payment, targets=()):
         self.priority(game, "A")

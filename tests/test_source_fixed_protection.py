@@ -14,16 +14,15 @@ from unittest.mock import patch
 
 from common import ROOT
 from quorune.ability_fragments import ability_fragment_from_dict, protection_specs
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.compiler.source_fixed_protection import CAPABILITY, source_fixed_protection_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.source_fixed_protection_shapes import source_fixed_protection_capabilities
 from scripts.build_test_database import build_fixture_database
 import test_source_protection_choices as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 NAMES = ('Keeper of Kookus', 'Hell-Bent Raider')
@@ -50,16 +49,9 @@ class SourceFixedProtectionTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'source-fixed-protection.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/source-fixed-protection-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Fixed self protection',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'),
-             DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Fixed self protection')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def protection(self, session, source):
         card = session.state.cards[source.object_id]
@@ -84,8 +76,7 @@ class SourceFixedProtectionTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         self.assertEqual(0, session.state.players['A'].mana_pool['R'])
         self.assertEqual(set(), self.protection(session, source))
         session = self.replay(session, load=True)
@@ -122,8 +113,7 @@ class SourceFixedProtectionTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         self.assertFalse(session.act('pilot:D', command).ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act('pilot:A', command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, 'pilot:A', command)
         discarded = hand - set(session.state.players['A'].zones['hand'])
         self.assertEqual(1, len(discarded))
         self.assertEqual('graveyard', session.state.cards[next(iter(discarded))].zone)

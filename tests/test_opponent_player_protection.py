@@ -14,6 +14,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 TEXT = ("This spell can't be countered.\nFlying\nYou have protection from each of your opponents. "
@@ -43,10 +44,7 @@ class OpponentPlayerProtectionTests(InheritedNativeFixture, unittest.TestCase):
         fixture.write_text(json.dumps({**base, 'cards':cards, 'rulings':[]}), encoding='utf-8')
         database = folder/'opponent-player-protection.sqlite3'
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Opponent player protection', [DeckEntry('Generic Bound Commander',1,'commander'),
-                                  DeckEntry('Generic Bound Plains',30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, database, deck_name='Opponent player protection')
 
     def test_exact_printed_source_and_runtime_frame_are_independently_guarded(self):
         from types import SimpleNamespace

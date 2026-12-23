@@ -30,6 +30,7 @@ from quorune.oracle_ir import register_generated_programs
 from common import ROOT, keep_all
 from inherited_composition_fixture import InheritedNativeFixture
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 _ANNOUNCED_DELAYED_RETURN = (
@@ -370,12 +371,10 @@ class LinkedExileReturnIntegratedCompilerTests(unittest.TestCase):
 
 
 class LinkedAbilityExileNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='linked-ability-exile.sqlite3',
         sources=('bound-effect-program-cards.json', 'linked-exile-return-cards.json'),
         deck_name='Linked ability exile',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=24,
     )
 
@@ -781,9 +780,7 @@ class LinkedExileReturnActionTests(unittest.TestCase):
         cls.db = CardDatabase(path)
         cls.deck = DeckDefinition("Generic blink", [DeckEntry("Generic Blink Commander",1,"commander"), DeckEntry("Generic Blink Plains",15)], ["Generic Blink Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed=24400001):
         session = CommanderSession.create(self.db, {seat:deepcopy(self.deck) for seat in "ABCD"}, first_player="A", seed=seed, config=GameConfig(seed=seed,auto_pass_empty_priority=False))
@@ -1200,11 +1197,7 @@ class EssenceFluxNativeTests(InheritedNativeFixture, unittest.TestCase):
             "linked-exile-and-life-cards.json", "shared-type-library-cards.json", "fixed-disturb-cards.json",
             "closed-effect-program-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Returned subtype witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 25),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Returned subtype witness", land_count=25)
 
     @staticmethod
     def subtype(game, card):

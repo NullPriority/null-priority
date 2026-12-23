@@ -6,12 +6,10 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class CastXNonlandTests(InheritedNativeFixture, unittest.TestCase):
@@ -22,10 +20,7 @@ class CastXNonlandTests(InheritedNativeFixture, unittest.TestCase):
         db = Path(tmp.name) / "cards.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures" / name for name in (
             "bound-effect-program-cards.json", "precons-wave3-cards.json")], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Reveal", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db, deck_name="Reveal")
 
     def test_closed_clause(self):
         self.assert_shared_capability_required("4345c359-b9d6-43c8-997f-e00746e6e318", "library.shuffle.fixed_controller")

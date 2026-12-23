@@ -1,28 +1,20 @@
 """The source's first declaration untaps the exact cohort and adds only combat."""
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class SourceAndSamuraiExtraCombatTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="source-and-samurai-extra-combat.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "source-and-samurai-extra-combat-cards.json",
         ),
         deck_name="Source and Samurai",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_godo_untaps_only_source_and_controlled_samurai_then_inserts_one_combat(self):

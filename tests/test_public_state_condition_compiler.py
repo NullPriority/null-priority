@@ -20,6 +20,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.semantic_runtime import default_continuous_effect_component_registry
 from quorune.semantic_runtime.context import SemanticNodeError
 from public_state_condition_support import CAPABILITY_ID, TEMPLATE_ID, QUERY_HANDLER_ID, FIXTURE, focused_card_database, source_context
+from native_database_fixture import native_database_teardown
 
 
 class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
@@ -307,10 +308,7 @@ class FixedPublicStateCharacteristicCompilerTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_closed_public_state_grammar_compiles_capability_closed(self):
         cases = {

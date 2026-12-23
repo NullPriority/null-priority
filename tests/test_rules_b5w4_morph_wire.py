@@ -50,6 +50,7 @@ from quorune.rules.morph_actions import (
 )
 from quorune.zone_transitions import ZoneTransitionOwner
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE_PATH = ROOT / "tests" / "fixtures" / "morph-rules-cards.json"
@@ -110,10 +111,7 @@ class RulesB5w4VariableXMorphWireTests(unittest.TestCase):
         build_fixture_database([FIXTURE_PATH], db_path)
         cls.db = CardDatabase(db_path)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_compiler_lowers_variable_x_morph_megamorph_and_disguise(self):
         """CR 702.37f — Variable-{X} lines lower to typed descriptors gated on Wave 10 caps."""

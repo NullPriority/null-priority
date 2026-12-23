@@ -3,8 +3,6 @@ from __future__ import annotations
 import scenario_protocol_fixture as scenario
 import copy
 from dataclasses import replace
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import reset_rules_fixture_session
@@ -28,6 +26,8 @@ from quorune.rules.node_capability_shapes import (
     fixed_draw_node_capabilities,
 )
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 DRAW_CAPABILITY = "zone.draw.library_to_hand"
@@ -42,9 +42,7 @@ class ActivatedDrawCompilerTests(unittest.TestCase):
         cls.capabilities = load_default_capability_registry()
         cls.base = cls.db.lookup("Mind Stone")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, oracle_text: str, *, type_line: str = "Artifact"):
         return compile_oracle_card(
@@ -447,9 +445,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_cards(
         self,
@@ -532,11 +528,7 @@ class ActivatedDrawRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "activated-draw-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "activated-draw-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_sacrifice_draw_activation_is_offered_resolves_and_replays(self):

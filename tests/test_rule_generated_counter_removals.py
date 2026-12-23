@@ -1,8 +1,6 @@
 from __future__ import annotations
 
-from pathlib import Path
 from types import SimpleNamespace
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -23,6 +21,8 @@ from quorune.state_based_execution import (
     StateBasedExecutionError,
 )
 from quorune.tap_state import TapStateError, untap_permanent
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class CounterRemovalTransactionTests(unittest.TestCase):
@@ -209,9 +209,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def engine(self, seed: int):
         session = make_session(
@@ -494,11 +492,7 @@ class StateBasedCounterRemovalTests(unittest.TestCase):
             self.assertTrue(result.ok, result.summary)
 
         self.assertEqual({"+1/+1": 1}, card.counters)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "opposing-counter-removal-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "opposing-counter-removal-record")
 
 
 if __name__ == "__main__":

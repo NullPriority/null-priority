@@ -9,8 +9,7 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import MoveObjectsSimultaneouslyIntent
 from ..targeted_exile_land_entry import EXILE_LAND_ENTRY_PAYMENT_FIELD, uses_targeted_exile_land_entry
 from .model import (
-    AutoContinue, ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, requested_preparation
 

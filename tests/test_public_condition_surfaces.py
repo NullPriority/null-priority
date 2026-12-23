@@ -23,6 +23,7 @@ from quorune.object_predicate import ObjectQuerySpec
 from test_granted_skulk import record
 from scripts.build_test_database import build_fixture_database
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PublicConditionSurfaceCompilerTests(unittest.TestCase):
@@ -149,15 +150,9 @@ class PublicConditionSurfaceRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'public-condition-surfaces.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/public-condition-surface-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public condition surfaces', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public condition surfaces')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast(self, session, card, targets=(), actor='A'):
         result=session.act('pilot:'+actor,{'action_id':'cast:'+card.ref,'targets':list(targets),'pay':'auto'})

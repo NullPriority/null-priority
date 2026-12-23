@@ -22,7 +22,6 @@ from ..semantic_runtime.team_pump_must_block_and_destroy_shrink_others import (
     legal_opponent_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -33,6 +32,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _optional_turn_sequence(raw: Any) -> int | None:
@@ -70,8 +70,7 @@ class PredatoryRampageChoiceHandler:
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
         del host_or_query
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _optional_turn_sequence(effect.get("turn_sequence"))
         return automatic_preparation(
             reason="predatory_rampage_no_choice_required",
@@ -131,8 +130,7 @@ class PublicExecutionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = str(effect.get("target_ref") or "")
         had_target = bool(effect.get("had_target", True))
         target_illegal = bool(effect.get("target_illegal", False))

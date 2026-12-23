@@ -2,26 +2,20 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousObjectIdentity
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.declaration_rule_effects import ResolvedActivationProhibition, continuous_journal_effect_from_dict
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.stack_counter_followup import COUNTERED_ABILITY_ACTIVATION_LOCK_CAPABILITY
 from quorune.stack_counter import COUNTERED_ABILITY_ACTIVATION_LOCK_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -222,15 +216,13 @@ class CounteredAbilityActivationLockTests(InheritedNativeFixture, unittest.TestC
 
 
 class KomaSerpentModalTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="koma-modal.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "koma-cosmos-serpent-cards.json",
         ),
         deck_name="Serpent modes",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_whole_modal_keeps_exact_cost_mode_targets_and_lock_descriptor(self):

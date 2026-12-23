@@ -2,8 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import importlib
-from pathlib import Path
-import tempfile
 import unittest
 
 from common import ROOT, load_assets
@@ -21,6 +19,8 @@ from quorune.record import (
     pause_reason_for_state,
     replay_record,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 @dataclass(frozen=True, slots=True)
@@ -194,9 +194,7 @@ class CommanderMatchReadinessTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.decks = {"mishra": cls.mishra, "zimone": cls.zimone}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_reference_decks_are_legal_and_reviewed_compatible_only(self):
         loader = DeckLoader(self.db)
@@ -325,11 +323,7 @@ class CommanderMatchReadinessTests(unittest.TestCase):
             None if pause is None else pause.get("kind"),
         )
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "reviewed-full-deck-pact-prefix"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "reviewed-full-deck-pact-prefix")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

@@ -1,5 +1,6 @@
 """Native Airbend announcements and original-source quest counter blink."""
 
+import scenario_protocol_fixture as scenario
 import native_database_fixture as native_fixture
 from dataclasses import replace
 import json
@@ -11,13 +12,10 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
 from quorune.rules.airbend import AIRBEND_EVENT, current_airbend_cast_permission
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_exile_return_shapes import COUNTER_END_STEP_BLINK_CAPABILITY
 from quorune.engine import TURN_STEPS
 from scripts.build_test_database import build_fixture_database
@@ -63,8 +61,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
         return game.state.cards[card.object_id]
 
     def send(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
         return result
 
     def reject(self, game, actor, command):
@@ -74,8 +71,7 @@ class AirbenderAscensionTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         visible = views()
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(visible, views())
 

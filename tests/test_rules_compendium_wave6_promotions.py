@@ -12,6 +12,7 @@ from quorune.continuous_effect_model import ContinuousEffect, ContinuousOperatio
 from quorune.model import CardInstance
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.rules.casting.public_conditions import legendary_spell_cast_is_legal
+from native_database_fixture import native_database_teardown
 
 
 class RulesCompendiumWave6PromotionsTests(unittest.TestCase):
@@ -19,9 +20,7 @@ class RulesCompendiumWave6PromotionsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_wave6p_cr205_4e_legendary_spell_restriction_real_host(self):
         session = make_session(self.db, self.mishra, self.zimone, players=4, seed=20540)

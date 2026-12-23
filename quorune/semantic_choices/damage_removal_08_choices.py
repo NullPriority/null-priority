@@ -33,7 +33,6 @@ from ..semantic_runtime.damage_removal_08_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -88,7 +87,6 @@ from ..semantic_runtime.damage_removal_flames_homing_runtime import (
     _legal_opponent_creature_refs,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -96,6 +94,8 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 # === p2_b5_44_choices ===
@@ -711,8 +711,7 @@ class FertilidsFavorChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         players = legal_in_game_players(host_or_query)
         if not players:
             return automatic_preparation(
@@ -724,13 +723,8 @@ class FertilidsFavorChoiceHandler:
                 field_name="target_player",
                 legal_values=players,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": FERTILIDS_FAVOR_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                FERTILIDS_FAVOR_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -742,8 +736,7 @@ class FertilidsFavorChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = _extract_single_value(response, "target_player")
         legal = set(legal_in_game_players(host_or_query))
         if target_player not in legal:
@@ -799,8 +792,7 @@ class FertilidsFavorCountersChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         targets = legal_artifacts_or_creatures(host_or_query)
         if not targets:
@@ -832,8 +824,7 @@ class FertilidsFavorCountersChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         chosen = _extract_single_value(response, "counter_target_ref")
         if chosen == OPTION_DECLINE or chosen == "":
@@ -882,8 +873,7 @@ class FertilidsFavorLandChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         counter_target_ref = str(effect.get("counter_target_ref") or "")
         lands = legal_basic_lands_in_library(host_or_query, target_player)
@@ -917,8 +907,7 @@ class FertilidsFavorLandChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_player = str(effect.get("target_player") or "")
         counter_target_ref = str(effect.get("counter_target_ref") or "")
         chosen = _extract_single_value(response, "land_ref")
@@ -954,8 +943,7 @@ class SunderTheGatewayChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         modes = legal_sunder_modes(host_or_query, controller)
         return prepare_choice_request(effect,
             prompt=f"{SUNDER_THE_GATEWAY_NAME}: Choose one mode.",
@@ -963,13 +951,8 @@ class SunderTheGatewayChoiceHandler:
                 field_name="mode",
                 legal_values=modes,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SUNDER_THE_GATEWAY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SUNDER_THE_GATEWAY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -981,8 +964,7 @@ class SunderTheGatewayChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = _extract_single_value(response, "mode")
         legal = set(legal_sunder_modes(host_or_query, controller))
         if mode not in legal:
@@ -1031,8 +1013,7 @@ class SunderDestroyChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_sunder_destroy_targets(host_or_query, controller)
         if not targets:
             return automatic_preparation(
@@ -1046,13 +1027,8 @@ class SunderDestroyChoiceHandler:
                 zones=("battlefield",),
                 controller_relation="opponent",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SUNDER_THE_GATEWAY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SUNDER_THE_GATEWAY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1064,8 +1040,7 @@ class SunderDestroyChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_value(response, "target_ref")
         legal = set(legal_sunder_destroy_targets(host_or_query, controller))
         if target_ref not in legal:
@@ -1094,8 +1069,7 @@ class SunderTransformChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         incubators = legal_incubator_tokens(host_or_query, controller)
         if not incubators:
             return automatic_preparation(
@@ -1109,13 +1083,8 @@ class SunderTransformChoiceHandler:
                 zones=("battlefield",),
                 controller_relation="self",
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": SUNDER_THE_GATEWAY_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                SUNDER_THE_GATEWAY_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1127,8 +1096,7 @@ class SunderTransformChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         incubator_ref = _extract_single_value(response, "incubator_ref")
         legal = set(legal_incubator_tokens(host_or_query, controller))
         if incubator_ref not in legal:
@@ -1184,8 +1152,7 @@ class FlamesOfTheRazeBoarChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_opponent_creature_refs(host_or_query, controller)
         cont = dict(effect)
         cont["controller"] = controller
@@ -1213,13 +1180,8 @@ class FlamesOfTheRazeBoarChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": FLAMES_OF_THE_RAZE_BOAR_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                FLAMES_OF_THE_RAZE_BOAR_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -1235,8 +1197,7 @@ class FlamesOfTheRazeBoarChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if request is None:
             target_ref = str(effect.get("target_ref") or "")
             return intent_completion(
@@ -1275,8 +1236,7 @@ class HomingLightningChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_creature_refs(host_or_query, controller)
         cont = dict(effect)
         cont["controller"] = controller
@@ -1304,13 +1264,8 @@ class HomingLightningChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": HOMING_LIGHTNING_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                HOMING_LIGHTNING_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -1326,8 +1281,7 @@ class HomingLightningChoiceHandler:
         request: SemanticChoiceRequest | None,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if request is None:
             target_ref = str(effect.get("target_ref") or "")
             return intent_completion(

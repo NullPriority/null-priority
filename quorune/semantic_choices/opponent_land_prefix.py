@@ -12,8 +12,7 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent
 from ..semantic_runtime.opponent_land_prefix_intent import OpponentLandPrefixMoveIntent, prefix_identities
 from .intent_replacement import serialized_replacement_selections
 from .model import (
-    AutoContinue, OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    OrderingChoice, SemanticChoiceCompletion, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

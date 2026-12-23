@@ -10,11 +10,9 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.linked_death_token_copy import OTHER_LEGENDARY_DEATH_COPY_CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class LegendaryDepartureCopyWitnesses(InheritedNativeFixture, unittest.TestCase):
@@ -41,10 +39,7 @@ class LegendaryDepartureCopyWitnesses(InheritedNativeFixture, unittest.TestCase)
                                     "cards": [{**shared, **row} for row in originals]}), encoding="utf-8")
         database = folder / "workshop.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", path], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Glasswright Workbench", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Glasswright Workbench")
 
     def _scene(self, seed):
         game = self.session(seed)

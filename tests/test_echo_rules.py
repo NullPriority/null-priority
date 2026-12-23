@@ -44,6 +44,7 @@ from quorune.rules.echo_capability_shapes import (
 )
 from quorune.semantics import SemanticProgram
 from quorune.trigger_processing import collect_trigger_items
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -220,9 +221,7 @@ class EchoRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int, *, players: int = 2):
         return make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=seed, players=players)

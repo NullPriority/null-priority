@@ -27,7 +27,6 @@ from ..semantic_runtime.coin_flip_burn_and_empires_tap_steal import (
     legal_crown_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,

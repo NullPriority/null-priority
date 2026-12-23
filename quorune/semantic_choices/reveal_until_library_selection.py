@@ -8,8 +8,7 @@ from ..reveal_until_library_selection_model import (
     REVEAL_UNTIL_REFLEXIVE_VERSION, reveal_until_partition,
 )
 from .model import (
-    AutoContinue, ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
-    SemanticChoiceRequest,
+    ScalarChoice, SemanticChoiceCompletion, SemanticChoiceError, SemanticChoicePreparation,
 )
 from .model import automatic_preparation, requested_preparation
 

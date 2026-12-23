@@ -136,7 +136,6 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.attachments import attach_objects, attach_to_player
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.card_programs.adapters import compile_best_available_card_program
@@ -144,6 +143,7 @@ from quorune.card_programs.binding import bind_card_program_runtime
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/attached-destruction-set-cards.json'
 CANDIDATES=('End Hostilities','Strip Bare','Witchbane Orb','Street Sweeper')
@@ -187,10 +187,8 @@ class AttachmentDestructionGameplayTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'attached-destruction.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Attached destruction',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+        finish_bound_native_database(cls, path, deck_name='Attached destruction')
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
     def closed(self,s,card):
         bound=self.binding(s,card)
         self.assertTrue(bound['strict_capability_ready'],(card.printed_name,bound['blockers']))

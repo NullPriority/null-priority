@@ -15,6 +15,7 @@ from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
+from native_database_fixture import native_database_teardown
 
 CAPABILITY='quantity_expression.scalar_effect_amount'
 TEXT='Whenever this creature is dealt damage, it deals that much damage to target opponent or planeswalker.'
@@ -78,8 +79,7 @@ class SourceDamageScalarNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Source damage scalar',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def choose_target(self,session,target,*,actor='A'):
         self.assertEqual('semantic.target',session.state.pending_decision.kind)

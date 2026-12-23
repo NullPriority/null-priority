@@ -28,12 +28,10 @@ from scripts.update_capability_evidence import build_index
 
 
 class DrawExilePlayTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='draw-exile-play.sqlite3',
         sources=('bound-effect-program-cards.json', 'draw-exile-play-cards.json'),
         deck_name='Draw exile play',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_complete_descriptor_and_withdrawn_impulse_authority(self):

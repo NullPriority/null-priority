@@ -1,34 +1,26 @@
 """The Aura doubles combat damage from its exact current enchanted creature."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.damage_replacements import (
     ATTACHED_COMBAT_DOUBLE_CAPABILITY, AttachedCombatDamageDoubleHandler,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="sound-of-drums.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "sound-of-drums-cards.json",
         ),
         deck_name="Drums",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_drums_double_only_the_live_enchanted_creatures_combat_damage(self):
@@ -78,8 +70,7 @@ class SoundOfDrumsTests(InheritedNativeFixture, unittest.TestCase):
                 self.assertFalse(session.act("pilot:A", command).ok)
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 session = self.replay(session, load=True)
-                result = session.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, session.act, "pilot:B", command)
                 self.assertEqual(34 if drums_first else 32, session.state.players["B"].life)
                 self.replay(session, load=True)
 

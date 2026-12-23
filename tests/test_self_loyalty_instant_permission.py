@@ -13,13 +13,10 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
-from quorune.carddb import CardDatabase
 from quorune.compiler import action_permission_templates
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.action_permissions import (
     ActionPermissionKind, SOURCE_LOYALTY_INSTANT_CAPABILITY, SOURCE_LOYALTY_INSTANT_HANDLERS,
 )
@@ -125,8 +122,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
 
     def _reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        outcome = game.act(f"pilot:{actor}", command)
-        self.assertFalse(outcome.ok)
+        outcome = scenario.rejected_action_without_message(self, game.act, f"pilot:{actor}", command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def _loyalty(self, game, source):
@@ -216,8 +212,7 @@ class SelfLoyaltyInstantPermissionTests(InheritedNativeFixture, unittest.TestCas
         self.assertIsNone(self.resolve(game))
         offered, = [row for row in self._actions(game, source) if row["id"].endswith(":ab3")]
         self.assertIn(creature.ref, offered["target_schema"]["legal_refs"])
-        result = game.act("pilot:A", {"action_id": offered["id"], "targets": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offered["id"], "targets": []})
         self.assertEqual(4, self._loyalty(game, source))
         self.assertIsNone(self.resolve(game))
         subject = game.state.cards[creature.object_id]

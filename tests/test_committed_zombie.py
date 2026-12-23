@@ -2,19 +2,12 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import unittest
 from unittest.mock import patch
-from tempfile import TemporaryDirectory
-from pathlib import Path
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.committed_zombie import CAPABILITY
 from quorune.rules.destruction_result_model import DestructionFollowup
-from scripts.build_test_database import build_fixture_database
 
 SPELL = "Necromantic Selection"
 OID = "b48a149c-aead-43b2-a99e-c964d6d28aa0"
@@ -71,8 +64,7 @@ class CommittedZombieTests(InheritedNativeFixture, unittest.TestCase):
         for seat, ref in (("B", foreign.ref), ("A", old.ref)):
             self.assertFalse(game.act("pilot:" + seat, {"action_id": "choose", "choice": ref}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "choice": foreign.ref})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": foreign.ref})
         self.settle(game)
         card = game.state.cards[foreign.object_id]
         self.assertEqual(("B", "A", "battlefield"), (card.owner, card.controller, card.zone))

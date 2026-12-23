@@ -6,13 +6,11 @@ from pathlib import Path
 import json,tempfile,unittest
 from unittest.mock import patch
 from common import ROOT
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_static_player_restrictions as controls
 import test_ability_label_composition as journeys
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Spine of Ish Sah','Marionette Apprentice','Bastion of Remembrance','Simulacrum Synthesizer')
 
@@ -37,11 +35,9 @@ class TriggerViewEquivalenceTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'trigger-views.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/trigger-view-equivalence-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Current trigger views',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Current trigger views')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def tokens(self,s,name):return [c for c in s.state.cards.values() if c.is_token and c.zone=='battlefield' and c.controller=='A' and c.printed_name==name]
 

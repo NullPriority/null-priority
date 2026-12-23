@@ -15,7 +15,7 @@ from common import reset_rules_fixture_session
 from common import DB_PATH, ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.closed_effect_programs import (
@@ -25,7 +25,6 @@ from quorune.compiler.fixed_effect_clause_sequences import (
     FIXED_EFFECT_CLAUSE_SEQUENCE_MECHANIC,
     fixed_effect_clause_sequence_template,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import StackItem
 from quorune.oracle_ir import (
     ORACLE_COMPILER_VERSION,
@@ -73,9 +72,7 @@ class FixedEffectClauseSequenceCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -492,9 +489,7 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
         deck = copy.deepcopy(self.mishra)
@@ -728,12 +723,10 @@ class FixedEffectClauseSequenceRuntimeTests(unittest.TestCase):
 
 
 class WitchOfTheMoorsOrderedChoiceTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='witch-end-step-sequence.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-effect-clause-sequence-cards.json'),
         deck_name='End-step sequence',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_witch_life_gain_gates_apnap_sacrifices_before_the_announced_return(self):
@@ -895,15 +888,13 @@ class OrderedTokenAbilityNativeTests(InheritedNativeFixture, unittest.TestCase):
 class PublicCountPreventionCompositionTests(InheritedNativeFixture, unittest.TestCase):
     originals = ('Respite', 'Riot Control', 'Blunt the Assault')
 
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="public-count-prevention.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "prevention-composition-cards.json",
         ),
         deck_name="Public-count prevention",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def bound_original(self, name):

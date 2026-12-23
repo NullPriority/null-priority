@@ -63,8 +63,7 @@ class OriginAndTriggerTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         self.assertIsNone(self.resolve(game))
         for current in (game, self.replay(game, load=True)):
             dungeon, = (card for card in current.state.cards.values() if card.object_kind == "dungeon")

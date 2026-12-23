@@ -23,6 +23,7 @@ from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_bound_effect_programs as actions
 import test_self_public_zone_casting as zone_actions
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 OWNER = 'casting.additional_cost.spree_fixed_modes'
@@ -153,15 +154,9 @@ class SpreeModeCostRuntimeTests(unittest.TestCase):
         path = Path(cls.temp.name) / 'spree-mode-costs.sqlite3'
         build_fixture_database([ROOT / 'tests/fixtures/bound-effect-program-cards.json',
             ROOT / 'tests/fixtures/spree-mode-cost-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Spree witness', [DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 30)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Spree witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def reject(self, session, action, actor='A', **response):
         before = authoritative_state_hash(session.state)
@@ -575,11 +570,7 @@ class TieredModeCostNativeTests(unittest.TestCase):
             "global-alternative-cost-cards.json", "fixed-main-phase-cast-results-cards.json",
             "temporary-target-interaction-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Single priced mode", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Single priced mode")
 
     def action(self, game, card, seat="A"):
         context = game.packet("pilot:" + seat, full=True)["decision"]["ctx"]

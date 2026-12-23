@@ -13,9 +13,7 @@ import test_announced_target_cardinality as controls
 import test_phasing as phasing
 import test_splice as splice_tests
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.compiler.announced_target_sets import announced_target_set_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.phasing_model import PHASE_OUT_TARGET_SET_CAPABILITY, announced_phase_out_effect, validate_phase_out_effect
 from quorune.record import authoritative_state_hash
@@ -24,6 +22,7 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 SOURCE = "Veil Current"
@@ -64,16 +63,9 @@ class AnnouncedPhaseOutRuntimeTests(unittest.TestCase):
             "fixed-stack-spell-copy-cards.json",
             "splice-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Announced phasing", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Announced phasing")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_paid_creature_set_and_indirect_attachment_phase_out_then_return_and_replay(self):
         session = self.session(702_267)

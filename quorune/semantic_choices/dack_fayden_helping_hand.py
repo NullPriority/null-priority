@@ -15,12 +15,9 @@ from ..semantic_runtime.intents import RevealLibraryCardsIntent, ShuffleLibraryI
 from ..semantic_runtime.permanent_goad_control import PermanentGoadControlIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 from .revealed_entry_choices import (

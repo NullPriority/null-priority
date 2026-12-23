@@ -17,7 +17,7 @@ from tests.test_fixed_control_effects import (
 
 
 class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='suspect.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -26,8 +26,6 @@ class SuspectNativeTests(InheritedNativeFixture, unittest.TestCase):
             'suspect-cards.json',
         ),
         deck_name='Suspect designation',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_suspect_uses_bound_present_permanent_and_copy_omits_the_designation(self):

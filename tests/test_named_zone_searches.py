@@ -23,6 +23,7 @@ from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_bound_effect_programs as witnesses
 import test_attachment_followup_bindings as attachment_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 EXCLUDED = ("Ajani's Aid", "Angrath's Fury", "Dovin's Dismissal",
@@ -198,12 +199,9 @@ class NamedZoneSearchRuntimeTests(unittest.TestCase):
         cls.temporary = tempfile.TemporaryDirectory()
         path = Path(cls.temporary.name) / "named-zone-search.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", FIXTURE], path)
-        cls.db = CardDatabase(path);cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Named search witnesses", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Named search witnesses")
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def world(self, seed, source="Ashiok's Forerunner", named="Ashiok, Sculptor of Fears", *,
               library=True, graveyard=True, controls=(), response=None):
@@ -558,17 +556,9 @@ class CastXZoneSearchRuntimeTests(unittest.TestCase):
             [ROOT / "tests/fixtures/bound-effect-program-cards.json",
              ROOT / "tests/fixtures/scryfall-exact-lists.json", restricted_fixture], database,
         )
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Search witnesses", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Search witnesses")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def open_spell(self, seed, *, x, restricted=False):
         game = self.session(seed)

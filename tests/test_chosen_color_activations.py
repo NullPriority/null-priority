@@ -8,17 +8,15 @@ import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.mana_provenance import mana_provenance_lots
 from quorune.mana_spend_rules import CHOSEN_MONOCOLORED_MANA_CAPABILITY, decode_mana_spend_rule
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.chosen_color_draw_price import CAPABILITY as DRAW_CAPABILITY, FIELD
 from scripts.build_test_database import build_fixture_database
 import test_chosen_color_mana as chosen_native
+from native_database_fixture import native_database_teardown
 
 
 class ChosenColorActivationsTests(InheritedNativeFixture, unittest.TestCase):
@@ -31,10 +29,7 @@ class ChosenColorActivationsTests(InheritedNativeFixture, unittest.TestCase):
         build_fixture_database([ROOT / "tests/fixtures/chosen-color-activations-cards.json"], path)
         native_fixture.finish_native_database(cls, path, deck_name='Chosen color test')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def accepted(self, game, command):
         result = game.act("pilot:A", command)

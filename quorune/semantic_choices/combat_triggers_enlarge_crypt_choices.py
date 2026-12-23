@@ -31,7 +31,6 @@ from ..semantic_runtime.combat_triggers_enlarge_crypt_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -43,6 +42,8 @@ from .model import automatic_preparation, intent_completion
 
 
 from .semantic_choice_helpers_01 import shared_extract_single_ref_target_aliases as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
 
 
 def _extract_x_value(response: Any) -> int:
@@ -78,8 +79,7 @@ class EnlargeChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         targets = legal_enlarge_targets(host_or_query)
         if not targets:
             return automatic_preparation(
@@ -93,13 +93,8 @@ class EnlargeChoiceHandler:
                 zones=("battlefield",),
                 maximum=min(1, len(targets)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ENLARGE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ENLARGE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -111,8 +106,7 @@ class EnlargeChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal = set(legal_enlarge_targets(host_or_query))
         if target_ref not in legal:
@@ -142,8 +136,7 @@ class CryptRatsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         max_x = available_black_mana(host_or_query, controller)
         legal_values = tuple(str(i) for i in range(max_x + 1))
         return prepare_choice_request(effect,
@@ -171,8 +164,7 @@ class CryptRatsChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _extract_x_value(response)
         max_x = available_black_mana(host_or_query, controller)
         if x_value < 0 or x_value > max_x:

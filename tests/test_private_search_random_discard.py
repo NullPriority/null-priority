@@ -8,16 +8,12 @@ from quorune.rules.capabilities import read_capability_registry_document
 from copy import deepcopy
 from dataclasses import replace
 import json
-from pathlib import Path
 from random import Random
-from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
 from common import ROOT, keep_all
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_order_model import SHUFFLE_OPERATION
 from quorune.library_search_model import (
     PRIVATE_SEARCH_RANDOM_DISCARD_CAPABILITY,
@@ -27,11 +23,9 @@ from quorune.model import GameConfig
 from quorune.oracle_ir import compile_oracle_card
 from quorune.random_discard import RANDOM_DISCARD_OPERATION
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.search_random_discard import private_search_random_discard_runtime_dependencies
 from quorune.session import CommanderSession
 from quorune.zone_transitions import ZoneTransitionOwner
-from scripts.build_test_database import build_fixture_database
 
 ORACLE = "a54f0869-94c8-42af-9080-166efb9486a4"
 TEMPLATE = "private-library-search-random-discard-v1"
@@ -42,12 +36,10 @@ OBSERVERS = ("pilot:B", "pilot:C", "pilot:D", "spectator")
 
 
 class PrivateSearchRandomDiscardTests(InheritedNativeFixture, TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='gamble-fixture.sqlite3',
         sources=('bound-effect-program-cards.json', 'private-search-random-discard-cards.json'),
         deck_name='Gamble command witness',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def scene(self, seed, *, library=True, old_hand=True):

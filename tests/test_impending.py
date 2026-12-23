@@ -16,9 +16,8 @@ from quorune.impending_model import (
 )
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.errors import StateInvariantError
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -325,15 +324,13 @@ class FixedManaImpendingTests(unittest.TestCase):
 
 
 class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="impending-native.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "impending-cards.json",
         ),
         deck_name="Impending",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def cast_printed_price(self, game, source, *, paid, reserve=None):
@@ -348,8 +345,7 @@ class ImpendingNativeTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:D", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        submitted = game.act("pilot:A", command)
-        self.assertTrue(submitted.ok, submitted.summary)
+        submitted = scenario.accepted_action(self, game.act, "pilot:A", command)
         item = game.state.stack[-1]
         self.assertEqual(paid, PAID_IMPENDING_FIELD in item.context)
         self.assertIn("creature", self.types(game, game.state.cards[item.card_object_id]))

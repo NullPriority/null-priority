@@ -34,6 +34,8 @@ from quorune.rules.casting_additional_costs import (
     AdditionalCostError,
     FixedSacrificeAdditionalCost,
 )
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -271,10 +273,7 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
         cls.db = CardDatabase(database)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -393,11 +392,7 @@ class FixedSacrificeAdditionalCostRuntimeTests(unittest.TestCase):
         )
         expected_hash = authoritative_state_hash(engine.state)
 
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "sacrifice-cast-cost-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "sacrifice-cast-cost-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_sacrifice_is_not_destruction_and_uses_owner_graveyard(self):

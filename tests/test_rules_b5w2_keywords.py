@@ -80,6 +80,7 @@ from quorune.rules.transfigure import (
     resolve_transfigure,
     transfigure_candidate_ids,
 )
+from native_database_fixture import native_database_teardown
 
 
 def _make_dredge_effect(source, mill_count: int) -> ReplacementEffect:
@@ -112,9 +113,7 @@ class B5w2DredgeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(
@@ -357,9 +356,7 @@ class B5w2FrenzyAndPoisonousTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(
@@ -483,9 +480,7 @@ class B5w2IsolatedKeywordsTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _make_engine(self, seed: int):
         session = make_session(

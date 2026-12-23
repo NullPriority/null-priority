@@ -41,6 +41,7 @@ from quorune.rules.p2_b1_w03 import (
     resolve_vault_101_chapter_2_or_3,
     wasteland_survival_guide_bonus,
 )
+from native_database_fixture import native_database_teardown
 
 _ROOT = Path(__file__).resolve().parent.parent
 _PINNED_DB = resolve_pinned_card_db()
@@ -102,9 +103,7 @@ class P2B1W03CompilerAndRulesTests(unittest.TestCase):
         cls.reg_with_specified_caps = _registry_with_fragment_caps(promote_to_trusted=False)
         cls.reg_with_caps = _registry_with_fragment_caps(promote_to_trusted=True)
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     # ------------------------------------------------------------------
     # Compiler wiring, fail-closed gating, and fragment validation

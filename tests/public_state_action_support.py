@@ -7,6 +7,7 @@ from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class PublicStateActionFixture:
@@ -29,10 +30,7 @@ class PublicStateActionFixture:
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
 

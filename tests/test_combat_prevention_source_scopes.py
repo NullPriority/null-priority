@@ -27,6 +27,7 @@ from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
 import test_scoped_damage_prevention as old
 import test_bound_effect_programs as compiler_controls
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/combat-prevention-source-scopes-cards.json'
 CANDIDATES=('Harmless Assault','Goblin Snowman','Ignoble Soldier')
@@ -106,10 +107,8 @@ class CombatPreventionSourceRuntimeTests(unittest.TestCase):
  def setUpClass(cls):
   cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'combat-prevention.sqlite3'
   build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-  cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-  cls.deck=DeckDefinition('Combat prevention source scopes',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
- @classmethod
- def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+  finish_bound_native_database(cls, path, deck_name='Combat prevention source scopes')
+ tearDownClass = native_database_teardown(temporary_attribute='temp')
  def reach(self,s,kind,seat=None):
   self.advance(s,lambda game:game.state.pending_decision is not None and game.state.pending_decision.kind==kind and (seat is None or game.state.pending_decision.actors==[seat]))
  def attack(self,s,seat,assignments):

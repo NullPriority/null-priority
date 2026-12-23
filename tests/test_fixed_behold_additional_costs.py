@@ -23,6 +23,7 @@ from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_target_recipient_results as recipients
+from native_database_fixture import native_database_teardown
 
 
 CLAUSE='As an additional cost to cast this spell, behold a Dragon or pay {1}. (To behold a Dragon, choose a Dragon you control or reveal a Dragon card from your hand.)'
@@ -224,8 +225,7 @@ class FixedBeholdCostCompilerTests(unittest.TestCase):
         build_fixture_database([ROOT/'tests/fixtures/fixed-behold-additional-cost-cards.json'],path)
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_all_five_originals_have_complete_normal_admission_and_source_spans(self):
         from quorune.semantics import SemanticRegistry

@@ -34,7 +34,6 @@ from ..semantic_runtime.semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -47,6 +46,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _optional_turn_seq(raw: Any) -> int | None:
@@ -87,8 +87,7 @@ class MarduCharmChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         mode = str(effect.get("mode") or "")
         turn_seq = _optional_turn_seq(effect.get("turn_sequence"))
         had_target = bool(effect.get("had_target", True))
@@ -521,8 +520,7 @@ class RakshasaVizierChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         graveyard_owner = str(effect.get("graveyard_owner") or controller)
         exiled_refs = tuple(str(r) for r in (effect.get("exiled_refs") or ()) if str(r))
         origin_zone = str(effect.get("origin_zone") or "graveyard")

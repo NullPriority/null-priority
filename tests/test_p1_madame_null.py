@@ -4,8 +4,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -13,15 +11,11 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as native_turns
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.entry_pay_life_counters import (
     EVENT, EVENT_CONDITION, FIELD, child_effect, instruction,
 )
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 REGISTRY_PATH = ROOT / "quorune/rules/capability-registry.json"
@@ -40,8 +34,7 @@ class MadameNullP1Tests(InheritedNativeFixture, unittest.TestCase):
         self.until(game, lambda s: s.state.pending_decision is not None and s.state.pending_decision.kind == "semantic.choice")
         decision = game.state.pending_decision
         self.assertEqual([seat], list(decision.actors))
-        result = game.act(f"pilot:{seat}", {"action_id": "choose", "choice": choice})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, f"pilot:{seat}", {"action_id": "choose", "choice": choice})
 
     def test_madame_null_complete_original_and_fail_closed_mutations(self):
         admitted, semantics = register_card(self.db, self.registry, "Madame Null, Power Broker")

@@ -14,17 +14,14 @@ from inherited_composition_fixture import InheritedNativeFixture
 from optional_result_followup_fixture import OptionalResultFollowupFixture
 from quorune.block_transitions import BlockTransitionAssignment, BlockTransitionError, BlockTransitionEvent, BlockTransitionParticipant
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
 from quorune.combat_relationship_state import is_unblocked_attacker_after_declaration
 from quorune.compiler import resolution_effect_templates
 from quorune.continuous_conditions import FixedPublicStateFact
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.delayed_object_model import forced_block_status_effect, forced_block_status_target_schema
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.record_state_provenance import format_state_versions, validate_state_versions
 from quorune.replacement.immutable import thaw_value
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targets import TargetGroup
 from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card

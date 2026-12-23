@@ -9,11 +9,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.attachments import attach_objects
-from quorune.carddb import CardDatabase
 from quorune.compiler.public_state_queries import fixed_public_state_condition
 from quorune.compiler.token_templates import fixed_token_creation_effect_template
 from quorune.continuous_conditions import FixedPublicStateConditionKind
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.public_history_query_model import PUBLIC_HISTORY_QUERY_CAPABILITY, PublicHistoryQuerySpec
 from quorune.record import authoritative_state_hash
@@ -21,6 +19,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 from test_bound_effect_programs import record
 import test_public_history_queries as history_controls
+from native_database_fixture import finish_bound_native_database
 
 
 class RecordedHistoryConditionCompilerTests(unittest.TestCase):
@@ -133,12 +132,7 @@ class RecordedHistoryConditionNativeTests(InheritedNativeFixture, unittest.TestC
             "static-characteristic-labels", "recorded-history-condition-cards",
         )
         build_fixture_database([ROOT / "tests/fixtures" / f"{name}.json" for name in fixtures], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Recorded history", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Recorded history")
 
     def _source_on_stack(self, session, source):
         return any(item.source_object_id == source.object_id for item in session.state.stack)

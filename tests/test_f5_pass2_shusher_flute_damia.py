@@ -20,7 +20,6 @@ from quorune.compiler.chosen_name_cast_costs import chosen_name_spell_cost_handl
 from quorune.compiler.program_generation import generated_programs
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.controller_step_hand_refill import UPKEEP_HAND_REFILL
 from quorune.rules.target_spell_counter_protection import (
@@ -110,7 +109,7 @@ class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):
     def _activate_shusher(self, game, seat, shusher, target_ref):
         actions = game.packet(f"pilot:{seat}", full=True)["decision"]["ctx"]["legal"]["actions"]
         match = next(row for row in actions if row["id"].startswith(f"activate:{shusher.ref}:"))
-        result = game.act(
+        result = scenario.accepted_action(self, game.act,
             f"pilot:{seat}",
             {
                 "action_id": match["id"],
@@ -119,7 +118,6 @@ class F5Pass2Tests(InheritedNativeFixture, unittest.TestCase):
                 "pay": "auto",
             },
         )
-        self.assertTrue(result.ok, result.summary)
         return result
 
     def _register_extended(self, engine, card):

@@ -1,14 +1,9 @@
-from pathlib import Path
-from tempfile import TemporaryDirectory
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class MixedPreventionAftermathNativeTests(InheritedNativeFixture, unittest.TestCase):
@@ -37,8 +32,7 @@ class MixedPreventionAftermathNativeTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": action["id"], "pay": "auto"}
         if x is not None:
             command["x"] = x
-        result = game.act("pilot:C", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", command)
         if palm is not None:
             original = game.state.stack[-1]
             self.cast_for(game, "B", palm)
@@ -139,8 +133,7 @@ class MixedPreventionAftermathNativeTests(InheritedNativeFixture, unittest.TestC
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:B", selection).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:C", selection)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:C", selection)
         self.assertIsNone(self.resolve(game))
         self.assertEqual([42, 40, 42, 38], [game.state.players[seat].life for seat in "ABCD"])
         self.replay(game, load=True)

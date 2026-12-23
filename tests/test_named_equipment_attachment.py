@@ -1,22 +1,17 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.characteristic_fragments import NAMED_ATTACHED_EQUIPMENT_CAPABILITY
 from quorune.compiler.otherwise_characteristic_templates import composed_public_state_characteristics_handler
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 
 
@@ -95,7 +90,7 @@ class NamedEquipmentAttachmentNativeTests(InheritedNativeFixture, unittest.TestC
     boosted = ((3, 3), (3, 3))
     private_card = "Generic Bound Growth"
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="named-equipment.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -103,8 +98,6 @@ class NamedEquipmentAttachmentNativeTests(InheritedNativeFixture, unittest.TestC
             "named-equipment-attachment-cards.json",
         ),
         deck_name="Attachment scope",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def equip(self, game, equipment, target):

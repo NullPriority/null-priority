@@ -39,30 +39,21 @@ class FaceUpGraveyardReturnTests(unittest.TestCase):
         self.assertIsNotNone(result)
 
 
-import tempfile
-from pathlib import Path
 from unittest.mock import patch
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.graveyard_self_return import GRAVEYARD_SELF_ENTRY_CAPABILITY
 from quorune.zone_object_state import mark_card_manifested
-from scripts.build_test_database import build_fixture_database
 
 OID = "a7d4f5aa-26d4-4363-aa5a-a26d6f791b82"
 
 
 class FaceReturnTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='return.sqlite3',
         sources=('bound-effect-program-cards.json', 'precons-finish-cards.json'),
         deck_name='Return',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_face_up_graveyard_withdrawal(self):
@@ -91,8 +82,7 @@ class FaceReturnTests(InheritedNativeFixture, unittest.TestCase):
                     denied = game.act(f"pilot:{seat}", {"action_id": "choose", "choice": value})
                     self.assertFalse(denied.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:A", {"action_id": "choose", "choice": choice})
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "choice": choice})
                 self.resolve(game)
                 game = self.replay(game, load=True)
                 card = game.state.cards[source.object_id]

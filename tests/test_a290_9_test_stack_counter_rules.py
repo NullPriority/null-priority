@@ -1,4 +1,5 @@
 from __future__ import annotations
+import scenario_protocol_fixture as scenario
 import copy
 from pathlib import Path
 import tempfile
@@ -9,6 +10,7 @@ from quorune.carddb import CardDatabase
 from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def focused_card_database(directory: str) -> CardDatabase:
@@ -30,10 +32,7 @@ class StackCounterRuleTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         mishra = copy.deepcopy(self.mishra)
@@ -117,14 +116,12 @@ class StackCounterRuleTests(unittest.TestCase):
             self.assertIsNone(session.packet(viewer, full=True)["decision"])
         before = authoritative_state_hash(session.state)
         for kind in ("activated_ability", "triggered_ability"):
-            rejected = session.act("pilot:A", {
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:A", {
                 "action_id": action["id"], "targets": ["S-" + kind],
                 "pay": "manual", "payment": {"U": 2},
             })
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
-        accepted = session.act("pilot:A", {
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", {
             "action_id": action["id"], "targets": [spell.ref],
             "pay": "manual", "payment": {"U": 2},
         })
-        self.assertTrue(accepted.ok, accepted.summary)

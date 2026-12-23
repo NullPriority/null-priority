@@ -1,22 +1,16 @@
 """Controller-at-placement history and native Hornbeetle count replay."""
 
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.turn_step_owner import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.controlled_creature_counter_tokens import CAPABILITY, COUNT_FIELD
 from quorune.turn_history_model import CONTROLLED_CREATURE_COUNTER_HISTORY_EVENT, PLUS_ONE_COUNTERS_PLACED_EVENT, TurnHistory
-from scripts.build_test_database import build_fixture_database
 
 
 class ControlledCreatureCounterTokensTests(InheritedNativeFixture, unittest.TestCase):

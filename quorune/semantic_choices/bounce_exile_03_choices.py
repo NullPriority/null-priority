@@ -28,7 +28,6 @@ from ..semantic_runtime.bounce_exile_04_runtime import (
 )
 from .library_and_hand import ExploreChoiceHandler
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -65,13 +64,7 @@ from ..semantic_runtime.bounce_exile_whirlpool_hallow_runtime import (
     legal_opponents_for_clash,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

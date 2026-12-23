@@ -8,6 +8,7 @@ from unittest.mock import patch
 from quorune import apply_json_patch, json_patch, view_hash
 from quorune import protocol
 from common import load_assets, make_session
+from native_database_fixture import native_database_teardown
 
 
 class ProtocolPatchTests(unittest.TestCase):
@@ -174,9 +175,7 @@ class PilotRunnerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_shared_projection_reuses_public_display_and_redacts_other_hands(self):
         import json

@@ -661,10 +661,7 @@ class SourceEntryMainCombatAndNextAttackTests(InheritedNativeFixture, unittest.T
         fixture.write_text(json.dumps({**document, "cards": [card], "rulings": []}), encoding="utf-8")
         path = folder / "source-entry-main-combat.sqlite3"
         build_fixture_database([original, fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Harbor combat", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Harbor combat")
 
     def _entry_game(self, seed):
         game = self.session(seed)
@@ -769,10 +766,7 @@ class AffectedPlayerDamageMultiplierNativeTests(InheritedNativeFixture, unittest
         staged.write_text(json.dumps({**stock, "cards": cards, "rulings": []}), encoding="utf-8")
         path = folder / "affected-damage.sqlite3"
         build_fixture_database([original, staged], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Original damage recipient scope", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                  DeckEntry("Generic Bound Plains", 30)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, path, deck_name="Original damage recipient scope")
 
     def _scope_game(self):
         game = self.session(122761)

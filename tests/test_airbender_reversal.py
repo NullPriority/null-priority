@@ -1,32 +1,24 @@
 """The original choose-one spell preserves two separate creature target roles."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.record import authoritative_state_hash
 from quorune.rules.airbend import MODAL_CONTROLLED_CREATURE_CAPABILITY, current_airbend_cast_permission
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class AirbenderReversalTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="airbender-reversal.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "airbender-reversal-cards.json",
         ),
         deck_name="Airbender's Reversal",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def cast_mode(self, session, seat, spell, mode, target, wrong_target):
@@ -36,8 +28,7 @@ class AirbenderReversalTests(InheritedNativeFixture, unittest.TestCase):
         wrong = session.act("pilot:" + seat, {**command, "targets": [wrong_target.ref]})
         self.assertFalse(wrong.ok)
         self.assertEqual(before, authoritative_state_hash(session.state))
-        result = session.act("pilot:" + seat, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:" + seat, command)
 
     def test_reversal_airbends_only_the_selected_controlled_creature_and_its_owner_recasts(self):
         session = self.session(70165031)

@@ -25,17 +25,16 @@ from ..semantic_runtime.attack_bounce_cost_and_heroic_land_animation import (
     legal_anthousa_land_refs_for,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _optional_int(value: Any) -> int | None:
@@ -64,8 +63,7 @@ class FloodtideSerpentAttackCostChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         turn_seq = _optional_int(effect.get("turn_sequence"))
         combat_idx = _optional_int(effect.get("combat_index"))
         declined = bool(effect.get("declined", False))
@@ -222,8 +220,7 @@ class AnthousaHeroicChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         spell_ref = str(effect.get("spell_ref") or "")
         turn_seq = _optional_int(effect.get("turn_sequence"))
         is_copy = bool(effect.get("is_copy", False))

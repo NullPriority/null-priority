@@ -6,6 +6,7 @@ from quorune.game_frame import GameFrame, Position
 from quorune.model import GameConfig, StackItem
 from quorune.state_based_actions import player_loss_seats
 from quorune.variant_setup import Profile, Seat, VariantSetup
+from native_database_fixture import native_database_teardown
 
 
 class OpeningTests(unittest.TestCase):
@@ -13,9 +14,7 @@ class OpeningTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_six_and_seven_through_real_opening_draw_and_mulligan(self):
         decks = {s: self.mishra if s in "AC" else self.zimone for s in "ABCD"}

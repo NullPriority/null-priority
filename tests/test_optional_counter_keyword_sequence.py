@@ -144,8 +144,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
         offer, = [row for row in game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{rex.ref}:")]
         command = {"action_id": offer["id"], "pay": "manual", "payment": {"C": 2, "G": 1}}
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual("graveyard", game.state.cards[rex.object_id].zone)
 
     def _choose(self, game, chosen, expected, rejected=()):
@@ -158,8 +157,7 @@ class OptionalCounterKeywordSequenceTests(InheritedNativeFixture, unittest.TestC
             wrong = game.act(f"pilot:{seat}", {"action_id": "choose", "targets": targets})
             self.assertFalse(wrong.ok)
             self.assertEqual(digest, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", {"action_id": "choose", "targets": list(chosen)})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "targets": list(chosen)})
         self.assertEqual(("activated_ability", "triggered_ability"),
                          tuple(item.kind for item in game.state.stack[-2:]))
 

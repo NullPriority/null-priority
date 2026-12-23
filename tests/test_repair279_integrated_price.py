@@ -47,8 +47,7 @@ class PriceTests(InheritedNativeFixture, unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:A", dict(command, declared_cost="")).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.replay(game, load=True)
 
@@ -76,8 +75,7 @@ class PriceTests(InheritedNativeFixture, unittest.TestCase):
         life = game.state.players["A"].life
         self.assertFalse(game.act("pilot:A", dict(command, x=life + 1)).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", dict(command, x=2))
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", dict(command, x=2))
         self.assertEqual(life - 2, game.state.players["A"].life)
         self.assertEqual(2, game.state.stack[-1].x_value)
         self.resolve_top(game)

@@ -26,6 +26,7 @@ from quorune.targeted_spell_costs import (TargetedSpellCostSpec, TargetedCostSub
     PUBLIC_TARGET_COST_CAPABILITY, TARGETED_SPELL_COST_HANDLER)
 from quorune.compiler.targeted_spell_costs import targeted_spell_cost_template
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 KOPALA = 'Spells your opponents cast that target a Merfolk you control cost {2} more to cast.'
@@ -138,12 +139,9 @@ class PublicTargetSpellCostNativeTests(unittest.TestCase):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'public-target-cost.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
                                 ROOT/'tests/fixtures/public-target-spell-cost-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Public target cost',[DeckEntry('Generic Bound Commander',1,'commander'),
-            DeckEntry('Generic Bound Plains',24)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public target cost', land_count=24)
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def priority(self,session,seat):
         for _ in range(12):

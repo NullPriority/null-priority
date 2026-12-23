@@ -3,19 +3,13 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 CARD = "Vicious Rumors"
@@ -23,18 +17,13 @@ COMMANDER = "Generic Bound Commander"
 
 
 class ViciousRumorsTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='vicious-rumors.sqlite3',
         sources=('bound-effect-program-cards.json', 'vicious-rumors-cards.json'),
         deck_name='Vicious Rumors',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_orders_damage_private_discard_mill_and_life_gain(self):
         game = self.session(9223772)
@@ -68,8 +57,7 @@ class ViciousRumorsTests(InheritedNativeFixture, unittest.TestCase):
             before = authoritative_state_hash(game.state)
             self.assertFalse(game.act("pilot:A", choose).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-            result = game.act(f"pilot:{seat}", choose)
-            self.assertTrue(result.ok, result.summary)
+            result = scenario.accepted_action(self, game.act, f"pilot:{seat}", choose)
 
         self.assertIsNone(self.resolve(game))
         self.assertEqual([41, 39, 39, 39], [game.state.players[seat].life for seat in "ABCD"])

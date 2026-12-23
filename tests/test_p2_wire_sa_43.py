@@ -46,6 +46,7 @@ from quorune.rules.p2_sa_43 import (
 )
 from capability_registry_fixture import wire_capability_entry
 from common import resolve_pinned_card_db
+from native_database_fixture import native_database_teardown
 
 _PINNED_DB = resolve_pinned_card_db()
 _DEFAULT_REGISTRY_PATH = (
@@ -151,9 +152,7 @@ class P2WireSa43Tests(unittest.TestCase):
         cls.reg_implemented = _registry_with_fragment_caps(status="implemented")
         cls.reg_without_cap = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_p2_wire_sa_43_handlers_discovered(self) -> None:
         handlers = [h for h in discover_p2_face_handlers(refresh=True) if h.source.startswith("p2_wire_specs.sa_43_56:sa-43-")]

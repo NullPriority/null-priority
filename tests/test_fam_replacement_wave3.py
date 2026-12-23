@@ -30,6 +30,7 @@ from quorune.rules.capabilities import (
 )
 from quorune.rules.resolution_condition_shapes import resolution_condition_node_capabilities
 from quorune.semantics import SemanticRegistry
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -62,9 +63,7 @@ class ReplacementFamilyWave3Tests(unittest.TestCase):
         cls.caps = load_default_capability_registry()
         cls.prepared = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int):
         return make_rules_fixture_session(

@@ -10,6 +10,7 @@ from quorune.model import StackItem
 from quorune.record import authoritative_state_hash
 from quorune.turn_priority_model import PriorityGrantPlan, PriorityPassPlan, PriorityWindowHolds
 from quorune.turn_step_owner import TURN_STEPS
+from native_database_fixture import native_database_teardown
 
 
 class ContinuingTurnApnapTests(unittest.TestCase):
@@ -105,9 +106,7 @@ class TurnPriorityDecisionOwnerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_engine(self, seed: int):
         session = make_session(
@@ -489,10 +488,7 @@ class ConcessionPriorityRoundRuntimeTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 10),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session = _bound.BoundEffectProgramRuntimeTests.session
@@ -608,10 +604,7 @@ class CostPaymentDeparturePriorityTests(unittest.TestCase):
             DeckEntry("Generic Bound Plains", 30),
         ], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def prepare(self, session, actor="A"):
         engine = session.engine

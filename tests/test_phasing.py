@@ -23,6 +23,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_assist_payment
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 class PhasingRuntimeTests(unittest.TestCase):
@@ -44,15 +45,9 @@ class PhasingRuntimeTests(unittest.TestCase):
             "ability-kind-cost-modifier-cards.json", "spell-history-transformations-cards.json",
             "static-step-skip-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Phasing", [DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 16)], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Phasing", land_count=16)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _stage_end_step(self, session, seat):
         engine = session.engine
@@ -747,12 +742,7 @@ class FixedDirectPhaseOutNativeTests(InheritedNativeFixture, unittest.TestCase):
             "ability-kind-cost-modifier-cards.json", "activation-public-state-cards.json", "fixed-direct-phasing-cards.json",
             "source-unattachment-sacrifice-cards.json",
         )], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Direct phasing", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 24),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, database, deck_name="Direct phasing", land_count=24)
 
     @staticmethod
     def leave_room_for_extra_draws(session):

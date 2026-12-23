@@ -11,10 +11,8 @@ import unittest
 from unittest.mock import patch
 
 from common import ROOT
-from quorune.carddb import CardDatabase
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.keyword_counters import (
     KeywordCounterError, FIXED_KEYWORD_COUNTER_CHOICE_CAPABILITY,
     FIXED_KEYWORD_COUNTER_CHOICE_HANDLER, KeywordCounterEntryChoiceSpec,
@@ -26,6 +24,7 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from scripts.build_test_database import build_fixture_database
 from test_granted_skulk import record
 import test_spree_mode_costs as spree
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 TEXT = 'This creature enters with your choice of a flying counter or a first strike counter on it.'
@@ -119,16 +118,9 @@ class EntryKeywordCounterChoiceRuntimeTests(unittest.TestCase):
             ROOT/'tests/fixtures/counter-replacement-cards.json',
             ROOT/'tests/fixtures/token-entry-boundary-cards.json',
             ROOT/'tests/fixtures/entry-keyword-counter-choice-cards.json'], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Entry keyword choice witness',
-            [DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30)],
-            ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Entry keyword choice witness')
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def cast_to_choice(self, session, source, mana):
         self.assert_closed(session, source)

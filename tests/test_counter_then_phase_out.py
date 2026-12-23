@@ -160,8 +160,7 @@ class CounterThenPhaseOutTests(InheritedNativeFixture, unittest.TestCase):
         candidate, = [row["id"] for row in options if row["source"] == scales.ref]
         command = {"action_id": "choose", "replacement": candidate}
         self.reject(game, "C", command)
-        accepted = game.act("pilot:B", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", command)
         self.assertIsNone(self.resolve(game))
         self.assertTrue(game.state.cards[target.object_id].phased_out)
         self.assertEqual({"+1/+1": 4}, game.state.cards[target.object_id].counters)

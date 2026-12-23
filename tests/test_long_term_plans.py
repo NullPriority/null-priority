@@ -4,30 +4,21 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import FixedCountedLibrarySearchTemplate
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 NAME = "Long-Term Plans"
 
 
 class LongTermPlansTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='fixed-library-depth.sqlite3',
         sources=('long-term-plans-cards.json', 'bound-effect-program-cards.json'),
         deck_name='Private search',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_full_source_closes_only_the_mandatory_private_shuffle_then_placement(self):

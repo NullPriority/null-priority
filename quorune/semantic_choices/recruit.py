@@ -11,8 +11,7 @@ from ..rules.recruit import CAPABILITY, OPERATION, STAGE_FIELD, validate_recruit
 from ..semantic_runtime.intents import CreateTokenIntent, DrawCardsIntent, MoveObjectsSimultaneouslyIntent
 from ..zone_trigger_events import ZoneTransitionKind
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

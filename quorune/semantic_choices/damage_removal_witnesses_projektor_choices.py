@@ -42,13 +42,11 @@ from ..semantic_runtime.damage_removal_witnesses_projektor_runtime import (
     players_with_most_creatures,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

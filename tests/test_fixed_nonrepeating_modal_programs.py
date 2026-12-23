@@ -23,7 +23,6 @@ from quorune.compiler.modal_templates import (
 from quorune.compiler.modal_program_closure import (
     is_closed_fixed_modal_program,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope
 from quorune.rules.capabilities import (
@@ -34,6 +33,7 @@ from quorune.rules.capabilities import (
 from quorune.rules.modal_selection import canonical_modes
 from quorune.targets import mode_effects, target_plan
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -68,10 +68,7 @@ class FixedNonrepeatingModalCompilerTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.capabilities = current_capabilities()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def compile(self, name: str, *, registry=None):
         return compile_oracle_card(
@@ -295,10 +292,7 @@ class FixedNonrepeatingModalRuntimeTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session_with_replacement(
         self,

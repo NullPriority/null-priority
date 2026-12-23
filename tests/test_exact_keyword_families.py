@@ -3,6 +3,7 @@ from __future__ import annotations
 import unittest
 
 from common import keep_all, load_assets, make_session
+from native_database_fixture import native_database_teardown
 
 
 class ExactKeywordFamilyTests(unittest.TestCase):
@@ -10,9 +11,7 @@ class ExactKeywordFamilyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_exact_list_cycling_pays_three_discards_and_draws(self):
         for seat, name in (

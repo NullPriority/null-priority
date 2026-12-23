@@ -2,22 +2,15 @@
 
 import native_database_fixture as native_fixture
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_qualified_zone_event_queries import query_record
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 CARD = "Gaea's Gift"
 PROFILE = "commander_review"
@@ -29,7 +22,7 @@ CAPABILITIES = ("counter.producer.fixed_effect", "continuous.resolution.fixed_ch
 
 
 class ControlledCounterKeywordListTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='controlled-counter-keyword-list.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -39,8 +32,6 @@ class ControlledCounterKeywordListTests(InheritedNativeFixture, unittest.TestCas
             'counter-prohibition-cards.json',
         ),
         deck_name='Counter and keywords',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_compiler_keeps_one_controlled_target_and_four_distinct_temporary_keywords(self):

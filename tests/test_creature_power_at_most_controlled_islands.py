@@ -2,21 +2,15 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
 from quorune.compiler.direct_target import DirectPermanentTargetSpec, direct_permanent_target_spec
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.permanent_predicate_capability_shapes import controller_island_target_runtime_dependencies
 from quorune.targets import CONTROLLER_ISLAND_TARGET_PREDICATE, ISLAND_COUNT_POWER_TARGET_PREDICATE
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -69,10 +63,9 @@ class CreaturePowerAtMostControlledIslandsTests(InheritedNativeFixture, unittest
         return offer
 
     def activate_on(self, game, offer, target, *, reserve=None):
-        action = game.act("pilot:A", {
+        action = scenario.accepted_action(self, game.act, "pilot:A", {
             "action_id": offer["id"], "targets": [target.ref], "pay": "auto", "reserve": reserve or {},
         })
-        self.assertTrue(action.ok, action.summary)
 
     def test_actual_count_and_power_select_equal_target_then_remain_fixed_until_the_artifact_untaps(self):
         game = self.session(11512001)

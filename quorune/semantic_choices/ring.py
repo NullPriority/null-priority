@@ -11,8 +11,7 @@ from ..ring_model import (
 )
 from ..semantic_runtime.ring_intent import BeginRingTemptationIntent, CompleteRingBearerIntent
 from .model import (
-    AutoContinue, ObjectChoice, SemanticChoiceCompletion, SemanticChoiceError,
-    SemanticChoicePreparation, SemanticChoiceRequest,
+    ObjectChoice, SemanticChoiceError,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 

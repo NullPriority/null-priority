@@ -3,22 +3,18 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 import test_legendary_snow_copy_entry as copy_witnesses
 import test_vanishing_rules as vanishing_witnesses
-from quorune.carddb import CardDatabase
 from quorune.continuous_effect_model import ContinuousOperation, Layer
 from quorune.continuous_effect_state import (
     ResolutionContinuousComponent, create_resolution_continuous_effect_components, resolution_effect_source,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_copy import EntryCopySpec, CONDITIONAL_VANISHING_COPY_CAPABILITY
 from quorune.keyword_abilities import normalized_characteristic_keywords
 from quorune.oracle_ir import compile_oracle_card
@@ -26,7 +22,6 @@ from quorune.rules.capabilities import CapabilityRegistry, load_default_capabili
 from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.token_copy_recipes import TokenCopyRecipeSpec
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index, discover_tests
 
 
@@ -40,7 +35,7 @@ class ConditionalVanishingCopyEntryTests(InheritedNativeFixture, unittest.TestCa
     _offer = copy_witnesses.LegendarySnowCopyEntryTests._offer
     _choose = copy_witnesses.LegendarySnowCopyEntryTests._choose
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="conditional-vanishing-copy.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -49,8 +44,6 @@ class ConditionalVanishingCopyEntryTests(InheritedNativeFixture, unittest.TestCa
             "vanishing-cards.json",
         ),
         deck_name="Conditional copy Vanishing",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _enter_copy(self, game, options, target):

@@ -15,16 +15,15 @@ from quorune.rules.permanent_subtype_hand_queries import (
 from quorune.object_query import ObjectQueryResult
 from quorune.rules.public_zone_move_capability_shapes import fixed_private_hand_entry_node_capabilities
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.oracle_ir import compile_oracle_card,register_generated_programs
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime,bind_semantic_program_runtime
 from quorune.rules.capabilities import CapabilityRegistry,load_default_capability_registry
-from quorune.record import authoritative_state_hash
 from quorune.semantics import SemanticRegistry
 from scripts.build_test_database import build_fixture_database
 import test_public_condition_self_replacements as controls
 import test_hand_entry_expansion as legacy
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/permanent-subtype-hand-entry-cards.json'
 
@@ -124,10 +123,8 @@ class PermanentSubtypeHandRuntimeTests(unittest.TestCase):
  def setUpClass(cls):
   cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'permanent-hand.sqlite3'
   build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-  cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-  cls.deck=DeckDefinition('Permanent subtype hand entry',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
- @classmethod
- def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+  finish_bound_native_database(cls, path, deck_name='Permanent subtype hand entry')
+ tearDownClass = native_database_teardown(temporary_attribute='temp')
  def actions(self,s):return s.packet('pilot:A',full=True)['decision']['ctx']['legal']['actions']
  def activate(self,s,source,targets):
   self.priority(s,'A');row=next(a for a in self.actions(s) if a['id'].startswith('activate:'+source.ref+':'))

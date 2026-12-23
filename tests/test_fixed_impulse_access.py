@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from common import ROOT, keep_all, make_session, pass_current, load_fixture_decks
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.impulse_spawn_settlement import UPKEEP_EXILE_TYPE_TOKENS_CAPABILITY
@@ -68,10 +68,7 @@ class FixedImpulseAccessCompilerTests(unittest.TestCase):
         cls.db = focused_card_database(cls.temporary.name)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_fixed_impulse_access_compiles_across_spell_trigger_and_activation(
         self,
@@ -223,10 +220,7 @@ class FixedImpulseAccessRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4):
         session = make_session(
@@ -908,7 +902,7 @@ PROFILE = "commander_review"
 class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
     start_upkeep = native_upkeep.GreatestArtifactUpkeepTests.start_upkeep
 
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="upkeep-exile-types.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -916,8 +910,6 @@ class UpkeepExileTypeTokensTests(InheritedNativeFixture, unittest.TestCase):
             "upkeep-exile-type-tokens-cards.json",
         ),
         deck_name="Upkeep exile types",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def scene(self, seed, first, second):

@@ -4,16 +4,11 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-import tempfile
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 import inherited_composition_fixture as actions
-from quorune.carddb import CardDatabase
 from quorune.compiler.library_search_templates import fixed_counted_library_search_effect_template
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.library_search_model import (
     DISJUNCTIVE_LIBRARY_SEARCH_CAPABILITY_ID,
     FIXED_COUNTED_LIBRARY_SEARCH_CAPABILITY_ID,
@@ -21,8 +16,6 @@ from quorune.library_search_model import (
     counted_search_bound_dependencies,
 )
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class DisjunctiveLibrarySearchModelTests(unittest.TestCase):
@@ -83,7 +76,7 @@ class DisjunctiveLibrarySearchModelTests(unittest.TestCase):
 
 
 class DisjunctiveLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='disjunctive-library-search.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -94,8 +87,6 @@ class DisjunctiveLibrarySearchRuntimeTests(actions.InheritedNativeFixture, unitt
             'disjunctive-library-search-cards.json',
         ),
         deck_name='Disjunctive counted search',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def prepare(self, session, **kwargs):
@@ -206,7 +197,7 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
     shuffles = DisjunctiveLibrarySearchRuntimeTests.shuffles
     choose = DisjunctiveLibrarySearchRuntimeTests.choose
     legal_search_refs = DisjunctiveLibrarySearchRuntimeTests.legal_search_refs
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='shared-basic-land-search.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -218,8 +209,6 @@ class SharedLandTypeSearchRuntimeTests(actions.InheritedNativeFixture, unittest.
             'precons-wave1-cards.json',
         ),
         deck_name='Shared basic lands',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def activate_search(self, game, source):

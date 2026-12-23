@@ -14,12 +14,9 @@ from ..rules.library_selection import LibrarySelectionArrangement, LibrarySelect
 from ..semantic_runtime.intents import LibrarySelectionIntent, RevealLibraryCardsIntent
 from ..semantic_runtime.revealed_remainder_intent import RevealedBattlefieldMoveIntent
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, requested_preparation
 from .revealed_entry_choices import (

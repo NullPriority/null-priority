@@ -359,8 +359,7 @@ class TargetSetResultSequenceNativeTests(InheritedNativeFixture,unittest.TestCas
         session = self.replay(session, load=True)
         offer, = [row for row in session.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
                   if row["id"].startswith(f"activate:{token.ref}:")]
-        result = session.act("pilot:A", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": offer["id"], "pay": "auto"})
         self.assertFalse(session.state.stack)
         self.assertNotIn(token.object_id, session.state.players["A"].zones["battlefield"])
         self.assertEqual(1, session.state.players["A"].mana_pool["C"])

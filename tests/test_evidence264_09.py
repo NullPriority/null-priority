@@ -1,4 +1,5 @@
 """Declaration and attacking entry take different paths through combat."""
+import scenario_protocol_fixture as scenario
 import unittest
 
 from common import load_assets
@@ -60,8 +61,7 @@ class CombatBoundaryTests(unittest.TestCase):
         bad = game.act("pilot:A", {"a": "attack", "atk": {ally.ref: "B", grounded.ref: "B"}})
         self.assertFalse(bad.ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        good = game.act("pilot:A", {"a": "attack", "atk": {ally.ref: "B"}})
-        self.assertTrue(good.ok, good.summary)
+        good = scenario.accepted_action(self, game.act, "pilot:A", {"a": "attack", "atk": {ally.ref: "B"}})
         self.assertEqual("A", game.state.priority_player)
         self.assertFalse(game.state.stack)
         entrant = self.token(game.engine, "A", "Late", oracle_text=restriction)
@@ -83,8 +83,7 @@ class CombatBoundaryTests(unittest.TestCase):
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 self.assertEqual("combat.blockers", game.state.pending_decision.kind)
                 choice = {blocker.ref: attacker.ref} if block else {}
-                accepted = game.act("pilot:B", {"a": "block", "blk": choice})
-                self.assertTrue(accepted.ok, accepted.summary)
+                accepted = scenario.accepted_action(self, game.act, "pilot:B", {"a": "block", "blk": choice})
                 self.assertTrue(game.state.combat.blockers_declared)
                 self.assertFalse(game.state.stack)
                 self.assertEqual("A", game.state.priority_player)

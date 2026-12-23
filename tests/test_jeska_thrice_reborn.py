@@ -259,7 +259,7 @@ class JeskaThriceRebornTests(InheritedNativeFixture, TestCase):
 
 
 class LegendarySorceryAnnouncedDamageTests(InheritedNativeFixture, TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='legendary-sorcery-announced-damage.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -268,8 +268,6 @@ class LegendarySorceryAnnouncedDamageTests(InheritedNativeFixture, TestCase):
             'legendary-sorcery-damage-cards.json',
         ),
         deck_name='Legendary sorcery',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def actions(self, game, seat="A"):
@@ -421,11 +419,7 @@ class TurnCreatureCombatMultiplierTests(InheritedNativeFixture, TestCase):
         fixture.write_text(json.dumps(contents), encoding="utf-8")
         database = path / "turn-combat.sqlite3"
         build_fixture_database([fixture], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Turn combat", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Turn combat")
 
     def test_turn_combat_multiplier_requires_both_closed_instructions(self):
         card = self.db.lookup(self.NAMES[0], fuzzy=False)

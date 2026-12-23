@@ -23,7 +23,7 @@ from scripts.compact_ci_dependencies import read_card_fixture
 from scripts.build_test_database import build_fixture_database
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, native_database_teardown
 
 
 class ResolutionPublicConditionCompilerTests(unittest.TestCase):
@@ -552,16 +552,13 @@ class IndependentDualSourceEventRuntimeTests(unittest.TestCase):
     resolve=_Actions.resolve
     replay=_Actions.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='dual-source.sqlite3',
         sources=('bound-effect-program-cards.json', 'independent-dual-source-events.json'),
         deck_name='Generic Dual Source Deck',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed):
         from quorune.semantics import SemanticRegistry
@@ -728,19 +725,14 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
     resolve = _ActionHarness.resolve
     replay = _ActionHarness.replay
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='resolution-conditions.sqlite3',
         sources=('bound-effect-program-cards.json', 'resolution-public-condition-cards.json'),
         deck_name='Generic Condition Deck',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
         land_count=99,
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_original_numeric_entry_condition_uses_current_power_at_both_trigger_boundaries(self):
         # CR 603.4 checks at occurrence and again at resolution. Counters and
@@ -1034,7 +1026,7 @@ class ResolutionPublicConditionRuntimeTests(unittest.TestCase):
 
 
 class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="public-alternatives.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -1044,8 +1036,6 @@ class PublicAlternativeNativeTests(InheritedNativeFixture, unittest.TestCase):
             "controlled-artifact-tap-exile-cards.json",
         ),
         deck_name="Public Alternatives",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=32,
     )
 
@@ -1502,11 +1492,7 @@ class TurnLifeGainDrawTests(InheritedNativeFixture, unittest.TestCase):
             (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
         db = folder / "turn-life-gain-draw.sqlite3"
         build_fixture_database([folder / name for name in sources], db)
-        cls.db = CardDatabase(db)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Turn life-gain draw", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 32),
-        ], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, db, deck_name="Turn life-gain draw", land_count=32)
 
     def mana(self, game, player, *lands):
         self.priority(game, player)

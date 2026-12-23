@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
@@ -11,14 +9,10 @@ from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destruction_result_model import DESTRUCTION_MANA_ALLOCATION_CAPABILITY, DestructionFollowup
 from quorune.variable_resolution_mana_model import VariableResolutionManaChoiceSpec
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -52,8 +46,7 @@ class CommittedDestructionColorAllocationTests(InheritedNativeFixture, unittest.
 
     def pay_allocation(self, game, mana):
         before = dict(game.state.players["A"].mana_pool)
-        result = game.act("pilot:A", {"action_id": "choose", "mana": mana})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "mana": mana})
         self.assertEqual({color: amount + mana.get(color, 0) for color, amount in before.items()},
                          game.state.players["A"].mana_pool)
 

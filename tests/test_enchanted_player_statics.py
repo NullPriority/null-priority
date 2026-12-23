@@ -25,6 +25,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.enchanted_player_model import (EnchantedPlayerAttackRequirementSpec,
     ENCHANTED_PLAYER_CHARACTERISTICS_CAPABILITY as CHARACTERISTICS,ENCHANTED_PLAYER_ATTACK_CAPABILITY as ATTACK)
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 SPLENDOR='Creatures enchanted player controls lose all abilities and have base power and toughness 1/1.'
 CONFORMITY='Nonlegendary creatures enchanted player controls have base power and toughness 3/3 and lose all creature types.'
@@ -128,8 +129,7 @@ class EnchantedPlayerStaticNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Enchanted player',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def stats(self,session,card):return tuple(session.engine._numeric_stat(card.object_id,k) for k in ('power','toughness'))
 

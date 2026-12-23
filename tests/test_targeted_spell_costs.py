@@ -9,6 +9,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from quorune.targeted_spell_costs import TargetedSpellCostSpec,TargetedCostSubject
 from test_granted_skulk import record
 import test_fixed_reveal_additional_costs as reveal
+from native_database_fixture import native_database_teardown
 
 
 class TargetedSpellCostCompilerTests(unittest.TestCase):
@@ -63,8 +64,7 @@ class TargetedSpellCostRuntimeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Targeted cost witness',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def test_terror_of_the_peaks_closes_the_exact_fixed_life_cost_source(self):
         from unittest.mock import patch

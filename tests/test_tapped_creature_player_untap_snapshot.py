@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from copy import deepcopy
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -13,12 +11,8 @@ from native_database_fixture import native_database_setup
 import test_next_player_untap_restrictions as untap_fixture
 from quorune.affected_permanents import TARGET_PLAYER_CREATURE_UNTAP_SNAPSHOT_FIELD
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.exert_model import EXERT_PLAYER_ANNOTATION
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -132,8 +126,7 @@ class TappedCreaturePlayerUntapSnapshotTests(InheritedNativeFixture, unittest.Te
         self.cast_for(game, "B", retap, [returned.ref])
         pending = self.resolve(game)
         self.assertEqual(("semantic.choice", ["B"]), (pending.kind, pending.actors))
-        accepted = game.act("pilot:B", {"action_id": "choose", "choice": "tap"})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "choose", "choice": "tap"})
         self.assertTrue(self.state_for(game, creature).tapped)
         game = self.replay(game, load=True)
         self.upkeep(game, "B")

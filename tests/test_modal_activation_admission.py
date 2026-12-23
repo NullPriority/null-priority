@@ -24,6 +24,7 @@ from quorune.util import stable_json
 from scripts.build_test_database import build_fixture_database
 import test_all_kind_counter_doubling as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Cankerbloom','Insidious Fungus')
 MODAL='choice.modal.fixed_nonrepeating'
@@ -53,11 +54,9 @@ class ModalActivationAdmissionTests(unittest.TestCase):
             fixtures / "modal-activation-admission-cards.json",
             fixtures / "aetheric-amplifier-cards.json",
         ], path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Complete modal activations',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Complete modal activations')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def activation(self,s,source):
         return next((a for a in self.actions(s) if a['id'].startswith('activate:'+source.ref+':')),None)

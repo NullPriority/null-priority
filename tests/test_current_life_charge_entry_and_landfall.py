@@ -13,15 +13,12 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.entry_counter_model import (
     CURRENT_LIFE_ENTRY_COUNTER_CAPABILITY, DynamicEntryCounterAmountSpec,
 )
 from quorune.entry_counters import dynamic_entry_counter_amount
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.source_charge_life_totals import (
     SOURCE_CHARGE_LIFE_CAPABILITY, SOURCE_CHARGE_LIFE_CONTEXT,
 )

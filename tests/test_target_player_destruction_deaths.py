@@ -3,8 +3,6 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -12,14 +10,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.attachments import attach_objects
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.destruction_result_model import DestructionFollowup
 from quorune.rules.target_player_destruction_death_tokens import TARGET_PLAYER_DEATH_TOKEN_CAPABILITY
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -56,8 +50,7 @@ class TargetPlayerDestructionDeathTokenTests(InheritedNativeFixture, unittest.Te
         self.priority(game, "B")
         rows = game.packet("pilot:B", full=True)["decision"]["ctx"]["legal"]["actions"]
         offer, = (row for row in rows if row["id"].startswith(f"activate:{troll.ref}:"))
-        result = game.act("pilot:B", {"action_id": offer["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": offer["id"], "pay": "auto"})
         self.resolve_top(game)
         self.assertEqual(1, game.state.cards[troll.object_id].regeneration_shields)
 
@@ -124,8 +117,7 @@ class TargetPlayerDestructionDeathTokenTests(InheritedNativeFixture, unittest.Te
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertFalse(game.act("pilot:B", {**command, "replacement": "unoffered"}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:B", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:B", command)
         pending = self.resolve(game)
         if pending is not None:
             self.assertEqual("replacement.order", pending.kind)

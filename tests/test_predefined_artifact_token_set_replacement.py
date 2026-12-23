@@ -5,13 +5,10 @@ import scenario_protocol_fixture as scenario
 from collections import Counter
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.card_programs.binding import bind_semantic_program_runtime
 from quorune.carddb import CardDatabase, CardRecord
@@ -24,7 +21,6 @@ from quorune.creature_token_definition_replacement import (
     CREATION_TYPE_LINE,
     PREDEFINED_TOKEN_SET_CAPABILITY,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.replacement_effects import ReplacementEffect
@@ -37,7 +33,6 @@ from quorune.semantic_runtime.token_replacements import (
     resolve_token_creation_replacements,
 )
 from quorune.token_creation import _seal_creation_type_lines
-from scripts.build_test_database import build_fixture_database
 
 
 TEXT = "If you would create a Clue, Food, or Treasure token, instead create one of each."
@@ -149,7 +144,7 @@ class PredefinedArtifactSetCompilerTests(unittest.TestCase):
 
 
 class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='predefined-artifact-token-set.sqlite3',
         sources=(
             'predefined-artifact-token-set-cards.json',
@@ -160,8 +155,6 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
             'token-creation-trigger-cards.json',
         ),
         deck_name='Artifact token replacement',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     @staticmethod
@@ -193,8 +186,7 @@ class PredefinedArtifactSetNativeTests(InheritedNativeFixture, unittest.TestCase
             self.assertFalse(game.act("pilot:C", command).ok)
             self.assertFalse(game.act("pilot:A", {**command, "replacement": "unissued"}).ok)
             self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def test_actual_treasure_order_uses_current_tokens_and_resumes_private_choice(self):
         for first in ("manufactor", "xorn"):

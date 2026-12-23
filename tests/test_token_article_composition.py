@@ -15,6 +15,7 @@ from quorune.rules.capabilities import load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
 import test_turn_cast_grants as controls
 from quorune.rules.evidence_storage import read_evidence_document
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 NAMES=('Slime Molding','Spoils of Blood','Miming Slime','Kin-Tree Invocation','Seed Guardian','Wurmcalling',
     'Oviya Pashiri, Sage Lifecrafter','Ominous Seas','Tumbleweed Rising','Flesh Carver','Formless Genesis','Abzan Monument')
@@ -44,11 +45,9 @@ class TokenArticleCompositionTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'token-article.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/token-article-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Exact singular token amounts',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Exact singular token amounts')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def tokens(self,s,seat='A'):
         return [c for c in s.state.cards.values() if c.is_token and c.zone=='battlefield' and c.controller==seat]

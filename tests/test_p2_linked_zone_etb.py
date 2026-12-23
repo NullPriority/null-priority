@@ -55,6 +55,7 @@ from quorune.rules.p2_linked_zone_etb import (
 )
 from quorune.token_creation import create_tokens
 from quorune.zone_transitions import ZoneTransitionOwner
+from native_database_fixture import native_database_teardown
 
 
 CANDIDATE_DB_PATH = resolve_pinned_card_db()
@@ -85,9 +86,7 @@ class P2LinkedZoneEtbTests(unittest.TestCase):
         )
         cls.prepared_rules = {}
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def _session(self, seed: int = 20261219, *, players: int = 4):
         return make_rules_fixture_session(

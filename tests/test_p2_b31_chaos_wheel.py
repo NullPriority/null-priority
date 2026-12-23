@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 import random
 import unittest
 
@@ -158,13 +159,12 @@ class P2B31ChaosWheelTests(unittest.TestCase):
         self.assertEqual(len(result.remaining_library), 0)
 
         # Twincast targeting Lightning Strike on stack succeeds.
-        batch = cast_from_dance_pool(
+        batch = scenario.accepted_action_without_message(self, cast_from_dance_pool,
             result,
             ["bolt", "twincast", "xspell"],
             x_choices={"xspell": 0},
             targets_by_card={"twincast": ["bolt"]},
         )
-        self.assertTrue(batch.ok)
         self.assertEqual(batch.cast_order, ("bolt", "twincast", "xspell"))
         self.assertEqual(batch.x_values_used, {"xspell": 0})
         self.assertTrue(batch.ignores_card_type_timing)
@@ -173,12 +173,11 @@ class P2B31ChaosWheelTests(unittest.TestCase):
         self.assertIn("mtn", batch.remaining_exile_ids)
 
         # Aura cannot target creature spell cast in same batch.
-        aura_fail = cast_from_dance_pool(
+        aura_fail = scenario.rejected_action_without_message(self, cast_from_dance_pool,
             result,
             ["bear", "aura"],
             targets_by_card={"aura": ["bear"]},
         )
-        self.assertFalse(aura_fail.ok)
         self.assertEqual(aura_fail.error, "cannot_target_unresolved_permanent_spell")
 
         # X != 0, land cast, alternative cost, mandatory additional cost failures.
@@ -208,8 +207,7 @@ class P2B31ChaosWheelTests(unittest.TestCase):
         self.assertEqual(result.total_mana_value, 14)
         self.assertFalse(result.may_cast_spells)
         self.assertEqual(result.castable_card_ids, frozenset())
-        batch = cast_from_dance_pool(result, ["big1"])
-        self.assertFalse(batch.ok)
+        batch = scenario.rejected_action_without_message(self, cast_from_dance_pool, result, ["big1"])
         self.assertEqual(batch.error, "total_mana_value_exceeds_13")
 
     # ------------------------------------------------------------------

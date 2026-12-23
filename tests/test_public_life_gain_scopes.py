@@ -13,7 +13,6 @@ from quorune.carddb import CardDatabase
 from quorune.compiler.life_templates import fixed_life_effect_template
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime, bind_semantic_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.rules.capabilities import load_default_capability_registry, CapabilityRegistry
 from quorune.rules.fixed_controller_effect_shapes import fixed_life_node_capabilities
@@ -29,6 +28,7 @@ import test_life_effect_runtime as life_controls
 import test_public_condition_self_replacements as controls
 import test_fixed_player_life_effects as compiler_controls
 import inherited_composition_fixture as combat
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 FIXTURE=ROOT/'tests/fixtures/public-life-gain-scopes-cards.json'
 CANDIDATES=('Centaur Peacemaker','Fall to Earth','Soldevi Steam Beast','Pestilent Cauldron // Restorative Burst','Armistice')
@@ -149,11 +149,9 @@ class PublicLifeGainRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temp=tempfile.TemporaryDirectory();path=Path(cls.temp.name)/'public-life.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',FIXTURE],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Public life gain',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public life gain')
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def life(self,s):return [s.state.players[p].life for p in 'ABCD']
 

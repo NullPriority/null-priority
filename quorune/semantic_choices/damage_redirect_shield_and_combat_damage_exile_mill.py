@@ -22,7 +22,6 @@ from ..semantic_runtime.damage_redirect_shield_and_combat_damage_exile_mill impo
     legal_any_target_refs,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -33,6 +32,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _as_nonneg_int(val: Any, default: int = 0) -> int:
@@ -82,12 +82,7 @@ class DivineDeflectionChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         x_value = _as_nonneg_int(effect.get("x_value"), 0)
         turn_seq = _as_optional_int(effect.get("turn_sequence"))
         had_target = bool(effect.get("had_target", True))
@@ -236,12 +231,7 @@ class GloomSurgeonChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         damage_amount = _as_nonneg_int(effect.get("damage_amount"), 0)
         damage_source_ref = str(effect.get("damage_source_ref") or "")
         is_combat = bool(effect.get("is_combat", True))

@@ -3,28 +3,22 @@
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.collective_source_damage import (
     COLLECTIVE_DECLINE_DESTRUCTION_CAPABILITY,
     COLLECTIVE_SOURCE_DAMAGE_CAPABILITY,
 )
-from scripts.build_test_database import build_fixture_database
 
 
 class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="collective-damage.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -36,8 +30,6 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
             "regeneration-cards.json",
         ),
         deck_name="Collective optional damage",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def scene(self, seed, name):
@@ -66,8 +58,7 @@ class CollectiveOptionalSourceDamageTests(InheritedNativeFixture, unittest.TestC
         command = {"action_id": "choose", "choice": answer}
         self.assertFalse(game.act("pilot:" + invalid, command).ok)
         self.assertEqual(previous, authoritative_state_hash(game.state))
-        choice = game.act("pilot:" + seat, command)
-        self.assertTrue(choice.ok, choice.summary)
+        choice = scenario.accepted_action(self, game.act, "pilot:" + seat, command)
 
     def test_browbeat_collects_each_acceptance_before_one_damage_batch(self):
         game, spell, hidden = self.scene(2072981, "Browbeat")

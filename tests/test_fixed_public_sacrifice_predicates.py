@@ -91,16 +91,14 @@ from unittest.mock import patch
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 import test_recipient_control as seat_actions
-from quorune.carddb import CardDatabase
 from quorune.card_programs.adapters import compile_best_available_card_program
 from quorune.card_programs.binding import bind_card_program_runtime
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantics import SemanticRegistry
 
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 ORIGINALS = ('Alpine Guide', 'Horned Stoneseeker', "Ugin's Construct")
 
@@ -114,14 +112,9 @@ class FixedPublicSacrificePredicateNativeTests(InheritedNativeFixture, unittest.
         cls.temp = tempfile.TemporaryDirectory(); path = Path(cls.temp.name)/'sacrifice-predicates.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',
             ROOT/'tests/fixtures/fixed-public-sacrifice-predicates-cards.json'], path)
-        cls.db = CardDatabase(path); cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Public sacrifice predicates', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'),
-            DeckEntry('Generic Bound Plains', 20)], ['Generic Bound Commander'])
+        finish_bound_native_database(cls, path, deck_name='Public sacrifice predicates', land_count=20)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temp.cleanup()
+    tearDownClass = native_database_teardown(temporary_attribute='temp')
 
     def options(self, s):
         self.assertEqual('choice.apnap', s.state.pending_decision.kind)
@@ -270,11 +263,7 @@ class AllColoredPermanentSacrificeNativeTests(InheritedNativeFixture, unittest.T
             "linked-hand-mana-cards.json", "temporary-target-interaction-cards.json",
             "graveyard-exile-replacement-cards.json",
         )], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Colored sacrifice witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 25),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Colored sacrifice witness", land_count=25)
 
     def cast_dust(self, game):
         source = self.add(game.engine, "All Is Dust", zone="hand", ref="dust-spell")
@@ -295,8 +284,7 @@ class AllColoredPermanentSacrificeNativeTests(InheritedNativeFixture, unittest.T
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertFalse(game.act("pilot:" + owner, {**command, "cards": [refs[0]] * len(refs)}).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        result = game.act("pilot:" + owner, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + owner, command)
 
     def test_all_is_dust_uses_live_colors_and_each_actual_owner_order(self):
         game = self.session(7012101)

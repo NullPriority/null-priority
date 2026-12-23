@@ -26,7 +26,6 @@ from quorune.continuous_effects import (
     ContinuousOperation,
     Layer,
 )
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.engine import TURN_STEPS
 from quorune.model import CardInstance
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
@@ -37,6 +36,7 @@ from quorune.record import (
 )
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from scripts.build_test_database import build_fixture_database
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -831,11 +831,7 @@ class ClassLifecycleRuntimeTests(unittest.TestCase):
                 for event in session.state.events
             )
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "class-level-trigger-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "class-level-trigger-record")
 
     def test_no_maximum_hand_size_component_removal_restores_cleanup_discard(self):
         def pending_discard(seed: int, *, remove_component: bool) -> int | None:
@@ -1008,10 +1004,7 @@ class ClericClassReanimationTests(InheritedNativeFixture, unittest.TestCase):
             (folder / filename).write_text(json.dumps(selected), encoding="utf-8")
         database = folder / "cleric-class-reanimation.sqlite3"
         build_fixture_database([folder / name for name in fixtures], database)
-        cls.db = CardDatabase(database)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Cleric Class levels", [DeckEntry("Generic Bound Commander", 1, "commander"),
-                                                        DeckEntry("Generic Bound Plains", 32)], ["Generic Bound Commander"])
+        native_fixture.finish_bound_native_database(cls, database, deck_name="Cleric Class levels", land_count=32)
 
     def level_offers(self, game, source):
         self.priority(game, "A")
@@ -1154,15 +1147,13 @@ class ClericClassReanimationTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class ArtistsTalentDamageTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="artists-talent.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "artists-talent-cards.json",
         ),
         deck_name="Class damage replacement",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_exact_class_damage_descriptor_must_be_in_the_third_scope(self):

@@ -33,7 +33,6 @@ from ..semantic_runtime.damage_removal_enter_explosion_runtime import (
 )
 from .model import prepare_choice_request
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -63,7 +62,6 @@ from ..semantic_runtime.damage_removal_channeled_crystalline_runtime import (
     recorded_channeled_force_x,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -85,6 +83,9 @@ from ..semantic_runtime.damage_removal_09_runtime import (
     _legal_kamis_flare_target_refs,
 )
 from .semantic_choice_helpers_01 import shared_extract_single_ref_da9b516e as _extract_single_ref
+from .model import capability_choice_context
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 # === p2_b3_27_choices ===
@@ -674,10 +675,8 @@ class ChanneledForceAdditionalCostChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_26_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_26_version for Channeled Force (additional cost)"
-            )
+        require_choice_version(effect, 'p2_b4_26_version',
+                               'Unsupported p2_b4_26_version for Channeled Force (additional cost)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -804,10 +803,8 @@ class ChanneledForceAdditionalCostChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_26_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_26_version for Channeled Force (additional cost)"
-            )
+        require_choice_version(effect, 'p2_b4_26_version',
+                               'Unsupported p2_b4_26_version for Channeled Force (additional cost)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -899,10 +896,8 @@ class ChanneledForceResolveChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_26_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_26_version for Channeled Force (resolve)"
-            )
+        require_choice_version(effect, 'p2_b4_26_version',
+                               'Unsupported p2_b4_26_version for Channeled Force (resolve)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -993,10 +988,8 @@ class ChanneledForceResolveChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_26_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_26_version for Channeled Force (resolve)"
-            )
+        require_choice_version(effect, 'p2_b4_26_version',
+                               'Unsupported p2_b4_26_version for Channeled Force (resolve)')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1072,10 +1065,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b4_26_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_26_version for Crystalline Resonance"
-            )
+        require_choice_version(effect, 'p2_b4_26_version',
+                               'Unsupported p2_b4_26_version for Crystalline Resonance')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1191,10 +1182,8 @@ class CrystallineResonanceCycleCopyChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b4_26_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b4_26_version for Crystalline Resonance"
-            )
+        require_choice_version(effect, 'p2_b4_26_version',
+                               'Unsupported p2_b4_26_version for Crystalline Resonance')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         turn_seq = _current_turn_sequence(context)
@@ -1255,8 +1244,7 @@ class KamisFlareChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = _legal_kamis_flare_target_refs(host_or_query)
         if not legal_refs:
             return automatic_preparation(
@@ -1270,13 +1258,8 @@ class KamisFlareChoiceHandler:
                 legal_refs=legal_refs,
                 maximum=min(1, len(legal_refs)),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": KAMIS_FLARE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                KAMIS_FLARE_NAME, self.capability, controller, source_ref,
             ),
         )
 
@@ -1288,8 +1271,7 @@ class KamisFlareChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_ref = _extract_single_ref(response, "target_ref")
         legal_refs = request.choice.legal_refs
         if target_ref not in legal_refs:
@@ -1319,8 +1301,7 @@ class OldRutsteinChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")
@@ -1343,8 +1324,7 @@ class OldRutsteinChoiceHandler:
         request: SemanticChoiceRequest,
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id")
             or getattr(item, "source_object_id", "")

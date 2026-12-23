@@ -9,6 +9,7 @@ from common import add_fixture_permanent, load_assets, make_rules_fixture_sessio
 from quorune.protocol import PROTOCOL_VERSION
 from quorune.record import authoritative_state_hash
 from quorune.service import CommandEnvelope, GameService
+from native_database_fixture import native_database_teardown
 
 
 class MeridianManaGroupTests(unittest.TestCase):
@@ -16,9 +17,7 @@ class MeridianManaGroupTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def game(self, count, name="Forest"):
         session = make_rules_fixture_session(self.db, self.mishra, self.zimone, seed=1337, players=2)

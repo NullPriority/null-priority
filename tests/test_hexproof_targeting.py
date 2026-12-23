@@ -20,6 +20,7 @@ from quorune.target_protection import (
     target_protection_verdict,
 )
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
 
 
 class TargetProtectionTests(unittest.TestCase):
@@ -132,9 +133,7 @@ class HexproofTargetingIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(

@@ -1,29 +1,21 @@
 """A nested named token stays in the original optional threshold result."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class ThresholdNamedOptionalTokenTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="threshold-named-optional-token.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "threshold-named-optional-token-cards.json",
         ),
         deck_name="Named threshold token",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_kiora_checks_threshold_twice_and_offers_its_exact_legendary_token(self):

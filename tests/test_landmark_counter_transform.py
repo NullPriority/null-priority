@@ -1,28 +1,20 @@
 """A landmark threshold reads the source only after Scry and the counter placement."""
 
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class LandmarkCounterTransformTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="landmark-counter-transform.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "landmark-counter-transform-cards.json",
         ),
         deck_name="Landmark transform",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_treasure_map_finishes_scry_then_uses_current_or_departed_landmark_count(self):

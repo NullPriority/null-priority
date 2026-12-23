@@ -1,6 +1,4 @@
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from unittest.mock import patch
 import unittest
@@ -8,13 +6,9 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules import post_exchange_token as token
 from quorune.rules.player_life_exchange import PlayerLifeExchangeSpec, player_life_exchange_runtime_dependencies
-from scripts.build_test_database import build_fixture_database
 
 
 class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
@@ -53,8 +47,7 @@ class PostExchangeTokenTests(InheritedNativeFixture, unittest.TestCase):
         response = {"action_id": "choose", "replacement": option}
         self.assertFalse(game.act("pilot:D", response).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        accepted = game.act("pilot:" + seat, response)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:" + seat, response)
         return game
 
     def test_actual_replacements_are_sequential_and_replay_never_repeats_exchange(self):

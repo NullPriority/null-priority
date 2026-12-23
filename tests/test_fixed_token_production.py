@@ -55,6 +55,7 @@ from quorune.rules.token_creation_capability_shapes import (
 )
 from quorune.session import CommanderSession
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 FIXTURE = ROOT / "tests" / "fixtures" / "fixed-token-production-cards.json"
@@ -103,10 +104,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         cls.db = focused_database(cls.temporary.name)
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 4) -> CommanderSession:
         session = make_session(
@@ -533,11 +531,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual("builtin:draw:1", clue_ability.builtin_semantic_key)
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "investigate-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "investigate-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         cache = self.add_card(session, name="Token Cache", ref="cache", owner="A")
@@ -676,11 +670,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             replay_engine.state.cards[top].annotations,
         )
         expected_hash = authoritative_state_hash(replay_engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "predefined-token-record"
-            replay_session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, replay_session, "predefined-token-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_compiled_restricted_mana_is_controller_scoped_and_replays(self):
@@ -746,11 +736,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "restricted-mana-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "restricted-mana-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_afterlife_uses_previous_controller_and_permanent_graveyard_lki(self):
@@ -796,11 +782,7 @@ class FixedTokenProductionTests(unittest.TestCase):
             )
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "afterlife-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "afterlife-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_multiple_afterlife_instances_share_apnap_batch_and_replay(self):
@@ -868,11 +850,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertEqual(2, sum(card.controller == "C" for card in spirits))
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "afterlife-apnap-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "afterlife-apnap-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_copy_and_delayed_tokens_revalidate_and_replay(self):
@@ -981,11 +959,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         self.assertTrue(any(card.is_token and card.printed_name == "Butterfly" for card in engine.state.cards.values()))
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "fixed-token-production-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "fixed-token-production-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_changeling_token_and_fixed_equip_compose_and_replay(self):
@@ -1053,11 +1027,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "changeling-equip-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "changeling-equip-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_junk_impulse_composes_with_equip_and_target_predicate(self):
@@ -1163,11 +1133,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "junk-equip-target-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "junk-equip-target-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_departed_aura_investigate_preserves_attachment_lki_and_draw(self):
@@ -1235,11 +1201,7 @@ class FixedTokenProductionTests(unittest.TestCase):
         )
 
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            directory = Path(temporary) / "aura-investigate-record"
-            session.save(directory)
-            replay = replay_record(directory, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "aura-investigate-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_token_replacement_order_rollback_and_privacy(self):
@@ -1275,6 +1237,7 @@ if __name__ == "__main__":
 
 
 from inherited_composition_fixture import InheritedNativeFixture
+from common import assert_saved_fixture_replay
 
 
 class NamedThreeManaTokenTests(InheritedNativeFixture, unittest.TestCase):

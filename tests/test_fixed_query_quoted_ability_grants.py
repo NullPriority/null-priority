@@ -36,6 +36,8 @@ from quorune.rules.capabilities import (
     load_default_capability_registry,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -289,10 +291,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
         cls.mishra, cls.zimone = load_fixture_decks(cls.db)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed: int, *, players: int = 2):
         session = make_session(
@@ -529,11 +528,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual(life_before + 2, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-grant-source-cost"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-grant-source-cost")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
         stale_session = self.session(1190704)
@@ -767,11 +762,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             engine._numeric_stat(recipient.object_id, "toughness"),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-characteristic-grant"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-characteristic-grant")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_global_granted_triggers_preserve_multiplicity_apnap_and_privacy(self):
@@ -847,11 +838,7 @@ class FixedQueryQuotedAbilityGrantRuntimeTests(unittest.TestCase):
             pass_current(session)
         self.assertEqual(life_before + 4, engine.state.players["A"].life)
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "query-grant-trigger-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-grant-trigger-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
 

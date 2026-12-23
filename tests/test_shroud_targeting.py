@@ -1,10 +1,9 @@
 from __future__ import annotations
 
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import hashlib
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import reset_rules_fixture_session
 from common import keep_all, load_assets, make_session
@@ -23,6 +22,8 @@ from quorune.target_protection import (
     target_protection_verdict,
 )
 from quorune.targets import TargetGroup
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 class ShroudTargetProtectionTests(unittest.TestCase):
@@ -62,9 +63,7 @@ class ShroudCompilerTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def fixture(self, *, oracle_text: str, keywords=("Shroud",), type_line=None):
         base = self.db.lookup("Wight of the Reliquary")
@@ -172,9 +171,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -273,7 +270,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
         session.decisions.clear()
         before = authoritative_state_hash(session.state)
         for illegal_ref in (controlled_shroud.ref, opposing_shroud.ref):
-            rejected = session.act(
+            rejected = scenario.rejected_action_without_message(self, session.act,
                 "pilot:A",
                 {
                     "action_id": action["id"],
@@ -283,10 +280,9 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
                     "payment": {"R": 1},
                 },
             )
-            self.assertFalse(rejected.ok)
             self.assertEqual(before, authoritative_state_hash(session.state))
 
-        accepted = session.act(
+        accepted = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -296,7 +292,6 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertTrue(accepted.ok, accepted.summary)
         self.resolve_stack(session)
         self.assertEqual(
             "graveyard",
@@ -311,11 +306,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
             engine.state.cards[opposing_shroud.object_id].zone,
         )
 
-        with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary) / "shroud-targeting"
-            session.save(output)
-            replay = replay_record(output, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "shroud-targeting")
 
     def test_shroud_gained_after_selection_is_illegal_at_resolution(self):
         session = self.session(70218002)
@@ -324,7 +315,7 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
         engine.move_card(target.object_id, "battlefield", controller="A")
         _, action = self.prepare_reb(session)
         self.assertIn(target.ref, action["target_schema"]["legal_refs"])
-        cast = session.act(
+        cast = scenario.accepted_action(self, session.act,
             "pilot:A",
             {
                 "action_id": action["id"],
@@ -334,7 +325,6 @@ class ShroudTargetingIntegrationTests(unittest.TestCase):
                 "payment": {"R": 1},
             },
         )
-        self.assertTrue(cast.ok, cast.summary)
 
         engine.state.cards[target.object_id].temporary_keywords.append("Shroud")
         engine.permissions.invalidate_current()

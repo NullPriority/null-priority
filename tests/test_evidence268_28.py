@@ -1,5 +1,6 @@
 '''Boundary checks for disguise, plot and Spree under the November rules.'''
 
+import scenario_protocol_fixture as scenario
 from types import SimpleNamespace
 import unittest
 
@@ -34,8 +35,7 @@ class KeywordBoundaryTests(unittest.TestCase):
         rejected = game.act("pilot:B", {"action_id": prefix + spell.ref})
         self.assertFalse(rejected.ok)
         self.assertEqual(before, authoritative_state_hash(engine.state))
-        accepted = game.act("pilot:B", {"action_id": prefix + hellion.ref})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": prefix + hellion.ref})
         self.assertEqual("stack", engine.state.cards[hellion.object_id].zone)
         self.assertEqual("hand", engine.state.cards[spell.object_id].zone)
         self.assertEqual(0, sum(engine.state.players["B"].mana_pool.values()))
@@ -48,8 +48,7 @@ class KeywordBoundaryTests(unittest.TestCase):
         engine.state.players["A"].mana_pool.update({"C": 2, "R": 1})
         fixture.prepare_main(game)
         stage = fixture.action(engine, card=card, action="stage_cast_lifecycle")
-        result = game.act("pilot:A", {"action_id": stage["id"], "pay": "auto"})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": stage["id"], "pay": "auto"})
         self.assertFalse(engine.state.stack)
         self.assertEqual("exile", engine.state.cards[card.object_id].zone)
         self.assertEqual(0, sum(engine.state.players["A"].mana_pool.values()))

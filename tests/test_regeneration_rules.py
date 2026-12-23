@@ -75,6 +75,8 @@ from quorune.semantic_runtime.regeneration_handlers import (
     CreateRegenerationShieldHandler,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 REGISTRY_PATH = ROOT / "quorune" / "rules" / "capability-registry.json"
@@ -133,10 +135,7 @@ class RegenerationCompilerTests(unittest.TestCase):
             )
         }
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_exact_self_regeneration_compiles_and_harvests_frontier(self):
         ir = compile_oracle_card(
@@ -647,11 +646,7 @@ class RegenerationRuntimeTests(unittest.TestCase):
 
     def assert_replays(self, session):
         expected_hash = authoritative_state_hash(session.state)
-        with tempfile.TemporaryDirectory() as temporary:
-            record_dir = Path(temporary) / "regeneration-record"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "regeneration-record")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_activation_creates_public_shield_and_replays(self):
@@ -1955,10 +1950,7 @@ class QualifiedRegenerationRuntimeTests(unittest.TestCase):
         cls.deck = DeckDefinition("Qualified regeneration", [DeckEntry("Generic Bound Commander", 1, "commander"),
             DeckEntry("Generic Bound Plains", 99)], ["Generic Bound Commander"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _witnesses
     session = _witnesses.BoundEffectProgramRuntimeTests.session
@@ -2123,10 +2115,7 @@ class StateBasedReplacementOnlyRuntimeTests(unittest.TestCase):
             [DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],
             ['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     import test_bound_effect_programs as _bound
     session=_bound.BoundEffectProgramRuntimeTests.session

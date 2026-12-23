@@ -20,6 +20,7 @@ from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.composite_grants import TYPE_REPLACEMENT_GRANT_CAPABILITY as CAPABILITY
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 MOON='Enchanted permanent is a colorless land with "{T}: Add {C}" and loses all other card types and abilities.'
@@ -115,8 +116,7 @@ class TypeReplacementGrantNativeTests(unittest.TestCase):
         cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
         cls.deck=DeckDefinition('Replacement types',[DeckEntry('Isamaru, Hound of Konda',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Isamaru, Hound of Konda'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def parts(self,session,card):
         return session.engine._type_parts(session.engine._effective_card_data(session.state.cards[card.object_id])['type_line'])

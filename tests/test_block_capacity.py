@@ -10,8 +10,6 @@ from unittest.mock import patch
 from common import ROOT
 from quorune.block_capacity_model import BlockCapacitySpec
 from quorune.rules.block_capacity import current_block_capacity
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition,DeckEntry
 from quorune.model import CombatState
 from quorune.engine import TURN_STEPS
 from quorune.oracle_ir import compile_oracle_card
@@ -22,6 +20,7 @@ from scripts.build_test_database import build_fixture_database
 from test_qualified_zone_event_queries import query_record
 import test_bound_effect_programs as witnesses
 import test_counter_placement_events as counter_witnesses
+from native_database_fixture import native_database_teardown
 
 
 class BlockCapacityCompilerTests(unittest.TestCase):
@@ -116,10 +115,8 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.temporary=tempfile.TemporaryDirectory();path=Path(cls.temporary.name)/'block-capacity.sqlite3'
         build_fixture_database([ROOT/'tests/fixtures/bound-effect-program-cards.json',ROOT/'tests/fixtures/block-capacity-cards.json'],path)
-        cls.db=CardDatabase(path);cls.registry=load_default_capability_registry()
-        cls.deck=DeckDefinition('Block capacity',[DeckEntry('Generic Bound Commander',1,'commander'),DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Block capacity')
+    tearDownClass = native_database_teardown()
     session=witnesses.BoundEffectProgramRuntimeTests.session
     add=witnesses.BoundEffectProgramRuntimeTests.add
     ready=witnesses.BoundEffectProgramRuntimeTests.ready
@@ -355,12 +352,10 @@ class BlockCapacityRuntimeTests(unittest.TestCase):
 class TemporaryBlockCapacityRuntimeTests(unittest.TestCase):
     register_fixture_cards_on_add = True
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='temporary-capacity.sqlite3',
         sources=('bound-effect-program-cards.json', 'block-capacity-cards.json', 'creature-power-departure-cards.json'),
         deck_name='Temporary blocking capacity',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     @classmethod
@@ -715,11 +710,7 @@ class RequiredBlockingCapacityTests(unittest.TestCase):
         fixtures = ROOT / 'tests/fixtures'
         build_fixture_database([fixtures / 'bound-effect-program-cards.json',
             fixtures / 'combat-damage-dealer-recipient-control-cards.json', fixture], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition('Required blocking', [
-            DeckEntry('Generic Bound Commander', 1, 'commander'), DeckEntry('Generic Bound Plains', 30),
-        ], ['Generic Bound Commander'])
+        native_fixture.finish_bound_native_database(cls, path, deck_name='Required blocking')
 
     @classmethod
     def tearDownClass(cls):

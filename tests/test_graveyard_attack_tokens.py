@@ -1,21 +1,15 @@
 """An attack trigger reads the current creature-card graveyard as its attack resolves."""
 
 import scenario_protocol_fixture as scenario
-import tempfile
 import unittest
-from pathlib import Path
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, bound_native_database_setup
 
 
 class GraveyardAttackTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="graveyard-scaled-mobilize.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -23,8 +17,6 @@ class GraveyardAttackTests(InheritedNativeFixture, unittest.TestCase):
             "precons-wave3-cards.json",
         ),
         deck_name="Graveyard Mobilize",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_live_count_and_persistent_wolves(self):
@@ -65,9 +57,8 @@ class GraveyardAttackTests(InheritedNativeFixture, unittest.TestCase):
                     bad = game.act("pilot:A", {"action_id": "choose", "attacking": dict.fromkeys(refs, "A")})
                     self.assertFalse(bad.ok)
                     self.assertEqual(before, authoritative_state_hash(game.state))
-                    result = game.act("pilot:A", {"action_id": "choose",
+                    result = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose",
                                                  "attacking": dict(zip(refs, ("B", "C"), strict=True))})
-                    self.assertTrue(result.ok, result.summary)
                     self.assertIsNone(self.resolve(game))
                     wolves = [card for card in game.state.cards.values() if card.is_token]
                     self.assertEqual(2, len(wolves))

@@ -24,6 +24,7 @@ from quorune import (
 )
 from quorune.record import authoritative_state_hash, replay_record
 from quorune.turn_priority_model import PriorityWindowHolds
+from native_database_fixture import native_database_teardown
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -124,9 +125,7 @@ class ApplicationProtocolTests(unittest.TestCase):
             )
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_service(self, seed: int = 31001):
         session = make_session(

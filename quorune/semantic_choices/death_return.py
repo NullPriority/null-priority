@@ -13,7 +13,6 @@ from ..replacement.immutable import FrozenMap
 from ..semantic_runtime.intents import ZoneMoveIntent
 from .context import SemanticChoiceContext, SemanticChoiceQuery
 from .model import (
-    AutoContinue,
     SemanticChoiceCompletion,
     SemanticChoiceContinuation,
     SemanticChoiceError,

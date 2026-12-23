@@ -229,8 +229,7 @@ class DeathKeywordAbsenceNativeTests(InheritedNativeFixture, unittest.TestCase):
                     self.assertEqual(before, authoritative_state_hash(game.state))
                 previous_hand = set(game.state.players['A'].zones['hand'])
                 game = self.replay(game, load=True)
-                result = game.act('pilot:A', decision)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', decision)
                 self.assertEqual(int(pay), self.trigger_count(game, source))
                 drawn = set(game.state.players['A'].zones['hand']) - previous_hand
                 self.assertEqual(int(pay), len(drawn))

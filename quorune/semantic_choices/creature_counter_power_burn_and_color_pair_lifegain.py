@@ -35,7 +35,6 @@ from ..semantic_runtime.creature_counter_power_burn_and_color_pair_lifegain impo
     resolve_spell_colors,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -46,6 +45,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 def _extract_color_pair(response: Any) -> tuple[str, ...]:
@@ -115,8 +115,7 @@ class EssenceBacklashChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         target_spell_ref = str(
             effect.get("target_spell_ref") or effect.get("target_ref") or ""
         )
@@ -282,8 +281,7 @@ class TabletOfTheGuildsChooseColorsHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
 
         if "chosen_colors" in effect:
             chosen = _extract_color_pair({"chosen_colors": effect.get("chosen_colors")})
@@ -452,8 +450,7 @@ class TabletOfTheGuildsCastLifegainHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         caster = str(effect.get("caster") or controller)
         spell_ref = str(effect.get("spell_ref") or "")
 

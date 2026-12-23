@@ -33,7 +33,6 @@ from ..semantic_runtime.tokens_counters_14_runtime import (
     ShaunAttackCopySynthIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -57,13 +56,7 @@ from ..semantic_runtime.tokens_counters_gylwain_retether_runtime import (
     retether_aura_candidates,
 )
 from .model import (
-    AutoContinue,
     DecisionMapChoice,
-    ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.tokens_counters_16_runtime import (

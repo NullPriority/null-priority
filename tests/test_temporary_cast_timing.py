@@ -26,6 +26,7 @@ from quorune.rules.temporary_cast_timing import (
     temporary_cast_timing_effect_scope,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class TemporaryCastTimingTests(unittest.TestCase):
@@ -50,10 +51,7 @@ class TemporaryCastTimingTests(unittest.TestCase):
         land='Generic Bound Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def offer(self, session, seat, card, action):
         self.priority(session, seat)

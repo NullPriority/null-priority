@@ -9,6 +9,7 @@ import unittest
 from common import ROOT, load_assets
 from quorune import CommanderSession, GameConfig
 from quorune.record import replay_record
+from native_database_fixture import native_database_teardown
 
 
 class PublicFixturePolicyTests(unittest.TestCase):
@@ -16,9 +17,7 @@ class PublicFixturePolicyTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_sanitized_recipe_generates_exact_private_replay_only_in_temp(self):
         fixture = json.loads(

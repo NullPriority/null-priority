@@ -1,4 +1,5 @@
 """Recovered regression cases from test_combat_declaration_costs."""
+import scenario_protocol_fixture as scenario
 from tests.test_combat_declaration_costs import (
     CombatState,
     Path,
@@ -14,6 +15,7 @@ from tests.test_combat_declaration_costs import (
     tempfile,
     unittest,
 )
+from native_database_fixture import native_database_teardown
 
 
 class CombatDeclarationCostTests(unittest.TestCase):
@@ -22,9 +24,7 @@ class CombatDeclarationCostTests(unittest.TestCase):
         cls.db, cls.mishra, cls.zimone = load_assets()
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_combat_session(self, seed: int, *, players: int = 3):
         session = make_session(
@@ -140,13 +140,11 @@ class CombatDeclarationCostTests(unittest.TestCase):
         before = authoritative_state_hash(session.state)
         for lands in ((), (first,), (first, first), (first, foreign)):
             with self.subTest(sources=[land.ref for land in lands]):
-                result = session.act("pilot:A", command(*lands))
-                self.assertFalse(result.ok)
+                result = scenario.rejected_action_without_message(self, session.act, "pilot:A", command(*lands))
                 self.assertEqual(before, authoritative_state_hash(session.state))
                 self.assertFalse(session.commands)
 
-        accepted = session.act("pilot:A", command(second, first))
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, session.act, "pilot:A", command(second, first))
         for land in (first, second):
             self.assertTrue(session.state.cards[land.object_id].tapped)
         self.assertFalse(session.state.cards[foreign.object_id].tapped)

@@ -2,22 +2,16 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Fiery Emancipation"
@@ -27,7 +21,7 @@ PROFILE = "commander_review"
 
 
 class ControlledSourceDamageTriplingTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="controlled-source-damage-tripling.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -38,8 +32,6 @@ class ControlledSourceDamageTriplingTests(InheritedNativeFixture, unittest.TestC
             "controlled-source-damage-tripling-cards.json",
         ),
         deck_name="Controlled-source damage tripling",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def anchor(self, game, *, name=CARD):
@@ -139,8 +131,7 @@ class ControlledSourceDamageTriplingTests(InheritedNativeFixture, unittest.TestC
                 self.assertFalse(game.act("pilot:A", command).ok)
                 self.assertFalse(game.act("pilot:B", {**command, "replacement": "forged"}).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act("pilot:B", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:B", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(35 if multiply_first else 40, game.state.players["B"].life)
                 self.replay(game, load=True)

@@ -11,7 +11,6 @@ from ..rules.unbound_flourishing import (
     COPY_X_OPERATION,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

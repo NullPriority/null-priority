@@ -258,12 +258,10 @@ class OpponentEvenManaValueRestrictionTests(InheritedNativeFixture, unittest.Tes
     _accept = FixedNoncreatureManaCastRestrictionTests._accept
     _reject_unchanged = FixedNoncreatureManaCastRestrictionTests._reject_unchanged
 
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='even-mana-value-restrictions.sqlite3',
         sources=('bound-effect-program-cards.json', 'fixed-noncreature-mana-cast-restriction-cards.json'),
         deck_name='Even mana value',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def save_replay(self, game, name):

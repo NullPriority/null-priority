@@ -1,23 +1,17 @@
 """A printed Saga shares the existing bounded public quantity owner."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.oracle_ir import _reviewed_effect_template
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 class SagaLeadingDeclaredLandQuantityTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="saga-leading-declared-land-quantity.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -25,8 +19,6 @@ class SagaLeadingDeclaredLandQuantityTests(InheritedNativeFixture, unittest.Test
             "saga-leading-declared-land-quantity-cards.json",
         ),
         deck_name="Saga land quantity",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_leading_where_x_reuses_only_the_existing_closed_quantity_and_target(self):

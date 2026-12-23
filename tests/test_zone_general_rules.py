@@ -13,6 +13,7 @@ from quorune.engine import (
 from quorune.model import GameState
 from quorune.projection import StateProjector
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 class ZoneGeneralRuleTests(unittest.TestCase):
@@ -20,9 +21,7 @@ class ZoneGeneralRuleTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int, *, players: int = 2):
         session = make_session(

@@ -23,7 +23,6 @@ from ..semantic_runtime.spell_regrow_exile_and_enchantment_burn import (
     legal_starfall_targets,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -34,6 +33,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _extract_selected_refs(response: Any, field_name: str) -> tuple[str, ...]:
@@ -120,10 +120,7 @@ class PullFromTheDeepChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         instant_refs, sorcery_refs = legal_pull_from_the_deep_targets(
             host_or_query, controller
         )
@@ -257,10 +254,7 @@ class StarfallChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         legal_refs = legal_starfall_targets(host_or_query, controller)
 
         if "target_ref" in effect and effect.get("target_ref") is not None:

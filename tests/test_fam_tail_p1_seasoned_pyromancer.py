@@ -20,6 +20,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.etb_discard_draw_nonland_tokens import CAPABILITY, DEPS
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _extended_registry(default_registry):
@@ -73,10 +74,7 @@ class FamTailP1SeasonedPyromancerTests(InheritedNativeFixture, unittest.TestCase
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     @contextmanager
     def _using_extended(self):
@@ -260,8 +258,7 @@ class FamTailP1SeasonedPyromancerTests(InheritedNativeFixture, unittest.TestCase
             actions = game.packet("pilot:A", full=True)["decision"]["ctx"]["legal"]["actions"]
             offer = next((a for a in actions if str(a.get("id", "")).startswith(f"activate:{pyro.ref}:")), None)
             self.assertIsNotNone(offer, actions)
-            res = game.act("pilot:A", {"action_id": offer["id"]})
-            self.assertTrue(res.ok, res.summary)
+            res = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": offer["id"]})
             self.resolve(game)
             self.assertEqual("exile", game.state.cards[pyro.object_id].zone)
             self.assertEqual(2, len(self._elemental_tokens(game, "A")))

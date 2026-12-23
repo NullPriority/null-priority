@@ -1,4 +1,5 @@
 """Druid Class's paid levels and recipient-owned live land stats through native replay."""
+import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
 from pathlib import Path
@@ -8,15 +9,13 @@ import unittest
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.ability_fragments import static_component_keys
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.granted_land_animation import (
     GRANT_TEMPLATE, PARENT_TEMPLATE, granted_land_program_dependencies,
 )
 from quorune.semantic_runtime.action_permissions import additional_land_play_permission_slots
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import finish_bound_native_database
 
 
 class DruidClassLandAnimationTests(InheritedNativeFixture, unittest.TestCase):
@@ -33,25 +32,18 @@ class DruidClassLandAnimationTests(InheritedNativeFixture, unittest.TestCase):
         basic.write_text(json.dumps(base), encoding="utf-8")
         db_path = root / "druid-class.sqlite3"
         build_fixture_database([basic, fixtures / "druid-class-land-animation-cards.json"], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Druid Class", [
-            DeckEntry("Generic Bound Commander", 1, "commander"),
-            DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, db_path, deck_name="Druid Class")
 
     @staticmethod
     def current(game, card):
         return game.state.cards[card.object_id]
 
     def accept(self, game, actor, command):
-        result = game.act("pilot:" + actor, command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:" + actor, command)
 
     def reject(self, game, actor, command):
         before = authoritative_state_hash(game.state)
-        result = game.act("pilot:" + actor, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, "pilot:" + actor, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
 
     def prepare_levels(self, game, **other_mana):

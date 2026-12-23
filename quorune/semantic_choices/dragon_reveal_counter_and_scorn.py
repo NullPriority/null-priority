@@ -33,18 +33,17 @@ from ..semantic_runtime.semantic_runtime_helpers_02 import (
     shared_card_by_ref_fb1de3e9 as _card_by_ref,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
     SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from .semantic_choice_helpers_01 import (
     shared_extract_single_ref_da9b516e as _extract_single_ref,
 )
+from .model import choice_source_binding
 
 
 def _extract_scalar_value(response: Any, field_name: str) -> str:
@@ -114,8 +113,7 @@ class ScaleguardSentinelsChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         permanent_ref = str(
             effect.get("permanent_ref") or getattr(item, "card_object_id", "") or source_ref
         )
@@ -191,8 +189,7 @@ class ScaleguardSentinelsChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation_effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation_effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         permanent_ref = str(
             continuation_effect.get("permanent_ref") or getattr(item, "card_object_id", "") or source_ref
         )
@@ -283,8 +280,7 @@ class SilumgarsScornChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         if not controller:
             raise SemanticChoiceError(f"{SILUMGARS_SCORN_NAME}: missing controller")
 
@@ -430,8 +426,7 @@ class SilumgarsScornChoiceHandler:
         continuation_effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(continuation_effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(continuation_effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(continuation_effect, item)
         stage = str(continuation_effect.get("stage") or "pay_tax")
         revealed_dragon = bool(continuation_effect.get("revealed_dragon", False))
         revealed_dragon_ref = str(continuation_effect.get("revealed_dragon_ref") or "")

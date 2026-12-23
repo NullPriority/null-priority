@@ -43,6 +43,7 @@ from quorune.semantic_runtime.action_permissions import (
 )
 from quorune.semantic_runtime.mana_spending import current_mana_spending_policy
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 PINNED_DB = resolve_pinned_card_db()
@@ -69,11 +70,7 @@ class FblthpSpoilsWireTests(InheritedNativeFixture, unittest.TestCase):
             ["Generic Bound Commander"],
         )
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.pinned_db.close()
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown(database_attributes=('pinned_db', 'db'))
 
     def _combined_db(self, orig_db):
         pinned = self.pinned_db
@@ -270,9 +267,7 @@ class LibraryPlotSessionTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry("Isamaru, Hound of Konda", 1, "commander"), DeckEntry("Plains", 30),
         ], ["Isamaru, Hound of Konda"])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def test_current_plot_declarations_and_production_preflight(self):
         from quorune.preflight import semantic_preflight
@@ -374,9 +369,7 @@ class SharedExilePlayTests(InheritedNativeFixture, unittest.TestCase):
             DeckEntry(leader, 1, "commander"), DeckEntry("Plains", 30),
         ], [leader])
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def opened(self, seed):
         from quorune.preflight import semantic_preflight

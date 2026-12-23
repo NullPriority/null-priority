@@ -3,29 +3,20 @@
 import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
-from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_stat_multipliers import decode_fixed_stat_multiplier
-from scripts.build_test_database import build_fixture_database
 
 NAME = "God-Eternal Rhonas"
 
 
 class GodEternalRhonasTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='doubling-vigilance.sqlite3',
         sources=('god-eternal-rhonas-cards.json', 'bound-effect-program-cards.json'),
         deck_name='Fixed group power doubling',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_complete_ability_preserves_original_keyword_and_closed_set(self):

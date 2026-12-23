@@ -1,4 +1,5 @@
 """CR 701.52, 701.71, 701.72 and 702.123. No capability changes."""
+import scenario_protocol_fixture as scenario
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -173,8 +174,7 @@ class EntryTests(unittest.TestCase):
         triggers = game.packet("pilot:A", full=True)["decision"]["ctx"]["triggers"]
         ids = [row["id"] for row in triggers]
         self.assertEqual(2, len(set(ids)))
-        order = game.act("pilot:A", {"action_id": "order", "triggers": ids})
-        self.assertTrue(order.ok, order.summary)
+        order = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "order", "triggers": ids})
         self.assertEqual(2, fixture.trigger_count(game, card))
         fixture.choose_counter(game)
         self.assertEqual(1, fixture.trigger_count(game, card))
@@ -184,8 +184,7 @@ class EntryTests(unittest.TestCase):
         before = authoritative_state_hash(game.state)
         self.assertFalse(game.act("pilot:C", command).ok)
         self.assertEqual(before, authoritative_state_hash(game.state))
-        answer = game.act("pilot:A", command)
-        self.assertTrue(answer.ok, answer.summary)
+        answer = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(1, game.state.cards[card.object_id].counters["+1/+1"])
         self.assertEqual(1, sum(c.is_token and c.zone == "battlefield" and c.controller == "A"
                                 for c in game.state.cards.values()))

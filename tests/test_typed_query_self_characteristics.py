@@ -42,6 +42,8 @@ from quorune.semantic_runtime.ability_fragments import (
     default_ability_fragment_registry,
 )
 from quorune.semantic_runtime.context import SemanticNodeError
+from native_database_fixture import native_database_teardown
+from common import assert_saved_fixture_replay
 
 
 QUERY_HANDLER = "ability.static.query-characteristic-modifier.v1"
@@ -573,8 +575,7 @@ class SelfCollectionQuantityRuntimeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Generic Quantity Deck',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     from test_bound_effect_programs import BoundEffectProgramRuntimeTests as _Actions
     add=_Actions.add
@@ -803,9 +804,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
     def setUpClass(cls):
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session(self, seed: int):
         session = make_session(
@@ -1313,11 +1312,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
             json.dumps(session.packet("pilot:B", full=True), sort_keys=True),
         )
         expected_hash = authoritative_state_hash(engine.state)
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "query-gated-draw-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-gated-draw-replay")
         self.assertEqual(expected_hash, replay["final_state_hash"])
 
     def test_query_fragment_copy_uses_current_source_and_controller(self):
@@ -1402,11 +1397,7 @@ class TypedQuerySelfCharacteristicRuntimeTests(unittest.TestCase):
         session.decisions.clear()
         for principal in ("pilot:A", "pilot:B"):
             result = scenario.accepted_action(self, session.act, principal, {"a": "pass"})
-        with tempfile.TemporaryDirectory() as directory:
-            record_dir = Path(directory) / "query-characteristic-replay"
-            session.save(record_dir)
-            replay = replay_record(record_dir, self.db, verify=True)
-        self.assertTrue(replay["ok"], replay)
+        replay = assert_saved_fixture_replay(self, session, "query-characteristic-replay")
 
 
 if __name__ == "__main__":

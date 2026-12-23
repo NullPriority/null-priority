@@ -1,4 +1,5 @@
 """Creation and entry differ; cardinality and first-event time stay explicit."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 from collections import Counter
 import unittest
@@ -8,6 +9,7 @@ from dataclasses import FrozenInstanceError
 
 from quorune.token_creation_batch_model import TokenCreationBatchFact
 from quorune.compiler.token_creation_event_bindings import token_creation_event_binding_spec
+from native_database_fixture import native_database_teardown
 
 
 class TokenCreationFactTests(unittest.TestCase):
@@ -165,8 +167,7 @@ class TokenCreationTriggerNativeTests(unittest.TestCase):
         cls.deck=DeckDefinition('Creation triggers',[DeckEntry('Generic Bound Commander',1,'commander'),
             DeckEntry('Generic Bound Plains',30)],['Generic Bound Commander'])
 
-    @classmethod
-    def tearDownClass(cls):cls.db.close();cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self,seed,actor='A'):
         from copy import deepcopy
@@ -432,11 +433,9 @@ class TokenCreationTriggerNativeTests(unittest.TestCase):
             selection = next(option["id"] for option in options if option["source"] == took.ref)
             command = {"action_id": "choose", "replacement": selection}
             before = authoritative_state_hash(session.state)
-            rejected = session.act("pilot:B", command)
-            self.assertFalse(rejected.ok)
+            rejected = scenario.rejected_action_without_message(self, session.act, "pilot:B", command)
             self.assertEqual(before, authoritative_state_hash(session.state))
-            accepted = session.act("pilot:A", command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, "pilot:A", command)
         session, _ = self.settle(session)
         self.assertEqual({"clue": 8, "food": 8}, self.token_subtype_counts(session))
         self.finish(session)
@@ -488,8 +487,7 @@ class TokenCreationTriggerNativeTests(unittest.TestCase):
             else:
                 self.assertEqual("priority", kind)
                 command = {"action_id": "pass"}
-            accepted = session.act(session.pending_principals()[0], command)
-            self.assertTrue(accepted.ok, accepted.summary)
+            accepted = scenario.accepted_action(self, session.act, session.pending_principals()[0], command)
         else:
             self.fail("The combat damage trigger did not resolve")
         self.assertEqual(37, session.state.players["B"].life)

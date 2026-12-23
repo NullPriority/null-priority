@@ -17,6 +17,7 @@ from quorune.resolution_conditions import validate_resolution_condition_instruct
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.kicked_target_shapes import kicked_target_capabilities
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
@@ -34,10 +35,7 @@ class FamTailWave3Tests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")

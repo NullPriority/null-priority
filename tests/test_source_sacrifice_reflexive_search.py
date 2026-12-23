@@ -11,11 +11,9 @@ from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup, finish_bound_native_database
 from test_controller_creature_keyword_absence import register_card
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import load_default_capability_registry
@@ -35,7 +33,7 @@ PINNED_TRIPLES = {
 
 
 class SourceSacrificeReflexiveSearchTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="source-sacrifice-reflexive-search.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
@@ -45,8 +43,6 @@ class SourceSacrificeReflexiveSearchTests(InheritedNativeFixture, unittest.TestC
             "source-sacrifice-reflexive-search-cards.json",
         ),
         deck_name="Source sacrifice search",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def enter(self, game, source, *, mana=None):
@@ -56,8 +52,7 @@ class SourceSacrificeReflexiveSearchTests(InheritedNativeFixture, unittest.TestC
         game.state.players["B"].mana_pool.update(mana or {})
         self.checkpoint(game)
         command = {"action_id": f"play-land:{source.ref}"}
-        outcome = game.act("pilot:A", command)
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", command)
         initial, = game.state.stack
         self.assertEqual(("triggered_ability", source.object_id, "A"),
                          (initial.kind, initial.source_object_id, initial.controller))
@@ -135,8 +130,7 @@ class SourceSacrificeReflexiveSearchTests(InheritedNativeFixture, unittest.TestC
         self.resolve(game)
         before_life = game.state.players["A"].life
         sequence = game.state.event_sequence
-        outcome = game.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(outcome.ok, outcome.summary)
+        outcome = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertIsNone(self.resolve(game))
         self.assertEqual("library", game.state.cards[mountain.object_id].zone)
         self.assertEqual(before_life + 1, game.state.players["A"].life)
@@ -279,11 +273,7 @@ class MillLandReturnReflexiveNativeTests(InheritedNativeFixture, unittest.TestCa
             ROOT / "tests/fixtures/activation-paid-result-slot-cards.json",
             fixture,
         ], path)
-        cls.db = CardDatabase(path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition("Entry Mill witness", [
-            DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30),
-        ], ["Generic Bound Commander"])
+        finish_bound_native_database(cls, path, deck_name="Entry Mill witness")
 
     def test_committed_mill_enables_current_targets_and_empty_library_skips_reflexive(self):
         for count in (4, 1, 0):

@@ -18,6 +18,7 @@ from quorune.rules.capabilities import CapabilityRegistry
 from quorune.rules.next_draw_replacement_shapes import PUBLIC_PERMANENT_RETURN_CAPABILITY
 from scripts.build_test_database import build_fixture_database
 import test_scheduled_draw_outcome_native as scheduled_draw
+from native_database_fixture import native_database_teardown
 
 
 class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
@@ -36,10 +37,7 @@ class ScheduledPublicReturnTests(InheritedNativeFixture, unittest.TestCase):
         ], database)
         cls.use_database(database)
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_public_return_resolves_every_seat_before_moving_the_selected_permanents(self):
         game, draw, hands = self.prepare_draw(53116229, ())

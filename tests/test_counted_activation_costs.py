@@ -11,14 +11,12 @@ import unittest
 from unittest import mock
 
 from common import ROOT, keep_all
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.model import CardInstance, GameConfig
 from quorune.oracle_ir import compile_oracle_card, register_generated_programs
 from quorune.record import authoritative_state_hash, checkpoint_envelope, replay_record
 from quorune.rules.capabilities import load_default_capability_registry
 from quorune.session import CommanderSession
-from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_setup, native_database_teardown
 
 
 class CountedActivationCompilerTests(unittest.TestCase):
@@ -101,9 +99,7 @@ class CountedActivationActionTests(unittest.TestCase):
         land='Generic Payment Plains',
     )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close(); cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def session(self, seed):
         session = CommanderSession.create(self.db, {seat: deepcopy(self.deck) for seat in 'ABCD'}, first_player='A', seed=seed, config=GameConfig(seed=seed, auto_pass_empty_priority=False))
@@ -296,19 +292,16 @@ class CountedActivationActionTests(unittest.TestCase):
         self.replay(session)
 
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
 
 
 class ForageNativeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename="forage-costs.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "counted-activation-costs.json",
         ),
         deck_name="Flourishing Squirrels",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def _forage_action(self, session, source):

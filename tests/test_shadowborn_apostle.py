@@ -3,9 +3,7 @@ import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
-from pathlib import Path
 import re
-import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -15,8 +13,6 @@ from native_database_fixture import native_database_setup
 from quorune.activation_cost_choice import CostChoice
 from quorune.card_programs import bind_card_program_runtime
 from quorune.card_programs.adapters import compile_best_available_card_program
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.rules.named_sacrifice_cost_model import (
     NAMED_SACRIFICE_CAPABILITY,
     NAMED_SACRIFICE_COST_VERSION,
@@ -29,7 +25,6 @@ from quorune.rules.casting_additional_costs import FixedZoneChangeAdditionalCost
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.rules.named_sacrifice_costs import named_sacrifice_payload_dependencies
 from quorune.semantics import SemanticRegistry
-from scripts.build_test_database import build_fixture_database
 
 
 class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
@@ -54,8 +49,7 @@ class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
 
     def _reject(self, session, principal, response):
         before = authoritative_state_hash(session.state)
-        result = session.act(principal, response)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, session.act, principal, response)
         self.assertEqual(before, authoritative_state_hash(session.state))
 
     def _search(self, session, demon, decoy):
@@ -141,8 +135,7 @@ class ShadowbornApostleTests(InheritedNativeFixture, unittest.TestCase):
         self._search(session, demon, decoy)
         session = self.replay(session, load=True)
         shuffled = session.state.players["A"].stats.get("shuffle_count", 0)
-        result = session.act("pilot:A", {"action_id": "choose", "search_cards": []})
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, session.act, "pilot:A", {"action_id": "choose", "search_cards": []})
         self.assertEqual(shuffled + 1, session.state.players["A"].stats["shuffle_count"])
         for card in (demon, decoy):
             self.assertEqual("library", session.state.cards[card.object_id].zone)

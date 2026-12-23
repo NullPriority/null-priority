@@ -1,4 +1,5 @@
 """Independent CR400.7f contracts for attachment-source returns."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import FrozenInstanceError, replace
@@ -526,8 +527,7 @@ class GiftOfImmortalityNativeTests(InheritedNativeFixture, unittest.TestCase):
 
         before = authoritative_state_hash(game.state)
         views = {player: StateProjector(self.db, game.state)._snapshot("pilot:" + player) for player in "ABCD"}
-        rejected = game.act("pilot:" + seat, command)
-        self.assertFalse(rejected.ok)
+        rejected = scenario.rejected_action_without_message(self, game.act, "pilot:" + seat, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         for player, view in views.items():
             self.assertEqual(view, StateProjector(self.db, game.state)._snapshot("pilot:" + player))
@@ -689,8 +689,7 @@ class GiftOfImmortalityNativeTests(InheritedNativeFixture, unittest.TestCase):
         self.rejected(game, "D", command)
         self.rejected(game, "A", {**command, "aura_target": foreign.ref})
         game = self.replay(game, load=True)
-        accepted = game.act("pilot:A", command)
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertIsNone(self.resolve(game))
         self.assertEqual(mutate.object_id, self.current(game, aura).attached_to)
         self.assert_hidden(game, private)

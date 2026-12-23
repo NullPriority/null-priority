@@ -55,13 +55,7 @@ from ..semantic_runtime.damage_removal_hulk_jessica_runtime import (
     legal_hulk_smash_source_creatures,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
 from ..semantic_runtime.damage_removal_rakdos_dovin_runtime import (
@@ -508,10 +502,8 @@ class HulkSmashChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_21_version for HULK SMASH!"
-            )
+        require_choice_version(effect, 'p2_b5_21_version',
+                               'Unsupported p2_b5_21_version for HULK SMASH!')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         teamwork_used = bool(effect.get("teamwork_used", False))
@@ -717,10 +709,8 @@ class HulkSmashChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_21_version for HULK SMASH!"
-            )
+        require_choice_version(effect, 'p2_b5_21_version',
+                               'Unsupported p2_b5_21_version for HULK SMASH!')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         teamwork_used = bool(effect.get("teamwork_used", False))
@@ -836,10 +826,8 @@ class JessicaJonesImpulseChoiceHandler:
         effect: Mapping[str, Any],
         context: Any,
     ) -> SemanticChoicePreparation:
-        if effect.get("p2_b5_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_21_version for Jessica Jones, Private Eye"
-            )
+        require_choice_version(effect, 'p2_b5_21_version',
+                               'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
@@ -880,10 +868,8 @@ class JessicaJonesImpulseChoiceHandler:
         response: Any,
         context: Any,
     ) -> SemanticChoiceCompletion:
-        if effect.get("p2_b5_21_version") != 1:
-            raise SemanticChoiceError(
-                "Unsupported p2_b5_21_version for Jessica Jones, Private Eye"
-            )
+        require_choice_version(effect, 'p2_b5_21_version',
+                               'Unsupported p2_b5_21_version for Jessica Jones, Private Eye')
         actor = str(effect.get("_actor") or getattr(context, "actor", "") or "")
         source_ref = str(effect.get("_source_ref") or "")
         source_oid = str(effect.get("_source_object_id") or "")
@@ -915,6 +901,8 @@ _SEARCH_MODES = ("decline", "graveyard", "library", "both")
 
 
 from .semantic_choice_helpers_01 import shared_extract_string_ref_tuple as _extract_ref_tuple
+from .model import choice_source_binding
+from .model import require_choice_version
 
 
 def _extract_search_mode(response: Any) -> str:
@@ -965,8 +953,7 @@ class RakdossReturnChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1048,8 +1035,7 @@ class RakdossReturnChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1125,8 +1111,7 @@ class DovinsDismissalChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )
@@ -1232,8 +1217,7 @@ class DovinsDismissalChoiceHandler:
         effect: Mapping[str, Any],
         response: Any,
     ) -> SemanticChoiceCompletion:
-        controller = str(effect.get("controller") or getattr(item, "controller", "") or "")
-        source_ref = str(effect.get("source_ref") or getattr(item, "ref", "") or "")
+        controller, source_ref = choice_source_binding(effect, item)
         source_object_id = str(
             effect.get("source_object_id") or getattr(item, "source_object_id", "") or ""
         )

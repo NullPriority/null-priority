@@ -14,13 +14,12 @@ from unittest.mock import patch
 from common import ROOT, resolve_pinned_card_db
 from inherited_composition_fixture import InheritedNativeFixture
 from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_runtime.combat_metadata import active_goading_players
 from quorune.semantic_runtime.permanent_goad_control import PERMANENT_GOAD_EXPIRES_AT_TURNS_BEGUN
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown, finish_bound_native_database
 
 
 def _candidate_db_path() -> Path | None:
@@ -149,18 +148,9 @@ class P1W2DackAuroraTests(InheritedNativeFixture, unittest.TestCase):
         )
         db_path = folder / "cards.sqlite3"
         build_fixture_database([ROOT / "tests/fixtures/bound-effect-program-cards.json", extra], db_path)
-        cls.db = CardDatabase(db_path)
-        cls.registry = load_default_capability_registry()
-        cls.deck = DeckDefinition(
-            "P1-12 Deck",
-            [DeckEntry("Generic Bound Commander", 1, "commander"), DeckEntry("Generic Bound Plains", 30)],
-            ["Generic Bound Commander"],
-        )
+        finish_bound_native_database(cls, db_path, deck_name="P1-12 Deck")
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def test_p1_12_dack_fayden_template_and_wrong_principal_rejected(self):
         record = self.db.lookup("Dack Fayden, Helping Hand", fuzzy=False)

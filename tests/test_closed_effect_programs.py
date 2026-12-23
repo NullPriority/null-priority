@@ -14,8 +14,6 @@ from common import reset_rules_fixture_session
 from common import DB_PATH, ROOT, keep_all, load_assets, make_session
 from common import minimal_card_record
 from inherited_composition_fixture import InheritedNativeFixture
-from quorune.deck import DeckDefinition, DeckEntry
-from scripts.build_test_database import build_fixture_database
 from quorune.card_programs.adapters import compile_card_program
 from quorune.carddb import CardDatabase, CardRecord
 from quorune.compiler.closed_effect_programs import (
@@ -43,6 +41,7 @@ from quorune.rules.closed_effect_program_shapes import (
     CLOSED_EFFECT_PROGRAM_CAPABILITY,
     closed_effect_program_node_capabilities,
 )
+from native_database_fixture import native_database_teardown
 
 
 _COMPLETE_CARD_LOWER_BOUND = (
@@ -128,9 +127,7 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
         cls.db = CardDatabase(DB_PATH)
         cls.capabilities = load_default_capability_registry()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def compile(self, record: CardRecord):
         return compile_oracle_card(
@@ -488,12 +485,10 @@ class ClosedEffectProgramCompilerTests(unittest.TestCase):
 
 
 class TypedActivationResultTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='activated.sqlite3',
         sources=('bound-effect-program-cards.json', 'typed-activation-results.json'),
         deck_name='Activation results',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def activation(self, game, source):
@@ -593,12 +588,10 @@ class TypedActivationResultTests(InheritedNativeFixture, unittest.TestCase):
         self.replay(game, load=True)
 
 class ActivatedSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='source-damage.sqlite3',
         sources=('bound-effect-program-cards.json', 'activated-source-damage-pairs.json'),
         deck_name='Source damage',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_stats_and_damage_have_separate_recipients_and_one_price(self):
@@ -655,12 +648,10 @@ class ActivatedSourceDamageTests(InheritedNativeFixture, unittest.TestCase):
 
 
 class OrderedControllerDrawDiscardTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='ordered-draw-discard.sqlite3',
         sources=('bound-effect-program-cards.json', 'spell-draw-discard-life.json'),
         deck_name='Ordered draw and discard',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_closed_draw_discard_life_sequence_has_three_independent_scopes(self):
@@ -717,9 +708,7 @@ class ClosedEffectProgramRuntimeTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def session_with_card(self, card_name: str, *, players: int, seed: int):
         deck = copy.deepcopy(self.mishra)

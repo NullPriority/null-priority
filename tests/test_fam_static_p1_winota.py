@@ -31,6 +31,7 @@ from quorune.rules.winota_attack_trigger import (
     winota_effect,
 )
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 def _synthetic_winota_registry(default_registry):
@@ -81,10 +82,7 @@ class FamilyStaticP1WinotaTests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _new_winota_game(self, seed):
         game = self.session(seed)

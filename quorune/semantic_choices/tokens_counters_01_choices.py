@@ -32,7 +32,6 @@ from ..semantic_runtime.tokens_counters_urge_biogenic_runtime import (
     validate_biogenic_distribution,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,

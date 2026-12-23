@@ -22,6 +22,7 @@ from quorune.rules.targeted_library_exile import (
     TARGET_OPPONENT_EXILE_LIFE_CAPABILITY as CAPABILITY,
     targeted_library_exile_node_capabilities,
 )
+from native_database_fixture import native_database_teardown
 
 
 class TargetLibraryExileLifeTests(InheritedNativeFixture, unittest.TestCase):
@@ -36,15 +37,12 @@ class TargetLibraryExileLifeTests(InheritedNativeFixture, unittest.TestCase):
             ["Isamaru, Hound of Konda"],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def reject(self, game, principal, command):
         before = authoritative_state_hash(game.state)
         command_count = len(game.commands)
-        result = game.act(principal, command)
-        self.assertFalse(result.ok, result.summary)
+        result = scenario.rejected_action(self, game.act, principal, command)
         self.assertEqual(before, authoritative_state_hash(game.state))
         self.assertEqual(command_count, len(game.commands))
 
@@ -56,8 +54,7 @@ class TargetLibraryExileLifeTests(InheritedNativeFixture, unittest.TestCase):
         return row
 
     def submit(self, game, command):
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
 
     def cast_half(self, game, source, face, target):
         row = self.row_for(game, source, face)

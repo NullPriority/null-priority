@@ -35,7 +35,6 @@ from ..semantic_runtime.static_control_lo_pipsqueak_runtime import (
     legal_lesson_or_noble_in_library,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,

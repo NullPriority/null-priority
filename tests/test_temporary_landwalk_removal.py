@@ -149,8 +149,7 @@ class TemporaryLandwalkRemovalTests(InheritedNativeFixture, unittest.TestCase):
             self.assertIsNone(self.resolve(game))
             self.assertIn("mountainwalk", game.engine._combat_keywords(game.state.cards[attacker.object_id]))
         self.until(game, lambda s: s.state.pending_decision.kind == "combat.attackers")
-        accepted = game.act("pilot:B", {"action_id": "attack", "attackers": attackers})
-        self.assertTrue(accepted.ok, accepted.summary)
+        accepted = scenario.accepted_action(self, game.act, "pilot:B", {"action_id": "attack", "attackers": attackers})
         self.assertFalse(game.engine._can_block(game.state.cards[attacker.object_id], blocker)[0])
         return game, land, attacker, blocker, private
 
@@ -219,8 +218,7 @@ class TemporaryLandwalkRemovalTests(InheritedNativeFixture, unittest.TestCase):
         removal = self.tap_offer(game, land, targeted=True)
         self.assertIn(creature.ref, removal["target_schema"]["legal_refs"])
         mana = self.tap_offer(game, land, targeted=False)
-        paid = game.act("pilot:A", {"action_id": mana["id"], "pay": "auto"})
-        self.assertTrue(paid.ok, paid.summary)
+        paid = scenario.accepted_action(self, game.act, "pilot:A", {"action_id": mana["id"], "pay": "auto"})
         self.assertEqual(1, game.state.players["A"].mana_pool.get("R"))
         self.assertTrue(game.state.cards[land.object_id].tapped)
         self.assertFalse(game.state.stack)

@@ -1,20 +1,14 @@
 """The legally resolving Equipment trigger gains life before its optional return."""
 
 import scenario_protocol_fixture as scenario
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.fixed_effect_clause_shapes import fixed_optional_effect_node_capabilities
 from quorune.rules.fixed_homogeneous_target_set_capability_shapes import OPTIONAL_GRAVEYARD_TARGET_RETURN_VERSION
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 
@@ -121,8 +115,7 @@ class EquippedLifeAndOptionalGraveyardReturnTests(InheritedNativeFixture, unitte
                 self.assertFalse(game.act("pilot:B", command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
                 game = self.replay(game, load=True)
-                result = game.act("pilot:A", command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, "pilot:A", command)
                 self.assertIsNone(self.resolve(game))
                 self.assertEqual(43, game.state.players["A"].life)
                 self.assertEqual("hand" if choice == "apply" else "graveyard", game.state.cards[target.object_id].zone)

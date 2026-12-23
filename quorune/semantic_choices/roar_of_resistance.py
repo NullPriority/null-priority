@@ -21,7 +21,6 @@ from ..semantic_runtime.roar_of_resistance import (
     roar_of_resistance_pump_target_refs,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -32,6 +31,7 @@ from .model import automatic_preparation, intent_completion
 from .semantic_choice_helpers_01 import (
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import choice_source_binding
 
 
 @dataclass(frozen=True)
@@ -58,12 +58,7 @@ class RoarOfResistanceChoiceHandler:
         item: Any,
         effect: Mapping[str, Any],
     ) -> SemanticChoicePreparation:
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         turn_sequence = effect.get("turn_sequence")
         phase = str(effect.get("phase") or "")
         step = str(effect.get("step") or "")
@@ -158,12 +153,7 @@ class RoarOfResistanceChoiceHandler:
             raise SemanticChoiceError(
                 f"{ROAR_OF_RESISTANCE_NAME}: submission must be a mapping"
             )
-        controller = str(
-            effect.get("controller") or getattr(item, "controller", "") or ""
-        )
-        source_ref = str(
-            effect.get("source_ref") or getattr(item, "ref", "") or ""
-        )
+        controller, source_ref = choice_source_binding(effect, item)
         turn_sequence = effect.get("turn_sequence")
         phase = str(effect.get("phase") or "")
         step = str(effect.get("step") or "")

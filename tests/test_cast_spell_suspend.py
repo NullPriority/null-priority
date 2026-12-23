@@ -4,20 +4,16 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
-from quorune.carddb import CardDatabase
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.cast_lifecycles import SUSPEND_HASTE_CONTEXT_FIELD
 from quorune.continuous_effect_state import ResolutionEffectSource
 from quorune.control_effects import gain_control_of_stack_spell
 from quorune.counter_removal import CounterRemoval, commit_counter_removal_effect, plan_counter_removal_effect
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.haste import has_effective_haste
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
@@ -27,20 +23,17 @@ from quorune.rules.evidence import validate_capability_evidence_index
 from quorune.rules.evidence_storage import read_evidence_document
 from quorune.suspend import SUSPEND_CAST_SEMANTIC_KEY, SUSPEND_UPKEEP_SEMANTIC_KEY
 from quorune.trigger_processing import begin_pending_trigger_batch, collect_trigger_items, enqueue_trigger_batch
-from scripts.build_test_database import build_fixture_database
 from scripts.update_capability_evidence import build_index
 
 
 class CastSpellSuspendTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="cast-spell-suspend.sqlite3",
         sources=(
             "bound-effect-program-cards.json",
             "cast-spell-suspend-cards.json",
         ),
         deck_name="Cast-linked suspension",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
     )
 
     def test_exact_shape_and_dependency_withdrawal(self):

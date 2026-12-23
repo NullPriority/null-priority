@@ -5,6 +5,7 @@ import unittest
 
 from common import keep_all, load_assets, make_session
 from quorune.record import authoritative_state_hash
+from native_database_fixture import native_database_teardown
 
 
 class CastingActivationProposalEquivalenceTests(unittest.TestCase):
@@ -12,9 +13,7 @@ class CastingActivationProposalEquivalenceTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         cls.db, cls.mishra, cls.zimone = load_assets()
 
-    @classmethod
-    def tearDownClass(cls) -> None:
-        cls.db.close()
+    tearDownClass = native_database_teardown(temporary_attribute=None)
 
     def make_session(self, seed: int):
         session = make_session(

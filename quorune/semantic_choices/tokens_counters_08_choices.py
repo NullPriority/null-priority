@@ -24,7 +24,6 @@ from ..semantic_runtime.tokens_counters_girl_master_runtime import (
     MasterGallifreyTokenCopyIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -51,7 +50,6 @@ from ..semantic_runtime.tokens_counters_11_runtime import (
     ChangeOfPlansPhaseOutIntent,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -76,6 +74,7 @@ from ..semantic_runtime.tokens_counters_tempt_widespread_runtime import (
     ordered_opponents_for_tempt_with_reflections,
 )
 from .semantic_choice_helpers_01 import shared_resolve_actor_d65c6cbd as _resolve_actor
+from .model import require_choice_version
 
 
 # === p2_b2_18_choices ===
@@ -531,8 +530,7 @@ class BessEtbCounterChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_102",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_42_version") != 1:
-            raise SemanticChoiceError("Bess ETB effect version is invalid")
+        require_choice_version(effect, 'p2_b3_42_version', 'Bess ETB effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Bess ETB requires a valid actor")
@@ -589,8 +587,7 @@ class BessAttackPumpChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_102",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_42_version") != 1:
-            raise SemanticChoiceError("Bess attack effect version is invalid")
+        require_choice_version(effect, 'p2_b3_42_version', 'Bess attack effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         if type(actor) is not str or not actor:
             raise SemanticChoiceError("Bess attack requires a valid actor")

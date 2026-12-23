@@ -2,19 +2,14 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
 from common import ROOT
 from inherited_composition_fixture import InheritedNativeFixture
-from native_database_fixture import native_database_setup
+from native_database_fixture import native_database_setup, bound_native_database_setup
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.rules.event_subscriptions import (
     LAND_PLAY_EVENT,
     OTHER_LAND_PLAY_SACRIFICE_CAPABILITY,
@@ -22,11 +17,10 @@ from quorune.rules.event_subscriptions import (
     PLAYED_LAND_REFERENCE_FIELD,
 )
 from quorune.source_sacrifice_model import fixed_source_sacrifice_effect
-from scripts.build_test_database import build_fixture_database
 
 
 class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_database_setup(
+    setUpClass = bound_native_database_setup(
         filename="other-land-play.sqlite3",
         sources=(
             "actual-card-play-and-fixed-cleanup-limit-cards.json",
@@ -37,8 +31,6 @@ class OtherLandPlaySourceSacrificeTests(InheritedNativeFixture, unittest.TestCas
             "resolving-top-play-cards.json",
         ),
         deck_name="Other land play",
-        commander="Generic Bound Commander",
-        land="Generic Bound Plains",
         land_count=24,
     )
 

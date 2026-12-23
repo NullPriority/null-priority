@@ -29,7 +29,7 @@ PROFILE = 'commander_review'
 
 
 class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase):
-    setUpClass = native_fixture.native_database_setup(
+    setUpClass = native_fixture.bound_native_database_setup(
         filename='legendary-cast-counter-cohort.sqlite3',
         sources=(
             'bound-effect-program-cards.json',
@@ -39,8 +39,6 @@ class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase)
             'all-player-turn-rule-cards.json',
         ),
         deck_name='Legendary cast counter cohort',
-        commander='Generic Bound Commander',
-        land='Generic Bound Plains',
     )
 
     def test_two_exact_cast_and_keyword_pairs_require_the_new_typed_authority(self):
@@ -110,8 +108,7 @@ class LegendaryCastCounterCohortTests(InheritedNativeFixture, unittest.TestCase)
                 before = authoritative_state_hash(game.state)
                 self.assertFalse(game.act('pilot:B', command).ok)
                 self.assertEqual(before, authoritative_state_hash(game.state))
-                result = game.act('pilot:A', command)
-                self.assertTrue(result.ok, result.summary)
+                result = scenario.accepted_action(self, game.act, 'pilot:A', command)
                 observers = [item for item in game.state.stack if item.source_object_id == ardbert.object_id]
                 self.assertEqual(2, len(observers))
                 self.assertEqual({'W', 'B'}, set(observers[0].context['colors']))

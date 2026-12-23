@@ -27,7 +27,6 @@ from ..semantic_runtime.combat_triggers_vulpine_expand_runtime import (
     is_land_card,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ReferenceSetChoice,
     SemanticChoiceCompletion,
@@ -54,13 +53,7 @@ from ..semantic_runtime.combat_triggers_17_runtime import (
     fortunate_few_player_order,
 )
 from .model import (
-    AutoContinue,
-    ObjectChoice,
     ScalarChoice,
-    SemanticChoiceCompletion,
-    SemanticChoiceError,
-    SemanticChoicePreparation,
-    SemanticChoiceRequest,
 )
 from .semantic_choice_helpers_01 import shared_host_from_context_29cd3880 as _host_from_context
 from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
@@ -87,7 +80,6 @@ from ..semantic_runtime.combat_triggers_atlantis_aunt_runtime import (
     legal_players_for_atlantis_attacks,
 )
 from .model import (
-    AutoContinue,
     ScalarChoice,
     SemanticChoiceCompletion,
     SemanticChoiceError,
@@ -95,6 +87,7 @@ from .model import (
     SemanticChoiceRequest,
 )
 from .model import automatic_preparation, intent_completion, requested_preparation
+from .model import require_choice_version
 
 
 # === p2_b3_24_choices ===
@@ -358,10 +351,8 @@ class ExpandTheSphereProliferateChoiceHandler:
     test_modules: tuple[str, ...] = ("tests.test_p2_sb_84",)
 
     def prepare(self, effect: Mapping[str, Any], context: Any) -> SemanticChoicePreparation:
-        if effect.get("p2_b3_24_version") != 1:
-            raise SemanticChoiceError(
-                "Expand the Sphere proliferate effect version is invalid"
-            )
+        require_choice_version(effect, 'p2_b3_24_version',
+                               'Expand the Sphere proliferate effect version is invalid')
         actor = effect.get("_actor") or getattr(context, "actor", None)
         remaining = int(effect.get("_remaining", 0))
         if type(actor) is not str or not actor:

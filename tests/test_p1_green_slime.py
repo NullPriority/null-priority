@@ -3,8 +3,6 @@ from quorune.rules.capabilities import read_capability_registry_document
 
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -15,8 +13,6 @@ from quorune.ability_source_information import (
     ABILITY_SOURCE_INFORMATION_CAPABILITY, ARTIFACT_OR_ENCHANTMENT_ABILITY_SOURCE_FILTER,
 )
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.record import authoritative_state_hash
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
@@ -26,7 +22,6 @@ from quorune.semantic_runtime.context import SemanticNodeError
 from quorune.semantic_runtime.intents import CounterStackIntent
 from quorune.semantic_runtime.stack_counter_handlers import CounterStackTargetHandler
 from quorune.stack_counter import COUNTERED_ABILITY_SOURCE_DESTROY_FIELD, COUNTERED_ABILITY_SOURCE_LOSS_FIELD
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 
 

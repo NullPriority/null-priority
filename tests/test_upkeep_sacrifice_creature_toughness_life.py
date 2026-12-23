@@ -2,8 +2,6 @@
 
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 
 from common import ROOT
@@ -11,14 +9,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from native_database_fixture import native_database_setup
 from quorune.ability_fragments import CURRENT_ABILITY_FRAGMENT_COVERAGE
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.power_sacrifice_model import CONTROLLER_SACRIFICE_LIFE_FIELD, GreatestPowerSacrificeLifeResult
 from quorune.record import authoritative_state_hash
-from quorune.rules.capabilities import load_default_capability_registry
 from quorune.semantic_choices.apnap_composition import APNAP_PHYSICAL_ORDER_FIELD, ApnapCompositionOrder
-from scripts.build_test_database import build_fixture_database
 from test_controller_creature_keyword_absence import register_card
 import test_mutate_cast_native as mutate_witnesses
 import test_scheduled_player_triggers as scheduled_witnesses
@@ -84,8 +78,7 @@ class UpkeepSacrificeCreatureToughnessLifeTests(InheritedNativeFixture, unittest
         self.assertEqual(("choice.apnap", [actor]), (decision.kind, decision.actors))
         baseline = authoritative_state_hash(game.state)
         impossible = {"action_id": "choose", "cards": [ineligible.ref] if ineligible is not None else []}
-        denied = game.act("pilot:" + actor, impossible)
-        self.assertFalse(denied.ok)
+        denied = scenario.rejected_action_without_message(self, game.act, "pilot:" + actor, impossible)
         self.assertEqual(baseline, authoritative_state_hash(game.state))
         accepted = game.act("pilot:" + actor, {"action_id": "choose", "cards": [selected.ref]})
         self.assertTrue(accepted.ok, accepted.summary)

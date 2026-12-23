@@ -1,4 +1,5 @@
 """Wave 4 unlock for fam_tail_other: Oath of Eorl (Saga chapter III: indestructible counter + monarch)."""
+import scenario_protocol_fixture as scenario
 from quorune.rules.capabilities import read_capability_registry_document
 
 import json
@@ -15,6 +16,7 @@ from quorune.oracle_ir import compile_oracle_card
 from quorune.rules.capabilities import CapabilityRegistry, load_default_capability_registry
 from quorune.rules.target_set_result_sequences import target_set_result_sequence_capabilities
 from scripts.build_test_database import build_fixture_database
+from native_database_fixture import native_database_teardown
 
 
 class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
@@ -32,10 +34,7 @@ class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
             [commander],
         )
 
-    @classmethod
-    def tearDownClass(cls):
-        cls.db.close()
-        cls.temporary.cleanup()
+    tearDownClass = native_database_teardown()
 
     def _demoted_registry(self, capability_id):
         raw = read_capability_registry_document(ROOT / "quorune/rules/capability-registry.json")
@@ -139,8 +138,7 @@ class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
         bad = g1.act("pilot:A", {"action_id": "choose", "targets": [nonhuman.ref]})
         self.assertFalse(bad.ok)
         # Positive: targeting Human token places indestructible counter and grants monarch.
-        ok = g1.act("pilot:A", {"action_id": "choose", "targets": [human.ref]})
-        self.assertTrue(ok.ok, ok.summary)
+        ok = scenario.accepted_action(self, g1.act, "pilot:A", {"action_id": "choose", "targets": [human.ref]})
         self.assertIsNone(self.resolve(g1))
         self.assertEqual(1, g1.state.cards[human.object_id].counters.get("indestructible", 0))
         self.assertEqual("A", g1.state.monarch)
@@ -162,8 +160,7 @@ class FamTailWave4Tests(InheritedNativeFixture, unittest.TestCase):
                 break
             g2.act(f"pilot:{dec.actors[0]}", {"action_id": "pass"})
         if prompt2 is not None:
-            ok2 = g2.act("pilot:A", {"action_id": "choose", "targets": []})
-            self.assertTrue(ok2.ok, ok2.summary)
+            ok2 = scenario.accepted_action(self, g2.act, "pilot:A", {"action_id": "choose", "targets": []})
         self.assertIsNone(self.resolve(g2))
         self.assertEqual("A", g2.state.monarch)
         self.replay(g2, load=True)

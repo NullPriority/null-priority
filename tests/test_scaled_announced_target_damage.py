@@ -4,8 +4,6 @@ import native_database_fixture as native_fixture
 import scenario_protocol_fixture as scenario
 from dataclasses import replace
 import json
-from pathlib import Path
-from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
@@ -14,14 +12,10 @@ from inherited_composition_fixture import InheritedNativeFixture
 from test_controller_creature_keyword_absence import register_card
 from test_declared_effect_amounts import generic_spell
 from quorune.card_programs.binding import bind_semantic_program_runtime
-from quorune.carddb import CardDatabase
-from quorune.deck import DeckDefinition, DeckEntry
 from quorune.oracle_ir import compile_oracle_card
 from quorune.query_effect_amount_model import CastXAmountSpec, SCALED_ANNOUNCED_TARGET_DAMAGE_CAPABILITY
 from quorune.record import authoritative_state_hash
 from quorune.rules.announced_x_damage_sets import scaled_announced_target_damage_schema
-from quorune.rules.capabilities import load_default_capability_registry
-from scripts.build_test_database import build_fixture_database
 
 
 CARD = "Crackle with Power"
@@ -136,8 +130,7 @@ class ScaledAnnouncedTargetDamageTests(InheritedNativeFixture, unittest.TestCase
     def cast_at_x(self, game, action, x, refs):
         command = {"action_id": action["id"], "x": x, "targets": refs, "pay": "auto"}
         self.reject(game, "D", command)
-        result = game.act("pilot:A", command)
-        self.assertTrue(result.ok, result.summary)
+        result = scenario.accepted_action(self, game.act, "pilot:A", command)
         self.assertEqual(x, game.state.stack[-1].x_value)
         self.assertEqual(0, sum(game.state.players["A"].mana_pool.values()))
 

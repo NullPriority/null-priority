@@ -32,7 +32,6 @@ from ..semantic_runtime.damage_shield_renown_and_hand_discard import (
     reveal_hand_snapshot,
 )
 from .model import (
-    AutoContinue,
     ObjectChoice,
     ScalarChoice,
     SemanticChoiceCompletion,
@@ -45,6 +44,7 @@ from .semantic_choice_helpers_01 import (
     shared_extract_selected_refs_0afef171 as _extract_selected_refs,
     shared_extract_str_01e289f5 as _extract_str,
 )
+from .model import capability_choice_context
 
 
 def _resolve_controller(effect: Mapping[str, Any], item: Any) -> str:
@@ -129,13 +129,8 @@ class EnshroudingMistChoiceHandler:
                 legal_refs=legal_refs,
                 zones=("battlefield",),
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": ENSHROUDING_MIST_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                ENSHROUDING_MIST_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
@@ -260,13 +255,8 @@ class NightsnareTargetChoiceHandler:
                 field_name="target_opponent",
                 legal_values=opponents,
             ),
-            public_context=FrozenMap(
-                {
-                    "card_name": NIGHTSNARE_NAME,
-                    "capability": self.capability,
-                    "controller": controller,
-                    "source_ref": source_ref,
-                }
+            public_context=capability_choice_context(
+                NIGHTSNARE_NAME, self.capability, controller, source_ref,
             ),
         )
         return SemanticChoicePreparation(
